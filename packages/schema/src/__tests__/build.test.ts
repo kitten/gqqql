@@ -630,7 +630,7 @@ it('distinguishes collisions within a clause from collisions with all previous c
   `));
   expect(validateSchema(graph).map(error => error.code)).toEqual(['extensionItemsUnique', 'extensionItemsNew']);
   const root = graph.types.get('Query');
-  expect(root?.kind === Kind.ObjectType && root.fields.map(field => field.name)).toEqual(['a', 'b', 'b', 'c', 'b', 'a']);
+  expect(root?.kind === Kind.ObjectType && root.fields.map(field => field.name)).toEqual(['a', 'b', 'c']);
 });
 
 it('checks duplicate extension members even for unknown or incompatible targets', () => {
@@ -707,4 +707,54 @@ it('imports finite wrapper chains and detects cycles within each reference', () 
   const graph = imported(type);
   expect(printSchema(graph)).toBe('type Query {\n  a: ' + text + '\n  b: ' + text + '\n}');
   expect(printSchema(schemaFromIntrospection(materializeIntrospection(graph)))).toContain(printSchema(graph));
+});
+
+it('retains the first field and interface binding on local extensions', () => {
+  const schema = schemaFromSDL(parseSchema('interface I { a: Int } type Query implements I { a: Int }'));
+  const result = extendSchema(schema, parseSchemaExtension('extend type Query implements I { a: String b: Int b: String }'));
+  const query = rootType(result, 'query')!;
+  expect(query.interfaces).toEqual(['I']);
+  expect(query.fields.map(field => field.name)).toEqual(['a', 'b']);
+  expect(query.fieldMap.get('a')).toBe(rootType(schema, 'query')!.fieldMap.get('a'));
+  expect(query.fieldMap.get('b')).toBe(query.fields[1]);
+  expect(result.buildErrors.map(error => error.code)).toEqual(['extensionItemsUnique', 'extensionItemsNew', 'extensionInterfacesNew']);
+});
+
+it('requires parsed coordinates and points string callers to the parser', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { x: Int }'));
+  // @ts-expect-error
+  expect(() => resolveCoordinate(schema, 'Query.x')).toThrow(/parseSchemaCoordinate/);
+});
+
+it.each(['', ' input Filter { n: Int } extend input Filter { m: Int }'])(
+  'replaces field policies on the extended graph and retains them when omitted %s', extra => {
+    const original = { 'Query.x': { costWeight: 2 } };
+    const base = schemaFromSDL(parseSchema('type Query { x: Int }'), { fieldPolicies: original });
+    const extension = parseSchemaExtension('extend type Query { y: Int }' + extra);
+    const replacement = { 'Query.y': { costWeight: 3 } };
+    expect(extendSchema(base, extension, replacement).fieldPolicies).toEqual(replacement);
+    expect(extendSchema(base, extension).fieldPolicies).toEqual(original);
+    expect(base.fieldPolicies).toEqual(original);
+  },
+);
+
+it('keeps the first member when applying conflicting extensions', () => {
+  const base = schemaFromSDL(parseSchema(`
+    type Query { a: Int } type P { n: Int }
+    interface I { a: Int } input F { a: Int } enum E { A } union U = Query
+  `));
+  const result = extendSchema(base, parseSchemaExtension(`
+    extend type Query { a: String b: Int b: String }
+    extend interface I { a: String b: Int b: String }
+    extend input F { a: String b: Int b: String }
+    extend enum E { A B B } extend union U = Query | P | P
+  `));
+  expect(result.buildErrors).toHaveLength(10);
+  for (const name of ['Query', 'I', 'F']) {
+    expect(result.types.get(name)).toMatchObject({ fields: [
+      { name: 'a', type: { name: 'Int' } }, { name: 'b', type: { name: 'Int' } },
+    ] });
+  }
+  expect(result.types.get('E')).toMatchObject({ values: [{ name: 'A' }, { name: 'B' }] });
+  expect(result.types.get('U')).toMatchObject({ members: ['Query', 'P'] });
 });

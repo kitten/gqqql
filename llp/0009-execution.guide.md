@@ -16,7 +16,8 @@ Admit the schema once at each standalone execution or coercion entry (LLP 0007).
 Use the same graph for validation, planning, variable and argument coercion
 and all deliveries.
 The native runner passes opt-in schema field policies into input
-preparation. Reuse the request's applied arguments in execution. Observe
+preparation. Standalone `execute` leaves pagination and bulk-ID policies
+to the runner. Reuse the request's applied arguments in execution. Observe
 runner deadlines at dispatch and completion boundaries and retain an
 independent deadline for each subscription event. Apply null propagation
 to unfinished work without discarding completed siblings (LLP 0018).

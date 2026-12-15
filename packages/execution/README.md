@@ -43,7 +43,9 @@ Set `request.validate` to validate before `execute`. The executor also checks
 standard validation before sharing a structural plan. `executeIncrementally`
 requires the incremental profile and validates by default.
 `subscribe` streams ordinary results. Native runner security
-limits and error masking belong to `@gqqql/runtime/runner`.
+limits and error masking belong to `@gqqql/runtime/runner`. Use the runner
+to enforce pagination and bulk-ID policies. Standalone `execute` does
+not apply schema field policies.
 
 The contracts are recorded in [LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md),
 [LLP 0010](https://github.com/kitten/gqqql/blob/main/llp/0010-incremental-delivery.guide.md) and

@@ -31,7 +31,9 @@ their nested options by reference. Derive an effective coordinate map for each
 new schema graph, retaining the explicit declarations as private, non-enumerable
 facts on that map. Never add inherited coordinates to caller declarations or a
 published base schema. Extensions and profile imports that rebuild the graph
-recompute inheritance from the declarations. Feature variants that preserve the
+recompute inheritance from the declarations. The optional `fieldPolicies`
+argument to `extendSchema` replaces the declarations for the new graph.
+Omitting it preserves the base declarations. Feature variants that preserve the
 graph may share its readonly effective map. Check that the map and type
 index still belong together before sharing. Recompute from explicit declarations
 for structural replacements and reject policies for removed fields, including
@@ -289,7 +291,9 @@ declaration order when reporting missing interfaces.
 Reserve definitions for the entire batch before applying extensions. Group
 clauses by owner and append to one private draft per owner in clause order.
 Check a clause for duplicates independently of its collisions with earlier
-members. Finalize each owner once. Seed an extended object’s field index directly
+members. Retain all authored sites for diagnostics. Append only the first
+binding of each new field, input field, enum value or union member to the
+effective owner. Report the conflicting name. Finalize each owner once. Seed an extended object’s field index directly
 from its existing bindings so the first declaration still wins on invalid
 inputs. Extension application owns checks against the
 previous definition (Spec §3.3.2, §3.5.6, §3.6.3, §3.7.1, §3.8.1, §3.9.1,

@@ -295,7 +295,7 @@ Parses a GraphQL type-reference string such as `[Int!]!`; malformed input throws
 
 - `source`: GraphQL type-reference source.
 
-### `extendSchema(schema: Schema, extension: SchemaDocument): Schema`
+### `extendSchema(schema: Schema, extension: SchemaDocument, fieldPolicies?: Schema["fieldPolicies"]): Schema`
 
 The overload for a `SourceSchema` returns a `SourceSchema`. Apply a parsed extension to
 the original schema to preserve its feature profile and explicit policies. For a proven schema,
@@ -303,7 +303,8 @@ extension checks the affected invariants or falls back to full validation.
 An invalid result loses its proof. A later extension can supply a missing
 definition and restore proof after a full check. Inspect errors with `validateSchema`.
 
-- `extension`: parsed schema-extension document.
+- `extension` is a parsed schema-extension document.
+- `fieldPolicies` replaces the explicit declarations on the extended graph. Omit it to retain the base policies.
 
 ### `schemaFromConfig(config: SchemaConfig): SourceSchema`
 

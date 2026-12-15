@@ -66,6 +66,8 @@ test('returns argument, interface and directive failures in published rule order
     'implArgInvariant', 'implExtraArgOptional', 'implFieldCovariant', 'directivesDefined',
     'directiveLocationsValid', 'directiveNotRepeated', 'appliedDirectiveArguments'] as const;
   const expected = rules.flatMap(rule => validateSchema(schema, [rule]));
+  expect(expected.find(issue => issue.code === 'argInputType')?.message).toContain('Missing');
+  expect(expected.find(issue => issue.code === 'implFieldProvided')?.message).toContain('"missing"');
   expect([...new Set(expected.map(issue => issue.code))]).toEqual(rules);
   expect(validateSchema(schema, [...rules].reverse().concat(rules[0]))).toEqual(expected);
   expect(validateSchema(schema)).toEqual(expected);

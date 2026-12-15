@@ -111,17 +111,28 @@ function itemName(item: Item): string {
   return typeof item === 'string' ? item : item.name;
 }
 
-function overlaps(previous: ReadonlySet<string> | ReadonlyMap<string, Field>, added: readonly Item[]): boolean {
-  for (const item of added) if (previous.has(itemName(item))) return true;
-  return false;
+function overlap(previous: ReadonlySet<string> | ReadonlyMap<string, Field>, added: readonly Item[]): string | undefined {
+  for (const item of added) if (previous.has(itemName(item))) return itemName(item);
 }
 
-function duplicates(added: readonly Item[]): boolean {
-  if (added.length < 2) return false;
-  if (added.length === 2) return itemName(added[0]) === itemName(added[1]);
+function duplicate(added: readonly Item[]): string | undefined {
+  if (added.length < 2) return;
+  if (added.length === 2) return itemName(added[0]) === itemName(added[1]) ? itemName(added[0]) : undefined;
   const names = new Set<string>();
-  for (const item of added) names.add(itemName(item));
-  return names.size !== added.length;
+  for (const item of added) {
+    const name = itemName(item);
+    if (names.has(name)) return name;
+    names.add(name);
+  }
+}
+
+function appendNew<T extends Item>(target: T[], added: readonly T[], seen: Set<string>) {
+  for (const item of added) {
+    const name = itemName(item);
+    if (seen.has(name)) continue;
+    seen.add(name);
+    target.push(item);
+  }
 }
 
 function draft(type: TypeSystemDefinition) {
@@ -150,43 +161,47 @@ function overlay<T extends TypeSystemDefinition>(
   const report = (code: string, message: string) => errors.push({ code, message, ...(coordinate && { coordinate }) });
   for (const node of extensions) {
     const added = items(node);
-    if (duplicates(added)) report('extensionItemsUnique', 'Extension members must be unique.');
+    const repeated = duplicate(added);
+    if (repeated !== undefined) report('extensionItemsUnique', 'Duplicate extension member "' + repeated + '".');
     if (!result) {
-      if (node.kind === Kind.DirectiveDefinition) report('directiveExtensionDefined', 'Unknown directive extension target.');
-      else report('extensionTargetDefined', 'Unknown type extension target.');
+      if (node.kind === Kind.DirectiveDefinition) report('directiveExtensionDefined', 'Unknown directive extension target "@' + node.name + '".');
+      else report('extensionTargetDefined', 'Unknown type extension target "' + coordinate + '".');
       continue;
     }
     if (result.kind !== node.kind) {
       report('extensionTargetKind', 'The extension kind does not match the target.');
       continue;
     }
-    if (overlaps(previous, added)) report('extensionItemsNew', 'The extension redeclares a member.');
-    if (previous instanceof Set) for (const item of added) previous.add(itemName(item));
+    const existing = overlap(previous, added);
+    if (existing !== undefined) report('extensionItemsNew', 'The extension redeclares member "' + existing + '".');
     if (node.kind === Kind.ObjectType || node.kind === Kind.InterfaceType) {
-      if (node.kind === Kind.ObjectType && result.kind === Kind.ObjectType && node.interfaces.length) {
-        interfaces ??= new Set(result.interfaces);
-        if (overlaps(interfaces, node.interfaces)) {
-          report('extensionInterfacesNew', 'The extension repeats an implemented interface.');
-        }
-      }
       if (result.kind === node.kind) {
-        for (const name of node.interfaces) { interfaces?.add(name); result.interfaces.push(name); }
+        if (node.kind === Kind.ObjectType && node.interfaces.length) {
+          interfaces ??= new Set(result.interfaces);
+          const implemented = overlap(interfaces, node.interfaces);
+          if (implemented !== undefined) {
+            report('extensionInterfacesNew', 'The extension repeats implemented interface "' + implemented + '".');
+          }
+          appendNew(result.interfaces, node.interfaces, interfaces);
+        } else for (const name of node.interfaces) result.interfaces.push(name);
         for (const field of node.fields) {
+          if (previous.has(field.name)) continue;
+          if (previous instanceof Set) previous.add(field.name);
           if (!fields) result.fields.push(field);
           else {
             const record = fieldRecord(field);
             result.fields.push(record);
-            if (!fields.has(field.name)) fields.set(field.name, record);
+            fields.set(field.name, record);
           }
         }
       }
-    } else if (node.kind === Kind.InputObjectType && result.kind === node.kind) {
+    } else if (node.kind === Kind.InputObjectType && result.kind === node.kind && previous instanceof Set) {
       if (node.directives.some(use => use.name === 'oneOf')) report('extensionOneOf', 'An extension cannot add @oneOf.');
-      for (const field of node.fields) result.fields.push(field);
-    } else if (node.kind === Kind.EnumType && result.kind === node.kind) {
-      for (const value of node.values) result.values.push(value);
-    } else if (node.kind === Kind.UnionType && result.kind === node.kind) {
-      for (const name of node.members) result.members.push(name);
+      appendNew(result.fields, node.fields, previous);
+    } else if (node.kind === Kind.EnumType && result.kind === node.kind && previous instanceof Set) {
+      appendNew(result.values, node.values, previous);
+    } else if (node.kind === Kind.UnionType && result.kind === node.kind && previous instanceof Set) {
+      appendNew(result.members, node.members, previous);
     } else if (node.kind === Kind.Schema && result.kind === node.kind) {
       for (const operation of node.operations) result.operations.push(operation);
     } else if (node.kind === Kind.ScalarType && scalarNames.has(node.name) && node.directives.some(use => use.name === 'specifiedBy')) {
@@ -654,7 +669,7 @@ export function withoutIncrementalDirectives(schema: Schema): Schema {
 
 const hasApplications = () => true;
 
-function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument, proven: boolean): Schema | undefined {
+function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument, proven: boolean, fieldPolicies?: Schema['fieldPolicies']): Schema | undefined {
   const facts = definitionFacts(schema);
   if (!facts) return;
   if (!proven && (!facts.project || facts.fixedRoots || results.has(schema) || schema.buildErrors.length ||
@@ -714,7 +729,7 @@ function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument, pro
     }
   }
   const result = finishSchema(types, schema.directives, { ...facts, groups }, schemaProfile(schema),
-    schema.roots, schema.description, errors, fieldPolicyDeclarations(schema));
+    schema.roots, schema.description, errors, fieldPolicies ?? fieldPolicyDeclarations(schema));
   return proven ? proveExtension(result, checkSchema(result, undefined, { types: changes, sites })) : result;
 }
 
@@ -725,11 +740,11 @@ function proveExtension(result: Schema, errors: readonly SchemaError[]): Schema 
   return result;
 }
 
-export function extendSchema(schema: SourceSchema, extension: SchemaDocument): SourceSchema;
-export function extendSchema(schema: Schema, extension: SchemaDocument): Schema;
-export function extendSchema(schema: Schema, extension: SchemaDocument): Schema {
+export function extendSchema(schema: SourceSchema, extension: SchemaDocument, fieldPolicies?: Schema['fieldPolicies']): SourceSchema;
+export function extendSchema(schema: Schema, extension: SchemaDocument, fieldPolicies?: Schema['fieldPolicies']): Schema;
+export function extendSchema(schema: Schema, extension: SchemaDocument, fieldPolicies?: Schema['fieldPolicies']): Schema {
   const proven = !schemaValidationRequired(schema);
-  const local = extendTypes(schema, extension, proven);
+  const local = extendTypes(schema, extension, proven, fieldPolicies);
   if (local) return local;
   schema = schemaForUse(schema);
   const facts = definitionFacts(schema)!;
@@ -737,7 +752,7 @@ export function extendSchema(schema: Schema, extension: SchemaDocument): Schema 
     yield* declarationSites(schema);
     yield* extension.definitions;
   }
-  const result = buildSchemaFromDefinitions(definitions(), schemaProfile(schema), fieldPolicyDeclarations(schema),
+  const result = buildSchemaFromDefinitions(definitions(), schemaProfile(schema), fieldPolicies ?? fieldPolicyDeclarations(schema),
     !!facts.project, facts.fixedRoots && !facts.schema ? schema : undefined, schema);
   if (proven || facts.repair) return proveExtension(result, checkSchema(result));
   return result;

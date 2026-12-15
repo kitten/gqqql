@@ -1,7 +1,7 @@
 // @ref LLP 0007#schema-validation
 import { EMPTY, Kind, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { directiveLocations, scalarNames } from './builtins';
-import { inputType, outputType, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
+import { inputType, outputType, unwrapType, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
 import { declarations, definitionFacts, forEachExtension, isImplicit, standardTypes } from './definitions';
 import { directiveArgumentsFit, directiveCycles, siteCoordinate, visitDirectives } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
@@ -189,7 +189,7 @@ const typeChecks = {
         }
         const input = (report.argInputType || (report.argDefaultCompatible && arg.defaultValue !== null)) && inputType(schema, arg.type);
         if (report.argInputType && !input) {
-          report.argInputType('An argument must accept a defined input type.', argumentSite(owner, field, arg.name));
+          report.argInputType('Argument type "' + unwrapType(arg.type) + '" is not a defined input type.', argumentSite(owner, field, arg.name));
         }
         if (report.requiredArgNotDeprecated && isRequired(arg) && deprecated(arg)) {
           report.requiredArgNotDeprecated('A required argument cannot be deprecated.', argumentSite(owner, field, arg.name));
@@ -207,7 +207,7 @@ const typeChecks = {
           report.fieldNameReserved('Field names cannot begin with "__".', type.name + '.' + field.name);
         }
         if (report.fieldOutputType && !outputType(schema, field.type)) {
-          report.fieldOutputType('A field must return a defined output type.', type.name + '.' + field.name);
+          report.fieldOutputType('Field type "' + unwrapType(field.type) + '" is not a defined output type.', type.name + '.' + field.name);
         }
         if (checkArgs && field.arguments.length) check(field.arguments, type.name, field.name);
       }
@@ -289,7 +289,7 @@ const typeChecks = {
       for (const expected of target.fieldMap.values()) {
         const field = type.fieldMap.get(expected.name);
         if (!field) {
-          report.implFieldProvided?.('Missing field required by interface ' + target.name + '.', type.name);
+          report.implFieldProvided?.('Missing field "' + expected.name + '" required by interface ' + target.name + '.', type.name);
           continue;
         }
         if (report.implArgProvided || report.implArgInvariant) for (const arg of expected.argumentMap.values()) {
@@ -354,7 +354,7 @@ const typeChecks = {
         }
         if (report.inputFieldInputType || (report.inputFieldDefaultCompatible && field.defaultValue !== null)) {
           if (!inputType(schema, field.type)) {
-            report.inputFieldInputType?.('An input field must accept a defined input type.', type.name + '.' + field.name);
+            report.inputFieldInputType?.('Input field type "' + unwrapType(field.type) + '" is not a defined input type.', type.name + '.' + field.name);
           } else if (report.inputFieldDefaultCompatible && field.defaultValue !== null && !acceptsConstant(schema, field.type, field.defaultValue)) {
             report.inputFieldDefaultCompatible('The input field default is incompatible with its type.', type.name + '.' + field.name);
           }

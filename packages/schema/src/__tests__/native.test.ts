@@ -649,6 +649,8 @@ it.each([
     const base = extendSchema(start, initial);
     const result = extendSchema(base, extension);
     expect(validateSchema(result).map(error => error.code)).toEqual(['extensionItemsUnique', 'extensionItemsNew']);
+    if (definition.startsWith('enum')) expect(result.types.get('E')).toMatchObject({ values: [{ name: 'A' }, { name: 'B' }] });
+    else expect(result.types.get('U')).toMatchObject({ members: ['Query', 'P'] });
     expect(validateSchema(result)).toEqual(validateSchema(extendSchema(base, document)));
     expect(schemaValidationRequired(result)).toBe(true);
   }
