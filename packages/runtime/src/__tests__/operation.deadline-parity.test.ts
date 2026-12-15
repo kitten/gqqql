@@ -180,3 +180,21 @@ test.each([0, 6])('publishes all timeouts before iterator cleanup can abort the 
     data: null, errors: [{ ...timeout, path: ['vs'] }, fieldTimeout, { message: 'Execution was aborted.' }],
   });
 });
+
+test.each(['return', 'throw', 'handoff'])('expires a synchronous Fetch context on %s before dispatch', async mode => {
+  const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const one = vi.fn(() => 1);
+  const run = createRunner({
+    schema: plain, security, plainResolvers: { 'Query.one': one },
+    context() {
+      if (mode === 'handoff') queueMicrotask(() => { time.mockReturnValue(10); });
+      else time.mockReturnValue(10);
+      if (mode === 'throw') throw new Error('late');
+      return false;
+    },
+  });
+  const response = await run(post('{ one }'));
+  expect(response.status).toBe(408);
+  expect(await response.json()).toEqual({ errors: [timeout] });
+  expect(one).not.toHaveBeenCalled();
+});

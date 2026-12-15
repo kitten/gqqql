@@ -811,13 +811,13 @@ test('masks WebSocket subscription execution errors and bounds each event after 
   connection.closed();
 });
 
-test('keeps the originating deadline through defer and stream and closes list work', async () => {
+test.each([undefined, () => false])('keeps the originating deadline through defer and stream and closes list work %#', async context => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const { withIncrementalDirectives } = await import('@gqqql/schema');
   const defers = vi.fn<() => never>(() => { throw new Error('private patch failure'); });
   const returned = vi.fn(async () => ({ done: true as const, value: undefined }));
   const run = createRunner({
-    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 15 } },
+    schema: withIncrementalDirectives(schema), context, security: { deadlines: { queryMs: 15 } },
     root: { one: 1, child: {}, list: {
       [Symbol.asyncIterator]() {
         let index = 0;
@@ -2062,7 +2062,7 @@ test.each([[false, false], [false, true], [true, false], [true, true]])('enforce
       root: { row: {}, list: [{}], item: {} }, abstractResolvers: { Item: () => 'Row' },
       resolvers: { 'Query.one': resolve, 'Mutation.one': resolve, 'Row.value': resolve },
     };
-    const runners = [createRunner(options)];
+    const runners = [createRunner(options), createRunner({ ...options, context: () => undefined })];
     if (trusted) runners.push(createRunner({ ...options, parseCache: new Map() }));
     const params = trusted ? { documentId: 'id' } : { query };
     for (const run of runners) {

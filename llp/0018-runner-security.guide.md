@@ -325,8 +325,9 @@ LLP 0009 and LLP 0010.
 Use a monotonic deadline and compose its abort signal with the caller or
 transport signal. Default to 15,000 ms for queries and 60,000 ms for
 mutations, including defer and stream from the originating operation.
-Pass the absolute deadline as a number to WebSocket execution and to
-ordinary decoded and HTTP execution without a context factory. Preserve
+Carry the absolute deadline through synchronous context creation without
+arming a timer. Check expiry on both return and failure, and again before
+handing a successful context to execution. Preserve
 the original expiry when a transport or executor takes ownership of it.
 Check it before publishing timed-out work. Allocate a deadline scope when work
 suspends or when context preparation or incremental delivery needs it.

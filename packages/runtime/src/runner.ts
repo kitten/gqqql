@@ -2,7 +2,7 @@
 import type { Document, Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { getOperation, isRequestProblem } from '@gqqql/execution';
-import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, subscribeWithEventSchema } from '@gqqql/execution/internal';
+import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, pending, subscribeWithEventSchema } from '@gqqql/execution/internal';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
 import type { ValidationRule } from '@gqqql/validation';
@@ -192,10 +192,6 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     }
   }
 
-  async function produceContext(request: RunnerRequest | Request, fetchRequest?: () => Promise<Request>) {
-    return context!(fetchRequest ? await fetchRequest() : request as Request);
-  }
-
   function events<Output>(
     reply: Reply<Output>, signal: AbortSignal, source: AsyncIterator<GraphQLResult>,
     phase: OperationPhase, format?: ResultFormatter, abort?: () => void,
@@ -298,10 +294,25 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
       phase = 'input';
       const expires = deadlineAt(operation);
-      if (expires !== undefined && context) deadline = new ExecutionDeadline(signal, expires);
       if (onPhase) callHost(() => onPhase('plan', selection));
-      const pending = context && produceContext(request, fetchRequest);
-      const value = pending && await (deadline ? deadline.wait(pending) : pending);
+      let value: Context | undefined;
+      if (context) {
+        try {
+          const produced = fetchRequest ? fetchRequest().then(context) : context(request as Request);
+          if (expires !== undefined && pending(produced)) {
+            deadline = new ExecutionDeadline(signal, expires);
+            value = await deadline.wait(produced);
+          } else {
+            if (expires !== undefined && performance.now() >= expires) throw deadlineExceeded;
+            value = await produced;
+          }
+        } finally {
+          if (expires !== undefined && !deadline) {
+            if (signal.aborted) throw signal.reason;
+            if (performance.now() >= expires) throw deadlineExceeded;
+          }
+        }
+      }
       const controller = subscription ? new AbortController() : undefined;
       const execution = executionRequest(activeSchema, document, parameters, value, controller?.signal ?? signal, deadline ?? expires);
       const executeStart = onPhase ? performance.now() : 0;
