@@ -122,28 +122,31 @@ export function nativeVariableDefinitions(nodes: readonly VariableDefinitionNode
   return nativeVariableLists.get(nodes);
 }
 
-function defineLazy(target: object, key: string | number, compute: () => unknown): void {
-  let pending: (() => unknown) | undefined = compute;
-  let value: unknown;
+type Projection = Shape | 'fragmentArgument';
+
+function defineLazy(target: object, key: string | number, field: NonNullable<unknown>, shape: Projection): void {
+  let pending = true;
   Object.defineProperty(target, key, {
     enumerable: true,
     get() {
       if (pending) {
-        value = pending();
-        pending = undefined;
+        const value = fromField(field, shape, true);
+        if (key === 'variableDefinitions') {
+          nativeVariableLists.set(value as readonly VariableDefinitionNode[], field as readonly NativeVariable[]);
+        }
+        field = value;
+        pending = false;
       }
-      return value;
+      return field;
     },
   });
 }
 
-function list<T>(items: readonly T[], project: (item: T) => unknown, lazy: boolean): readonly unknown[] {
-  if (!lazy) return items.map(project);
+function list(items: readonly (Node | string)[], shape: Projection, lazy: boolean): readonly unknown[] {
+  if (!lazy) return items.map(item => fromField(item, shape, false));
   if (!items.length) return EMPTY;
   const result = new Array(items.length);
-  for (let index = 0; index < items.length; index++) {
-    defineLazy(result, index, () => project(items[index]));
-  }
+  for (let index = 0; index < items.length; index++) defineLazy(result, index, items[index], shape);
   return result;
 }
 
@@ -154,22 +157,22 @@ function publicName(value: string): NameNode {
 function publicWrapper(kind: typeof Kind.NAMED_TYPE | typeof Kind.VARIABLE, name: string, lazy: boolean): object {
   if (!lazy) return { kind, name: publicName(name) };
   const node = { kind };
-  defineLazy(node, 'name', () => publicName(name));
+  defineLazy(node, 'name', name, 'name');
   return node;
 }
 
-function fromField(value: NonNullable<unknown>, shape: Shape, lazy: boolean): unknown {
+function fromField(value: NonNullable<unknown>, shape: Projection, lazy: boolean): NonNullable<unknown> {
   switch (shape) {
     case 'scalar': return value;
     case 'node': return fromNative(value as Node, lazy);
-    case 'nodes': return list(value as readonly Node[], node => fromNative(node, lazy), lazy);
-    case 'fragmentArguments':
-      return list(value as readonly Node[], node => fromNative(node, lazy, Kind.FRAGMENT_ARGUMENT), lazy);
+    case 'nodes': return list(value as readonly Node[], 'node', lazy);
+    case 'fragmentArguments': return list(value as readonly Node[], 'fragmentArgument', lazy);
+    case 'fragmentArgument': return fromNative(value as Node, lazy, Kind.FRAGMENT_ARGUMENT);
     case 'name': return publicName(value as string);
     case 'namedType': return publicWrapper(Kind.NAMED_TYPE, value as string, lazy);
     case 'variable': return publicWrapper(Kind.VARIABLE, value as string, lazy);
-    case 'names': return list(value as readonly string[], name => publicName(name), lazy);
-    case 'namedTypes': return list(value as readonly string[], name => publicWrapper(Kind.NAMED_TYPE, name, lazy), lazy);
+    case 'names': return list(value as readonly string[], 'name', lazy);
+    case 'namedTypes': return list(value as readonly string[], 'namedType', lazy);
   }
 }
 
@@ -228,13 +231,7 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
     if (field == null) {
       node[key] = undefined;
     } else if (lazy && shape !== 'scalar') {
-      defineLazy(node, key, () => {
-        const value = fromField(field, shape, true);
-        if (key === 'variableDefinitions') {
-          nativeVariableLists.set(value as readonly VariableDefinitionNode[], field as readonly NativeVariable[]);
-        }
-        return value;
-      });
+      defineLazy(node, key, field, shape);
     } else {
       node[key] = fromField(field, shape, false);
     }
