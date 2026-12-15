@@ -274,14 +274,17 @@ async function writeStream(
         outgoing.end();
         return;
       }
-      const error = await new Promise<Error | null | void>(resolve => {
-        resume = resolve;
-        // NOTE(@kitten): A corked write can flush without drain.
-        if (!outgoing.write(chunk.value, resolve) && !reader) outgoing.once('drain', resolve);
-      });
-      outgoing.off('drain', resume!);
-      resume = undefined;
-      if (error) throw error;
+      try {
+        await new Promise<void>((resolve, reject) => {
+          resume = resolve;
+          const written = (error?: Error | null) => error == null ? resolve() : reject(error);
+          // NOTE(@kitten): A corked write can flush without drain.
+          if (!outgoing.write(chunk.value, written) && !reader) outgoing.once('drain', resolve);
+        });
+      } finally {
+        outgoing.off('drain', resume!);
+        resume = undefined;
+      }
     }
   } catch (cause) {
     close(cause);
