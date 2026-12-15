@@ -388,6 +388,8 @@ test('waits for Node drain before pulling another native SSE frame', async () =>
     schema,
     subscribeResolvers: { 'Subscription.greeting': async function* () {
       pulls++;
+      yield { greeting: 'first' };
+      pulls++;
       yield { greeting: event };
       pulls++;
       yield { greeting: 'last' };
@@ -407,11 +409,12 @@ test('waits for Node drain before pulling another native SSE frame', async () =>
   });
   const response = read(base + query(subscription), { headers: { accept: sse, 'GraphQL-Require-Preflight': '1' } });
   try {
-    expect(await blocked.promise).toEqual({ pulls: 1, needsDrain: true });
+    expect(await blocked.promise).toEqual({ pulls: 2, needsDrain: true });
   } finally {
     release.resolve();
   }
   expect((await response).body.toString()).toBe(
+    'event: next\ndata: {"data":{"greeting":"first"}}\n\n' +
     'event: next\ndata: {"data":{"greeting":"' + event + '"}}\n\n' +
     'event: next\ndata: {"data":{"greeting":"last"}}\n\nevent: complete\ndata:\n\n',
   );

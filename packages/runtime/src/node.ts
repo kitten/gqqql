@@ -236,30 +236,6 @@ function discard(body: NodeReply['body'], reason: unknown): void {
   }
 }
 
-function writeChunk(outgoing: ServerResponse, chunk: Uint8Array, signal: AbortSignal, borrowed: boolean): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const finish = (error?: unknown) => {
-      outgoing.off('drain', drain);
-      signal.removeEventListener('abort', abort);
-      if (error == null) resolve();
-      else reject(error);
-    };
-    const drain = () => finish();
-    const abort = () => finish(signal.reason);
-    if (signal.aborted) {
-      abort();
-      return;
-    }
-    signal.addEventListener('abort', abort, { once: true });
-    // NOTE(@kitten): A corked write can flush without emitting drain.
-    try {
-      if (!outgoing.write(chunk, finish) && !borrowed) outgoing.once('drain', drain);
-    } catch (cause) {
-      finish(cause);
-    }
-  });
-}
-
 async function writeStream(
   outgoing: ServerResponse, body: Exclude<NodeReply['body'], string | null>, signal: AbortSignal,
 ): Promise<void> {
@@ -273,20 +249,45 @@ async function writeStream(
     if (reader) void reader.cancel(reason).catch(() => {});
     else void iterator!.return?.().catch(() => {});
   };
-  const abort = () => close(signal.reason);
+  let pending = 0;
+  let resume: (() => void) | undefined;
+  const drain = () => {
+    resume?.();
+    resume = undefined;
+  };
+  const written = (error?: Error | null) => {
+    if (error) {
+      close(error);
+      outgoing.destroy();
+    }
+    // NOTE(@kitten): A corked write can flush without drain. Earlier callbacks must not release a later write.
+    if (--pending === 0 || error) drain();
+  };
+  const abort = () => {
+    close(signal.reason);
+    drain();
+  };
   if (signal.aborted) abort();
   else signal.addEventListener('abort', abort, { once: true });
   try {
     outgoing.flushHeaders();
-    while (!signal.aborted) {
+    while (!done) {
       const chunk = await (reader ? reader.read() : iterator!.next());
-      if (signal.aborted) return;
+      if (done) return;
       if (chunk.done) {
         done = true;
         outgoing.end();
         return;
       }
-      await writeChunk(outgoing, chunk.value, signal, reader !== undefined);
+      pending++;
+      const ready = outgoing.write(chunk.value, written);
+      if ((reader || !ready) && pending && !done) {
+        await new Promise<void>(resolve => {
+          resume = resolve;
+          if (!reader) outgoing.once('drain', drain);
+        });
+        if (!reader) outgoing.off('drain', drain);
+      }
     }
   } catch (cause) {
     close(cause);
@@ -387,6 +388,7 @@ export function createNodeHandler(
         }
       }
     } finally {
+      if (outgoing.writableFinished) outgoing.off('close', abortIfIncomplete);
       discard(body, signal.reason);
       incoming.resume();
     }
