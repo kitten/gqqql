@@ -1598,14 +1598,19 @@ test('keeps resolver paths distinct across subscription events with different co
     seen.push(info);
     return source.label;
   };
+  const failure = new Error('source failed');
   schema.getSubscriptionType()!.getFields().entry.subscribe = async function* () {
     yield { entry: { __typename: 'First', detail: { label: 'first' } } };
     yield { entry: { __typename: 'Second', detail: { label: 'second' } } };
+    throw failure;
   };
   const result = await subscribe({ schema, document: parse('subscription { entry { detail { label } } }') });
   if (!('next' in result)) throw new Error('Expected a response stream');
   try {
-    await Promise.all([result.next(), result.next()]);
+    await Promise.all([
+      result.next(), result.next(), expect(result.next()).rejects.toBe(failure),
+      expect(result.next()).resolves.toEqual({ done: true, value: undefined }),
+    ]);
     expect(seen.map(info => info.path.prev?.typename)).toEqual(['First', 'Second']);
     expect(seen.map(info => info.path.prev?.prev?.typename)).toEqual(['Subscription', 'Subscription']);
   } finally {
@@ -1708,19 +1713,21 @@ test.each([null, undefined])('matches variable lookup with a %s input map', inpu
   }
 });
 
-test.each(['return', 'throw', 'fallback', 'dispose', 'abort'])('cancels overlapping subscription pulls on %s', async mode => {
+async function subscription(iterator: AsyncIterator<unknown>, abortSignal?: AbortSignal) {
   const schema = buildSchema('type Query { n: Int } type Subscription { n: Int }');
+  schema.getSubscriptionType()!.getFields().n.subscribe = async () => ({ [Symbol.asyncIterator]: () => iterator });
+  const stream = await subscribe({ schema, document: parse('subscription { n }'), abortSignal });
+  if (!('next' in stream)) throw new Error('Expected a subscription');
+  return stream;
+}
+
+test.each(['return', 'throw', 'fallback', 'dispose', 'abort'])('cancels overlapping subscription pulls on %s', async mode => {
   const controller = new AbortController();
   const reason = new Error('cancel');
   const close = vi.fn(async () => { throw new Error('cleanup'); });
   const fail = vi.fn(async () => { throw new Error('cleanup'); });
   const next = vi.fn(() => new Promise<never>(() => {}));
-  schema.getSubscriptionType()!.getFields().n.subscribe = async () => ({
-    [Symbol.asyncIterator]() { return this; },
-    next, return: close, throw: mode === 'fallback' ? undefined : fail,
-  });
-  const stream = await subscribe({ schema, document: parse('subscription { n }'), abortSignal: controller.signal });
-  if (!('next' in stream)) throw new Error('Expected a subscription');
+  const stream = await subscription({ next, return: close, throw: mode === 'fallback' ? undefined : fail }, controller.signal);
   const pulls = [stream.next(), stream.next()];
   await Promise.resolve();
   expect(next).toHaveBeenCalledOnce();
@@ -1739,33 +1746,15 @@ test.each(['return', 'throw', 'fallback', 'dispose', 'abort'])('cancels overlapp
   if (mode === 'throw') expect(fail).toHaveBeenCalledWith(reason);
 });
 
-test.each([false, true])('reports subscription cleanup failures only after pulling (started=%s)', async started => {
-  const schema = buildSchema('type Query { n: Int } type Subscription { n: Int }');
+test('propagates return failures only once a subscription has started', async () => {
   const error = new Error('cleanup');
-  schema.getSubscriptionType()!.getFields().n.subscribe = () => ({
-    [Symbol.asyncIterator]() { return this; },
+  const open = () => subscription({
     async next() { return { done: false, value: { n: 1 } }; },
     async return() { throw error; },
   });
-  const stream = await subscribe({ schema, document: parse('subscription { n }') });
-  if (!('next' in stream)) throw new Error('Expected a subscription');
-  if (started) {
-    await stream.next();
-    await expect(stream.return()).rejects.toBe(error);
-  } else expect((await stream.return()).done).toBe(true);
-});
-
-test('settles queued subscription pulls after the source fails', async () => {
-  const schema = buildSchema('type Query { n: Int } type Subscription { n: Int }');
-  const failure = new Error('source failed');
-  schema.getSubscriptionType()!.getFields().n.subscribe = async function* () {
-    yield { n: 1 };
-    throw failure;
-  };
-  const stream = await subscribe({ schema, document: parse('subscription { n }') });
-  if (!('next' in stream)) throw new Error('Expected a subscription');
-  const [first, second, third] = await Promise.allSettled([stream.next(), stream.next(), stream.next()]);
-  expect(first).toEqual({ status: 'fulfilled', value: { done: false, value: { data: { n: 1 } } } });
-  expect(second).toEqual({ status: 'rejected', reason: failure });
-  expect(third).toEqual({ status: 'fulfilled', value: { done: true, value: undefined } });
+  const fresh = await open();
+  expect((await fresh.return()).done).toBe(true);
+  const stream = await open();
+  await stream.next();
+  await expect(stream.return()).rejects.toBe(error);
 });
