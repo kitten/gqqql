@@ -36,7 +36,7 @@ export function canProjectArrays(): boolean {
 
 const emptyResponse = {};
 
-export function project(output: Output, value: unknown, coercion: Coercion, returnedErrors: boolean): unknown {
+export function project(output: Output, value: unknown, coercion: Coercion, returnedErrors: boolean, asyncLists: boolean): unknown {
   if (value == null) return output.required ? bail : null;
   const kind = output.kind;
   if (typeof value === 'object') {
@@ -44,12 +44,14 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
         isFieldFailure(value) || isLazy(value) || pending(value) ||
         returnedErrors && value instanceof Error) return bail;
     if (kind === OutputKind.List) {
-      if (!Array.isArray(value) || !(Symbol.iterator in value) || value[Symbol.iterator] !== arrayIterator) return bail;
+      if (!Array.isArray(value) ||
+          asyncLists && typeof (value as Partial<AsyncIterable<unknown>>)[Symbol.asyncIterator] === 'function' ||
+          !(Symbol.iterator in value) || value[Symbol.iterator] !== arrayIterator) return bail;
       const length = value.length;
       if (!Number.isSafeInteger(length) || length < 0) return bail;
       const results = new Array<unknown>(Math.min(length, 65536));
       for (let i = 0; i < length; i++) {
-        const result = project(output.item, value[i], coercion, returnedErrors);
+        const result = project(output.item, value[i], coercion, returnedErrors, asyncLists);
         if (result === bail) return bail;
         results[i] = result;
       }
@@ -66,7 +68,7 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
         data[field.key] = value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], coercion, returnedErrors)) return bail;
+      } else if (!store(data, field, source[field.name], coercion, returnedErrors, asyncLists)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -74,7 +76,7 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
         data[field.key] = value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], coercion, returnedErrors)) return bail;
+      } else if (!store(data, field, source[field.name], coercion, returnedErrors, asyncLists)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -82,7 +84,7 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
         data[field.key] = value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], coercion, returnedErrors)) return bail;
+      } else if (!store(data, field, source[field.name], coercion, returnedErrors, asyncLists)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -90,7 +92,7 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
         data[field.key] = value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], coercion, returnedErrors)) return bail;
+      } else if (!store(data, field, source[field.name], coercion, returnedErrors, asyncLists)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -98,7 +100,7 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
         data[field.key] = value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], coercion, returnedErrors)) return bail;
+      } else if (!store(data, field, source[field.name], coercion, returnedErrors, asyncLists)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -106,7 +108,7 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
         data[field.key] = value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], coercion, returnedErrors)) return bail;
+      } else if (!store(data, field, source[field.name], coercion, returnedErrors, asyncLists)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -114,7 +116,7 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
         data[field.key] = value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], coercion, returnedErrors)) return bail;
+      } else if (!store(data, field, source[field.name], coercion, returnedErrors, asyncLists)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -122,7 +124,7 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
         data[field.key] = value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], coercion, returnedErrors)) return bail;
+      } else if (!store(data, field, source[field.name], coercion, returnedErrors, asyncLists)) return bail;
     }
     return data;
   }
@@ -139,7 +141,7 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
 }
 
 function store(
-  data: Record<string, unknown>, field: Instruction, value: unknown, coercion: Coercion, returnedErrors: boolean,
+  data: Record<string, unknown>, field: Instruction, value: unknown, coercion: Coercion, returnedErrors: boolean, asyncLists: boolean,
 ): boolean {
   const { key, output } = field;
   if (value == null) {
@@ -150,7 +152,7 @@ function store(
   switch (output.kind) {
     case OutputKind.List:
     case OutputKind.Object: {
-      const result = project(output, value, coercion, returnedErrors);
+      const result = project(output, value, coercion, returnedErrors, asyncLists);
       if (result === bail) return false;
       data[key] = result;
       break;

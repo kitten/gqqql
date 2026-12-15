@@ -5,8 +5,7 @@ import type { Object as ObjectType } from '@gqqql/schema/internal';
 import type { ArgumentCoercionPlan } from '@gqqql/values';
 import { compileArgumentCoercion } from '@gqqql/values/internal';
 import { onAbort, StreamCancellation, type AbortSource } from './stream';
-import { MappedList } from './resolver-values';
-import { Engine, type Coercion, type CollectedFields } from './engine';
+import { Engine, type ListCursor, type Coercion, type CollectedFields } from './engine';
 import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {
   message, pending, quiet, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
@@ -17,59 +16,13 @@ import type {
 import { deadlineExceeded, fieldTimeout, hasTimeout, operationDeadline, type DeadlineOptions, ExecutionDeadline } from './deadline';
 
 type Read = IteratorResult<unknown>;
-type Source = Iterator<unknown> | AsyncIterator<unknown>;
+type SourceScope = ListCursor['scope'];
 type Selection = ReturnType<typeof collectIncrementalFields>;
 
 function discardRead(item: Read): void {
   try {
     if (!item.done) quiet(item.value);
   } catch {
-  }
-}
-
-export interface SourceScope {
-  readonly parent: SourceScope | undefined;
-  readonly required: boolean;
-}
-
-class ListCursor {
-  done = false;
-
-  constructor(
-    private readonly source: Source,
-    readonly alive: () => boolean,
-    readonly scope: SourceScope,
-    private remaining?: number,
-  ) {}
-
-  read(): PromiseOrValue<Read> {
-    if (this.done || this.remaining === 0) {
-      this.done = true;
-      return { done: true, value: undefined };
-    }
-    const result = this.source.next();
-    return pending(result) ? Promise.resolve(result).then(read => this.accept(read)) : this.accept(result);
-  }
-
-  private accept(read: Read): Read {
-    if (read.done) this.done = true;
-    else if (this.remaining !== undefined) this.remaining--;
-    return read;
-  }
-
-  hasRemainder(): boolean {
-    if (this.remaining === 0) this.done = true;
-    return !this.done;
-  }
-
-  close(): void {
-    if (this.done) return;
-    this.done = true;
-    try {
-      const result = this.source.return?.();
-      if (pending(result)) void Promise.resolve(result).catch(() => undefined);
-    } catch {
-    }
   }
 }
 
@@ -142,7 +95,7 @@ export class IncrementalDelivery<Context> {
   }
 
   private engine(basePath?: ResponsePath, boundary?: ResponsePath): Engine<Context> {
-    return new Engine(this.plan, this.options, this.variables, this.coercion, this.deadline, this.cancellation, this, basePath, boundary);
+    return new Engine(this.plan, this.options, this.variables, this.coercion, this.deadline, this.cancellation, true, this, basePath, boundary);
   }
 
   run(root: unknown): PromiseOrValue<GraphQLResult | AsyncIterableIterator<IncrementalPayload>> {
@@ -189,35 +142,18 @@ export class IncrementalDelivery<Context> {
     return { initialCount, label: typeof result.value.label === 'string' ? result.value.label : undefined };
   }
 
-  source(value: NonNullable<unknown>, alive: () => boolean, synchronous: boolean, scope: SourceScope): ListCursor | undefined {
-    if (typeof value !== 'object') return undefined;
-    const iterable = value as Partial<AsyncIterable<unknown> & Iterable<unknown>>;
-    const asyncIterator = iterable[Symbol.asyncIterator];
-    const iterator = synchronous ? iterable[Symbol.iterator] : undefined;
-    let cursor: ListCursor;
-    if (typeof asyncIterator === 'function') {
-      cursor = new ListCursor(asyncIterator.call(iterable), alive, scope);
-    } else if (typeof iterator === 'function') {
-      const source = value instanceof MappedList ? value.source : value;
-      const remaining = Array.isArray(source) &&
-        (source === value ? iterator : source[Symbol.iterator]) === Array.prototype[Symbol.iterator] ? source.length : undefined;
-      cursor = new ListCursor(iterator.call(iterable), alive, scope, remaining);
-    } else {
-      return undefined;
-    }
-    quiet(value);
+  private source(cursor: ListCursor): void {
     this.sources.add(cursor);
     const index = this.sourcesByBoundary ??= new Map();
-    for (let boundary: SourceScope | undefined = scope; boundary?.parent; boundary = boundary.parent) {
+    for (let boundary: SourceScope | undefined = cursor.scope; boundary?.parent; boundary = boundary.parent) {
       if (boundary.required) continue;
       let cursors = index.get(boundary);
       if (!cursors) index.set(boundary, cursors = new Set());
       cursors.add(cursor);
     }
-    return cursor;
   }
 
-  release(cursor: ListCursor): void {
+  private release(cursor: ListCursor): void {
     if (this.sources.delete(cursor)) {
       const index = this.sourcesByBoundary!;
       for (let boundary: SourceScope | undefined = cursor.scope; boundary?.parent; boundary = boundary.parent) {
@@ -261,6 +197,7 @@ export class IncrementalDelivery<Context> {
 
   stream(field: FieldPlan, type: TypeRef, args: Arguments, cursor: ListCursor, start: number, label: string | undefined,
     path: ResponsePath, boundary: ResponsePath): void {
+    this.source(cursor);
     let index = start;
     const failed = (cause: unknown): WorkResult => {
       if (cause === deadlineExceeded) return { complete: true, timedOut: true, errors: [fieldTimeout([...path, index])] };

@@ -92,18 +92,15 @@ for ordinary request and subscription views. Transfer typed proof to such a
 view only when both removed definitions were implicit. The shim does not
 overlay a profile already bound by the host. Correctness decides this boundary.
 
-The native and bound `execute` entries select inline incremental completion
-for every enabled-profile request, including documents without incremental
-directives. Default-profile requests retain the ordinary engine. Explicit
-staging, ordinary enabled-profile execution and runner inline delivery share
-the async-list behaviour in LLP 0010. Ordinary execute retains its validation
-default; explicit executeIncrementally validates by default.
+Use the schema profile to determine list semantics. Use delivery directives
+in the document to select incremental execution (LLP 0010). Native and bound
+`execute` return a single result under either profile. Keep validation defaults
+independent of the chosen execution route.
 
 Subscriptions retain their standard schema view for document admission. Runtime
 calls execution/internal's subscribeWithEventSchema with that request and the
 original active schema. The request schema still owns planning and coercion;
-the active schema selects the inline event adapter, so stripping directive
-support does not strip asynchronous list completion. Those schema views must
+the active schema determines asynchronous list support for each event. Those schema views must
 share native type/coercion metadata. Native subscribe uses its own schema for
 both boundaries. This internal integration is not a public feature override.
 

@@ -5,6 +5,7 @@ import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { createLoader, execute, executeIncrementally, subscribe } from '../index';
 import { executeValidated } from '../internal';
+import { findOperationRecipe } from '../operation-recipe';
 
 const ordinary = buildTestSchema(`
   type Query { values: [Int!]!, viewer: Viewer }
@@ -151,5 +152,80 @@ it('keeps the validation defaults of ordinary and explicit incremental execution
   }
   for (const validate of [null, 0, '', NaN]) {
     expect(await execute({ ...request, validate: validate as unknown as boolean })).toEqual(checked);
+  }
+});
+
+it('prefers the async iterator of dual lists even inside a warm projection', async () => {
+  const dual = new Proxy([9], {
+    get(target, key) { return key === Symbol.asyncIterator ? values : Reflect.get(target, key); },
+  });
+  const root = { values: dual, viewer: { values: dual } };
+  for (const schema of [ordinary, enabled]) {
+    const expected = schema === enabled ? [1, 2] : [9];
+    for (const [query, data] of [
+      ['{ values }', { values: expected }],
+      ['{ viewer { values } }', { viewer: { values: expected } }],
+    ] as const) {
+      const document = parse(query);
+      for (let i = 0; i < 5; i++) expect(await execute({ schema, document, root })).toEqual({ data });
+    }
+  }
+});
+
+it('closes a suspended list and its resolver signal on abort after recipe admission', async () => {
+  const document = parse('{ values }');
+  for (let i = 0; i < 4; i++) await execute({ schema: enabled, document, root: { values } });
+  expect(findOperationRecipe(document, enabled, null)?.operation).toBe(document.definitions[0]);
+  const controller = new AbortController();
+  let signal!: AbortSignal;
+  const closed = vi.fn(() => signal.reason);
+  const result = execute({
+    schema: enabled, document, signal: controller.signal,
+    resolvers: { 'Query.values': (_, __, ___, field) => {
+      signal = field.signal;
+      return { [Symbol.asyncIterator]() { return { next: () => new Promise(() => {}), return: closed }; } };
+    } },
+  });
+  expect(signal.aborted).toBe(false);
+  controller.abort('gone');
+  expect(closed).toHaveReturnedWith('gone');
+  expect(await result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  expect(signal.reason).toBe('gone');
+  expect(closed).toHaveBeenCalledOnce();
+});
+
+it('closes pending lists at the nullable ancestor while keeping sibling data', async () => {
+  const document = parse('{ values viewer { values id } }');
+  const closed = vi.fn();
+  const viewer = { values: { [Symbol.asyncIterator]() {
+    return { next: () => new Promise(() => {}), return: closed };
+  } }, id: null };
+  for (let i = 0; i < 5; i++) {
+    expect(await execute({ schema: enabled, document, root: { values, viewer } })).toMatchObject({
+      data: { values: [1, 2], viewer: null }, errors: [{ path: ['viewer', 'id'] }],
+    });
+    expect(closed).toHaveBeenCalledTimes(i + 1);
+  }
+});
+
+it('keeps delivery directives in fragments active across repeated inline and staged calls', async () => {
+  const parsed = parse('{ viewer { id ...More @defer } } fragment More on Viewer { values @stream(initialCount: 1) }');
+  for (const document of [parsed, { ...parsed }]) {
+    const request = { schema: enabled, document, root: { viewer: { id: 7, values } } };
+    for (let i = 0; i < 3; i++) {
+      expect(await execute(request)).toEqual({ data: { viewer: { id: 7, values: [1, 2] } } });
+      const result = await executeIncrementally(request);
+      expect(findOperationRecipe(document, enabled, null)).toBeFalsy();
+      if (!('next' in result)) throw new Error('Expected staged delivery');
+      const payloads = [];
+      for await (const payload of result) payloads.push(payload);
+      expect(payloads).toEqual([
+        { data: { viewer: { id: 7 } }, pending: [{ id: '0', path: ['viewer'] }], hasNext: true },
+        { incremental: [{ id: '0', data: { values: [1] } }], completed: [{ id: '0' }],
+          pending: [{ id: '1', path: ['viewer', 'values'] }], hasNext: true },
+        { incremental: [{ id: '1', subPath: [1], items: [2] }], hasNext: true },
+        { completed: [{ id: '1' }], hasNext: false },
+      ]);
+    }
   }
 });

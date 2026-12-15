@@ -62,6 +62,7 @@ interface CompiledRecipe {
 }
 
 interface Program extends CompiledRecipe {
+  readonly asyncLists: boolean;
   projection?: DepthPlan | null;
   readonly cursorTarget: ObjectType | undefined;
   readonly operation: Operation;
@@ -90,7 +91,7 @@ export function findOperationRecipe(
 }
 
 export function rememberOperationRecipe(
-  template: OperationPlan, selector: string | null, compiled: CompiledRecipe | undefined,
+  template: OperationPlan, selector: string | null, asyncLists: boolean, compiled: CompiledRecipe | undefined,
 ): Program | undefined {
   const root = compiled?.read(template.root.sets);
   let program: Program | undefined;
@@ -107,7 +108,7 @@ export function rememberOperationRecipe(
         if (type?.kind === Kind.ObjectType) cursorTarget = type;
       }
     }
-    program = { ...compiled, projection: undefined, operation: template.operation, root, rootType: template.rootType,
+    program = { ...compiled, asyncLists, projection: undefined, operation: template.operation, root, rootType: template.rootType,
       fragments: template.fragments, cursorTarget };
   }
   programs.set(template.document, { schema: new WeakRef(template.schema), selector, operation: template.operation, program });

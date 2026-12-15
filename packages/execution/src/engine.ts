@@ -7,11 +7,11 @@ import { hasPossibleType, introspectSchema, introspectType, type InputType, type
 import { compileLeafResultCoercion, type LeafResultCoercionPlan, type ScalarHooks, EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
 import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
 import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
-import { onAbort, type AbortSource, type StreamCancellation } from './stream';
+import { onAbort, type AbortSource, StreamCancellation } from './stream';
 import type { IncrementalDelivery } from './incremental';
 import { canProjectArrays } from './projector';
 import { tryDepthCompletion } from './depth';
-import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
+import { MappedList, failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
 import {
   fieldFailure, hasObjectLoader, isFieldFailure, isLazy, lookup, message, pending, quiet, quietEntry, readFieldProperty,
   type AbstractResolver, type Arguments, type BatchResolver, type FieldResolver, type LazyValue, type LoaderSource, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
@@ -89,6 +89,7 @@ const smallWaveLimit = 8;
 type Wave = Work | Work[] | Map<SelectionScope, Map<ObjectType, Work>>;
 
 interface Pending {
+  readonly cursor?: ListCursor;
   readonly dynamic?: boolean;
   readonly positions: readonly Position[];
   live?: number;
@@ -462,6 +463,68 @@ export type CollectedFields = Map<SelectionScope, {
   others: Map<ObjectType, readonly FieldPlan[]> | undefined;
 }>;
 
+export class ListCursor {
+  done = false;
+
+  constructor(
+    private readonly source: Iterator<unknown> | AsyncIterator<unknown>,
+    readonly scope: Position,
+    private remaining?: number,
+  ) {}
+
+  readonly alive = () => isAlive(this.scope);
+
+  read(): PromiseOrValue<IteratorResult<unknown>> {
+    if (this.done || this.remaining === 0) {
+      this.done = true;
+      return { done: true, value: undefined };
+    }
+    const result = this.source.next();
+    return pending(result) ? Promise.resolve(result).then(read => this.accept(read)) : this.accept(result);
+  }
+
+  private accept(read: IteratorResult<unknown>): IteratorResult<unknown> {
+    if (read.done) this.done = true;
+    else if (this.remaining !== undefined) this.remaining--;
+    return read;
+  }
+
+  hasRemainder(): boolean {
+    if (this.remaining === 0) this.done = true;
+    return !this.done;
+  }
+
+  close(): void {
+    if (this.done) return;
+    this.done = true;
+    try {
+      const result = this.source.return?.();
+      if (pending(result)) void Promise.resolve(result).catch(() => undefined);
+    } catch {
+    }
+  }
+
+  static open(value: NonNullable<unknown>, synchronous: boolean, scope: Position): ListCursor | undefined {
+    if (typeof value !== 'object') return undefined;
+    const iterable = value as Partial<AsyncIterable<unknown> & Iterable<unknown>>;
+    const asyncIterator = iterable[Symbol.asyncIterator];
+    const iterator = synchronous ? iterable[Symbol.iterator] : undefined;
+    let cursor: ListCursor;
+    if (typeof asyncIterator === 'function') {
+      cursor = new ListCursor(asyncIterator.call(iterable), scope);
+    } else if (typeof iterator === 'function') {
+      const source = value instanceof MappedList ? value.source : value;
+      const remaining = Array.isArray(source) &&
+        (source === value ? iterator : source[Symbol.iterator]) === Array.prototype[Symbol.iterator] ? source.length : undefined;
+      cursor = new ListCursor(iterator.call(iterable), scope, remaining);
+    } else {
+      return undefined;
+    }
+    quiet(value);
+    return cursor;
+  }
+}
+
 export class Engine<Context> {
   private waves: (Wave | undefined)[] | undefined;
   private waveCount = 0;
@@ -497,6 +560,7 @@ export class Engine<Context> {
     private readonly coercion: Coercion,
     private deadline: DeadlineOptions[typeof operationDeadline],
     private readonly cancellation: AbortSource | undefined = options.signal,
+    private readonly asyncLists = false,
     private readonly delivery?: IncrementalDelivery<Context>,
     private readonly basePath?: ResponsePath,
     private readonly baseBoundary?: ResponsePath,
@@ -609,6 +673,7 @@ export class Engine<Context> {
       (this.errors ??= []).push({ message: 'Execution was aborted.', cause: reason });
       this.rootPosition.dead = true;
       write(this.rootPosition, null);
+      if (!this.delivery) this.views?.deliverySignal?.abort(reason);
       this.cancelDeadWork(this.rootPosition);
     }
     if (this.completion) this.requestDrain();
@@ -622,6 +687,7 @@ export class Engine<Context> {
         for (const ticket of this.active) {
           for (const position of ticket.positions) if (position && isAlive(position)) misses.add(position);
           if ('remaining' in ticket) ticket.positions.length = 0;
+          else ticket.cursor?.close();
         }
         this.active.clear();
       }
@@ -725,7 +791,10 @@ export class Engine<Context> {
       this.cancellation?.removeEventListener('abort', this.abortListener);
       if (typeof deadline === 'object') deadline.activeSignal?.removeEventListener('abort', this.abortListener);
     }
-    if (!this.delivery && typeof deadline === 'object') deadline.stop();
+    if (!this.delivery) {
+      if (typeof deadline === 'object') deadline.stop();
+      this.views?.deliverySignal?.abort(this.cancellation?.reason);
+    }
     this.views?.signals?.clear();
     const data = this.result.data;
     this.result.data = null;
@@ -892,7 +961,9 @@ export class Engine<Context> {
 
   private resolverState(): ResolverState {
     return this.views ??= {
-      variables: this.variables, basePath: this.basePath, deliverySignal: this.delivery?.cancellation, recipe: recipeResolverViews(this.plan),
+      variables: this.variables, basePath: this.basePath,
+      deliverySignal: this.delivery?.cancellation ?? (this.asyncLists ? new StreamCancellation() : undefined),
+      recipe: recipeResolverViews(this.plan),
     };
   }
 
@@ -1318,7 +1389,7 @@ export class Engine<Context> {
       }
       if (type.kind === Kind.NonNullType) type = type.type;
       if (type.kind === Kind.ListType) {
-        if (this.delivery && this.completeIncrementalList(this.delivery, type.type, position, value, field, args, fieldValue)) return;
+        if (this.asyncLists && this.completeCursor(type.type, position, value, field, args, fieldValue)) return;
         const iterator = typeof value === 'object' && Symbol.iterator in value && value[Symbol.iterator];
         if (typeof iterator !== 'function') throw new TypeError('A list field must return an iterable.');
         const itemType = type.type;
@@ -1493,9 +1564,9 @@ export class Engine<Context> {
     if (position.parent !== this.rootPosition || this.delivery ||
         this.plan.operation.operation !== 'query' ||
         field !== rootFieldSchedule(this.plan)) return false;
-    // NOTE(@kitten): Timed meta-fields need their own response positions on expiry.
-    if (this.deadline !== undefined && field.node.selectionSet && selectsTypename(field.node.selectionSet)) return false;
-    const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion);
+    // NOTE(@kitten): Timed async-list and meta-field completion needs individual response positions.
+    if (this.deadline !== undefined && (this.asyncLists || field.node.selectionSet && selectsTypename(field.node.selectionSet))) return false;
+    const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion, this.asyncLists);
     if (projected === undefined) return false;
     if (this.deadline !== undefined && this.fieldExpired(position)) return true;
     write(position, projected);
@@ -1643,12 +1714,13 @@ export class Engine<Context> {
     result.length = index;
   }
 
-  private completeIncrementalList(
-    delivery: IncrementalDelivery<Context>, type: TypeRef, position: Position, value: NonNullable<unknown>, field: FieldPlan,
+  private completeCursor(
+    type: TypeRef, position: Position, value: NonNullable<unknown>, field: FieldPlan,
     args: Arguments, fieldValue: boolean,
   ): boolean {
-    const stream = fieldValue ? delivery.streamOptions(field) : undefined;
-    const cursor = delivery.source(value, () => isAlive(position), stream !== undefined, position);
+    const delivery = this.delivery;
+    const stream = fieldValue ? delivery?.streamOptions(field) : undefined;
+    const cursor = ListCursor.open(value, stream !== undefined, position);
     if (!cursor) return false;
     const result: unknown[] = [];
     write(position, result);
@@ -1663,7 +1735,7 @@ export class Engine<Context> {
         return;
       }
       if (this.deadline !== undefined && this.listExpired(position, entry)) {
-        delivery.release(cursor);
+        cursor.close();
         return;
       }
       const index = result.length;
@@ -1673,7 +1745,7 @@ export class Engine<Context> {
     };
     const fail = (cause: unknown) => {
       const expired = this.deadline !== undefined && this.listExpired(position);
-      delivery.release(cursor);
+      cursor.close();
       if (!expired) this.fail(position, field, cause);
     };
     const read = (): PromiseOrValue<void> => {
@@ -1681,19 +1753,25 @@ export class Engine<Context> {
         const item = cursor.read();
         if (pending(item)) return Promise.resolve(item).then(value => { add(value); return read(); }).catch(cause => {
           if (this.deadline === undefined || !this.listExpired(position)) throw cause;
-          delivery.release(cursor);
+          cursor.close();
         });
         add(item);
       }
     };
     try {
-      this.settle(read(), [position], () => {
-        if (stream && isAlive(position) && cursor.hasRemainder()) {
+      const work = read();
+      if (!isAlive(position)) {
+        quiet(work);
+        cursor.close();
+        return true;
+      }
+      this.settle(work, [position], () => {
+        if (delivery && stream && isAlive(position) && cursor.hasRemainder()) {
           delivery.stream(field, type, args, cursor, result.length, stream.label, this.responsePath(position), this.boundaryPath(position));
         } else {
-          delivery.release(cursor);
+          cursor.close();
         }
-      }, fail);
+      }, fail, 1, cursor);
     } catch (cause) {
       fail(cause);
     }
@@ -1708,30 +1786,31 @@ export class Engine<Context> {
 
   private settle<T>(
     value: PromiseOrValue<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
-    depth = 1,
+    depth = 1, cursor?: ListCursor,
   ): void {
     if (!pending(value, depth)) {
       if (deadlinePassed(this.deadline)) {
         this.missDeadline(positions);
+        cursor?.close();
         quiet(value, depth);
         return;
       }
       success(value);
       return;
     }
-    this.settlePending(value, positions, success, failure, depth);
+    this.settlePending(value, positions, success, failure, depth, cursor);
   }
 
   private settlePending<T>(
     value: PromiseLike<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
-    depth = 1,
+    depth = 1, cursor?: ListCursor,
   ): void {
     this.useQueue();
     if (this.rootPosition.dead) {
       quiet(value, depth);
       return;
     }
-    const ticket = { positions };
+    const ticket = cursor ? { positions, cursor } : { positions };
     (this.active ??= new Set()).add(ticket);
     if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
     Promise.resolve(value).then(
@@ -1884,6 +1963,7 @@ export class Engine<Context> {
       if (active) {
         for (const ticket of active) {
           if ('remaining' in ticket) ticket.positions.length = 0;
+          else ticket.cursor?.close();
         }
         active.clear();
       }
@@ -1894,12 +1974,14 @@ export class Engine<Context> {
         for (const ticket of tickets) {
           active.delete(ticket);
           this.unindexTicket(ticket, index);
+          ticket.cursor?.close();
         }
       }
       for (const ticket of index.unindexed) {
         if (!someAlive(ticket)) {
           active.delete(ticket);
           index.unindexed.delete(ticket);
+          ticket.cursor?.close();
         }
       }
     } else if (active?.size) {
@@ -1915,7 +1997,10 @@ export class Engine<Context> {
             active.add(individual);
           }
           positions.length = 0;
-        } else if (!someAlive(ticket)) active.delete(ticket);
+        } else if (!someAlive(ticket)) {
+          active.delete(ticket);
+          ticket.cursor?.close();
+        }
       }
       if (this.scannedPending && active.size) {
         const index: PendingIndex = { byBoundary: new Map(), unindexed: new Set() };

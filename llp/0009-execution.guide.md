@@ -62,11 +62,10 @@ the parser-owned document at construction. Set it on the first direct
 execution without touching the WeakMap or attaching a separate mark.
 Keep caller-supplied structural roots request-local. Attempt bounded admission
 on repeated direct execution or repeated requests with an eligible HTTP reuse proof.
-Inline-profile execution observes the parser-owned sighting slot but never admits
-an ordinary recipe. Select inline completion at cold operation/recipe admission;
-a truthy shared recipe already proves a non-incremental immutable schema identity,
-so its warm entry does not reread the profile. Preserve selected-operation identity
-when an internal prepared entry selects inline completion.
+Apply the same admission rules on incremental-enabled schemas when the
+document contains no `@defer` or `@stream` selections. Preserve the exact
+selected operation and the schema's list semantics on every hit. Keep
+documents containing delivery directives on the delivery path (LLP 0010).
 
 Direct execution borrows readonly documents by identity (LLP 0003).
 Replace a changed document with a new identity. Require complete standard
@@ -502,7 +501,8 @@ and the request's resolver registries. Custom scalar leaves, conditional
 or unsupported child shapes and staged work use ordinary breadth completion.
 Resolve selected `__typename` from the concrete parent type without reading
 a source property. Preserve individual field deadlines and response paths
-for timed selections containing it. Use canonical built-in scalar coercion
+for timed selections containing it and for timed incremental-profile work.
+Use canonical built-in scalar coercion
 for projected results.
 A failed attempt discards private output. Ordinary completion still owns
 callback dispatch and error publication.

@@ -59,23 +59,23 @@ encoder (default `-`).
 
 ## Execution and validation decisions
 
-The enabled schema exposes the incremental directive definitions.
-The ordinary transport schema view omits them. The incremental entry
-point validates by default and accepts explicit `validate: false` for a
-prevalidated request. Hosts pass `{ inline: true }` as the second argument
-when serving clients that accept a single JSON result. Inline execution
-retains async list support. Ordinary execute against an incremental-profile
-schema also selects inline completion, including documents with no incremental
-directives, while preserving ordinary execute's validation default. An explicit
-executeIncrementally call still validates by default.
+Expose the incremental directives on the enabled schema and omit them
+from the ordinary transport view. Use incremental delivery for documents
+with `@defer` or `@stream` selections, including conditional directives and
+fragment selections. Complete them inline for ordinary execution and for
+hosts requesting `{ inline: true }`. Preserve ordinary execution's validation
+default. Validate explicit `executeIncrementally` requests by default and
+accept `validate: false` for prevalidated requests.
 
-Each subscription event under the enabled profile owns an inline delivery
-controller and fresh Engine, completing asynchronous lists into its one
-ExecutionResult. It publishes no staged subscription payloads. Finishing,
-failure, deadline or unsubscribe closes that event's list cursors without
-replacing its originating error. Event source order and per-event deadlines
-remain those of LLP 0009 and LLP 0018. Loader scopes stay within the event
-Engine and are not retained on the controller or context (LLP 0019).
+On enabled schemas accept asynchronous lists even without delivery
+directives. Prefer the asynchronous iterator when a list offers both,
+including nested arrays in projected output. Keep synchronous list
+completion synchronous when its items complete synchronously.
+
+Complete each subscription event in one result. Close its list cursors
+on completion, failure, deadline or unsubscribe without replacing the
+originating error. Preserve source order and per-event deadlines (LLP 0009
+and LLP 0018). Keep loader scopes local to the event (LLP 0019).
 
 A label is a string literal and unique within its document. Validation
 rejects a variable label. Each `pending` entry repeats the label of its
@@ -157,18 +157,17 @@ Return must wake a blocked read and close its input.
 Cleanup failures cannot replace the originating field error. The framing
 iterator keeps one active input read.
 
-List completion passes the delivery and the already non-null value to the
-cursor setup. Item nullability comes from the list type once per cursor.
+Check list nullability before opening a cursor.
 Iterator callability is still checked on resolver data. Directive activation,
 non-negative initial count, stage eligibility, iterator exhaustion and
 position liveness govern which items can be published. Cancellation and
 boundary invalidation also apply after an asynchronous read.
 
-Index each live cursor by its nullable ancestors within its delivery.
-Release removes every registration before closing the source. A field
-failure can close cursors by boundary identity within a stage. Retain
-path-based pruning between stages and close all remaining sources on
-delivery cancellation.
+Tie pending list reads to their response positions. Close the cursor
+when a nullable ancestor fails, the operation expires or execution is
+cancelled. Transfer ownership to the delivery only when a stream detaches.
+Index detached cursors by nullable ancestor within a stage and prune by
+path between stages. Remove registrations before closing a source.
 
 Keep the known length of an ordinary array through lazy item adaptation.
 A stream reads array entries on demand, so an entry can reject before
