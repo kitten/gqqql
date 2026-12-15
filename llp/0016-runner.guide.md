@@ -257,6 +257,9 @@ reserved until terminal delivery or client cancellation. Allow cancellation
 before publishing even a synchronous result. Suppress further frames for a
 cancelled operation even if the client reuses its ID. Send a terminal `error`
 for request failures and `complete` after the last execution result.
+If a terminal error cannot be encoded, release the ID without sending a
+frame and keep the socket open for validation, input or setup errors,
+but close with 1011 for source or iterator failures.
 
 
 ## Runtime checks at transport boundaries
