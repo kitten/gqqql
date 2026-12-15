@@ -88,8 +88,8 @@ directives must be disableable, including via `if: false` or a variable. See the
 
 Isolate each deferred group or stream item in its own stage. Apply ordinary
 leaf coercion, null propagation and deadline checks, including the distinction
-between item completion and publication. Schedule descendant work in breadth order. Serialize consumer reads and admit one
-stage per read. Settle synchronous stages without waiting for a later
+between item completion and publication. Schedule descendants in breadth
+order. Serialize consumer reads and admit one stage per read. Settle synchronous stages without waiting for a later
 event-loop task.
 Cancellation must release blocked reads and queued demand. Preserve the
 delivery lifetime and abort reason of resolver signals, including signals

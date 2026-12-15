@@ -294,9 +294,9 @@ operation ceiling. Sum weights for selected work with list multiplicity
 from declared effective sizes. Where a safe finite multiplier cannot be
 inferred, require a declared bound or reject the costed operation.
 Conservatively bound unresolved type branches and conditional delivery.
-Omit policy traversal only with an unlimited cost ceiling and proof that
-every reachable selection is fixed and no concrete field has a pagination
-or bulk ID policy. Preserve every scope and final input deadline check.
+When the schema declares field policies, omit traversal only with an
+unlimited cost ceiling and proof that every reachable selection is fixed
+and no selected concrete field has a pagination or bulk ID policy. Preserve every scope and final input deadline check.
 When the scope count depends on selection merging, retain the timed walk.
 Check the operation deadline during policy traversal. Where cost is
 charged, visit each ordered merged selection scope, fragment binding and
@@ -341,8 +341,9 @@ Take the entry sample before input preparation and the exit sample after
 synchronous execution for a direct scalar root without cancellation. For
 a cancellable scalar root, check at dispatch, completion and publication.
 Honor cancellation during resolution or coercion before adopting a result.
-Other execution checks the clock at dispatch and completion boundaries. Use `performance.now()` in the same
-monotonic clock domain as asynchronous expiry. Skip both samples when the
+Other execution checks the clock at dispatch and completion boundaries.
+Use `performance.now()` in the same monotonic clock domain as asynchronous
+expiry. Skip deadline sampling when the
 deadline is `Infinity`. Leave optional phase measurements at their own
 boundaries.
 No payload or patch restarts that deadline. Start a 15,000 ms event

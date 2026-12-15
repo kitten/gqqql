@@ -220,7 +220,7 @@ export function buildOperationRecipe(
       if (node.kind !== Kind.FragmentSpread && node.selectionSet) authored.push(node.selectionSet);
     }
   }
-  let remaining = 512 * Math.min(recipeUnitLimit, units) - 144 - operation.fragments.size * 40;
+  let remaining = 512 * Math.min(recipeUnitLimit, units) - 160 - operation.fragments.size * 40;
   const index: RecipeIndex = new WeakMap();
   const scopes = new Map<SelectionScope, RecipeScope>();
   function bake(scope: SelectionScope): RecipeScope {
