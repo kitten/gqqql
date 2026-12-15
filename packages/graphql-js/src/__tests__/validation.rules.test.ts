@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import {
   BREAK, FieldsOnCorrectTypeRule, GraphQLInt, visit, GraphQLError, type GraphQLScalarType, buildSchema, parse, specifiedRules, validate, visitInParallel,
-  TypeInfo, type ValidationRule, visitWithTypeInfo,
+  KnownDirectivesRule, TypeInfo, type ValidationRule, ValuesOfCorrectTypeRule, visitWithTypeInfo,
 } from '../index';
 
 test('keeps the canonical rule list frozen after a warm validation pass', () => {
@@ -171,4 +171,15 @@ test('retains lazy default coercion errors during type tracking on foreign docum
   const document = parse('{ f(x: "ok") }');
   expect(validate(schema, document)).toEqual([]);
   expect(() => validate(schema, structuredClone(document))).toThrow('invalid default');
+});
+
+test('keeps directive locations and input object checks with their public rules', () => {
+  const schema = buildSchema('input I { required: Int! } type Query { f(i: I): Int }');
+  const document = parse('query @skip(if: true) { f(i: { bad: 1 }) }');
+  const messages = (rules: readonly ValidationRule[]) => validate(schema, document, rules).map(error => error.message);
+  expect(messages([KnownDirectivesRule])).toEqual(['Directive @skip is not allowed on QUERY.']);
+  expect(messages([ValuesOfCorrectTypeRule])).toEqual(expect.arrayContaining([
+    'Unknown input field bad.', 'Required input field required is missing.',
+  ]));
+  expect(messages(specifiedRules.filter(rule => rule !== KnownDirectivesRule && rule !== ValuesOfCorrectTypeRule))).toEqual([]);
 });

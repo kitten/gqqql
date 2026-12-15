@@ -321,9 +321,14 @@ export const NoUnusedFragmentsRule = rule('NoUnusedFragmentsRule', nativeRules.f
 export const KnownFragmentNamesRule = rule('KnownFragmentNamesRule', nativeRules.fragmentSpreadTargetDefined);
 export const NoFragmentCyclesRule = rule('NoFragmentCyclesRule', nativeRules.fragmentSpreadsMustNotFormCycles);
 export const PossibleFragmentSpreadsRule = rule('PossibleFragmentSpreadsRule', nativeRules.fragmentSpreadIsPossible);
-export const ValuesOfCorrectTypeRule = rule('ValuesOfCorrectTypeRule', nativeRules.valuesOfCorrectType);
 export const UniqueInputFieldNamesRule = rule('UniqueInputFieldNamesRule', nativeRules.inputObjectFieldUniqueness);
-export const KnownDirectivesRule = rule('KnownDirectivesRule', nativeRules.directivesAreDefined);
+const valueChecks = groupBuiltInRules([
+  nativeRules.valuesOfCorrectType, nativeRules.inputObjectFieldNames, nativeRules.inputObjectRequiredFields,
+]);
+export const ValuesOfCorrectTypeRule = rule('ValuesOfCorrectTypeRule', valueChecks);
+export const KnownDirectivesRule = rule('KnownDirectivesRule', groupBuiltInRules([
+  nativeRules.directivesAreDefined, nativeRules.directivesAreInValidLocations,
+]));
 export const UniqueDirectivesPerLocationRule = rule('UniqueDirectivesPerLocationRule', nativeRules.directivesAreUniquePerLocation);
 export const UniqueVariableNamesRule = rule('UniqueVariableNamesRule', nativeRules.variableUniqueness);
 export const VariablesAreInputTypesRule = rule('VariablesAreInputTypesRule', nativeRules.variablesAreInputTypes);
@@ -331,10 +336,7 @@ export const NoUndefinedVariablesRule = rule('NoUndefinedVariablesRule', nativeR
 export const NoUnusedVariablesRule = rule('NoUnusedVariablesRule', nativeRules.allVariablesUsed);
 export const VariablesInAllowedPositionRule = rule('VariablesInAllowedPositionRule', nativeRules.allVariableUsagesAreAllowed);
 
-const additional = [
-  nativeRules.directivesAreInValidLocations, nativeRules.inputObjectFieldNames, nativeRules.inputObjectRequiredFields,
-  incrementalDeliveryRule,
-];
+rule('IncrementalDeliveryRule', incrementalDeliveryRule);
 
 export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisitor {
   const admitted = new Map<string, number>();
@@ -379,9 +381,7 @@ export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisito
 }
 
 export const specifiedRules: readonly ValidationRule[] = Object.freeze([
-  ...adapters.keys(), ...additional.map((implementation, i) => rule([
-    'DirectivesAreInValidLocationsRule', 'InputObjectFieldNamesRule', 'InputObjectRequiredFieldsRule', 'IncrementalDeliveryRule',
-  ][i], implementation)), MaxIntrospectionDepthRule,
+  ...adapters.keys(), MaxIntrospectionDepthRule,
 ]);
 
 // @ref LLP 0011#dispatch-for-specified-validation-rules
@@ -444,7 +444,7 @@ function runRules(
   const parsed = parsedDocument(documentAST);
   const traversal = parsed && native.length ? { checkedCustomLiteral: true, schemaIntrospection: true } : undefined;
   const plan = options?.[inputPlan];
-  const hooks = native.includes(nativeRules.valuesOfCorrectType) ? plan?.scalars ?? scalarHooks(schema) : undefined;
+  const hooks = native.includes(valueChecks) ? plan?.scalars ?? scalarHooks(schema) : undefined;
   const scalars = hooks?.size ? hooks : undefined;
   const document = native.length ? parsed ?? toNativeDocument(documentAST) : undefined;
   const nativeOptions: NativeValidation.Options | undefined = document ? {
