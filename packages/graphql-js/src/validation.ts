@@ -8,7 +8,7 @@ import { incrementalDeliveryRule } from './validation-incremental';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
-  type ASTVisitFn, visit, toNativeDocument, type ASTNode, type ASTVisitor,
+  getEnterLeaveForKind, visit, toNativeDocument, type ASTNode, type ASTVisitor,
   type DocumentNode, type FragmentDefinitionNode, type FragmentSpreadNode, type OperationDefinitionNode,
   type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
 } from './language/index';
@@ -142,21 +142,12 @@ export class TypeInfo {
   leave(_node: ASTNode): void { if (this.frames.length > 1) this.frames.pop(); }
 }
 
-type Handler = ASTVisitFn<ASTNode>;
-type Handlers = { enter?: Handler; leave?: Handler };
-
-function handler(visitor: ASTVisitor, kind: ASTNode['kind'], phase: keyof Handlers) {
-  const specific = (visitor as Record<string, Handler | Handlers>)[kind];
-  if (typeof specific === 'function') return phase === 'enter' ? specific : undefined;
-  return (specific ?? visitor as Handlers)[phase];
-}
-
 export function visitWithTypeInfo(typeInfo: TypeInfo, visitor: ASTVisitor): ASTVisitor {
   return {
     [composite]: visitor[composite],
     enter(node, key, parent, path, ancestors) {
       typeInfo.enter(node);
-      const update = handler(visitor, node.kind, 'enter')?.call(visitor, node, key, parent, path, ancestors);
+      const update = getEnterLeaveForKind(visitor, node.kind).enter?.call(visitor, node, key, parent, path, ancestors);
       if (update !== undefined) {
         typeInfo.leave(node);
         if (update && typeof update === 'object' && 'kind' in update) typeInfo.enter(update as ASTNode);
@@ -165,7 +156,7 @@ export function visitWithTypeInfo(typeInfo: TypeInfo, visitor: ASTVisitor): ASTV
     },
     leave(node, key, parent, path, ancestors) {
       try {
-        return handler(visitor, node.kind, 'leave')?.call(visitor, node, key, parent, path, ancestors);
+        return getEnterLeaveForKind(visitor, node.kind).leave?.call(visitor, node, key, parent, path, ancestors);
       } finally { typeInfo.leave(node); }
     },
   };
