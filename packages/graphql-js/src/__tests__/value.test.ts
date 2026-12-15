@@ -107,6 +107,18 @@ test('uses the last supplied field before defaults and preserves required null c
   expect(astFromValue(null, required)).toBeNull();
 });
 
+test('reads literal fields by index without consulting their iterator', () => {
+  const type = new GraphQLInputObjectType({ name: 'I', fields: { x: { type: GraphQLInt } } });
+  function literal(source: string, iterator: PropertyDescriptor) {
+    const node = structuredClone(parseValue(source));
+    if (node.kind !== 'ObjectValue') throw new Error('Expected an object');
+    Object.defineProperty(node.fields, Symbol.iterator, iterator);
+    return valueFromAST(node, type);
+  }
+  expect(literal('{x:2}', { get() { throw new Error('iterator unavailable'); } })).toEqual({ x: 2 });
+  expect(literal('{x:1 x:2}', { value(this: unknown[]) { return this.slice().reverse().values(); } })).toEqual({ x: 2 });
+});
+
 test('uses only own input fields when reading and writing literals', () => {
   const parent = new GraphQLInputObjectType({ name: 'Parent', fields: { p: { type: GraphQLInt, defaultValue: 4 } } });
   const child = new GraphQLInputObjectType({ name: 'Child', fields: { x: { type: GraphQLInt } } });

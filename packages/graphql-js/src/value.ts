@@ -74,11 +74,10 @@ function namedValue(node: ValueNode, type: GraphQLNamedInputType, variables?: Ob
   if (node.kind === 'NullValue') return null;
   if (type instanceof GraphQLInputObjectType) {
     if (node.kind !== 'ObjectValue') return undefined;
-    const supplied = createValueMap() as Record<string, ValueNode>;
-    for (const entry of node.fields) supplied[entry.name.value] = entry.value;
+    const supplied = new Map(node.fields.map(field => [field.name.value, field.value]));
     const value = createValueMap();
     for (const field of Object.values(type.getFields())) {
-      const entry = supplied[field.name];
+      const entry = supplied.get(field.name);
       const missing = !entry || (entry.kind === 'Variable' && own(variables, entry.name.value) === undefined);
       if (missing) {
         if (field.defaultValue !== undefined) value[field.name] = field.defaultValue;
