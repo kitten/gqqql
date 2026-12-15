@@ -319,7 +319,8 @@ deadline when a subscription source yields an event for execution. Carry
 it through that event's incremental work. The caller signal covers source
 startup and idle time between events. Forward HTTP disconnects during
 startup and let the response writer own cancellation after handoff.
-Abort the subscription signal before iterator cleanup on reader cancellation.
+When the Fetch reader or Node writer cancels the response stream, abort
+the subscription signal before iterator cleanup.
 Leave the caller's signal untouched. Observe source cleanup failures without
 blocking the reader on a pending pull. Use event-local signals where events
 overlap. Keep backpressure and cancellation through iterator cleanup.
