@@ -108,15 +108,15 @@ const cases = [
   },
   {
     rule: 'no-null-proto-in-hot-path', file: 'packages/execution/src/engine.ts',
-    allowed: 'const releasedTarget = Object.freeze(Object.create(null));\nconst scheduler = { ready: false };\n'
+    allowed: 'const releasedTarget = {};\nconst scheduler = { ready: false };\n'
       + 'const emptyResponse = {}; class Engine { completeObject() { const data = { ...emptyResponse, __proto__: null }; return data; } }',
-    forbidden: 'const scheduler = Object.create(null);\n'
+    forbidden: 'const releasedTarget = Object.create(null);\nconst scheduler = Object.create(null);\n'
       + 'const queue = { "__proto__": null, ready: false };\n'
       + 'const unlisted = { ...seed, __proto__: null };\n'
       + 'class Engine { completeObjectArray() { const data = Object.setPrototypeOf({}, null); return data; }\n'
       + 'completeObject() { const data = { __proto__: null, ...seed }; return data; } }\n'
       + 'Reflect.setPrototypeOf(queue, null);',
-    count: 6,
+    count: 7,
   },
   {
     rule: 'no-policy-comments', file: 'packages/execution/src/index.ts',
