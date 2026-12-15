@@ -291,9 +291,7 @@ function rule(name: string, implementation: NativeRule): ValidationRule {
     [composite]: true,
     Document: {
       leave() {
-        const issues = validateRules(context.getSchema(), context.getDocument(), [wrapper], {
-          maxErrors: Infinity, hideSuggestions: context.hideSuggestions, allowEmptySelectionSets: context.allowEmptySelectionSets,
-        });
+        const issues = runRules(context.getSchema(), context.getDocument(), [wrapper], Infinity);
         for (const issue of issues) context.reportError(issue);
       },
     },
@@ -425,7 +423,7 @@ function validateRules(
     rules.length && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
       ? validationPasses(documentAST, schema) : undefined;
   if (rules === specifiedRules && known?.has(specifiedRules)) return [];
-  const issues = runRules(schema, documentAST, rules, options, max, known);
+  const issues = runRules(schema, documentAST, rules, max, options, known);
   // NOTE(@kitten): Only literal hooks and the independent depth visitor can withhold a successful specified pass.
   if (rules === specifiedRules && known && max > 0 && !issues.length &&
       known.has(ValuesOfCorrectTypeRule) && known.has(MaxIntrospectionDepthRule)) {
@@ -435,8 +433,8 @@ function validateRules(
 }
 
 function runRules(
-  schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[], options: ValidationOptions | undefined,
-  max: number, known: WeakSet<ValidationRule> | undefined,
+  schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[], max: number,
+  options?: ValidationOptions, known?: WeakSet<ValidationRule>,
 ): readonly GraphQLError[] {
   const passed = max > 0 ? known : undefined;
   const native: NativeRule[] = [];

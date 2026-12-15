@@ -219,6 +219,9 @@ test('applies live scalar hooks when a visitor invokes ValuesOfCorrectTypeRule d
   const document = parse('{ single(value: "bad") }');
   const delegate: typeof ValuesOfCorrectTypeRule = context => ValuesOfCorrectTypeRule(context);
   token.parseLiteral = () => 'ok';
+  const unused = parse('{ single }');
+  expect(validate(schema, unused, [delegate], { maxErrors: 0 })).toEqual([]);
+  expect(validationPasses(unused, schema)?.has(ValuesOfCorrectTypeRule)).toBe(false);
   expect(validate(schema, document, [delegate])).toEqual([]);
   const failure = new GraphQLError('Rejected token');
   token.parseLiteral = () => { throw failure; };
