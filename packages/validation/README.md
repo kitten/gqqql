@@ -47,7 +47,7 @@ Returns validation errors in traversal/rule order. With no options it runs the s
 
 Standalone field merging bounds expansion and comparison work across the
 document. Exhausting this budget returns a single `Validation aborted.` error.
-Validation shortens long names in diagnostics. Messages and coordinates,
+Validation shortens long document names in generated messages. Messages and coordinates,
 including scalar rejections, share a [text budget](https://github.com/kitten/gqqql/blob/main/packages/validation/src/validate.ts)
 independent of `maxErrors`. Even distinct errors can exhaust it. Validation
 then retains the earlier errors and ends with `Validation aborted.`.

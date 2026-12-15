@@ -2,7 +2,7 @@
 import { EMPTY, Kind, type ExecutableDefinition, type Fragment, type Operation, type TypeRef, type VariableDefinition } from '@gqqql/ast';
 import { inputType, visibleType, isCompositeType, possibleTypes, typesOverlap } from '@gqqql/schema/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
-import { configured, nullable, on, onDocumentEnd, type InputPosition, type RuleContext } from './context';
+import { documentName, configured, nullable, on, onDocumentEnd, type InputPosition, type RuleContext } from './context';
 
 type AdmittedSpreads = ReadonlyMap<ExecutableDefinition, { readonly spreads: string[] }>;
 
@@ -114,14 +114,14 @@ export function recordReferences(
 export const fragmentNameUniqueness = on([Kind.Fragment], context => {
   const names = new Set<string>();
   return node => {
-    if (names.has(node.name)) context.report('Duplicate fragment name ' + node.name + '.');
+    if (names.has(node.name)) context.report('Duplicate fragment name ' + documentName(node.name) + '.');
     names.add(node.name);
   };
 });
 
 export const fragmentSpreadTypeExistence = on([Kind.Fragment, Kind.InlineFragment], context => node => {
   if (node.typeCondition !== null && !visibleType(context.schema, context.schema.types.get(node.typeCondition))) {
-    context.report('Unknown fragment condition type ' + node.typeCondition + '.');
+    context.report('Unknown fragment condition type ' + documentName(node.typeCondition) + '.');
   }
 });
 
@@ -134,7 +134,7 @@ export const fragmentsOnCompositeTypes = on([Kind.Fragment, Kind.InlineFragment]
 
 export const fragmentSpreadTargetDefined = on([Kind.FragmentSpread], context => node => {
   if (!context.fragments.has(node.name)) {
-    context.report('Unknown fragment ' + node.name + '.');
+    context.report('Unknown fragment ' + documentName(node.name) + '.');
   }
 });
 
@@ -148,7 +148,7 @@ export const fragmentsMustBeUsed = onDocumentEnd(context => {
     }
     for (const fragment of used) graph.addSpreads(fragment, used);
     for (const fragment of context.fragments.values()) {
-      if (!used.has(fragment)) context.report('Fragment ' + fragment.name + ' is not used by an operation.');
+      if (!used.has(fragment)) context.report('Fragment ' + documentName(fragment.name) + ' is not used by an operation.');
     }
   };
 });
@@ -178,7 +178,7 @@ export const fragmentSpreadsMustNotFormCycles = onDocumentEnd(context => {
           const name = targets[top.index++];
           const target = context.fragments.get(name);
           if (!target) continue;
-          if (active.has(target)) context.report('Fragment ' + name + ' is part of a fragment spread cycle.');
+          if (active.has(target)) context.report('Fragment ' + documentName(name) + ' is part of a fragment spread cycle.');
           else if (!visited.has(target)) push(target);
         }
       }
@@ -198,7 +198,7 @@ export const fragmentSpreadIsPossible = on([Kind.FragmentSpread, Kind.InlineFrag
       ? possibleTypes(context.schema, targetName).length > 0
       : typesOverlap(context.schema, parent, target);
     if (!overlaps) {
-      context.report('Fragment on ' + targetName + ' cannot be spread in ' + parent.name + '.');
+      context.report('Fragment on ' + documentName(targetName) + ' cannot be spread in ' + parent.name + '.');
     }
   }
 });
@@ -206,7 +206,7 @@ export const fragmentSpreadIsPossible = on([Kind.FragmentSpread, Kind.InlineFrag
 export const variablesAreInputTypes = on([Kind.VariableDefinition], context => node => {
   const type = inputType(context.schema, node.type);
   if (!visibleType(context.schema, type)) {
-    context.report('Variable $' + node.name + ' must name an input type defined by the schema.');
+    context.report('Variable $' + documentName(node.name) + ' must name an input type defined by the schema.');
   }
 });
 
@@ -296,10 +296,10 @@ function variableRule(check: VariableCheck) {
         checkVariables(context, graph, check);
       }
       for (const { name, position, fragment } of failures) {
-        if (check === 'defined') context.report('Variable $' + name + ' is not defined by this operation.');
-        else if (check === 'used') context.report('Variable $' + name + ' is not used by ' +
-          (fragment ? 'fragment ' + fragment : 'this operation') + '.');
-        else context.report('Variable $' + name + ' is not compatible with its input position.', position?.coordinate);
+        if (check === 'defined') context.report('Variable $' + documentName(name) + ' is not defined by this operation.');
+        else if (check === 'used') context.report('Variable $' + documentName(name) + ' is not used by ' +
+          (fragment ? 'fragment ' + documentName(fragment) : 'this operation') + '.');
+        else context.report('Variable $' + documentName(name) + ' is not compatible with its input position.', position?.coordinate);
       }
     };
   });

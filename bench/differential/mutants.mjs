@@ -16,7 +16,7 @@ export const mutants = [
   {
     id: 'validate-unknown-field',
     file: 'packages/validation/src/context.ts',
-    find: "  if (parent) report('Field ' + name + ' is not defined on ' + parent.name + '.', parent.name);",
+    find: "  if (parent) report('Field ' + documentName(name) + ' is not defined on ' + parent.name + '.', parent.name);",
     replace: '',
   },
   {

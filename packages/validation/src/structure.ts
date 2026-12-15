@@ -1,6 +1,6 @@
 import { EMPTY, Kind, type Node, type SelectionSet } from '@gqqql/ast';
 import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema/internal';
-import { duplicateSupplied, findSupplied, frameOwner, reportLeafShape, reportUnknownField, on } from './context';
+import { documentName, duplicateSupplied, findSupplied, frameOwner, reportLeafShape, reportUnknownField, on } from './context';
 
 export const executableDefinitions = on([Kind.Document], context => () => {
   if (context.executableDocument !== context.document) context.report('A request document may contain only executable definitions.');
@@ -16,7 +16,7 @@ export const operationNameUniqueness = on([Kind.Operation], context => {
   const names = context.multipleNamedOperations && new Set<string>();
   return node => {
     if (!names || node.name === null) return;
-    if (names.has(node.name)) context.report('Duplicate operation name ' + node.name + '.');
+    if (names.has(node.name)) context.report('Duplicate operation name ' + documentName(node.name) + '.');
     names.add(node.name);
   };
 });
@@ -85,11 +85,11 @@ export const argumentNames = on([Kind.Argument], context => node => {
   if (!context.frame.input) {
     const parent = context.parent;
     if (parent?.field || parent?.directive) {
-      context.report('Unknown argument ' + node.name + '.', frameOwner(parent));
+      context.report('Unknown argument ' + documentName(node.name) + '.', frameOwner(parent));
     } else if (parent?.node.kind === Kind.FragmentSpread) {
       const target = context.fragments.get(parent.node.name);
       if (target && !target.variables.some(variable => variable.name === node.name)) {
-        context.report('Unknown argument ' + node.name + ' on fragment ' + target.name + '.');
+        context.report('Unknown argument ' + documentName(node.name) + ' on fragment ' + documentName(target.name) + '.');
       }
     }
   }
@@ -98,7 +98,7 @@ export const argumentNames = on([Kind.Argument], context => node => {
 export const argumentUniqueness = on([Kind.Field, Kind.Directive, Kind.FragmentSpread], context => node => {
   if (node.arguments.length < 2) return;
   for (const name of duplicateSupplied(context.frame, node.arguments)) {
-    context.report('Duplicate argument name ' + name + '.', frameOwner(context.frame));
+    context.report('Duplicate argument name ' + documentName(name) + '.', frameOwner(context.frame));
   }
 });
 
@@ -111,7 +111,7 @@ export const requiredArguments = on([Kind.Field, Kind.Directive, Kind.FragmentSp
     const value = findSupplied(context.frame, args, arg.name);
     if (value && value.kind !== Kind.Null) continue;
     if (node.kind === Kind.FragmentSpread) {
-      context.report('Required argument ' + arg.name + ' on fragment ' + node.name + ' must have a non-null value.');
+      context.report('Required argument ' + documentName(arg.name) + ' on fragment ' + documentName(node.name) + ' must have a non-null value.');
     } else {
       const coordinate = frameOwner(context.frame);
       context.report('Required argument ' + arg.name + ' must have a non-null value.',
@@ -134,7 +134,7 @@ function location(node: Node): string | undefined {
 
 export const directivesAreDefined = on([Kind.Directive], context => node => {
   if (location(context.parent!.node) && !context.frame.directive) {
-    context.report('Unknown directive @' + node.name + '.');
+    context.report('Unknown directive @' + documentName(node.name) + '.');
   }
 });
 
@@ -142,7 +142,7 @@ export const directivesAreInValidLocations = on([Kind.Directive], context => nod
   if (context.frame.directive) {
     const site = context.parent && location(context.parent.node);
     if (site && !context.frame.directive.locations.includes(site)) {
-      context.report('Directive @' + node.name + ' is not allowed on ' + site + '.', frameOwner(context.frame));
+      context.report('Directive @' + documentName(node.name) + ' is not allowed on ' + site + '.', frameOwner(context.frame));
     }
   }
 });
@@ -165,7 +165,7 @@ export const variableUniqueness = on([Kind.Operation, Kind.Fragment], context =>
   if (node.variables.length < 2) return;
   const names = new Set<string>();
   for (const { name } of node.variables) {
-    if (names.has(name)) context.report('Duplicate variable name ' + name + '.');
+    if (names.has(name)) context.report('Duplicate variable name ' + documentName(name) + '.');
     names.add(name);
   }
 });

@@ -74,19 +74,12 @@ export interface ValidationOptions {
 
 // @ref LLP 0008#custom-scalar-literals
 const scalarTextLimit = 1024;
-const nameLimit = 256;
 const nativeDiagnosticLimit = 65_536;
 
 function prefix(text: string, limit: number): string {
   if (text.length <= limit) return text;
   const last = text.charCodeAt(limit - 1);
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit) + '... (truncated)';
-}
-
-function diagnosticNames(text: string): string {
-  if (text.length <= nameLimit) return text;
-  if (text.length > nativeDiagnosticLimit) return prefix(text, nameLimit);
-  return text.replace(/[_A-Za-z][_0-9A-Za-z]*/g, name => prefix(name, nameLimit));
 }
 
 function causeMessage(cause: unknown): string {
@@ -196,16 +189,15 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     if (typeof mask === 'function' ? mask(cause, errors?.length ?? 0) : mask && 'cause' in result.error) {
       return report(result.error, true);
     }
-    const coordinate = diagnosticNames(context.frame.input?.coordinate ?? name);
-    const message = 'Expected value of type "' + diagnosticNames(name) + '"' +
+    const coordinate = context.frame.input?.coordinate ?? name;
+    const message = 'Expected value of type "' + name + '"' +
       (cause == null ? ', found' : ', but encountered error "' + prefix(causeMessage(cause), scalarTextLimit) + '"; found') +
       ': ' + prefix(printValuePrefix(literal, scalarTextLimit + 1), scalarTextLimit) + '.';
     const issue = 'cause' in result.error ? { message, coordinate, cause } : { message, coordinate };
     report(options?.literalError?.(issue, literal) ?? issue, true);
   } : undefined;
   const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {
-    message = diagnosticNames(message);
-    report(coordinate === undefined ? { message } : { message, coordinate: diagnosticNames(coordinate) });
+    report(coordinate === undefined ? { message } : { message, coordinate });
   }, fragmentArguments, standard, checkScalarLiteral, options, external, Math.min(maxErrors, diagnosticLimit));
   const routes = replacement ?? (profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)

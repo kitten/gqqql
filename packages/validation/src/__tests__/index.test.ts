@@ -558,3 +558,19 @@ it('bounds scalar rejection text and stops invoking hooks when the text budget r
   expect(calls).toBe(issues.length);
   expect(calls).toBeLessThan(100);
 });
+
+it('preserves custom rule text and schema coordinates within the diagnostic budget', () => {
+  const parent = 'Root'.repeat(100);
+  const custom: ValidationRule = context => ({
+    enter(node) {
+      if (node.kind === Kind.Document) context.report('Host ' + parent, parent + '.value');
+      return Next;
+    },
+  });
+  const against = schemaFromSDL(parseSchema(`schema { query: ${parent} } type ${parent} { value: Int }`));
+  const rules = [custom, specifiedRules.fieldSelections];
+  expect(validate(against, parse('{ missing }'), { rules })).toEqual([
+    { message: 'Host ' + parent, coordinate: parent + '.value' },
+    { message: 'Field missing is not defined on ' + parent + '.', coordinate: parent },
+  ]);
+});

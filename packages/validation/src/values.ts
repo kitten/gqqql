@@ -1,6 +1,6 @@
 import { EMPTY, Kind, type ObjectValue, type Value } from '@gqqql/ast';
 import { inputType, type InputObject } from '@gqqql/schema/internal';
-import { duplicateSupplied, findSupplied, nullable, type Frame, type RuleContext, on } from './context';
+import { documentName, duplicateSupplied, findSupplied, nullable, type Frame, type RuleContext, on } from './context';
 
 function inputObject(context: RuleContext): InputObject | undefined {
   const type = context.frame.objectType;
@@ -65,7 +65,7 @@ export const inputObjectFieldNames = on([Kind.Object], context => node => {
   const type = inputObject(context);
   for (const field of node.fields) {
     if (type && !type.fieldMap.has(field.name)) {
-      context.report('Unknown input field ' + field.name + '.', type.name);
+      context.report('Unknown input field ' + documentName(field.name) + '.', type.name);
     }
   }
 });
@@ -75,7 +75,7 @@ export const inputObjectFieldUniqueness = on([Kind.Object], context => node => {
   const type = inputObject(context);
   for (const name of duplicateSupplied(context.frame, node.fields)) {
     const coordinate = type && (type.fieldMap.has(name) ? type.name + '.' + name : type.name);
-    context.report('Duplicate input field ' + name + '.', coordinate);
+    context.report('Duplicate input field ' + documentName(name) + '.', coordinate);
   }
 });
 

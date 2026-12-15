@@ -129,12 +129,13 @@ Pass the same resolved limits to bounded parsing and standard validation
 for client-authored source (LLP 0018). Check labels and variable types
 even when no field admission analysis is needed.
 
-Shorten long names in rule messages and coordinates at the reporting
-boundary. Preserve names and scalar hook messages within their limits.
-Apply the same shortening in the shim, where GraphQL.js may show the
+Shorten long document names when inserting them into generated messages.
+Preserve schema names, coordinates and custom rule messages. Apply the
+same name and scalar excerpts in the shim, where GraphQL.js may show the
 full name or embedded message. Keep explicitly thrown GraphQL errors
-intact in the shim. Count generated native messages and coordinates, including scalar
-rejections, against the native text budget independently of `maxErrors`.
+intact in the shim. Count all native messages and coordinates, including
+custom rules and scalar rejections, against the text budget independently
+of `maxErrors`.
 Reserve space for `Validation aborted.` and stop at the first overflow,
 even when every preceding error is distinct. Never certify interrupted
 checks. The shim applies its own error count policy (LLP 0011).

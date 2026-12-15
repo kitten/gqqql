@@ -263,3 +263,13 @@ test('charges repeated nested argument work including reordered object fields', 
   expect(validate(schema, parse('{' + a + b.replace('4', '6') + '}'), rules)).toHaveLength(1);
   expect(json(validate(schema, parse('{' + (a + b).repeat(190) + '}'), rules))).toEqual(aborted);
 });
+
+test('shortens only the unknown field and retains the full schema coordinate', () => {
+  const parent = 'Root'.repeat(100);
+  const against = buildSchema(`schema { query: ${parent} } type ${parent} { value: Int }`);
+  const document = parse('{ ' + 'x'.repeat(70_000) + ' }');
+  expect(validate(against, document, [FieldsOnCorrectTypeRule])).toMatchObject([{
+    message: 'Field ' + 'x'.repeat(256) + '... (truncated) is not defined on ' + parent + '.',
+    extensions: { coordinate: parent },
+  }]);
+});

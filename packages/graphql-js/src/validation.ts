@@ -3,7 +3,7 @@ import { Kind as NativeKind } from '@gqqql/ast';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
 import { inputPlan, type InputPlan } from '@gqqql/values/internal';
-import { configured, groupBuiltInRules, incrementalDeliveryRule, on, type validate as NativeValidation } from '@gqqql/validation/internal';
+import { configured, groupBuiltInRules, incrementalDeliveryRule, on, reportUnknownField, type validate as NativeValidation } from '@gqqql/validation/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
@@ -305,7 +305,7 @@ export const SingleFieldSubscriptionsRule = rule('SingleFieldSubscriptionsRule',
 export const FieldsOnCorrectTypeRule = rule('FieldsOnCorrectTypeRule', configured(on([NativeKind.Field], context => node => {
   const { field, parentType } = context.frame;
   if (!field && isNativeCompositeType(parentType)) {
-    context.report('Field ' + node.name + ' is not defined on ' + parentType.name + '.', parentType.name);
+    reportUnknownField(node.name, parentType, context.report);
   }
 })));
 export const OverlappingFieldsCanBeMergedRule = rule('OverlappingFieldsCanBeMergedRule', nativeRules.fieldSelectionMerging);

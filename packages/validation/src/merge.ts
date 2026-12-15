@@ -3,7 +3,7 @@ import { EMPTY, Kind, type Argument, type Field, type Fragment, type FragmentSpr
 import type { ErrorRecord } from '@gqqql/errors';
 import { isCompositeType, type CompositeType, type Schema } from '@gqqql/schema/internal';
 import { AdmissionRejection, comparisonBudget } from './admission';
-import type { RuleContext } from './context';
+import { documentName, type RuleContext } from './context';
 
 type Group<T = Occurrence> = T | T[];
 type ResponseGroups<T = Occurrence> = Map<string, Group<T>>;
@@ -202,7 +202,7 @@ function collectFields(
 }
 
 function spreadConflict(name: string): string {
-  return 'Spreads of fragment ' + name + ' conflict because they have different arguments.';
+  return 'Spreads of fragment ' + documentName(name) + ' conflict because they have different arguments.';
 }
 
 function coordinate({ field, parent, type }: Pick<Occurrence, 'field' | 'parent' | 'type'>): string | undefined {
@@ -216,14 +216,14 @@ function mutuallyExclusive(left: Occurrence, right: Occurrence): boolean {
 }
 
 function fieldConflict(left: Occurrence, right: Occurrence, spend: (work: number) => void, a?: Locals, b?: Locals): string | undefined {
-  if (left.field.name !== right.field.name) return '"' + left.field.name + '" and "' + right.field.name + '" are different fields';
+  if (left.field.name !== right.field.name) return '"' + documentName(left.field.name) + '" and "' + documentName(right.field.name) + '" are different fields';
   if (!sameNamedValues(left.field.arguments, right.field.arguments, spend, a, b)) return 'they have different arguments';
 }
 
 function reportConflict(
   report: (message: string, coordinate?: string) => void, name: string, reason: string, left: Occurrence, right: Occurrence,
 ): void {
-  report('Fields with response name "' + name + '" conflict because ' + reason + '.', coordinate(left) ?? coordinate(right));
+  report('Fields with response name "' + documentName(name) + '" conflict because ' + reason + '.', coordinate(left) ?? coordinate(right));
 }
 
 function compareGroups<T extends object>(

@@ -133,16 +133,21 @@ function ownerCoordinate(owner?: Field | Directive, parent?: OutputType) {
   if (owner && parent && !owner.name.startsWith('__')) return parent.name + '.' + owner.name;
 }
 
+export function documentName(name: string): string {
+  const limit = 256;
+  return name.length <= limit ? name : name.slice(0, limit) + '... (truncated)';
+}
+
 export function reportUnknownField(name: string, parent: OutputType | undefined, report: RuleContext['report']): void {
-  if (parent) report('Field ' + name + ' is not defined on ' + parent.name + '.', parent.name);
+  if (parent) report('Field ' + documentName(name) + ' is not defined on ' + parent.name + '.', parent.name);
 }
 
 export function reportLeafShape(
   node: Extract<Node, { kind: typeof Kind.Field }>, composite: boolean,
   owner: string | undefined, report: RuleContext['report'],
 ): void {
-  report(composite ? 'Field ' + node.name + ' requires a selection set.' :
-    'Leaf field ' + node.name + ' must not have a selection set.', owner);
+  report(composite ? 'Field ' + documentName(node.name) + ' requires a selection set.' :
+    'Leaf field ' + documentName(node.name) + ' must not have a selection set.', owner);
 }
 
 class AdmittedWalk extends Admission {
