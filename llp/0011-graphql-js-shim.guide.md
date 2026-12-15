@@ -189,7 +189,9 @@ visitors. Run other adapter sequences directly. Preserve duplicates
 and replacement subsets. Include the shim’s field check for composite parents.
 
 Keep completed checks only on the parser-owned document view, scoped by schema
-and rule identity under the default validation modes. Publish successful native groups
+and rule identity under the default validation modes. Reuse the specified list
+as a unit only when every member has a reusable pass. Check replacement lists
+and additions by rule identity. Publish successful native groups
 and individually successful custom rules. Never promote a zero error limit,
 an interrupted traversal or an edit into a pass. Exclude parallel composites
 even through type-info wrappers. Reuse ValuesOfCorrectType only when the document
@@ -204,7 +206,7 @@ standalone depth check, mixed custom visitors or caller-constructed documents.
 Keep the mapping between shipped shim rule functions and their native
 adapters with the rule table.
 Keep errors deterministic within the configured budget.
-Use configured constant scalar coercion for ValuesOfCorrectType. Preserve
+Use configured constant scalar coercion for ValuesOfCorrectType, including direct visitor calls. Preserve
 a supplied located literal node so hosts can rebuild the error. Keep the quoted literal
 within the validation budget (LLP 0008). Keep an explicitly thrown
 `GraphQLError`. The combined `graphql` and `graphqlSync` entries hand

@@ -111,3 +111,16 @@ test('runs custom-only rules without converting a foreign document', () => {
     convert.mockRestore();
   }
 });
+
+test('scopes the completed specified list to its schema and still runs extra rules', () => {
+  const document = parse('{ value }');
+  const schema = buildSchema('type Query { value: Int }');
+  const other = buildSchema('type Query { different: Int }');
+  expect(validate(schema, document)).toEqual([]);
+  expect(validate(schema, document)).toEqual([]);
+  expect(validate(other, document)).toHaveLength(1);
+  expect(validate(schema, document, [...specifiedRules, context => ({
+    Field() { context.reportError(new GraphQLError('extra')); },
+  })])[0].message).toBe('extra');
+  expect(() => validate(schema, document, undefined, { maxErrors: -1 })).toThrow(RangeError);
+});

@@ -288,14 +288,13 @@ function mergeBudget() {
 const adapters = new Map<ValidationRule, NativeRule>();
 function rule(name: string, implementation: NativeRule): ValidationRule {
   const wrapper: ValidationRule = context => ({
+    [composite]: true,
     Document: {
       leave() {
-        const document = toNativeDocument(context.getDocument());
-        const schema = toNativeSchema(context.getSchema());
-        const merging = implementation === nativeRules.fieldSelectionMerging;
-        for (const issue of validateNative(merging ? compatibilitySchema(schema, document) : schema, document, {
-          rules: [implementation], ...merging && mergeBudget(),
-        })) context.reportError(fromErrorRecord(issue));
+        const issues = validateRules(context.getSchema(), context.getDocument(), [wrapper], {
+          maxErrors: Infinity, hideSuggestions: context.hideSuggestions, allowEmptySelectionSets: context.allowEmptySelectionSets,
+        });
+        for (const issue of issues) context.reportError(issue);
       },
     },
   });
@@ -422,8 +421,21 @@ function validateRules(
 ): readonly GraphQLError[] {
   const max = options?.maxErrors ?? 100;
   if (max !== Infinity && (!Number.isSafeInteger(max) || max < 0)) throw new RangeError('maxErrors must be a non-negative integer.');
-  const known = rules.length && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
-    ? validationPasses(documentAST, schema) : undefined;
+  const known: WeakSet<ValidationRule | typeof specifiedRules> | undefined =
+    rules.length && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
+      ? validationPasses(documentAST, schema) : undefined;
+  if (rules === specifiedRules && known?.has(specifiedRules)) return [];
+  const issues = runRules(schema, documentAST, rules, options, max, known);
+  if (rules === specifiedRules && known && max > 0 && !issues.length && known.has(ValuesOfCorrectTypeRule) && known.has(MaxIntrospectionDepthRule)) {
+    known.add(specifiedRules);
+  }
+  return issues;
+}
+
+function runRules(
+  schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[], options: ValidationOptions | undefined,
+  max: number, known: WeakSet<ValidationRule> | undefined,
+): readonly GraphQLError[] {
   const passed = max > 0 ? known : undefined;
   const native: NativeRule[] = [];
   let merging = false;

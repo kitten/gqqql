@@ -212,3 +212,15 @@ test('retains only document checks independent of live custom literal hooks', ()
   token.parseLiteral = () => undefined;
   for (const document of documents) expect(validate(schema, document).length).toBeGreaterThan(0);
 });
+
+test('applies live scalar hooks when a visitor invokes ValuesOfCorrectTypeRule directly', () => {
+  const schema = buildSchema(sdl);
+  const token = schema.getType('Token') as GraphQLScalarType;
+  const document = parse('{ single(value: "bad") }');
+  const delegate: typeof ValuesOfCorrectTypeRule = context => ValuesOfCorrectTypeRule(context);
+  token.parseLiteral = () => 'ok';
+  expect(validate(schema, document, [delegate])).toEqual([]);
+  const failure = new GraphQLError('Rejected token');
+  token.parseLiteral = () => { throw failure; };
+  expect(validate(schema, document, [delegate])[0]).toBe(failure);
+});
