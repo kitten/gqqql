@@ -364,8 +364,8 @@ function quotedString(): string {
 }
 
 function blockStringValue(raw: string): string {
-  if (!raw.includes('\n') && !raw.includes('\r')) return /[^ \t]/.test(raw) ? raw : '';
   if (raw.includes('\r')) raw = raw.replace(/\r\n?/g, '\n');
+  else if (!raw.includes('\n')) return /[^ \t]/.test(raw) ? raw : '';
   let common = raw.length;
   let first = -1, last = 0, contentLines = 0;
   for (let start = 0; start < raw.length;) {
