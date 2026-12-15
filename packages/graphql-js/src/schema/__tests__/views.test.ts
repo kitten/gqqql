@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { buildSchema, isEnumType, isInputObjectType, isScalarType } from '../index';
+import { buildSchema, isEnumType, isInputObjectType, isScalarType, lexicographicSortSchema, printSchema } from '../index';
 
 test('keeps projected defaults lazy and independently writable on each input site', () => {
   const schema = buildSchema(`
@@ -31,4 +31,28 @@ test('keeps projected defaults lazy and independently writable on each input sit
   expect(directive.defaultValue).toBe('coerced');
   expect(schema.getDirective('tag')!.toConfig().args.key.defaultValue).toBe('coerced');
   expect(coerce).toHaveBeenCalledTimes(2);
+});
+
+test('sorts nested arguments even under ordered fields and leaves the original schema intact', () => {
+  const schema = buildSchema(`
+    directive @tag(z: Int, a: Int) on FIELD | QUERY
+    enum State { Z A }
+    input Filter { z: Int a: Int }
+    type Query { a(z: Int, a: Int): State z(filter: Filter): State }
+  `);
+  const original = printSchema(schema);
+  const fields = schema.getQueryType()!.getFields();
+  fields.a.resolve = () => 'A';
+  const sorted = lexicographicSortSchema(schema);
+  const next = sorted.getQueryType()!.getFields();
+  expect(next.a.args.map(arg => arg.name)).toEqual(['a', 'z']);
+  expect(next.a.resolve).toBe(fields.a.resolve);
+  expect(sorted.getDirective('tag')!.args.map(arg => arg.name)).toEqual(['a', 'z']);
+  const state = sorted.getType('State');
+  const filter = sorted.getType('Filter');
+  if (!isEnumType(state) || !isInputObjectType(filter)) throw new Error('Missing types');
+  expect(state.getValues().map(value => value.name)).toEqual(['A', 'Z']);
+  expect(Object.keys(filter.getFields())).toEqual(['a', 'z']);
+  expect(printSchema(lexicographicSortSchema(sorted))).toBe(printSchema(sorted));
+  expect(printSchema(schema)).toBe(original);
 });

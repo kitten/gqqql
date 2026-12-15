@@ -1,4 +1,4 @@
-import { Kind, type TypeSystemDefinition } from '@gqqql/ast';
+import { Kind, type FieldDefinition, type TypeSystemDefinition } from '@gqqql/ast';
 import { sharedArray } from '@gqqql/ast/internal';
 import { profileSchemaFromSDL, schemaDefinition, schemaDocumentDefinitions, schemaProfile, selectDirectives } from '@gqqql/schema/internal';
 import { toNativeSchema, wrapExtendedSchema, type GraphQLSchema } from './schema';
@@ -8,23 +8,63 @@ function byName<T extends { readonly name: string }>(first: T, second: T): numbe
   return compare(first.name, second.name);
 }
 
+function byDefinition(first: TypeSystemDefinition, second: TypeSystemDefinition): number {
+  return compare(first.kind === Kind.Schema ? '' : first.name, second.kind === Kind.Schema ? '' : second.name);
+}
+
 function compare(first: string, second: string): number {
   return first < second ? -1 : first > second ? 1 : 0;
+}
+
+function ordered<T>(items: readonly T[], order: (a: T, b: T) => number, project?: (item: T) => T): readonly T[] {
+  let copy: T[] | undefined;
+  for (let i = 1; i < items.length; i++) {
+    if (order(items[i - 1], items[i]) > 0) {
+      copy = [...items].sort(order);
+      break;
+    }
+  }
+  if (project) {
+    const sorted = copy ?? items;
+    for (let i = 0; i < sorted.length; i++) {
+      const next = project(sorted[i]);
+      if (next !== sorted[i]) (copy ??= [...items])[i] = next;
+    }
+  }
+  return copy ?? items;
+}
+
+function sortField(field: FieldDefinition): FieldDefinition {
+  const args = ordered(field.arguments, byName);
+  return args === field.arguments ? field : { ...field, arguments: args };
 }
 
 function sortDefinition(node: TypeSystemDefinition): TypeSystemDefinition {
   switch (node.kind) {
     case Kind.ObjectType:
-    case Kind.InterfaceType:
-      return {
-        ...node, interfaces: [...node.interfaces].sort(compare),
-        fields: [...node.fields].sort(byName).map(field => ({ ...field, arguments: [...field.arguments].sort(byName) })),
-      };
-    case Kind.InputObjectType: return { ...node, fields: [...node.fields].sort(byName) };
-    case Kind.EnumType: return { ...node, values: [...node.values].sort(byName) };
-    case Kind.UnionType: return { ...node, members: [...node.members].sort(compare) };
-    case Kind.DirectiveDefinition:
-      return { ...node, locations: sharedArray([...node.locations].sort(compare)), arguments: [...node.arguments].sort(byName) };
+    case Kind.InterfaceType: {
+      const interfaces = ordered(node.interfaces, compare);
+      const fields = ordered(node.fields, byName, sortField);
+      return interfaces === node.interfaces && fields === node.fields ? node : { ...node, interfaces, fields };
+    }
+    case Kind.InputObjectType: {
+      const fields = ordered(node.fields, byName);
+      return fields === node.fields ? node : { ...node, fields };
+    }
+    case Kind.EnumType: {
+      const values = ordered(node.values, byName);
+      return values === node.values ? node : { ...node, values };
+    }
+    case Kind.UnionType: {
+      const members = ordered(node.members, compare);
+      return members === node.members ? node : { ...node, members };
+    }
+    case Kind.DirectiveDefinition: {
+      const locations = ordered(node.locations, compare);
+      const args = ordered(node.arguments, byName);
+      if (locations === node.locations && args === node.arguments) return node;
+      return { ...node, locations: locations === node.locations ? locations : sharedArray(locations), arguments: args };
+    }
     default: return node;
   }
 }
@@ -34,9 +74,7 @@ export function lexicographicSortSchema(schema: GraphQLSchema): GraphQLSchema {
   const native = toNativeSchema(schema);
   const facts = schemaDocumentDefinitions(native);
   const root = facts.some(node => node.kind === Kind.Schema && !node.extension) ? undefined : schemaDefinition(native);
-  const definitions = [...root ? [root] : [], ...facts].sort((first, second) =>
-    compare(first.kind === Kind.Schema ? '' : first.name, second.kind === Kind.Schema ? '' : second.name),
-  ).map(sortDefinition);
+  const definitions = ordered(root ? [root, ...facts] : facts, byDefinition, sortDefinition);
   const sorted = profileSchemaFromSDL({ kind: Kind.SchemaDocument, definitions }, schemaProfile(native));
   return wrapExtendedSchema(selectDirectives(sorted, [...native.directives.keys()].sort(compare)), schema);
 }
