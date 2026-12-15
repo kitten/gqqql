@@ -363,20 +363,6 @@ class LazyPositionResolverView implements ResolverField {
   }
 }
 
-class AbstractResolverView extends LazyPositionResolverView {
-  #path?: ResolverField['path'];
-  #signalAt?: ResolverField['signalAt'];
-
-  // NOTE(@kitten): Abstract resolvers can retain the indexed methods without their receiver.
-  static {
-    const { path, signalAt } = LazyPositionResolverView.prototype;
-    Object.defineProperties(this.prototype, {
-      path: { get(this: AbstractResolverView) { return this.#path ??= path.bind(this); } },
-      signalAt: { get(this: AbstractResolverView) { return this.#signalAt ??= signalAt.bind(this); } },
-    });
-  }
-}
-
 function createPosition(
   parent: Position | undefined, key: Key, required: boolean, target: Data | unknown[], slot = key,
 ): Position {
@@ -830,15 +816,11 @@ export class Engine<Context> {
     };
   }
 
-  private signalFor(positions: readonly Position[], owned: SignalScope[]): AbortSignal {
-    return signalFor(positions, owned, this.resolverState());
-  }
-
   private releaseSignals(owned: readonly SignalScope[]): void {
     for (const scope of owned) this.views!.signals!.delete(scope);
   }
 
-  private resolverField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned: SignalScope[]): ResolverField {
+  private resolverField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned?: SignalScope[]): ResolverField {
     const state = this.resolverState();
     const { basePath, recipe } = state;
     let batch: AbortSignal | undefined;
@@ -851,12 +833,13 @@ export class Engine<Context> {
         return fullPath(position, basePath);
       },
       index => {
-        if (index === -1) return batch ??= signalFor(positions, owned, state);
+        const scopes = owned ?? (positions[0].ownedSignals ??= []);
+        if (index === -1) return batch ??= signalFor(positions, scopes, state);
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
         const signals = perPosition ??= new Map();
         let signal = signals.get(index);
-        if (!signal) signals.set(index, signal = signalFor([position], owned, state, position));
+        if (!signal) signals.set(index, signal = signalFor([position], scopes, state, position));
         return signal;
       },
       positions.length === 1 ? 0 : -1,
@@ -1322,7 +1305,7 @@ export class Engine<Context> {
       this.settleAbstractName(position, value, field, abstractName, name);
       return;
     }
-    const name = resolve(value, this.context, new AbstractResolverView(field, args, this.resolverState(), position));
+    const name = resolve(value, this.context, this.resolverField(field, args, [position]));
     this.settleAbstractName(position, value, field, abstractName, name);
   }
 
@@ -1941,7 +1924,7 @@ export class Engine<Context> {
         }
         const owned: SignalScope[] = [];
         const batch: LoaderBatch<Context> = {
-          requests: fresh, positions, positionIndices, signal: this.signalFor(positions, owned), remaining: misses.size,
+          requests: fresh, positions, positionIndices, signal: signalFor(positions, owned, this.resolverState()), remaining: misses.size,
         };
         for (const slot of misses.values()) slot.batch = batch;
         const finish = (key: unknown, slot: LoaderPending<Context>, value: unknown) => {

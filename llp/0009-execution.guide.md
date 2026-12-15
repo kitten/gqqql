@@ -188,10 +188,9 @@ nullable ancestor and invalidates its descendants immediately.
 Track signals only when requested. Scope registrations to the executing
 engine. Index single-position signals by nullable ancestor and track
 shared signals separately. Remove registrations when their work completes
-or is cancelled. A field failure
-visits the nulled boundary's signal and list cursor entries and removes
-each from its ancestor sets. Shared signals and unindexed pending tickets
-still require scans. Resume each liveness check at its last live slot,
+or is cancelled. A field failure visits the nulled boundary's signal and
+list cursor entries and removes each from its ancestor sets. Shared
+signals and unindexed pending tickets still require scans. Resume each liveness check at its last live slot,
 wrapping to include swapped or appended loader destinations. Before the
 pending index exists, cancellation can scan all active tickets. Root
 cancellation and deadline capture still visit request-wide work.
@@ -342,10 +341,11 @@ Native rich resolvers receive a field-plan view with arguments, variables,
 path and signal access. The view retains its own position when kept by the
 resolver. Materialise scalar positions on demand. Use the same position
 for metadata, failure and suspension without replaying a callback.
-Build paths and per-position signals only when read. Plain
-resolvers take parent, arguments and context without a field view. Batch
-views expose indexed paths and signals. The shim adapts rich views to its
-compatibility surface (LLP 0011).
+Build paths and per-position signals only when read. Use the receiving
+field view for per-object methods. Keep indexed path and signal methods
+callable without a receiver for batch and abstract resolvers. Plain
+resolvers take parent, arguments and context without a field view.
+The shim adapts rich views to its compatibility surface (LLP 0011).
 Read metadata through the view, including `field.path()`, `field.signal`
 and `field.signalAt(index)`. Copying own properties does not copy metadata.
 
@@ -358,9 +358,9 @@ Give each event its own response state and absolute deadline, independent
 of setup. Share a delivery's deadline across its stages. Arm timers only
 for suspended work. Deliver results and failures in source order.
 Allow cancellation between deliveries, including when the next event
-has already settled. Release outstanding reads and
-cancel active events on unsubscribe. Close the source at most once and
-leave an exhausted iterator alone. Keep internal cancellation callbacks
+has already settled. Release outstanding reads and cancel active events
+on unsubscribe. Close the source at most once and leave an exhausted
+iterator alone. Keep internal cancellation callbacks
 non-throwing so each pending operation receives cancellation. Scope ordinary
 event resolver signals to their work. Only incremental deliveries extend
 resolver signal lifetimes across detached stages (LLP 0010).

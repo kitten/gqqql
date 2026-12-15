@@ -551,6 +551,8 @@ it('shares inherited field info and keeps signal reads tied to the receiver', ()
   expect(first.responseKey).toBe('caption');
   expect(Object.getPrototypeOf(first)).toBe(Object.getPrototypeOf(second));
   expect(first.path).toBe(second.path);
+  expect(first.path.call(second)).toEqual(['items', 1, 'caption']);
+  expect(first.signalAt.call(second, 0)).toBe(second.signal);
   expect(Reflect.ownKeys(first)).toEqual([]);
   expect({ ...first }).toEqual({});
   expect(Reflect.set(first, 'responseKey', 'changed')).toBe(false);
@@ -1887,9 +1889,14 @@ it('keeps detached abstract resolver metadata and releases synchronous signals b
   const signals: AbortSignal[] = [];
   const result = execute({
     schema, document: parse('{ rows { id } }'), root: { rows: [{}, {}] }, signal: controller.signal,
-    abstractResolvers: { Node: (_value, _context, { path, signalAt }) => {
+    abstractResolvers: { Node: (_value, _context, field) => {
+      const { path, signalAt } = field;
+      expect(Reflect.ownKeys(field)).toEqual([]);
+      expect(path).toBe(field.path);
       expect(path()).toEqual(['rows', signals.length]);
-      signals.push(signalAt(0));
+      expect(signalAt).toBe(field.signalAt);
+      expect(signalAt(0)).toBe(field.signal);
+      signals.push(field.signal);
       return signals.length === 1 ? 'Row' : new Promise<never>(() => {});
     } },
   });
