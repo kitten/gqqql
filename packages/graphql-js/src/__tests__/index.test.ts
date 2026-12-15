@@ -1687,17 +1687,25 @@ test('requires a synchronous string discriminator on objects for default abstrac
   expect(result.errors?.map(error => error.path)).toEqual([['rows', 0], ['rows', 1]]);
 });
 
-test('returns the stock variable error for a null input map only when definitions need it', () => {
+test.each([null, undefined])('matches variable lookup with a %s input map', inputs => {
   const sdl = 'type Query { value: Int }';
-  const source = 'query($n: Int = 1) { value }';
   const schema = buildSchema(sdl);
-  const definitions = getOperationAST(parse(source))!.variableDefinitions!;
-  const reference = stock.getOperationAST(stock.parse(source))!.variableDefinitions!;
-  const expected = stock.getVariableValues(stock.buildSchema(sdl), reference, null!);
-  const result = getVariableValues(schema, definitions, null);
-  expect(result.errors?.[0].originalError).toBeInstanceOf(TypeError);
-  expect(JSON.stringify(result)).toBe(JSON.stringify(expected));
-  expect(getVariableValues(schema, [], null)).toEqual({ variableValues: { coerced: {}, sources: {} } });
+  const reference = stock.buildSchema(sdl);
+  expect(getVariableValues(schema, [], inputs)).toEqual(stock.getVariableValues(reference, [], inputs!));
+  for (const type of ['Int', 'Int!', 'Int = 1', 'Int! = 1', '[Query!]!', 'Missing, $other: Int']) {
+    const source = 'query Read($n: ' + type + ') { value }';
+    const definitions = getOperationAST(parse(source))!.variableDefinitions!;
+    const nodes = stock.getOperationAST(stock.parse(source, { noLocation: true }))!.variableDefinitions!;
+    const expected = stock.getVariableValues(reference, nodes, inputs!);
+    const result = getVariableValues(schema, definitions, inputs);
+    expect(JSON.stringify(result)).toBe(JSON.stringify(expected));
+    if (type.startsWith('Int')) {
+      const error = result.errors![0];
+      expect(error).toBeInstanceOf(GraphQLError);
+      expect(error.originalError).toBeInstanceOf(TypeError);
+      expect(error.cause).toBe(error.originalError);
+    }
+  }
 });
 
 test.each(['return', 'throw', 'fallback', 'dispose', 'abort'])('cancels overlapping subscription pulls on %s', async mode => {

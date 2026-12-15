@@ -1,7 +1,7 @@
 import { Kind as NativeKind, type VariableDefinition as NativeVariable, type TypeRef } from '@gqqql/ast';
 import { coerceVariables, createValueMap } from '@gqqql/values/internal';
 import { GraphQLError, fromErrorRecord } from './error';
-import { toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, type TypeNode, type ValueNode, type VariableDefinitionNode } from './language/index';
+import { print, toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, type TypeNode, type ValueNode, type VariableDefinitionNode } from './language/index';
 import { foldLists } from './language/lists';
 import { inputLiteral } from './schema/values';
 import { nativeVariableDefinitions } from './language/conversion';
@@ -319,14 +319,31 @@ type VariableResult =
 
 export function getVariableValues(
   schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap | null | undefined,
-  _options?: { maxErrors?: number; hideSuggestions?: boolean },
+  options?: { maxErrors?: number; hideSuggestions?: boolean },
 ): VariableResult {
   if (!nodes.length) {
     return { variableValues: { sources: createValueMap() as VariableValues['sources'], coerced: createValueMap() } };
   }
   if (inputs == null) {
-    const cause = new TypeError('Cannot convert undefined or null to object');
-    return { errors: [new GraphQLError(cause.message, { originalError: cause })] };
+    const errors: GraphQLError[] = [];
+    for (const { variable, type } of nodes) {
+      let named = type;
+      while (named.kind !== 'NamedType') named = named.type;
+      if (isInputType(schema.getType(named.name.value))) {
+        const cause = new TypeError('Cannot convert undefined or null to object');
+        errors.push(new GraphQLError(cause.message, { cause }));
+        break;
+      }
+      if (errors.length >= (options?.maxErrors ?? Infinity)) {
+        errors.push(new GraphQLError('Too many errors processing variables, error limit reached. Execution aborted.'));
+        break;
+      }
+      errors.push(new GraphQLError(
+        'Variable "$' + variable.name.value + '" expected value of type "' + print(type) + '" which cannot be used as an input type.',
+        { nodes: type },
+      ));
+    }
+    return { errors };
   }
   const native = nativeVariableDefinitions(nodes);
   const definitions = native ?? nodes.map(node => toNativeNode(node) as NativeVariable);
