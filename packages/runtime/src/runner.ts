@@ -197,10 +197,12 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   }
 
   function events<Output>(
-    reply: Reply<Output>, signal: AbortSignal, source: AsyncIterator<GraphQLResult>, format?: ResultFormatter, abort?: () => void,
+    reply: Reply<Output>, signal: AbortSignal, source: AsyncIterator<GraphQLResult>,
+    phase: OperationPhase, format?: ResultFormatter, abort?: () => void,
   ) {
+    const maskPhase = security.maskErrors && !formatResult ? phase : undefined;
     return measured('serialise', () =>
-      reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format, security.maskErrors && !formatResult, abort), signal));
+      reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format, maskPhase, abort), signal));
   }
 
   async function handle<Output>(
@@ -289,9 +291,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         const result = { errors: issues.map(formatError) };
         if (formatResult) {
           return formatHTTP(request, fetchRequest, reply, { phase, operation, result },
-            subscription ? formatted => events(reply, signal, prepend(formatted)) : single);
+            subscription ? formatted => events(reply, signal, prepend(formatted), phase) : single);
         }
-        return subscription ? events(reply, signal, prepend(result)) : single(result);
+        return subscription ? events(reply, signal, prepend(result), phase) : single(result);
       }
 
       phase = 'input';
@@ -302,27 +304,27 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const value = pending && await (deadline ? deadline.wait(pending) : pending);
       const controller = subscription ? new AbortController() : undefined;
       const execution = executionRequest(activeSchema, document, parameters, value, controller?.signal ?? signal, deadline ?? expires);
-      phase = 'execution';
       const executeStart = onPhase ? performance.now() : 0;
       if (controller) {
         const abort = () => controller.abort(signal.reason);
         if (signal.aborted) abort();
         else signal.addEventListener('abort', abort, { once: true });
         try {
-          const result = await subscribeWithEventSchema(execution, active);
+          const result = await subscribeWithEventSchema(execution, active, () => { phase = 'execution'; });
           onPhase?.('execute', performance.now() - executeStart);
           if ('next' in result) {
             const format = formatResult ? executionFormatter(operation, value, signal) : undefined;
-            return events(reply, signal, result, format, abort);
+            return events(reply, signal, result, phase, format, abort);
           }
           const failure = formatResult
-            ? formatOutcome({ phase: resultPhase(result), operation, result }, { context: value as Context, signal }) : result;
-          return events(reply, signal, prepend(failure));
+            ? formatOutcome({ phase, operation, result }, { context: value as Context, signal }) : result;
+          return events(reply, signal, prepend(failure), phase);
         } finally {
           signal.removeEventListener('abort', abort);
         }
       }
 
+      phase = 'execution';
       const stream = selected === sse || selected === multipart ? selected : undefined;
       const work = (stream ? streaming : inline)(execution, canReuse(document, parameters, issues), operation);
       const result = 'then' in work ? await work : work;

@@ -168,8 +168,9 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           }
           const signal = incremental || selected.operation === 'subscription' ? operation.cancellation.signal : undefined;
           const request = executionRequest(activeSchema, document, payload, context, signal, deadlineAt(selected));
+          let phase: 'input' | 'execution' = 'input';
           const work = selected.operation === 'subscription'
-            ? subscribeWithEventSchema(request, schema)
+            ? subscribeWithEventSchema(request, schema, () => { phase = 'execution'; })
             : streaming(request, canReuse(document, payload, issues), selected, operation.cancellation);
 
           function publish(result: Awaited<typeof work>) {
@@ -177,7 +178,6 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
             if (operation.cancelled) return;
             try {
               if (!('data' in result)) {
-                const phase = selected.operation === 'subscription' ? 'execution' : 'input';
                 return terminal('error', (security.maskErrors ? maskResult(result, phase) : result).errors);
               }
               const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');

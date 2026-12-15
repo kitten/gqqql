@@ -80,7 +80,7 @@ export function prepend<T>(initial: T, source?: AsyncIterator<T>): AsyncIterable
 }
 
 export function subscriptionEvents(
-  source: AsyncIterator<GraphQLResult>, format?: ResultFormatter, mask = false, abort?: () => void,
+  source: AsyncIterator<GraphQLResult>, format?: ResultFormatter, maskPhase?: string, abort?: () => void,
 ): AsyncIterableIterator<Chunk> {
   let closed = false;
   let complete = false;
@@ -100,7 +100,7 @@ export function subscriptionEvents(
         if (closed) return done;
         complete = true;
         const failure = { errors: [formatError({ message: 'The subscription source failed.', cause })] };
-        return { done: false, value: nextEvent(format ? format(failure) : mask ? maskResult(failure) : failure) };
+        return { done: false, value: nextEvent(format ? format(failure) : maskPhase ? maskResult(failure) : failure) };
       }
       if (closed) return done;
       if (result.done) {
@@ -109,7 +109,7 @@ export function subscriptionEvents(
       }
       const value = result.value;
       return { done: false, value: nextEvent(format ? format(value) :
-        mask && value.errors?.length ? maskResult(value, Object.hasOwn(value, 'data') ? 'execution' : 'input') : value) };
+        maskPhase && value.errors?.length ? maskResult(value, maskPhase) : value) };
     },
     async return() {
       if (!closed) {

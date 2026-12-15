@@ -243,7 +243,9 @@ export function executeIncrementally<Context>(
 
 export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | RequestError;
 
-function prepareSubscription<Context>(request: ExecutionRequest<Context>, asyncLists: boolean): PromiseOrValue<RequestError | {
+function prepareSubscription<Context>(
+  request: ExecutionRequest<Context>, asyncLists: boolean, onSourceOpen?: () => void,
+): PromiseOrValue<RequestError | {
   source: AsyncIterable<unknown>;
   execute: (source: unknown, cancellation: StreamCancellation, deadline?: number) => PromiseOrValue<ExecutionResult>;
 }> {
@@ -270,6 +272,7 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, asyncL
   const args = coercion.arguments(field);
   if (!args.ok) return requestError([args.error]);
 
+  onSourceOpen?.();
   let signal = request.signal;
   const sourceField = new IndexedResolverView(
     field, args.value, variables, () => [field.responseKey], () => signal ??= new AbortController().signal, 0,
@@ -309,9 +312,9 @@ export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseO
 }
 
 export function subscribeWithEventSchema<Context>(
-  request: ExecutionRequest<Context>, eventSchema: Schema,
+  request: ExecutionRequest<Context>, eventSchema: Schema, onSourceOpen?: () => void,
 ): PromiseOrValue<SubscriptionResult> {
-  const result = prepareSubscription(request, schemaProfile(eventSchema)?.incrementalDelivery === true);
+  const result = prepareSubscription(request, schemaProfile(eventSchema)?.incrementalDelivery === true, onSourceOpen);
   const finish = (outcome: Awaited<typeof result>) => {
     if ('errors' in outcome) return outcome;
     try {

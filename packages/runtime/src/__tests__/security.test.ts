@@ -731,6 +731,43 @@ test('masks unexpected failures by default while retaining paths, partial data a
   }
 });
 
+test.each(['input', 'execution'])('masks subscription %s failures consistently over SSE and WebSocket', async phase => {
+  const cause = new Error('private details');
+  const options = {
+    schema: buildTestSchema('scalar Key type Query { one: Int } type Subscription { event(key: Key): Int }'),
+    scalars: new Map([['Key', { coerceInput: () => { throw cause; } }]]),
+    subscribeResolvers: { 'Subscription.event': () => { throw cause; } },
+  };
+  const payload = phase === 'input'
+    ? { query: 'subscription($key: Key) { event(key: $key) }', variables: { key: 'bad' } }
+    : { query: 'subscription { event }' };
+  const errors = [phase === 'input' ? { ...masked, message: 'Invalid GraphQL input.' } : masked];
+  const frames: unknown[] = [];
+  const connection = createWebSocketRunner(options)({
+    protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); },
+  });
+  await connection.receive('{"type":"connection_init"}');
+  await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload }));
+  connection.closed();
+  expect(frames).toEqual([{ type: 'connection_ack' }, { type: 'error', id: '1', payload: errors }]);
+
+  for (const format of [false, true]) {
+    const observed = vi.fn();
+    const run = createRunner({
+      ...options,
+      formatResult: format ? outcome => {
+        observed(outcome.phase, responseErrorCause(outcome.result.errors![0]));
+        return outcome.result;
+      } : undefined,
+    });
+    const response = await run(new Request(endpoint, {
+      method: 'POST', headers: { ...bodyHeaders, Accept: 'text/event-stream' }, body: JSON.stringify(payload),
+    }));
+    if (format) expect(observed).toHaveBeenCalledWith(phase, cause);
+    expect(await response.text()).toBe('event: next\ndata: ' + JSON.stringify({ errors }) + '\n\nevent: complete\ndata:\n\n');
+  }
+});
+
 test('masks WebSocket subscription execution errors and bounds each event after it is yielded', async () => {
   const closeSource = vi.fn();
   let signal: AbortSignal | undefined;

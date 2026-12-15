@@ -373,6 +373,10 @@ retains its validation phase. Keep supplied locations and use coordinates
 for ordinary rejection. A thrown unmarked hook error
 can supply a cause to the host. Use the generic `Invalid GraphQL input.`
 message for unmarked scalar failures in validation or input coercion.
+For subscriptions over SSE and WebSocket, classify variable coercion as
+input and opening the source as execution. Both failures produce request
+errors without data. Mask unexpected source failures as `Internal server error.`
+and preserve the transport’s request-error framing.
 Treat application-supplied errors as exposable only when
 explicitly marked by trusted application code. A GraphQLError class or an
 extension code conveys no permission. Mark only the individual error with
