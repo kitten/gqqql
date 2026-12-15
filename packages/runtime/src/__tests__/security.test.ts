@@ -364,6 +364,15 @@ test('counts distinct root keys across inline fragments when the outer set fits 
   });
 });
 
+test.each([
+  ['limits', 'maxDepth'], ['introspection', 'maxListDepth'], ['deadlines', 'queryMs'], ['http', 'maxBodyBytes'],
+])('rejects null %s policies and numeric settings', (group, key) => {
+  expect(() => createRunner({ schema, security: { [group]: null } }))
+    .toThrow(new TypeError('Expected a security policy object.'));
+  expect(() => createRunner({ schema, security: { [group]: { [key]: null } } }))
+    .toThrow(new RangeError(key + ' must be a positive safe integer or Infinity.'));
+});
+
 test('snapshots policy settings, validates coordinate overrides and caps collected errors', async () => {
   const config = { limits: { maxValidationErrors: 2, coordinateOverrides: { 'Item.child': { maxSelfReferences: 2 } } } };
   const runner = createRunner({ schema, security: config });

@@ -70,8 +70,8 @@ const defaultLimits = {
   maxValidationErrors: 20,
   maxOperationCost: Infinity,
 };
-const defaultDeadlines = { queryMs: 15_000, mutationMs: 60_000, subscriptionEventMs: 15_000 };
-const defaultHTTP = { maxBodyBytes: 1024 * 1024, maxRequestTargetBytes: 8 * 1024 };
+const defaultDeadlines: Deadlines = { queryMs: 15_000, mutationMs: 60_000, subscriptionEventMs: 15_000 };
+const defaultHTTP: Omit<HTTPPolicy, 'preflightHeader'> = { maxBodyBytes: 1024 * 1024, maxRequestTargetBytes: 8 * 1024 };
 
 const headerToken = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
 const unavailableHeaders = new Set([
@@ -97,11 +97,13 @@ function positiveLimit(value: number, name: string): number {
   return value;
 }
 
-function numbers<Key extends string>(defaults: Record<Key, number>, input?: Partial<Record<NoInfer<Key>, number>>): Record<Key, number> {
+function numbers<Key extends string>(
+  defaults: Readonly<Record<Key, number>>, input?: Readonly<Partial<Record<NoInfer<Key>, number>>>,
+): Readonly<Record<Key, number>> {
   if (input === undefined) return defaults;
   return Object.fromEntries((Object.keys(defaults) as Key[]).map(key => [
     key, positiveLimit(input[key] === undefined ? defaults[key] : input[key], key),
-  ])) as Record<Key, number>;
+  ])) as Readonly<Record<Key, number>>;
 }
 
 function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: CoordinateOverrides | undefined, introspection: boolean) {
