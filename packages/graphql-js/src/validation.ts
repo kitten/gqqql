@@ -406,30 +406,21 @@ export function validate(
   schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[] = specifiedRules,
   options?: ValidationOptions,
 ): readonly GraphQLError[] {
-  try {
-    return validateRules(schema, documentAST, rules, options);
-  } catch (cause) {
-    if (isAbort(cause)) return [cause];
-    throw cause;
-  }
-}
-
-function validateRules(
-  schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[], options?: ValidationOptions,
-): readonly GraphQLError[] {
   const max = options?.maxErrors ?? 100;
   if (max !== Infinity && (!Number.isSafeInteger(max) || max < 0)) throw new RangeError('maxErrors must be a non-negative integer.');
   const known: WeakSet<ValidationRule | typeof specifiedRules> | undefined =
     rules.length && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
       ? validationPasses(documentAST, schema) : undefined;
   if (rules === specifiedRules && known?.has(specifiedRules)) return [];
-  const issues = runRules(schema, documentAST, rules, max, options, known);
-  // NOTE(@kitten): Only literal hooks and the independent depth visitor can withhold a successful specified pass.
-  if (rules === specifiedRules && known && max > 0 && !issues.length &&
-      known.has(ValuesOfCorrectTypeRule) && known.has(MaxIntrospectionDepthRule)) {
-    known.add(specifiedRules);
+  try {
+    const issues = runRules(schema, documentAST, rules, max, options, known);
+    if (rules === specifiedRules && known && max > 0 && !issues.length &&
+        known.has(ValuesOfCorrectTypeRule) && known.has(MaxIntrospectionDepthRule)) known.add(specifiedRules);
+    return issues;
+  } catch (cause) {
+    if (isAbort(cause)) return [cause];
+    throw cause;
   }
-  return issues;
 }
 
 function runRules(

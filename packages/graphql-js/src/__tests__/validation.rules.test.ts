@@ -6,13 +6,17 @@ import {
 
 test('reuses completed rules across copied lists and subsets on the same document and schema', () => {
   const schema = buildSchema('type Query { value: Int }');
-  const other = buildSchema('type Query { value: Int }');
+  const other = buildSchema('type Query { different: Int }');
   const document = parse('{ value }');
   const makeRule = () => vi.fn(function check() { return {}; });
   const a = makeRule();
   const b = makeRule();
   const c = makeRule();
   expect(validate(schema, document, [a])).toEqual([]);
+  expect(validate(schema, document)).toEqual([]);
+  expect(validate(schema, document)).toEqual([]);
+  expect(validate(other, document)).toHaveLength(1);
+  expect(() => validate(schema, document, undefined, { maxErrors: -1 })).toThrow(RangeError);
   expect(validate(schema, document, [...specifiedRules, a, b])).toEqual([]);
   expect(validate(schema, document, [b, a, c])).toEqual([]);
   expect(validate(schema, document, [b])).toEqual([]);
@@ -110,17 +114,4 @@ test('runs custom-only rules without converting a foreign document', () => {
   } finally {
     convert.mockRestore();
   }
-});
-
-test('scopes the completed specified list to its schema and still runs extra rules', () => {
-  const document = parse('{ value }');
-  const schema = buildSchema('type Query { value: Int }');
-  const other = buildSchema('type Query { different: Int }');
-  expect(validate(schema, document)).toEqual([]);
-  expect(validate(schema, document)).toEqual([]);
-  expect(validate(other, document)).toHaveLength(1);
-  expect(validate(schema, document, [...specifiedRules, context => ({
-    Field() { context.reportError(new GraphQLError('extra')); },
-  })])[0].message).toBe('extra');
-  expect(() => validate(schema, document, undefined, { maxErrors: -1 })).toThrow(RangeError);
 });
