@@ -130,7 +130,10 @@ for client-authored source (LLP 0018). Check labels and variable types
 even when no field admission analysis is needed.
 
 Shorten long names in rule messages and coordinates at the reporting
-boundary. Count all generated messages and coordinates, including scalar
+boundary. Preserve names and scalar hook messages within their limits.
+Apply the same shortening in the shim, where GraphQL.js may show the
+full name or embedded message. Keep explicitly thrown GraphQL errors
+intact in the shim. Count generated native messages and coordinates, including scalar
 rejections, against the native text budget independently of `maxErrors`.
 Reserve space for `Validation aborted.` and stop at the first overflow,
 even when every preceding error is distinct. Never certify interrupted
@@ -157,8 +160,8 @@ after validation.
 
 ## Unspecified readings
 
-The pinned kit submits 13 unspecified vectors and records the validator's
-readings separately from its graded verdicts.
+Keep the pinned kit's unspecified vectors separate from graded verdicts.
+Apply these readings when checking validation results.
 
 | Vectors | Reading |
 |---|---|

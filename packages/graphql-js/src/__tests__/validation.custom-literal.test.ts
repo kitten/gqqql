@@ -180,6 +180,21 @@ test('shares opaque literal results only within the combined request', async () 
   expect(token.coerceInputLiteral).toHaveBeenCalledTimes(4);
 });
 
+test('preserves names and scalar messages up to their diagnostic limits', () => {
+  const schema = buildSchema(sdl);
+  const name = 'n'.repeat(256);
+  const detail = 'x'.repeat(1024);
+  for (const suffix of ['', 'z']) {
+    (schema.getType('Token') as GraphQLScalarType).parseLiteral = () => { throw new Error(detail + suffix); };
+    const document = parse(`{ ${name + suffix} single(value: "bad") }`);
+    const marker = suffix ? '... (truncated)' : '';
+    expect(validate(schema, document).map(error => error.message)).toEqual([
+      `Field ${name}${marker} is not defined on Query.`,
+      `Expected value of type "Token", but encountered error "${detail}${marker}"; found: "bad".`,
+    ]);
+  }
+});
+
 test('truncates the rendering of an oversized rejected literal', () => {
   const literal = '['.repeat(120) + '"""' + 'a\n'.repeat(60_000) + '"""' + ']'.repeat(120);
   const source = 'query Q($value: Token = ' + literal + ') { single(value: $value) }';
