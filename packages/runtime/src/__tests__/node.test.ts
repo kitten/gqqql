@@ -2,8 +2,9 @@ import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer, request as send, type RequestListener, type Server } from 'node:http';
+import { createServer, IncomingMessage, request as send, ServerResponse, type RequestListener, type Server } from 'node:http';
 import { connect, constants, createServer as createHttp2Server, createSecureServer } from 'node:http2';
+import { Socket } from 'node:net';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
@@ -414,10 +415,10 @@ test('waits for Node drain before pulling another native SSE frame', async () =>
   });
   const handler = createNodeHandler(run);
   const base = await listen((incoming, outgoing) => {
-    outgoing.cork();
     void release.promise.then(() => outgoing.uncork());
     const write = outgoing.write;
     outgoing.write = (...args) => {
+      if (pulls === 2) outgoing.cork();
       const ready = Reflect.apply(write, outgoing, args);
       if (!ready) blocked.resolve({ pulls, needsDrain: outgoing.writableNeedDrain });
       return ready;
@@ -707,6 +708,55 @@ test('closes a pending incremental list source when a multipart client disconnec
   client.destroy();
   await closed.promise;
   expect(finish).toHaveBeenCalledOnce();
+});
+
+test.each([
+  ['disconnect', 'blocked'], ['disconnect', 'finite'],
+  ['callback error', 'blocked'], ['callback error', 'finite'],
+])('cancels an accepted SSE write on %s before advancing a %s source', async (failure, source) => {
+  const release = deferredPromise<void>();
+  const events: string[] = [];
+  const handler = createNodeHandler(createRunner({
+    schema,
+    subscribeResolvers: { 'Subscription.greeting': async function* (_root, _args, _context, field) {
+      field.signal.addEventListener('abort', () => events.push('abort'));
+      try {
+        yield { greeting: 'first' };
+        if (source === 'blocked') await release.promise;
+      } finally {
+        events.push('finally');
+      }
+    } },
+  }));
+
+  const socket = new Socket();
+  let flush!: (error?: Error | null) => void;
+  socket._write = (_data, _encoding, callback) => { flush = callback; };
+  socket.on('error', () => {});
+  const incoming = new IncomingMessage(socket);
+  incoming.method = 'GET';
+  incoming.url = '/' + query(subscription);
+  incoming.headers = { host: 'localhost', accept: sse, 'graphql-require-preflight': '1' };
+  incoming.httpVersionMajor = incoming.httpVersionMinor = 1;
+  incoming.complete = true;
+  incoming.push(null);
+  const outgoing = new ServerResponse(incoming);
+  outgoing.assignSocket(socket);
+  const write = vi.spyOn(outgoing, 'write');
+  try {
+    const settled = Promise.resolve(handler(incoming, outgoing)).then(() => events.push('settled'));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(write).toHaveReturnedWith(true);
+    if (failure === 'disconnect') outgoing.destroy();
+    else flush(new Error('write failed'));
+    await settled;
+    expect(events).toEqual(['abort', 'finally', 'settled']);
+    expect(outgoing.writableEnded).toBe(false);
+    expect(write).toHaveBeenCalledOnce();
+  } finally {
+    release.resolve();
+    socket.destroy();
+  }
 });
 
 test('cancels a custom Fetch response with the Node write failure', async () => {
