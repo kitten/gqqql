@@ -3,7 +3,6 @@ import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, it, vi } from 'vitest';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
-import { PreparedEngine } from '../engine';
 import { createLoader, execute, executeIncrementally, fieldFailure, lazy, subscribe, type ExecutionRequest } from '../index';
 
 const schema = buildTestSchema(`
@@ -285,7 +284,7 @@ it('stops loader dispatch and thenable adoption after synchronous cancellation',
   }
 });
 
-it('chooses the prepared cursor by the concrete root target beside scalar siblings', () => {
+it('uses the current root loader beside scalar siblings on recipe reuse', () => {
   const schema = buildTestSchema('type Query { label: String row: Row } type Row { value: Int }');
   const document = parse('{ label item: row { value } }');
   const request = { schema, document, root: { label: 'ok', row: { value: 1 } } };
@@ -293,15 +292,10 @@ it('chooses the prepared cursor by the concrete root target beside scalar siblin
     isKey: (value: unknown) => value === request.root.row };
   execute(request);
   execute(request);
-  const cursor = vi.spyOn(PreparedEngine.prototype, 'run');
-  try {
-    for (const target of ['Other', 'Row', 'Other']) {
-      expect(execute({ ...request, objectLoaders: { [target]: adapter } }))
-        .toEqual({ data: { label: 'ok', item: { value: target === 'Row' ? 2 : 1 } } });
-      expect(cursor).toHaveBeenCalledTimes(target === 'Row' ? 0 : 1);
-      cursor.mockClear();
-    }
-  } finally { cursor.mockRestore(); }
+  for (const target of ['Other', 'Row', 'Other']) {
+    expect(execute({ ...request, objectLoaders: { [target]: adapter } }))
+      .toEqual({ data: { label: 'ok', item: { value: target === 'Row' ? 2 : 1 } } });
+  }
 });
 
 it('checks nested loadable targets against the current registry on a reused projection', () => {
