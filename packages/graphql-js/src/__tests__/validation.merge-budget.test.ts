@@ -274,9 +274,12 @@ test('shortens only the unknown field and retains the full schema coordinate', (
   }]);
 });
 
-test('keeps the error count cutoff when a delegated rule fills the native text budget', () => {
+test.each([1, 300, Infinity])('matches direct and delegated field errors above the native text budget with maxErrors %s', maxErrors => {
   const document = parse('{ ' + ('x'.repeat(250) + ' ').repeat(300) + '}');
   const delegate: ValidationRule = context => FieldsOnCorrectTypeRule(context);
-  expect(json(validate(schema, document, [delegate], { maxErrors: 1 })))
-    .toEqual(json(validate(schema, document, [FieldsOnCorrectTypeRule], { maxErrors: 1 })));
+  const direct = validate(schema, document, [FieldsOnCorrectTypeRule], { maxErrors });
+  const delegated = validate(schema, document, [delegate], { maxErrors });
+  expect(direct).toHaveLength(maxErrors === 1 ? 2 : 300);
+  expect(delegated).toHaveLength(direct.length);
+  expect(json(delegated)).toEqual(json(direct));
 });
