@@ -19,8 +19,11 @@ for schema introspection, `deadlines` for live work, `http` for HTTP adapter
 checks and `maskErrors` for emitted GraphQL errors. Default omitted
 properties individually. Compile readonly policy values and coordinate overrides once and
 keep mutable interfaces private. Reject unknown coordinates and configuration
-keys. Numeric settings accept positive safe integers and `Infinity`. Reject
-zero, negative, fractional and non-numeric values at construction. An
+keys. Numeric settings accept positive safe integers and `Infinity`.
+For deadlines, zero disables the timer. Within `limits`, zero forbids aliases,
+directives or field re-entry at the corresponding ceiling, including
+coordinate overrides for self-reference. Reject zero elsewhere, and reject
+negative, fractional and non-numeric values at construction. An
 infinite ceiling disables its policy check. The parser’s stack ceiling still applies. An infinite deadline arms no timer. For
 a pagination default, infinity means supply no runner default and requires
 an independently finite effective size before I/O when a maximum is set.
@@ -214,7 +217,9 @@ bottom-up without expanding the graph. When the authored root fits the ceiling, 
 on reaching a root inline fragment and seed the preceding field keys.
 Use schema output types to measure height along each selection
 path. Count fields for depth, list wrappers for list depth and subsequent
-occurrences of the same schema field coordinate for self-reference. Count
+occurrences of the same schema field coordinate for self-reference.
+The ordinary default allows the initial occurrence and a single re-entry.
+The next occurrence along that path fails admission. Count
 the first field as depth one. Non-null wrappers, fragment boundaries and
 aliases do not increase those counts; defaults are in the public contract.
 Validate coordinate overrides on every runner. Only open runners with

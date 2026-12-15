@@ -133,7 +133,8 @@ test.each([
   expect(await response.json()).not.toHaveProperty('data');
   expect((await createRunner({ schema, security: { limits: { [name]: Infinity } } }).runOperation({ query: bad }, host)).phase)
     .toBe('execution');
-  for (const invalid of [0, -1]) {
+  const allowsZero = ['maxSelfReferences', 'maxAliasesPerOperation', 'maxDirectivesPerDocument', 'maxDirectivesPerLocation'].includes(name);
+  for (const invalid of allowsZero ? [-1] : [0, -1]) {
     expect(() => createRunner({ schema, security: { limits: { [name]: invalid } } })).toThrow(RangeError);
   }
 });
@@ -417,9 +418,9 @@ test.each([
   ['limits', 'maxDepth'], ['introspection', 'maxListDepth'], ['deadlines', 'queryMs'], ['http', 'maxBodyBytes'],
 ])('rejects null %s policies and numeric settings', (group, key) => {
   expect(() => createRunner({ schema, security: { [group]: null } }))
-    .toThrow(new TypeError('Expected a security policy object.'));
+    .toThrow(new TypeError('Expected security.' + group + ' to be an object.'));
   expect(() => createRunner({ schema, security: { [group]: { [key]: null } } }))
-    .toThrow(new RangeError(key + ' must be a positive safe integer or Infinity.'));
+    .toThrow(new RangeError(key + ' must be a ' + (group === 'deadlines' ? 'nonnegative' : 'positive') + ' safe integer or Infinity.'));
 });
 
 test('snapshots policy settings, validates coordinate overrides and caps collected errors', async () => {
@@ -2376,4 +2377,24 @@ test.each([true, false])('checks an inherited policy on a warm abstract selectio
     phase: 'input', result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
   });
   expect(entry).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['maxAliasesPerOperation', '{ a: one }'],
+  ['maxDirectivesPerDocument', '{ one @tag }'],
+  ['maxDirectivesPerLocation', '{ one @tag }'],
+  ['maxSelfReferences', '{ child { child { child { value } } } }'],
+])('zero forbids %s without forbidding an ordinary selection', async (name, query) => {
+  const runner = createRunner({ schema, security: { limits: { [name]: 0 } } });
+  expect((await runner.runOperation({ query: '{ child { child { value } } }' }, host)).phase).toBe('execution');
+  expect(await runner.runOperation({ query }, host)).toMatchObject({
+    phase: 'validation', result: { errors: [{ message: expect.stringContaining(name) }] },
+  });
+});
+
+test('zero disables each deadline independently', () => {
+  const deadlines = { queryMs: 0, mutationMs: 0, subscriptionEventMs: 0 };
+  expect(resolveSecurity(schema, { deadlines }, false).deadlines).toEqual({
+    queryMs: Infinity, mutationMs: Infinity, subscriptionEventMs: Infinity,
+  });
 });

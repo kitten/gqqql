@@ -3,34 +3,34 @@ import { Kind, type TypeRef, type InputValueDefinition } from '@gqqql/ast';
 import { getField, isCompositeType, isOutputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation';
 
-interface DepthLimits {
+export interface DepthLimits {
   readonly maxDepth: number;
   readonly maxListDepth: number;
   readonly maxSelfReferences: number;
 }
 
-type CoordinateOverrides = Readonly<Record<string, Partial<DepthLimits>>>;
-type DepthPolicy = DepthLimits & { readonly coordinateOverrides: CoordinateOverrides };
+export type CoordinateOverrides = Readonly<Record<string, Partial<DepthLimits>>>;
+export type DepthPolicy = DepthLimits & { readonly coordinateOverrides: CoordinateOverrides };
 
-type Limits = Readonly<typeof defaultLimits> & {
+export type Limits = Readonly<typeof defaultLimits> & {
   readonly coordinateOverrides: CoordinateOverrides;
   readonly maxVariableListDepth: number;
 };
 
-interface Deadlines {
+export interface Deadlines {
   readonly queryMs: number;
   readonly mutationMs: number;
   readonly subscriptionEventMs: number;
 }
 
-interface HTTPPolicy {
+export interface HTTPPolicy {
   readonly maxBodyBytes: number;
   readonly maxRequestTargetBytes: number;
   readonly preflightHeader: string;
 }
 
-type IntrospectionMode = 'bounded' | 'manifest' | 'deny';
-type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
+export type IntrospectionMode = 'bounded' | 'manifest' | 'deny';
+export type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
 
 export interface RunnerSecurityPolicy {
   readonly limits?: Partial<Limits>;
@@ -82,27 +82,31 @@ const unavailableHeaders = new Set([
   'x-http-method', 'x-http-method-override', 'x-method-override',
 ]);
 
-function group(value: object | undefined, defaults: object, extra: readonly string[] = []): void {
+function group(name: string, value: object | undefined, defaults: object, extra: readonly string[] = []): void {
   if (value === undefined) return;
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Expected a security policy object.');
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Expected ' + name + ' to be an object.');
   for (const key of Object.keys(value)) {
     if (!Object.hasOwn(defaults, key) && !extra.includes(key)) throw new TypeError('Unknown security policy setting: ' + key + '.');
   }
 }
 
-function positiveLimit(value: number, name: string): number {
+function numericSetting(value: number, name: string, group: 'limits' | 'deadlines' | undefined): number {
+  const allowZero = group === 'deadlines' || (group === 'limits' && (name === 'maxAliasesPerOperation' || name === 'maxDirectivesPerDocument' ||
+    name === 'maxDirectivesPerLocation' || name === 'maxSelfReferences'));
+  if (allowZero && value === 0) return group === 'deadlines' ? Infinity : 0;
   if (value !== Infinity && (!Number.isSafeInteger(value) || value <= 0)) {
-    throw new RangeError(name + ' must be a positive safe integer or Infinity.');
+    throw new RangeError(name + ' must be a ' + (allowZero ? 'nonnegative' : 'positive') + ' safe integer or Infinity.');
   }
   return value;
 }
 
 function numbers<Key extends string>(
-  defaults: Readonly<Record<Key, number>>, input?: Readonly<Partial<Record<NoInfer<Key>, number>>>,
+  defaults: Readonly<Record<Key, number>>, input: Readonly<Partial<Record<NoInfer<Key>, number>>> | undefined,
+  group?: 'limits' | 'deadlines',
 ): Readonly<Record<Key, number>> {
   if (input === undefined) return defaults;
   return Object.fromEntries((Object.keys(defaults) as Key[]).map(key => [
-    key, positiveLimit(input[key] === undefined ? defaults[key] : input[key], key),
+    key, numericSetting(input[key] === undefined ? defaults[key] : input[key], key, group),
   ])) as Readonly<Record<Key, number>>;
 }
 
@@ -127,12 +131,12 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
     const type = schema.types.get(typeName);
     const field = extra === undefined && fieldName && isOutputType(type) && getField(schema, type, fieldName);
     if (!field) throw new TypeError('Unknown security coordinate: ' + coordinate + '.');
-    group(config, defaultDepth);
+    group('coordinate override ' + coordinate, config, defaultDepth);
     const entries = overrides(type);
     const mapped = { ...(entries.get(field) ?? defaults) };
     for (const key of Object.keys(config) as (keyof DepthLimits)[]) {
       const limit = config[key];
-      if (limit !== undefined) mapped[key] = positiveLimit(limit, key);
+      if (limit !== undefined) mapped[key] = numericSetting(limit, key, introspection ? undefined : 'limits');
     }
     entries.set(field, mapped);
   }
@@ -258,18 +262,19 @@ function compileFieldAdmission(
 }
 
 export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | undefined, trusted: boolean): ResolvedSecurity {
-  group(options, {}, ['limits', 'introspection', 'deadlines', 'http', 'maskErrors']);
+  group('security', options, {}, ['limits', 'introspection', 'deadlines', 'http', 'maskErrors']);
   const { limits, introspection, deadlines, http, maskErrors = true } = options ?? {};
   const defaults = { ...defaultLimits, maxVariableListDepth: Infinity };
-  group(limits, defaults, ['coordinateOverrides']);
-  group(introspection, defaultIntrospection, ['coordinateOverrides', 'mode']);
-  group(deadlines, defaultDeadlines);
-  group(http, defaultHTTP, ['preflightHeader']);
+  group('security.limits', limits, defaults, ['coordinateOverrides']);
+  group('security.introspection', introspection, defaultIntrospection, ['coordinateOverrides', 'mode']);
+  group('security.deadlines', deadlines, defaultDeadlines);
+  group('security.http', http, defaultHTTP, ['preflightHeader']);
   if (typeof maskErrors !== 'boolean') throw new TypeError('maskErrors must be a boolean.');
 
   const mode = introspection?.mode === undefined ? (trusted ? 'manifest' : 'bounded') : introspection.mode;
   if (mode !== 'deny' && mode !== (trusted ? 'manifest' : 'bounded')) {
-    throw new TypeError('The introspection mode must match the runner admission mode.');
+    throw new TypeError(trusted ? 'Trusted documents require introspection mode manifest or deny.' :
+      'Open queries require introspection mode bounded or deny.');
   }
   const preflightHeader = http?.preflightHeader === undefined ? 'GraphQL-Require-Preflight' : http.preflightHeader;
   if (typeof preflightHeader !== 'string' || !headerToken.test(preflightHeader) ||
@@ -279,7 +284,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
 
   const lists = !trusted && limits?.maxVariableListDepth === undefined ? measureSchemaLists(schema, true) : undefined;
   if (lists) defaults.maxVariableListDepth = lists.inputDepth;
-  const limitPolicy = numbers(defaults, limits);
+  const limitPolicy = numbers(defaults, limits, 'limits');
   const ordinaryDepth = depthLimits(limitPolicy);
   const introspectionDepth = numbers(defaultIntrospection, introspection);
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
@@ -294,7 +299,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     identity: Symbol(),
     limits: limitPolicy,
     denyIntrospection,
-    deadlines: numbers(defaultDeadlines, deadlines),
+    deadlines: numbers(defaultDeadlines, deadlines, 'deadlines'),
     http: { ...numbers(defaultHTTP, http), preflightHeader },
     maskErrors,
     validation: {
