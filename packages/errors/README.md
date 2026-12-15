@@ -34,19 +34,20 @@ Returns a new response error. Explicit locations take precedence over derived sy
 
 Internal predicate distinguishing an absent cause from a stored `undefined` cause.
 
-### `isSafeError(error: unknown): error is ResponseError`
+### `safeError(error: unknown): ResponseError | undefined`
 
-Internal predicate checking the safe-error identity registry.
+Internal lookup for the message and extensions authorized for disclosure.
 
 ### `isSyntaxError(error: unknown): error is SyntaxErrorRecord`
 
 Returns whether the value has syntax-error location fields and a string message.
 
-### `markSafeError<ErrorValue extends { readonly message: string; }>(error: ErrorValue): ErrorValue`
+### `markSafeError<ErrorValue extends { readonly message: string; }>(error: ErrorValue, extensions?: Readonly<Record<string, unknown>>): ErrorValue`
 
 - `error`: An object with a string `message`.
+- `extensions`: Optional metadata to expose in place of the error’s own extensions.
 
-Returns the same object and marks its identity safe for runner error disclosure. Throws `TypeError` for an invalid argument; it does not copy or sanitize the error.
+Returns the same object and marks its identity safe for runner error disclosure. Throws `TypeError` for an invalid error. For example, `throw markSafeError(new Error('Sign in.'), { code: 'SIGN_IN' })` exposes a message and a code without changing the error.
 
 ### `responseErrorCause(error: ResponseError): unknown`
 

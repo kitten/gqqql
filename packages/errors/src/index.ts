@@ -28,19 +28,21 @@ export interface ResponseError {
 }
 
 const causes = new WeakMap<ResponseError, unknown>();
-const safeErrors = new WeakSet<object>();
+const safeErrors = new WeakMap<object, ResponseError>();
 
-export function markSafeError<ErrorValue extends { readonly message: string }>(error: ErrorValue): ErrorValue {
+export function markSafeError<ErrorValue extends { readonly message: string }>(
+  error: ErrorValue, extensions?: ResponseError['extensions'],
+): ErrorValue {
   if (typeof error !== 'object' || error === null || typeof error.message !== 'string') {
     throw new TypeError('markSafeError requires an error object with a message.');
   }
-  safeErrors.add(error);
+  safeErrors.set(error, extensions === undefined ? error : { message: error.message, extensions });
   return error;
 }
 
 /** @internal */
-export function isSafeError(error: unknown): error is ResponseError {
-  return typeof error === 'object' && error !== null && safeErrors.has(error);
+export function safeError(error: unknown): ResponseError | undefined {
+  return typeof error === 'object' && error !== null ? safeErrors.get(error) : undefined;
 }
 
 export function responseErrorCause(error: ResponseError): unknown {

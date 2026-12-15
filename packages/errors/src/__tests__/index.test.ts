@@ -1,7 +1,7 @@
 // @ref LLP 0003#error-records
 import { expect, it } from 'vitest';
 import {
-  formatError, hasResponseErrorCause, isSyntaxError, responseErrorCause, syntaxError, syntaxLocation,
+  formatError, hasResponseErrorCause, isSyntaxError, markSafeError, responseErrorCause, safeError, syntaxError, syntaxLocation,
 } from '../index';
 
 it('counts a split CRLF once and preserves columns at UTF-16 boundaries and past EOF', () => {
@@ -59,4 +59,14 @@ it('tracks an own undefined cause separately from an absent cause without serial
   expect(responseErrorCause(present)).toBeUndefined();
   expect(Object.keys(present)).toEqual(['message']);
   expect(present).toStrictEqual(absent);
+});
+
+it('selects safe extensions without modifying the marked error or authorizing a copy', () => {
+  const error = Object.freeze({ message: 'Sign in.', extensions: { secret: 'private' } });
+  const extensions = { code: 'SIGN_IN' };
+  expect(markSafeError(error, extensions)).toBe(error);
+  expect(safeError(error)?.extensions).toBe(extensions);
+  expect(safeError({ ...error })).toBeUndefined();
+  expect(markSafeError(error)).toBe(error);
+  expect(safeError(error)?.extensions).toBe(error.extensions);
 });

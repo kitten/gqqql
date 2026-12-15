@@ -1,6 +1,6 @@
 // @ref LLP 0018#execution-and-delivery
 import {
-  formatError, hasResponseErrorCause, isSafeError, responseErrorCause, type ResponseError,
+  formatError, hasResponseErrorCause, responseErrorCause, safeError, type ResponseError,
 } from '@gqqql/errors';
 import type { GraphQLResult, IncrementalPayload } from '@gqqql/execution';
 
@@ -18,7 +18,7 @@ export function maskResult<Result extends GraphQLResult>(
     const error = errors[index];
     const hasCause = hasResponseErrorCause(error);
     const cause = hasCause ? responseErrorCause(error) : undefined;
-    const safe = isSafeError(error) ? error : isSafeError(cause) ? cause : undefined;
+    const safe = safeError(error) ?? safeError(cause);
     if (safe) {
       (replaced ??= errors.slice())[index] = formatError({
         message: safe.message, path: error.path, locations: error.locations, extensions: safe.extensions,

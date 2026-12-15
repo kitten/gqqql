@@ -190,5 +190,7 @@ maintainer-approved departure at SHOULD level (LLP 0000). A field
 error keeps its response `path`, including when no schema coordinate
 applies. In the response the coordinate is serialised as
 `extensions.coordinate` only, with no top-level entry.
-`responseErrorCause(error)` from `@gqqql/errors` reads the original
-cause from the formatted error without adding it to the wire result.
+`responseErrorCause(error)` from `@gqqql/errors` or `@gqqql/runtime` reads
+the original cause from the formatted error without adding it to the wire
+result. `markSafeError(error, extensions?)` returns the same object and records
+the disclosure decision privately, including for frozen errors (LLP 0018).
