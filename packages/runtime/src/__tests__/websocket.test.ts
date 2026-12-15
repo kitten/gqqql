@@ -469,13 +469,13 @@ test('cancels a synchronous result before publication and during a pending write
   connection.closed();
 });
 
-test.each(['{ greeting }', 'mutation { closeBook }'])(
+test.each(['{ greeting }', 'mutation { closeBook }', '{ greeting ... @defer { values } }'])(
   'aborts pending resolver work on complete and disconnect for %s', async query => {
     const signals: AbortSignal[] = [];
     const frames: string[] = [];
     const coordinate = query.startsWith('mutation') ? 'Mutation.closeBook' : 'Query.greeting';
     const connection = createWebSocketRunner({
-      schema,
+      schema: query.includes('@defer') ? withIncrementalDirectives(schema) : schema,
       resolvers: { [coordinate]: (_, __, ___, field) => {
         signals.push(field.signal);
         return new Promise(() => {});
