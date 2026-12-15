@@ -245,7 +245,7 @@ export function materializeIntrospection(schema: Schema, options: IntrospectionO
   for (const node of schema.directives.values()) {
     if (!directives && hasDirective(node, 'deprecated')) continue;
     const name = node.name;
-    const locations = node.locations.slice();
+    const locations = node.locations;
     const args = inputValues(node.arguments);
     const result: Output<IntrospectionDirective> = descriptions
       ? { name, description: node.description?.value ?? null, locations, args }

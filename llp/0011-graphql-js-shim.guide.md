@@ -95,8 +95,9 @@ need to preserve their identities.
   through `validateSchema` and `assertValidSchema` and before preparing requests
   in `graphql` and `graphqlSync`. Preserve construction errors during conversion.
   GraphQL Tools uses the constructor and config round trip to assemble
-  schemas. `introspectionFromSchema` writes selected fields in order into fresh
-  ordinary objects, omitting unavailable fields and preserving explicit nulls.
+  schemas. In `introspectionFromSchema`, write selected fields in order into
+  fresh ordinary objects. Omit unavailable fields and preserve explicit nulls.
+  Share each native directive's readonly `locations` array.
   The shim copies existing hooks through `extendSchema` for
   Mercurius and shares public introspection type identities for Yoga's
   Tools executor.

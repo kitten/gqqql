@@ -107,7 +107,7 @@ it('keeps built-ins referenced after unrelated types or only by directive argume
   expect(types).not.toContain('Int');
 });
 
-it('materializes directive defaults, empty reasons and fresh location lists', () => {
+it('materializes directive defaults, empty reasons and shared location lists', () => {
   const schema = schemaFromSDL(parseSchema(`
     directive @deprecated(reason: String = "legacy") on FIELD_DEFINITION
     type Query { a: Int @deprecated b: Int @deprecated(reason: "") c: Int }
@@ -118,7 +118,7 @@ it('materializes directive defaults, empty reasons and fresh location lists', ()
   expect(data.types.some(type => type.name === 'Float')).toBe(false);
   const locations = data.directives.find(node => node.name === 'deprecated')!.locations;
   expect(locations).toEqual(['FIELD_DEFINITION']);
-  expect(locations).not.toBe(schema.directives.get('deprecated')!.locations);
+  expect(locations).toBe(schema.directives.get('deprecated')!.locations);
 });
 
 it('§3.1 resolves forward references and extends types in document order', () => {
