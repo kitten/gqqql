@@ -3,6 +3,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#websocket-adapter
 import { once, on } from 'node:events';
 import { createServer } from 'node:http';
+import { runInNewContext } from 'node:vm';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
@@ -96,19 +97,31 @@ test('acknowledges, echoes ping payload, executes requests and sends terminal er
   });
 });
 
-test.each(['complete', 'ping'])('publishes a same-turn query before %s chained to a synchronous pong', async type => {
-  const frames: string[] = [];
-  const connection = createWebSocketRunner({ schema, root: { greeting: 'hello' } })({
-    protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text).type); },
+for (const [write, HostPromise] of [
+  ['synchronous', undefined],
+  ['Promise subclass', class extends Promise<unknown> {}],
+  ['cross-realm', runInNewContext('Promise') as PromiseConstructor],
+] as const) {
+  test.each(['complete', 'ping'])('publishes a same-turn query before %s chained to a ' + write + ' pong', async type => {
+    const frames: string[] = [];
+    const greeting = HostPromise ? async () => 'hello' : () => 'hello';
+    const connection = createWebSocketRunner({ schema, resolvers: { 'Query.greeting': greeting } })({
+      protocol: graphqlTransportWs, close: vi.fn(),
+      send(text) {
+        const frame = JSON.parse(text).type;
+        frames.push(frame);
+        if (frame === 'pong') return HostPromise?.resolve();
+      },
+    });
+    await connection.receive('{"type":"connection_init"}');
+    const follow = connection.receive('{"type":"ping"}').then(() =>
+      connection.receive(type === 'complete' ? '{"type":"complete","id":"q"}' : '{"type":"ping"}'));
+    await connection.receive('{"type":"subscribe","id":"q","payload":{"query":"{ greeting }"}}');
+    await follow;
+    expect(frames).toEqual(['connection_ack', 'pong', 'next', 'complete', ...(type === 'ping' ? ['pong'] : [])]);
+    connection.closed();
   });
-  await connection.receive('{"type":"connection_init"}');
-  const follow = connection.receive('{"type":"ping"}').then(() =>
-    connection.receive(type === 'complete' ? '{"type":"complete","id":"q"}' : '{"type":"ping"}'));
-  await connection.receive('{"type":"subscribe","id":"q","payload":{"query":"{ greeting }"}}');
-  await follow;
-  expect(frames).toEqual(['connection_ack', 'pong', 'next', 'complete', ...(type === 'ping' ? ['pong'] : [])]);
-  connection.closed();
-});
+}
 
 test('rejects an operation received before the acknowledgement write starts', async () => {
   const send = vi.fn();
