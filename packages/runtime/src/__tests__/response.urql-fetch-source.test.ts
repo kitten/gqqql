@@ -1,6 +1,6 @@
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#verification-and-completion
-import { withIncrementalDirectives } from '@gqqql/schema';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { createRequest, makeOperation } from '@urql/core';
 import { makeFetchBody, makeFetchOptions, makeFetchSource } from '@urql/core/internal';
 import { expect, test, vi } from 'vitest';

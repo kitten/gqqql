@@ -1,5 +1,6 @@
 import { EMPTY, Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
-import type { Directive, Field, IntrospectionObject, Schema } from '@gqqql/schema';
+import type { Directive, Field, Schema } from '@gqqql/schema';
+import type { IntrospectionObject } from '@gqqql/schema/internal';
 import { hasIntrospectionOverride, isImplicit, ownerDefinition, ownerExtensions } from '@gqqql/schema/internal';
 import { fromNativeNode, Kind as ViewKind } from '../language/index';
 import { viewKind } from '../language/conversion';

@@ -1,16 +1,17 @@
 // @ref LLP 0017#control-surface
-import { fragmentArgumentsOption, resolveFeatures, type FeatureSettings, type SchemaDocument } from '@gqqql/ast';
+import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast/internal';
+import type { FeatureSettings, SchemaDocument } from '@gqqql/ast';
 import { execute, executeIncrementally, plan, type ExecutionRequest } from '@gqqql/execution';
 import { subscribeWithEventSchema } from '@gqqql/execution/internal';
 import { parse } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { createRunner, type RunnerOptions } from './runner';
 import { createWebSocketRunner, type WebSocketOptions } from './websocket';
+import { extendSchema, validateSchema, type IntrospectionResult, type Schema, type SchemaConfig } from '@gqqql/schema';
 import {
-  extendSchema, profileSchemaFromConfig, profileSchemaFromIntrospection, profileSchemaFromSDL,
-  schemaProfile, validateSchema, withoutIncrementalDirectives, type IntrospectionResult, type Schema, type SchemaConfig,
-} from '@gqqql/schema';
-import { bindSchemaProfile, ownsSchema } from '@gqqql/schema/internal';
+  bindSchemaProfile, ownsSchema, profileSchemaFromConfig, profileSchemaFromSDL, schemaProfile, withoutIncrementalDirectives,
+} from '@gqqql/schema/internal';
+import { profileSchemaFromIntrospection } from '@gqqql/schema/internal/introspection';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 

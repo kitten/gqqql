@@ -31,7 +31,7 @@ assert(measureMs > 0 && warmMs > 0 && Number.isSafeInteger(laps) && laps > 0);
 
 if (useNative) {
   const [execution, language, schemaModule, sdlParser, verification] = await Promise.all([
-    import('@gqqql/execution'), import('@gqqql/query-parser'), import('@gqqql/schema'),
+    import('@gqqql/execution'), import('@gqqql/query-parser'), import('@gqqql/schema/internal'),
     import('@gqqql/schema-parser'), import('@gqqql/validation'),
   ]);
   const built = schemaModule.schemaFromSDL(sdlParser.parseSchema(sdl));
@@ -51,7 +51,7 @@ if (useNative) {
   let schema = graphql.buildSchema(sdl);
   if (staged) {
     if (engine === 'shim') {
-      const { withIncrementalDirectives } = await import('@gqqql/schema');
+      const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
       schema = graphql.wrapSchema(withIncrementalDirectives(graphql.toNativeSchema(schema)));
     } else {
       const config = schema.toConfig();

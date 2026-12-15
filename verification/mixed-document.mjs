@@ -1,4 +1,4 @@
-import { fragmentArgumentsOption } from '@gqqql/ast';
+import { fragmentArgumentsOption } from '@gqqql/ast/internal';
 import { syntaxError } from '@gqqql/errors';
 import { GraphQLError, parse, toNativeDocument } from '@gqqql/graphql-js';
 

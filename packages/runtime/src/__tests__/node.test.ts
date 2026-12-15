@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { createServer, IncomingMessage, request as send, ServerResponse, type RequestListener, type Server } from 'node:http';
 import { connect, constants, createServer as createHttp2Server, createSecureServer } from 'node:http2';
 import { Socket } from 'node:net';
-import { withIncrementalDirectives } from '@gqqql/schema';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
 import { createNodeHandler } from '../node';

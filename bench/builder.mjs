@@ -88,7 +88,7 @@ if(coldArm){
  if(coldArm.startsWith('builder'))({createBuilder}=await load('builder'));
  else{
   ({parseSchema}=await load('schema-parser'));
-  if(coldArm.includes('bound'))({resolveFeatures}=await load('ast'));
+  if(coldArm.includes('bound'))({resolveFeatures}=await load('ast','internal'));
   ({schemaFromSDL,profileSchemaFromSDL}=await load('schema','internal'));
  }
  if(coldArm.endsWith('runner'))({createRunner}=await load('runtime','runner'));
@@ -105,7 +105,7 @@ if(coldArm){
 const {execute,fieldFailure}=await load('execution');
 const {parse}=await load('query-parser');
 ({parseSchema}=await load('schema-parser'));
-({resolveFeatures}=await load('ast'));
+({resolveFeatures}=await load('ast','internal'));
 ({schemaFromSDL,profileSchemaFromSDL,printSchema}=await load('schema','internal'));
 ({createRunner}=await load('runtime','runner'));
 const {default:DataLoader}=await import('dataloader');

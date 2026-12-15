@@ -1,16 +1,17 @@
-import { Kind, resolveFeatures } from '@gqqql/ast';
+import { Kind } from '@gqqql/ast';
+import { resolveFeatures } from '@gqqql/ast/internal';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
 import { bindSchemaProfile, finishBuilderSchema, profileSchemaFromSDL, schemaForUse, selectDirectives, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from '../build';
 import { fieldPolicyDeclarations } from '../field-policies';
-import { materializeIntrospection } from '../introspection';
+import { introspectSchema, introspectType, type IntrospectionObject, type IntrospectionValue } from '../introspection';
 import { schemaValidationRequired } from '../model';
 import { bindNativeField, createNativeFieldTemplate, createNativeType, createNativeTypeRef } from '../native';
 import {
-  createSchemaPointer, extendSchema, introspectSchema, introspectType, printSchema, resolveCoordinate,
+  createSchemaPointer, extendSchema, materializeIntrospection, printSchema, resolveCoordinate,
   rootType, schemaFromConfig, schemaFromIntrospection, schemaFromSDL, typesOverlap, typeRef,
-  type IntrospectionObject, type IntrospectionTypeRef, type IntrospectionValue, type SchemaConfig, validateSchema,
+  type IntrospectionTypeRef, type SchemaConfig, validateSchema,
 } from '../index';
 
 it('retains validation and profile variants only on owned schemas', () => {

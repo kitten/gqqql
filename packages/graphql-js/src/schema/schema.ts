@@ -1,5 +1,6 @@
 import { type OperationKind } from '@gqqql/ast';
-import { introspectSchema, introspectType, type Schema } from '@gqqql/schema';
+import { introspectSchema, introspectType } from '@gqqql/schema/internal';
+import { type Schema } from '@gqqql/schema';
 import { schemaForUse } from '@gqqql/schema/internal';
 import type { SchemaDefinitionNode, SchemaExtensionNode } from '../language/index';
 import { foundation, GraphQLString, specifiedDirectives } from './builtins';

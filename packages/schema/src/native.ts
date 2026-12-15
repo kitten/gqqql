@@ -1,8 +1,9 @@
 // @ref LLP 0007#builder-owned-configuration
 import {
-  EMPTY, Kind, type ConstValue, type FeatureProfile, type FieldDefinition,
-  type InputValueDefinition, type OperationKind, type StringValue, type TypeRef,
+  EMPTY, Kind, type ConstValue, type FieldDefinition, type InputValueDefinition, type OperationKind,
+  type StringValue, type TypeRef,
 } from '@gqqql/ast';
+import { type FeatureProfile } from '@gqqql/ast/internal';
 import { buildSchemaFromDefinitions } from './build';
 import { scalarNames } from './builtins';
 import { projectDefinition } from './definitions';

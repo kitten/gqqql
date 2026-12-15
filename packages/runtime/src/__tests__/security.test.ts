@@ -1,11 +1,13 @@
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0018#admission-pipeline
-import { Kind, resolveFeatures } from '@gqqql/ast';
+import { Kind } from '@gqqql/ast';
+import { resolveFeatures } from '@gqqql/ast/internal';
 import { responseErrorCause } from '@gqqql/errors';
 import type { FieldResolver } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { extendSchema, schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
+import { extendSchema, schemaFromSDL } from '@gqqql/schema';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import {
   bindNativeField, createNativeFieldTemplate, createNativeType, createNativeTypeRef, finishBuilderSchema, schemaValidationRequired,
 } from '@gqqql/schema/internal';
@@ -846,7 +848,7 @@ test('masks WebSocket subscription execution errors and bounds each event after 
 
 test.each([undefined, () => false])('keeps the originating deadline through defer and stream and closes list work %#', async context => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const { withIncrementalDirectives } = await import('@gqqql/schema');
+  const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const defers = vi.fn<() => never>(() => { throw new Error('private patch failure'); });
   const returned = vi.fn(async () => ({ done: true as const, value: undefined }));
   const run = createRunner<false | undefined>({
@@ -923,7 +925,7 @@ test('clamps declared page sizes and rejects oversized bulk IDs or cost before a
 });
 
 test('masks an incremental WebSocket patch and retains its response path', async () => {
-  const { withIncrementalDirectives } = await import('@gqqql/schema');
+  const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const attach = createWebSocketRunner({
     schema: withIncrementalDirectives(schema), root: { one: 1, child: {} },
     resolvers: { 'Item.value': () => { throw new Error('private patch failure'); } },
@@ -1515,7 +1517,7 @@ test('classifies shared argument binding at field dispatch as execution', async 
 
 test('keeps the first partial result and nulls deferred fields even before the first payload', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const { withIncrementalDirectives } = await import('@gqqql/schema');
+  const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const stalled = deferredPromise<number>();
   const started = deferredPromise<void>();
   const lateDefer = vi.fn(() => 3);
@@ -1590,7 +1592,7 @@ test('enforces the Fetch body ceiling even when the method is not a GraphQL meth
 
 test('sends completed deferred fields with a null and path for the late field', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const { withIncrementalDirectives } = await import('@gqqql/schema');
+  const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const started = deferredPromise<void>();
   const run = createRunner({
     schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
@@ -1701,7 +1703,7 @@ test('forwards a request abort while opening a subscription', async () => {
 });
 
 test('canceling a timed incremental reply still aborts its active resolver', async () => {
-  const { withIncrementalDirectives } = await import('@gqqql/schema');
+  const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const started = deferredPromise<void>();
   const aborted = deferredPromise<void>();
   const run = createRunner({

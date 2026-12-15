@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { fragmentArgumentsOption } from '@gqqql/ast';
+import { fragmentArgumentsOption } from '@gqqql/ast/internal';
 import * as stock from 'graphql';
 import {
   FieldsOnCorrectTypeRule, GraphQLError, MaxIntrospectionDepthRule, OverlappingFieldsCanBeMergedRule, TypeInfo, ValidationContext,

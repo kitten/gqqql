@@ -100,13 +100,13 @@ export function introspectType(schema: Schema, name: string): IntrospectionObjec
 }
 
 export interface IntrospectionOptions {
-  descriptions?: boolean;
-  specifiedByUrl?: boolean;
-  directiveIsRepeatable?: boolean;
-  schemaDescription?: boolean;
-  inputValueDeprecation?: boolean;
-  oneOf?: boolean;
-  directiveDeprecation?: boolean;
+  readonly descriptions?: boolean;
+  readonly specifiedByUrl?: boolean;
+  readonly directiveIsRepeatable?: boolean;
+  readonly schemaDescription?: boolean;
+  readonly inputValueDeprecation?: boolean;
+  readonly oneOf?: boolean;
+  readonly directiveDeprecation?: boolean;
 }
 
 function defaultReason(schema: Schema) {

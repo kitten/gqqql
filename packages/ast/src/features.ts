@@ -1,6 +1,48 @@
 import type { Document, ExecutableDefinition, SelectionSet, TypeSystemDefinition } from './index';
 import { Kind } from './kind';
-import { ParsedRoot } from './internal';
+
+class ExecutableRecord implements Document {
+  declare readonly kind: typeof Kind.Document;
+  declare readonly definitions: readonly ExecutableDefinition[];
+
+  constructor(definitions: readonly ExecutableDefinition[]) {
+    return { kind: Kind.Document, definitions };
+  }
+}
+
+// @ref LLP 0017#profile-boundaries
+export const fragmentArguments = 1;
+export const incrementalDelivery = 2;
+
+export class ParsedRoot extends ExecutableRecord {
+  readonly #features: number;
+
+  constructor(definitions: readonly ExecutableDefinition[], features: number) {
+    super(definitions);
+    this.#features = features;
+  }
+
+  static fragmentArguments(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {
+    if (#features in document) return (document.#features & fragmentArguments) !== 0;
+  }
+
+  static incrementalDelivery(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {
+    if (#features in document) return (document.#features & incrementalDelivery) !== 0;
+  }
+}
+
+export class ExecutableRoot extends ParsedRoot {
+  #seen = false;
+
+  static observe(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {
+    if (!(#seen in document)) return;
+    if (document.#seen) return true;
+    document.#seen = true;
+    return false;
+  }
+}
+
+export const observeDocument = ExecutableRoot.observe;
 
 export const fragmentArgumentsOption = 'fragmentArguments';
 
@@ -63,12 +105,10 @@ function usesFeature(document: FeatureDocument, feature: 'fragmentArguments' | '
   return false;
 }
 
-/** @internal */
 export function requiresFragmentArguments(document: FeatureDocument): boolean {
   return ParsedRoot.fragmentArguments(document) ?? usesFeature(document, 'fragmentArguments');
 }
 
-/** @internal */
 export function requiresIncrementalDelivery(document: FeatureDocument): boolean {
   return ParsedRoot.incrementalDelivery(document) ?? usesFeature(document, 'incrementalDelivery');
 }

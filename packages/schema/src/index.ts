@@ -5,7 +5,7 @@ import { schemaForUse } from './build';
 
 export type {
   CompositeType, Directive, Enum, Field, InputObject, InputType, Interface, NamedType,
-  Object, OutputType, Schema, SourceSchema, SchemaConfig, SchemaError, TypeDefinition,
+  Object as ObjectType, FieldPolicy, OutputType, Schema, SourceSchema, SchemaConfig, SchemaError, TypeDefinition,
 } from './model';
 export { isCompositeType, isInputType, isOutputType, unwrapType } from './model';
 
@@ -26,17 +26,13 @@ export const getField: typeof lookupField = (schema, type, name) => {
 
 export { typeRef } from './builtins';
 export { extendSchema, schemaFromConfig, schemaFromSDL, validateSchema } from './build';
-/** @internal */
-export { profileSchemaFromSDL, profileSchemaFromConfig, schemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from './build';
-/** @internal */
-export { profileSchemaFromIntrospection } from './from-introspection';
 export type { ResolvedCoordinate, SchemaPointer } from './reference';
 export const createSchemaPointer: typeof pointer = (schema, root) => pointer(schemaForUse(schema), root);
 export const resolveCoordinate: typeof resolve = (schema, coordinate) => resolve(schemaForUse(schema), coordinate);
 export { printSchema } from './print';
-export type { IntrospectionObject, IntrospectionValue } from './introspection';
-export const introspectSchema: typeof introspection.introspectSchema = schema => introspection.introspectSchema(schemaForUse(schema));
-export const introspectType: typeof introspection.introspectType = (schema, name) => introspection.introspectType(schemaForUse(schema), name);
+export type { IntrospectionOptions } from './introspection';
+export const materializeIntrospection: typeof introspection.materializeIntrospection = (schema, options) =>
+  introspection.materializeIntrospection(schemaForUse(schema), options);
 export {
   schemaFromIntrospection, type IntrospectionDirective, type IntrospectionField, type IntrospectionInput,
   type IntrospectionNamedType, type IntrospectionResult, type IntrospectionTypeRef,

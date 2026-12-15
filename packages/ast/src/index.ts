@@ -1,6 +1,5 @@
 // @ref LLP 0003#ast-shape
-/** @internal */
-export { fragmentArgumentsOption, requiresFragmentArguments, requiresIncrementalDelivery, resolveFeatures, type FeatureProfile, type FeatureSettings } from './features';
+export type { FeatureSettings } from './features';
 
 export { Kind } from './kind';
 import { Kind } from './kind';

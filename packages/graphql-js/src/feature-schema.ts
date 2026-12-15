@@ -1,5 +1,5 @@
 // @ref LLP 0017#profile-boundaries
-import { fragmentArgumentsOption, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
+import { fragmentArgumentsOption, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast/internal';
 import { schemaProfile, withIncrementalDirectives, withSchemaProfile, type Schema } from '@gqqql/schema/internal';
 import type { NativeDocument } from './language/index';
 

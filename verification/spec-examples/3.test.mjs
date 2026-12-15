@@ -1,7 +1,8 @@
 import { Kind } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { extendSchema, introspectType, schemaFromSDL, validateSchema } from '@gqqql/schema';
+import { extendSchema, schemaFromSDL, validateSchema } from '@gqqql/schema';
+import { introspectType } from '@gqqql/schema/internal';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { parseDocument } from '../mixed-document.mjs';
 import { validate } from '@gqqql/validation';

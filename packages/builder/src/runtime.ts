@@ -1,13 +1,6 @@
 // @ref LLP 0019#builder-composition-and-native-bundle
-import {
-  EMPTY,
-  Kind,
-  resolveFeatures,
-  type FeatureProfile,
-  type FeatureSettings,
-  type InputValueDefinition,
-  type OperationKind,
-} from '@gqqql/ast';
+import { EMPTY, Kind, type FeatureSettings, type InputValueDefinition, type OperationKind } from '@gqqql/ast';
+import { resolveFeatures, type FeatureProfile } from '@gqqql/ast/internal';
 import { createLoader } from '@gqqql/execution';
 import {
   createNativeInputTemplate,

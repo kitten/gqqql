@@ -317,6 +317,12 @@ leaves scalar-specific coercion to the implementation.
 
 ## Introspection and coordinates
 
+Expose native object metadata as `ObjectType`. Resolve parsed schema coordinates
+and point string callers to `parseSchemaCoordinate`. The public
+`materializeIntrospection` admits the schema through `schemaForUse` and
+projects an `IntrospectionResult` according to `IntrospectionOptions`.
+Keep lazy introspection readers and their view types internal.
+
 Within an introspection root, share lazy views by schema member identity.
 Bound retained views by the schema records reached, including wrapped types,
 even when recursive paths revisit them. Apply deprecation filtering at each

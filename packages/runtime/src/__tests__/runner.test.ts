@@ -3,7 +3,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { responseErrorCause } from '@gqqql/errors';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { withIncrementalDirectives } from '@gqqql/schema';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
 import { createRunner, markSafeError, type RunnerOptions } from '../runner';

@@ -55,7 +55,9 @@ without validation. Inspect delivery directives independently of grammar.
 
 The native parser, validator, Fetch runner and WebSocket runner have no
 separate feature options. The schema carries the selected profile.
-Select the profile once through the runtime or builder factory. Import the profile constructors from `@gqqql/schema` in the runtime.
+Select the profile once through the runtime or builder factory. Keep `FeatureSettings` public. Import profile resolution and detection from
+`@gqqql/ast/internal` and profile constructors from `@gqqql/schema/internal`
+and its introspection entry (LLP 0003).
 Use `@gqqql/schema/internal` for ownership and binding. Import parser and
 execution integration helpers from their owning `/internal` subpaths.
 Accept schemas built by the same profile and reject a different bound

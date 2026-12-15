@@ -85,7 +85,9 @@ Derive shim metadata on demand (LLP 0011).
 
 Schema's internal phase entry omits the SDL-dependent introspection builder;
 the runtime runner and its execution dependencies use it to avoid loading SDL
-parsing. The public schema entry keeps all builders.
+parsing. The public schema entry keeps the unbound builders. The runtime
+imports the profile-aware introspection builder from the separate
+`@gqqql/schema/internal/introspection` entry.
 
 [The graph check](../scripts/check-graph.mjs) enforces library layer order
 across manifest sections. Declare each direct workspace dependency once.

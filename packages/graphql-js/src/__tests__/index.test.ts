@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
+import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast/internal';
 import { withIncrementalDirectives, withSchemaProfile } from '@gqqql/schema/internal';
 import {
   FieldsOnCorrectTypeRule, GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,

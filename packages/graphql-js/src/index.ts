@@ -1,6 +1,6 @@
 // @ref LLP 0011#scope-decided
-import { fragmentArgumentsOption } from '@gqqql/ast';
-import { schemaProfile } from '@gqqql/schema';
+import { fragmentArgumentsOption } from '@gqqql/ast/internal';
+import { schemaProfile } from '@gqqql/schema/internal';
 import { InputPlan, inputPlan } from '@gqqql/values/internal';
 import { GraphQLError } from './error';
 import { execute, executeSync, type ExecutionArgs, type ExecutionResult } from './execution';

@@ -1,4 +1,5 @@
-import { EMPTY, Kind, resolveFeatures, type ObjectType } from '@gqqql/ast';
+import { EMPTY, Kind, type ObjectType } from '@gqqql/ast';
+import { resolveFeatures } from '@gqqql/ast/internal';
 import { parseType } from '@gqqql/query-parser';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';

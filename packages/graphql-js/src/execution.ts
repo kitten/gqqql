@@ -1,7 +1,7 @@
 import { defaultMethod, MappedList, pending, preparedVariables, returnedErrors } from '@gqqql/execution/internal';
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { Kind, type Fragment, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
-import { rootType, unwrapType, type Object as NativeObject, type Schema } from '@gqqql/schema';
+import { rootType, unwrapType, type ObjectType as NativeObject, type Schema } from '@gqqql/schema';
 import {
   fieldFailure, getOperation, isRequestProblem, execute as executeNative, executeIncrementally as executeNativeIncrementally, subscribe as subscribeNative,
   type ExecutionRequest, type FieldResolver, type PromiseOrValue, type ResolverField,

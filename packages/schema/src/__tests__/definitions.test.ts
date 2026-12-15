@@ -1,7 +1,7 @@
 import { Kind } from '@gqqql/ast';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
-import { extendSchema, introspectSchema, printSchema, schemaFromSDL, validateSchema } from '../index';
+import { extendSchema, materializeIntrospection, printSchema, schemaFromSDL, validateSchema } from '../index';
 
 it('projects source and merged documents independently, grouping forward extensions by owner', () => {
   const input = parseSchemaExtension(`
@@ -49,7 +49,7 @@ it('validates, inspects and extends without reading either view or inferring omi
     },
   });
   expect(validateSchema(schema)).toEqual([]);
-  expect(introspectSchema(schema).read('mutationType')).toBeNull();
+  expect(materializeIntrospection(schema).__schema.mutationType).toBeNull();
   expect(printSchema(schema)).toContain('extend scalar Int @tag');
   const child = extendSchema(schema, parseSchemaExtension('extend type Query { count: Int }'));
   expect(child.roots).toEqual({ query: 'Query' });

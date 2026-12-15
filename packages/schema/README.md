@@ -40,16 +40,16 @@ Declarations and supporting aliases are available through the
 [source entrypoint](https://github.com/kitten/gqqql/blob/main/packages/schema/src/index.ts).
 
 All exports below come from `@gqqql/schema`. AST types such as `TypeRef`,
-`OperationKind`, `SchemaDocument` and `FeatureProfile` are defined by
+`OperationKind` and `SchemaDocument` are defined by
 [`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md). Inherited AST fields retain those definitions.
 `ErrorRecord` is defined by [`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md).
-Profile helpers are currently exported with `@internal` annotations; the
+The
 [`@gqqql/runtime`](https://github.com/kitten/gqqql/blob/main/packages/runtime/README.md) facade binds features for applications.
 
 ### `CompositeType`
 
 ```ts
-export type CompositeType = Object | Interface | UnionType;
+export type CompositeType = ObjectType | Interface | UnionType;
 ```
 
 Object, interface or union metadata: types with selectable fields or possible object types.
@@ -127,10 +127,10 @@ export type NamedType = InputType | OutputType;
 
 The union of all named native input and output types.
 
-### `Object`
+### `ObjectType`
 
 ```ts
-export type Object = Omit<ObjectType, 'fields'> & {
+export type ObjectType = Omit<import('@gqqql/ast').ObjectType, 'fields'> & {
   readonly fields: readonly Field[];
   readonly fieldMap: ReadonlyMap<string, Field>;
 };
@@ -141,7 +141,7 @@ Object AST metadata with indexed native fields; this is a type alias, not a Java
 ### `OutputType`
 
 ```ts
-export type OutputType = ScalarType | Enum | Object | Interface | UnionType;
+export type OutputType = ScalarType | Enum | ObjectType | Interface | UnionType;
 ```
 
 Named scalar, enum, object, interface or union metadata accepted in output positions.
@@ -149,7 +149,7 @@ Named scalar, enum, object, interface or union metadata accepted in output posit
 ### `Schema`
 
 ```ts
-interface FieldPolicy {
+export interface FieldPolicy {
   readonly pagination?: {
     readonly sizeArgument: string;
     readonly defaultSize?: number;
@@ -166,8 +166,8 @@ export interface Schema {
   readonly roots: Readonly<Partial<Record<OperationKind, string>>>;
   readonly types: ReadonlyMap<string, NamedType>;
   readonly directives: ReadonlyMap<string, Directive>;
-  readonly possibleTypes: ReadonlyMap<string, readonly Object[]>;
-  readonly interfaceImplementations: ReadonlyMap<string, readonly (Object | Interface)[]>;
+  readonly possibleTypes: ReadonlyMap<string, readonly ObjectType[]>;
+  readonly interfaceImplementations: ReadonlyMap<string, readonly (ObjectType | Interface)[]>;
   readonly source?: SchemaDocument;
   readonly document?: SchemaDocument;
   readonly buildErrors: readonly SchemaError[];
@@ -268,11 +268,11 @@ Narrows existing named metadata to an output type.
 
 Resolves a wrapped type reference to its named output type, or returns `undefined` for a missing or input-only type.
 
-### `possibleTypes(schema: Schema, name: string): readonly Object[]`
+### `possibleTypes(schema: Schema, name: string): readonly ObjectType[]`
 
 Returns the indexed possible concrete objects for `name`, or a shared empty array when there are none.
 
-### `rootType(schema: Schema, operation: OperationKind): Object | undefined`
+### `rootType(schema: Schema, operation: OperationKind): ObjectType | undefined`
 
 Returns the object type configured for the operation, or `undefined` when absent or invalid.
 
@@ -314,32 +314,6 @@ Builds immutable schema metadata from programmatic AST definitions, roots, direc
 Builds immutable schema metadata from a parsed SDL document. It accepts an AST, not an SDL string; semantic issues are returned by `validateSchema`.
 
 - `options.fieldPolicies`: optional coordinate-keyed pagination, bulk-ID and cost declarations.
-
-### `profileSchemaFromSDL(input: SchemaDocument, profile?: FeatureProfile, fieldPolicies?: Schema["fieldPolicies"]): SourceSchema`
-
-Currently annotated `@internal`. Builds SDL metadata with an optional bound feature profile and field policies. Disabled profile directives cause a `TypeError`.
-
-- `fieldPolicies`: coordinate-keyed pagination, bulk-ID and cost declarations.
-
-### `profileSchemaFromConfig(config: SchemaConfig, profile?: FeatureProfile): SourceSchema`
-
-Currently annotated `@internal`. Builds programmatic metadata with an optional bound feature profile.
-
-### `schemaProfile(schema: Schema): FeatureProfile | undefined`
-
-Currently annotated `@internal`. Returns the profile bound to a schema, or `undefined` for unbound metadata.
-
-### `withIncrementalDirectives(schema: Schema): Schema`
-
-Currently exported through an `@internal` re-export. Returns a variant with incremental directives. Only owned schemas reuse a cached variant. A profile that explicitly disables incremental delivery causes a `TypeError`; an already-enabled schema is returned unchanged.
-
-### `withoutIncrementalDirectives(schema: Schema): Schema`
-
-Currently annotated `@internal`. Returns the subscription view without incremental directives. Reuse an owned graph if its profile already disables them. Rebuild structural inputs at entry.
-
-### `profileSchemaFromIntrospection(result: IntrospectionResult, profile?: FeatureProfile): SourceSchema`
-
-Currently annotated `@internal`. Reconstructs metadata from introspection under an optional feature profile.
 
 ### `createSchemaPointer(schema: Schema, root: OperationKind | string | { readonly typeCondition: string; }): SchemaPointer`
 
@@ -402,35 +376,11 @@ A stateful output-type cursor. Field and condition selection push a frame even o
 
 Returns SDL for the schema metadata.
 
-### `introspectSchema(schema: Schema): IntrospectionObject`
+### `materializeIntrospection(schema: Schema, options?: IntrospectionOptions): IntrospectionResult`
 
-Returns a lazy introspection view for `__Schema`.
-
-### `introspectType(schema: Schema, name: string): IntrospectionObject | null`
-
-Returns a lazy `__Type` view for a named type, or `null` when unknown.
-
-### `IntrospectionObject`
-
-```ts
-export interface IntrospectionObject {
-  readonly typeName: string;
-  read(field: string, includeDeprecated?: boolean): IntrospectionValue | undefined;
-}
-```
-
-Lazy introspection metadata read by the native executor.
-
-- `typeName`: introspection object type name.
-- `read`: read one introspection field; includeDeprecated controls deprecated entries.
-
-### `IntrospectionValue`
-
-```ts
-export type IntrospectionValue = string | boolean | null | IntrospectionObject | readonly IntrospectionValue[];
-```
-
-Recursive value returned by an introspection view.
+Returns a complete introspection result for the admitted schema.
+The readonly boolean options control descriptions, schema description,
+specified-by URLs, repeatability, input and directive deprecation and OneOf metadata.
 
 ### `schemaFromIntrospection(result: IntrospectionResult): SourceSchema`
 

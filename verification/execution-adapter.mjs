@@ -1,4 +1,5 @@
-import { Kind, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
+import { Kind } from '@gqqql/ast';
+import { requiresFragmentArguments, resolveFeatures } from '@gqqql/ast/internal';
 import { isSyntaxError } from '@gqqql/errors';
 import { execute, fieldFailure, subscribe } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';

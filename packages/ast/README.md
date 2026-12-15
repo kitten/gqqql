@@ -37,7 +37,7 @@ and constant directives shown by their structural bases above.
 
 ## API Reference
 
-Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/ast/src/index.ts); internal helpers are marked below.
+Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/ast/src/index.ts).
 
 ### `EMPTY`
 
@@ -100,14 +100,6 @@ type Kind = (typeof Kind)[keyof typeof Kind];
 
 - Each named constant is the numeric `kind` discriminant of its corresponding node.
 
-### `fragmentArgumentsOption`
-
-Internal export. Internal property-name constant for the fragment-arguments option.
-
-```ts
-declare const fragmentArgumentsOption = "fragmentArguments";
-```
-
 ### `isExecutableDefinition(node: Node): node is ExecutableDefinition`
 
 Returns a type predicate for an operation or named fragment.
@@ -115,28 +107,6 @@ Returns a type predicate for an operation or named fragment.
 ### `isSelection(node: Node): node is Selection`
 
 Returns a type predicate for field, fragment-spread, or inline-fragment selections.
-
-### `requiresFragmentArguments(document: FeatureDocument): boolean`
-
-```ts
-type FeatureDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
-```
-
-Returns whether a fragment defines variables or a spread supplies arguments. Internal helper; it inspects syntax, not feature validity.
-
-### `requiresIncrementalDelivery(document: FeatureDocument): boolean`
-
-```ts
-type FeatureDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
-```
-
-Returns whether a selection uses `@defer` or `@stream`. Internal helper; it does not validate those directives.
-
-### `resolveFeatures(settings?: FeatureSettings): FeatureProfile`
-
-- `settings`: Optional feature switches.
-
-Returns one of the shared readonly resolved profiles; omitted OneOf is enabled, while fragment arguments and incremental delivery are disabled.
 
 ### `interface Argument`
 
@@ -229,33 +199,19 @@ An operation or named fragment.
 type ExecutableDefinition = Operation | Fragment;
 ```
 
-### `interface FeatureProfile`
-
-Internal export. Resolved internal feature booleans.
-
-```ts
-interface FeatureProfile {
-    readonly fragmentArguments: boolean;
-    readonly oneOf: boolean;
-    readonly incrementalDelivery: boolean;
-}
-```
-
-- `fragmentArguments`: Whether fragment-argument grammar is enabled.
-
 ### `interface FeatureSettings`
 
-Internal export. Optional feature switches. Resolution enables OneOf unless explicitly false; fragment arguments and incremental delivery require true.
+Optional feature switches. Resolution enables OneOf unless explicitly false; fragment arguments and incremental delivery require true.
 
 ```ts
 interface FeatureSettings {
-    readonly [fragmentArgumentsOption]?: boolean;
+    readonly fragmentArguments?: boolean;
     readonly oneOf?: boolean;
     readonly incrementalDelivery?: boolean;
 }
 ```
 
-- `[fragmentArgumentsOption]` (`fragmentArguments`): Whether fragment-argument syntax is enabled.
+- `fragmentArguments`: Whether fragment-argument syntax is enabled.
 
 ### `interface Field`
 

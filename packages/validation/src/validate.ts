@@ -1,6 +1,7 @@
 import { ruleCompletion, standardPass } from './integration';
 // @ref LLP 0008#design-notes
-import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type Node, type TypeSystemDefinition, type Value } from '@gqqql/ast';
+import { EMPTY, Kind, type Document, type ExecutableDefinition, type Node, type TypeSystemDefinition, type Value } from '@gqqql/ast';
+import { requiresFragmentArguments } from '@gqqql/ast/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import { printValuePrefix } from '@gqqql/printer/internal';
 import { schemaProfile, type Schema } from '@gqqql/schema/internal';

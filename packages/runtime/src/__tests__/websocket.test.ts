@@ -4,7 +4,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { once, on } from 'node:events';
 import { createServer } from 'node:http';
 import { runInNewContext } from 'node:vm';
-import { withIncrementalDirectives } from '@gqqql/schema';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, test, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 import { createWebSocketRunner, graphqlTransportWs, markSafeError, type WebSocketOptions } from '../websocket';

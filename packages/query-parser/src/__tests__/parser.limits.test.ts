@@ -1,5 +1,6 @@
 // @ref LLP 0018#parser
-import { Kind, type SelectionSet, requiresFragmentArguments, requiresIncrementalDelivery } from '@gqqql/ast';
+import { Kind, type SelectionSet } from '@gqqql/ast';
+import { requiresFragmentArguments, requiresIncrementalDelivery } from '@gqqql/ast/internal';
 import { ParsedRoot } from '@gqqql/ast/internal';
 import { expect, test } from 'vitest';
 import { parseBounded, parseCounted, parseWithFragmentArguments, parserAdmissionBounds } from '../internal';

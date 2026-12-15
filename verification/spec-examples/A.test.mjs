@@ -1,4 +1,4 @@
-import { withIncrementalDirectives } from '@gqqql/schema';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { parse } from '@gqqql/query-parser';
 import { validate } from '@gqqql/validation';
 import { expect, it } from 'vitest';

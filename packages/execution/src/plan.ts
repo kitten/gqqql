@@ -1,8 +1,9 @@
 // @ref LLP 0009#field-plans
 import {
-  Kind, requiresFragmentArguments, type Directive, type Field, type Fragment, type FragmentSpread,
-  type Operation, type SelectionSet, type Value,
+  Kind, type Directive, type Field, type Fragment, type FragmentSpread, type Operation, type SelectionSet,
+  type Value,
 } from '@gqqql/ast';
+import { requiresFragmentArguments } from '@gqqql/ast/internal';
 import {
   getField, hasPossibleType, rootType, schemaForUse, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
 } from '@gqqql/schema/internal';

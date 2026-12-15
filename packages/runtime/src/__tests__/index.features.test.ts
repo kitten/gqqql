@@ -1,4 +1,5 @@
-import { printSchema, schemaFromSDL, schemaProfile, validateSchema } from '@gqqql/schema';
+import { printSchema, schemaFromSDL, validateSchema } from '@gqqql/schema';
+import { schemaProfile } from '@gqqql/schema/internal';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { Kind, type Document } from '@gqqql/ast';
 import { describe, expect, test, vi } from 'vitest';

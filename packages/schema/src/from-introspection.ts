@@ -1,7 +1,8 @@
 import {
-  EMPTY, Kind, type Directive, type DirectiveDefinition, type EnumValueDefinition, type FeatureProfile,
-  type FieldDefinition, type InputValueDefinition, type OperationKind, type TypeRef,
+  EMPTY, Kind, type Directive, type DirectiveDefinition, type EnumValueDefinition, type FieldDefinition,
+  type InputValueDefinition, type OperationKind, type TypeRef,
 } from '@gqqql/ast';
+import { type FeatureProfile } from '@gqqql/ast/internal';
 import { parseConstValue } from '@gqqql/schema-parser';
 import { profileSchemaFromConfig } from './build';
 import { scalarNames, string } from './builtins';
@@ -192,7 +193,6 @@ export function schemaFromIntrospection(result: IntrospectionResult): SourceSche
   return profileSchemaFromIntrospection(result);
 }
 
-/** @internal */
 export function profileSchemaFromIntrospection(result: IntrospectionResult, profile?: FeatureProfile): SourceSchema {
   const data = result.__schema;
   const roots: Partial<Record<OperationKind, string>> = { query: checkedName(data.queryType.name) };

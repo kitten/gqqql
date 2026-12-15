@@ -1,4 +1,4 @@
-import { resolveFeatures } from '@gqqql/ast';
+import { resolveFeatures } from '@gqqql/ast/internal';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';

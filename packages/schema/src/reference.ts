@@ -105,6 +105,7 @@ function invalidKind(name: string): never {
 }
 
 export function resolveCoordinate(schema: Schema, coordinate: SchemaCoordinate): ResolvedCoordinate | null {
+  if (typeof coordinate === 'string') throw new TypeError('resolveCoordinate requires a parsed coordinate. Use parseSchemaCoordinate first.');
   switch (coordinate.kind) {
     case Kind.TypeCoordinate:
       return result('type', schema.types.get(coordinate.name), coordinate.name);

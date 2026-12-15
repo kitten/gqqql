@@ -1,6 +1,6 @@
 // @ref LLP 0007#schema-model
 import { expect, it } from 'vitest';
-import { resolveFeatures } from '@gqqql/ast';
+import { resolveFeatures } from '@gqqql/ast/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { profileSchemaFromSDL } from '../build';
 

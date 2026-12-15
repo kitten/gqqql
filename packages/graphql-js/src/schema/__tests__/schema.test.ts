@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
-import { Kind as NativeKind, resolveFeatures } from '@gqqql/ast';
+import { Kind as NativeKind } from '@gqqql/ast';
+import { resolveFeatures } from '@gqqql/ast/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { extendSchema as extendNativeSchema, rootType, schemaFromSDL, validateSchema as validateNativeSchema } from '@gqqql/schema';
 import { profileSchemaFromNativeTypes } from '@gqqql/schema/internal';

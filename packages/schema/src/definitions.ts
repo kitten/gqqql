@@ -1,5 +1,6 @@
 // @ref LLP 0007#schema-model
-import { EMPTY, Kind, type DirectiveDefinition, type FeatureProfile, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
+import { EMPTY, Kind, type DirectiveDefinition, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
+import { type FeatureProfile } from '@gqqql/ast/internal';
 import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, ordinaryIntrospection } from './builtins';
 import type { Directive, NamedType, Schema, SchemaError, TypeDefinition } from './model';
 

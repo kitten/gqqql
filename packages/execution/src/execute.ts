@@ -1,6 +1,6 @@
-import { observeDocument } from '@gqqql/ast/internal';
+import { observeDocument, requiresIncrementalDelivery } from '@gqqql/ast/internal';
 import { operationCost, preparedVariables, subscriptionEventDeadline, returnedErrors, validatedDocument, type ExecutionIntegrationOptions } from './integration';
-import { Kind, requiresIncrementalDelivery, type Operation } from '@gqqql/ast';
+import { Kind, type Operation } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import { schemaForUse, schemaProfile, type Field as SchemaField, type Schema } from '@gqqql/schema/internal';
 import type { ValidationDocument, ValidationOptions } from '@gqqql/validation';

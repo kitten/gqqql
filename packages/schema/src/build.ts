@@ -1,17 +1,9 @@
 // @ref LLP 0007#schema-model
 import {
-  EMPTY,
-  Kind,
-  fragmentArgumentsOption,
-  resolveFeatures,
-  type DirectiveDefinition,
-  type FeatureProfile,
-  type InputValueDefinition,
-  type OperationKind,
-  type FieldDefinition,
-  type SchemaDocument,
-  type TypeSystemDefinition,
+  EMPTY, Kind, type DirectiveDefinition, type InputValueDefinition, type OperationKind, type FieldDefinition,
+  type SchemaDocument, type TypeSystemDefinition,
 } from '@gqqql/ast';
+import { fragmentArgumentsOption, resolveFeatures, type FeatureProfile } from '@gqqql/ast/internal';
 import {
   builtinScalars,
   incrementalDirectiveDefinitions,
@@ -276,7 +268,6 @@ export function schemaFromConfig(config: SchemaConfig): SourceSchema {
   return profileSchemaFromConfig(config);
 }
 
-/** @internal */
 export function profileSchemaFromConfig(config: SchemaConfig, profile?: FeatureProfile): SourceSchema {
   function* definitions() {
     const { roots, description = null } = config;
@@ -314,7 +305,6 @@ export function schemaFromSDL(input: SchemaDocument, options?: { readonly fieldP
   return profileSchemaFromSDL(input, undefined, options?.fieldPolicies);
 }
 
-/** @internal */
 export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeatureProfile, fieldPolicies?: Schema['fieldPolicies']): SourceSchema {
   return buildSchemaFromDefinitions(input.definitions, profile, fieldPolicies, true) as SourceSchema;
 }
@@ -642,7 +632,6 @@ export function withIncrementalDirectives(schema: Schema): Schema {
 
 const subscriptionSchemas = new WeakMap<Schema, Schema>();
 
-/** @internal */
 export function withoutIncrementalDirectives(schema: Schema): Schema {
   const profile = schemaProfile(schema);
   if (!profile?.incrementalDelivery) return schemaForUse(schema);

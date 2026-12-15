@@ -1,4 +1,5 @@
-import { fragmentArgumentsOption, Kind, resolveFeatures, type Value } from '@gqqql/ast';
+import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast/internal';
+import { Kind, type Value } from '@gqqql/ast';
 import { parseWithFragmentArguments as parse } from '@gqqql/query-parser/internal';
 import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';

@@ -1,4 +1,5 @@
-import { fragmentArgumentsOption, Kind as NativeKind } from '@gqqql/ast';
+import { fragmentArgumentsOption } from '@gqqql/ast/internal';
+import { Kind as NativeKind } from '@gqqql/ast';
 import { maxParserNesting } from '@gqqql/ast/internal';
 import { isSyntaxError } from '@gqqql/errors';
 import { ParserLimitError, parse as nativeExecutable, parseSchemaCoordinate as nativeCoordinate } from '@gqqql/query-parser';

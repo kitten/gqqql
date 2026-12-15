@@ -40,7 +40,7 @@ export interface SchemaError extends ErrorRecord {
   readonly code: string;
 }
 
-interface FieldPolicy {
+export interface FieldPolicy {
   readonly pagination?: {
     readonly sizeArgument: string;
     readonly defaultSize?: number;

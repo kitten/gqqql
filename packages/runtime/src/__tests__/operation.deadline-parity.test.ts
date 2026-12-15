@@ -1,5 +1,5 @@
 import { buildTestSchema } from '../../../../verification/helpers/schema';
-import { withIncrementalDirectives } from '@gqqql/schema';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
 

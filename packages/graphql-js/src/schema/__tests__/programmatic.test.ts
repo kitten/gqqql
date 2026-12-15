@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { Kind, resolveFeatures } from '@gqqql/ast';
+import { Kind } from '@gqqql/ast';
+import { resolveFeatures } from '@gqqql/ast/internal';
 import { validateSchema } from '@gqqql/schema';
 import {
   bindNativeField, createNativeFieldTemplate, createNativeType, createNativeTypeRef,

@@ -132,7 +132,7 @@ if (coldArm !== undefined) {
     await loadSchemaAPI();
   } else {
     ({ parseSchema } = await load('schema-parser'));
-    ({ resolveFeatures } = await load('ast'));
+    ({ resolveFeatures } = await load('ast', 'internal'));
     await loadSchemaAPI();
   }
   if (coldArm.endsWith('-runner')) ({ createRunner } = await load('runtime', 'runner'));
@@ -162,7 +162,7 @@ if (coldArm !== undefined) {
 ({ execute } = await load('execution'));
 ({ parse } = await load('query-parser'));
 ({ parseSchema } = await load('schema-parser'));
-({ resolveFeatures } = await load('ast'));
+({ resolveFeatures } = await load('ast', 'internal'));
 await loadSchemaAPI();
 ({ validate } = await load('validation'));
 ({ createRunner } = await load('runtime', 'runner'));

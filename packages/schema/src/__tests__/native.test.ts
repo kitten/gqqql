@@ -1,5 +1,6 @@
 // @ref LLP 0007#builder-owned-configuration
-import { Kind, resolveFeatures, type ConstValue, type InputValueDefinition } from '@gqqql/ast';
+import { Kind, type ConstValue, type InputValueDefinition } from '@gqqql/ast';
+import { resolveFeatures } from '@gqqql/ast/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
 import { extendSchema, finishBuilderSchema, profileSchemaFromSDL, schemaFromSDL, withSchemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from '../build';

@@ -1,7 +1,7 @@
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { Kind } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
-import { withIncrementalDirectives } from '@gqqql/schema';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, test, vi } from 'vitest';
 import { executeValidated } from '../execute';
 

@@ -2,7 +2,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
 import { parse } from '@gqqql/query-parser';
 import { resolveSecurity } from '../security';
-import { withIncrementalDirectives } from '@gqqql/schema';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
 import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
