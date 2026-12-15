@@ -2,7 +2,7 @@
 import { EMPTY, Kind, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { directiveLocations, scalarNames } from './builtins';
 import { inputType, outputType, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
-import { declarations, definitionFacts, extensions, isImplicit, standardTypes } from './definitions';
+import { declarations, definitionFacts, forEachExtension, isImplicit, standardTypes } from './definitions';
 import { directiveArgumentsFit, directiveCycles, siteCoordinate, visitDirectives } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
@@ -466,7 +466,7 @@ export function checkSchema(schema: Schema, rules?: readonly SchemaValidationRul
   let sites = nodes;
   if (!changes && definitionFacts(schema)?.groups) {
     const all = nodes.slice();
-    for (const node of extensions(schema)) all.push(node);
+    forEachExtension(schema, node => all.push(node));
     sites = all;
   }
   const implementers: Implementer[] = [];

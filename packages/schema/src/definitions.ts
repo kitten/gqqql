@@ -92,14 +92,14 @@ export function declarations(schema: Schema): TypeSystemDefinition[] {
   return nodes;
 }
 
-export function* extensions(schema: Schema): Iterable<TypeSystemDefinition> {
+export function forEachExtension(schema: Schema, visit: (node: TypeSystemDefinition) => void): void {
   const groups = definitionFacts(schema)?.groups;
-  if (groups) for (const group of groups.values()) yield* group.extensions;
+  if (groups) for (const group of groups.values()) for (const node of group.extensions) visit(node);
 }
 
 export function declarationSites(schema: Schema): TypeSystemDefinition[] {
   const nodes = declarations(schema);
-  for (const node of extensions(schema)) nodes.push(node);
+  forEachExtension(schema, node => nodes.push(node));
   return nodes;
 }
 

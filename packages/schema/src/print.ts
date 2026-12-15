@@ -2,7 +2,7 @@ import { Kind, type TypeSystemDefinition } from '@gqqql/ast';
 import { print } from '@gqqql/printer';
 import { scalarNames } from './builtins';
 import { schemaForUse } from './build';
-import { effectiveDefinitions, hasDefaultRoots, extensions, isImplicit, schemaDefinition } from './definitions';
+import { effectiveDefinitions, forEachExtension, hasDefaultRoots, isImplicit, schemaDefinition } from './definitions';
 import type { Schema } from './model';
 
 export const printSchema: (schema: Schema) => string = printSchemaFiltered;
@@ -19,12 +19,12 @@ export function printSchemaFiltered(schema: Schema, include?: (definition: TypeS
     const root = schemaDefinition(schema);
     if (root) definitions.unshift(root);
   }
-  for (const node of extensions(schema)) {
+  forEachExtension(schema, node => {
     if (node.kind === Kind.ScalarType && scalarNames.has(node.name)) definitions.push(node);
     if (node.kind === Kind.DirectiveDefinition) {
       const directive = schema.directives.get(node.name);
       if (directive && isImplicit(schema, directive)) definitions.push(node);
     }
-  }
+  });
   return print({ kind: Kind.SchemaDocument, definitions: include ? definitions.filter(include) : definitions });
 }
