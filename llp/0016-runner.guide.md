@@ -174,9 +174,10 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   residency (LLP 0015). Disable retention when HTTP sets `parseCache: false`.
   For trusted documents, ignore a supplied host map and keep the runner FIFO.
   For open HTTP requests with a host map, store the readonly AST after the
-  first successful parse and leave eviction to the host. Prefix its exact-source key with the effective profile bit mask
-  and `:`. Bits 1, 2 and 4 represent fragment arguments, OneOf and incremental
-  delivery. Require an exact source and runner-policy parser proof before
+  first successful parse and leave eviction to the host. Prefix the exact
+  source with the effective profile bit mask and `:`. Assign bits 1, 2 and 4
+  to fragment arguments, OneOf and incremental delivery respectively.
+  Require an exact source and runner-policy parser proof before
   accepting a result from the host cache. Reparse when the proof is absent
   or mismatched (LLP 0018).
 - Check the private parser proof and policy identity before reusing validation.
@@ -187,16 +188,17 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Run only missing checks. Preserve independent successes across failures,
   subsets and alternating schema profiles. Never publish incomplete work on
   error cutoff, budget rejection or exception.
-  Restrict structural plan reuse to documents retained by the default HTTP
-  FIFO. Require a matching validation stamp hit for open requests. For trusted
-  requests, match the parser proof to the registered source and runner policy.
-  Keep configured rules, host caches, WebSockets and incremental execution
-  on ordinary planning. Follow LLP 0009 for plan admission and binding.
+  Reuse structural plans for queries and mutations only when the HTTP or
+  WebSocket runner retains the document in its own FIFO. Require a matching
+  validation stamp for open requests. For trusted requests, match the parser
+  proof to the registered source and runner policy. Use ordinary planning
+  with additional validation rules or an incremental profile. Bind each
+  operation to its own inputs, cancellation signal and deadline (LLP 0009).
   Treat native scalar registries as readonly and hooks as pure. Keep one
   successful input plan with the cached document's schema proof. Require
   the same registry for reuse and report rejected literals by input coordinate.
-  Without a retained document, limit reuse to the combined request. Apply
-  the same rule to WebSocket operations. Discard trusted registration values
+  Without a retained document, limit reuse to the current request on either
+  transport. Discard trusted registration values
   after admission. See LLP 0008 and the retention boundary in LLP 0005.
 - `createNodeHandler(handle)` in `@gqqql/runtime/node` takes the same Fetch
   handler signature for a runner or custom code. The exact handler returned
@@ -250,7 +252,11 @@ The protocol's Subscribe rule closes with 4401 until the acknowledgement
 has been handed to the host's `send`. In particular, receiving
 `connection_init` alone does not authorize a same-turn `subscribe`.
 Once the write starts, queued operations wait for its settlement and
-can be cancelled in the meantime. Correctness decides the handshake boundary.
+can be cancelled in the meantime. Keep the operation ID
+reserved until terminal delivery or client cancellation. Allow cancellation
+before publishing even a synchronous result. Suppress further frames for a
+cancelled operation even if the client reuses its ID. Send a terminal `error`
+for request failures and `complete` after the last execution result.
 
 
 ## Runtime checks at transport boundaries

@@ -266,8 +266,8 @@ export const deliveryProtocolMutants = [
     id: 'ws-complete-before-result',
     suite: 'websocket.test.ts',
     file: 'packages/runtime/src/websocket.ts',
-    find: "          const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');",
-    replace: "          await terminal('complete');\n          const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');",
+    find: "              const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');",
+    replace: "              terminal('complete');\n              const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');",
   },
   {
     id: 'ws-wrong-duplicate-operation-close',

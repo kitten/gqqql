@@ -5,6 +5,7 @@ import { resolveSecurity } from '../security';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
+import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
 import { CachedDocument, standardValidationHit } from '../document';
 
 const attempts = vi.hoisted(() => vi.fn());
@@ -42,6 +43,19 @@ test('admits a bounded recipe only for eligible default FIFO documents', async (
   for (let i = 0; i < 5; i++) await run.runOperation(source, host);
   await run(new Request('http://localhost/graphql?' + new URLSearchParams(source), { headers: { 'GraphQL-Require-Preflight': '1' } }));
   expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true, true]);
+});
+
+test.each([false, true])('requires WebSocket admission proof for reuse (trusted %s)', async trusted => {
+  const query = '{ row { id } }';
+  const connection = createWebSocketRunner({
+    schema, trustedDocuments: trusted ? new Map([['row', query]]) : undefined,
+  })({ protocol: graphqlTransportWs, send() {}, close: vi.fn() });
+  await connection.receive('{"type":"connection_init"}');
+  attempts.mockClear();
+  const payload = trusted ? { documentId: 'row' } : { query };
+  for (let i = 0; i < 3; i++) await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload }));
+  expect(attempts.mock.calls.map(args => args[0])).toEqual([trusted, true, true]);
+  connection.closed();
 });
 
 test('skips recipe lookup for trusted sources too large for the FIFO', async () => {

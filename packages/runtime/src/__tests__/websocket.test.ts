@@ -334,6 +334,40 @@ test('validates a cached document separately for incremental queries and subscri
   });
 });
 
+test('cancels a synchronous result before publication and during a pending write without completing its replacement', async () => {
+  const pending = deferredPromise<void>();
+  const frames: unknown[] = [];
+  const close = vi.fn();
+  let calls = 0;
+  const connection = createWebSocketRunner({ schema, resolvers: { 'Query.greeting': () => String(++calls) } })({
+    protocol: graphqlTransportWs, close,
+    send(text) {
+      const frame = JSON.parse(text);
+      frames.push(frame);
+      if (frame.payload?.data.greeting === '2') return pending.promise;
+    },
+  });
+  const subscribe = JSON.stringify({ type: 'subscribe', id: 'q', payload: { query: '{ greeting }' } });
+  const cancel = '{"type":"complete","id":"q"}';
+  await connection.receive('{"type":"connection_init"}');
+  await Promise.all([connection.receive(subscribe), connection.receive(cancel)]);
+  await connection.receive(subscribe);
+  await connection.receive(cancel);
+  await connection.receive(subscribe);
+  pending.resolve();
+  await pending.promise;
+  await connection.receive('{"type":"ping"}');
+  expect(frames).toEqual([
+    { type: 'connection_ack' },
+    { type: 'next', id: 'q', payload: { data: { greeting: '2' } } },
+    { type: 'next', id: 'q', payload: { data: { greeting: '3' } } },
+    { type: 'complete', id: 'q' },
+    { type: 'pong' },
+  ]);
+  expect(close).not.toHaveBeenCalled();
+  connection.closed();
+});
+
 test('drops late results when a canceled operation ID is reused', async () => {
   const { promise: started, resolve: start } = deferredPromise<void>();
   const { promise: late, resolve: settle } = deferredPromise<string>();

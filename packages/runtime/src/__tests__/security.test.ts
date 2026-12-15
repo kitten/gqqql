@@ -1132,7 +1132,7 @@ test('reports late promise fulfillment as a partial timeout before the timer can
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test('classifies variable coercion crossing the deadline as input on decoded and HTTP', async () => {
+test('classifies variable coercion crossing the deadline as input on decoded, HTTP and WebSocket requests', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const dataSchema = buildTestSchema('scalar Key type Query { lookup(id: Key!): Int }');
   const resolve = vi.fn(() => 1);
@@ -1146,7 +1146,21 @@ test('classifies variable coercion crossing the deadline as input on decoded and
   const response = await run(new Request(endpoint, { method: 'POST', headers: bodyHeaders, body: JSON.stringify(params) }));
   expect(response.status).toBe(408);
   expect(await response.json()).toEqual({ errors: [{ message: expect.any(String), ...timeout }] });
-  expect(coerceInput).toHaveBeenCalledTimes(2);
+  const frames: unknown[] = [];
+  const connection = createWebSocketRunner({
+    schema: dataSchema, security: { deadlines: { queryMs: 10 } },
+    scalars: new Map([['Key', { coerceInput }]]), plainResolvers: { 'Query.lookup': resolve },
+  })({ protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); } });
+  await connection.receive('{"type":"connection_init"}');
+  for (let i = 0; i < 3; i++) {
+    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: params }));
+  }
+  expect(frames).toEqual([
+    { type: 'connection_ack' },
+    ...Array(3).fill({ type: 'error', id: '1', payload: [argumentTimeout] }),
+  ]);
+  connection.closed();
+  expect(coerceInput).toHaveBeenCalledTimes(5);
   expect(resolve).not.toHaveBeenCalled();
 });
 
@@ -1690,16 +1704,32 @@ test.each([false, true])('enforces deadlines on warm scalar and trusted plans (t
       if (late) vi.advanceTimersByTime(10);
       return 1;
     };
-    const run = createRunner({
+    const options = {
       schema, security: { deadlines: { queryMs: 10, mutationMs: 10 } },
       trustedDocuments: trusted ? new Map([['id', query]]) : undefined,
       scalars: new Map([['Key', { coerceInput: String }]]),
       root: { row: {}, list: [{}], item: {} }, abstractResolvers: { Item: () => 'Row' },
       resolvers: { 'Query.one': resolve, 'Mutation.one': resolve, 'Row.value': resolve },
-    });
+    };
+    const run = createRunner(options);
     const params = trusted ? { documentId: 'id' } : { query };
     for (let i = 0; i < 5; i++) expect((await run.runOperation(params, host)).result.errors).toBeUndefined();
+    const frames: unknown[] = [];
+    const connection = createWebSocketRunner(options)({
+      protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); },
+    });
+    await connection.receive('{"type":"connection_init"}');
+    const subscribe = JSON.stringify({ type: 'subscribe', id: '1', payload: params });
+    for (let i = 0; i < 5; i++) await connection.receive(subscribe);
+    expect(frames).toHaveLength(11);
+    frames.length = 0;
     late = true;
+    await connection.receive(subscribe);
+    expect(frames).toEqual([
+      { type: 'next', id: '1', payload: { data, errors: [{ ...argumentTimeout, path }] } },
+      { type: 'complete', id: '1' },
+    ]);
+    connection.closed();
     const response = await run(new Request(endpoint, { method: 'POST', headers: bodyHeaders, body: JSON.stringify(params) }));
     expect(response.status).toBe(294);
     expect(await response.json()).toEqual({ data, errors: [{ ...argumentTimeout, path }] });
@@ -1742,3 +1772,41 @@ test.each(['{ one }', 'mutation { one }', '{ one ... @defer { two } }'])(
     connection.closed();
   },
 );
+
+test('expires a pending WebSocket list stream against the original query deadline', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const returned = vi.fn(async () => ({ done: true as const, value: undefined }));
+  const frames: unknown[] = [];
+  const connection = createWebSocketRunner({
+    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
+    root: { list: {
+      [Symbol.asyncIterator]() {
+        let first = true;
+        return {
+          async next() {
+            if (!first) return new Promise<never>(() => {});
+            first = false;
+            return { done: false, value: { value: 1 } };
+          },
+          return: returned,
+        };
+      },
+    } },
+  })({ protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); } });
+  await connection.receive('{"type":"connection_init"}');
+  const query = '{ list @stream(initialCount: 1) { value } }';
+  await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(frames).toEqual([
+    { type: 'connection_ack' },
+    { type: 'next', id: '1', payload: {
+      data: { list: [{ value: 1 }] }, pending: [{ id: '0', path: ['list'] }], hasNext: true,
+    } },
+    { type: 'next', id: '1', payload: {
+      completed: [{ id: '0', errors: [{ ...argumentTimeout, path: ['list', 1] }] }], hasNext: false,
+    } },
+    { type: 'complete', id: '1' },
+  ]);
+  expect(returned).toHaveBeenCalledOnce();
+  connection.closed();
+});

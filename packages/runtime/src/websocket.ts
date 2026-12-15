@@ -38,6 +38,7 @@ export interface WebSocketConnection {
 
 interface Operation {
   readonly controller: AbortController;
+  cancelled: boolean;
   iterator?: AsyncIterator<unknown>;
 }
 
@@ -46,7 +47,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>) {
-  const { active: schema, schema: standardSchema, trusted, security, readDocument, checkDocument, deadlineAt, executionRequest, streaming } =
+  const { active: schema, schema: standardSchema, trusted, security, readDocument, checkDocument, canReuse, deadlineAt, executionRequest, streaming } =
     prepareRunner(options);
   const timeout = options.connectionInitWaitTimeout ?? 3000;
   if (!Number.isFinite(timeout) || timeout < 0 || timeout > 2_147_483_647) {
@@ -61,6 +62,11 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
     let disconnected = false;
 
     function cancel(operation: Operation) {
+      operation.cancelled = true;
+      abort(operation);
+    }
+
+    function abort(operation: Operation) {
       const iterator = operation.iterator;
       operation.iterator = undefined;
       operation.controller.abort();
@@ -99,76 +105,89 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       }
     }
 
-    async function run(id: string, payload: OperationParameters, operation: Operation) {
+    function executeOp(id: string, payload: OperationParameters, operation: Operation) {
       const encodedId = JSON.stringify(id);
       const nextPrefix = '{"type":"next","id":' + encodedId + ',"payload":';
-      const complete = '{"type":"complete","id":' + encodedId + '}';
-      const current = () => active.get(id) === operation;
-      async function terminal(type: 'error' | 'complete', errors?: readonly unknown[]) {
-        if (!current()) return;
+      function terminal(type: 'error' | 'complete', errors?: readonly unknown[]) {
+        if (operation.cancelled) return;
         active.delete(id);
-        await send(type === 'error' ? JSON.stringify({ type, id, payload: errors }) : complete);
+        send(type === 'error' ? JSON.stringify({ type, id, payload: errors }) : '{"type":"complete","id":' + encodedId + '}');
       }
 
-      let admitting = true;
-      try {
-        if (!acknowledged) {
-          await acknowledgement;
-          if (!current()) return;
-        }
-        if (trusted?.ready) await trusted.ready;
-        const document = readDocument(payload.documentKey);
-        const selected = getOperation(document, payload.operationName);
-        admitting = false;
-        const activeSchema = selected.operation === 'subscription' ? standardSchema : schema;
-        const issues = checkDocument(activeSchema, document, payload);
-        if (issues?.length) {
-          const result = { errors: issues.map(formatError) };
-          await terminal('error', (security.maskErrors ? maskResult(result, 'validation') : result).errors);
-          return;
-        }
-        const request = executionRequest(activeSchema, document, payload, context, operation.controller.signal, deadlineAt(selected));
-        const work = selected.operation === 'subscription'
-          ? subscribeWithEventSchema(request, schema)
-          : streaming(request, false, selected);
-        const result = await work;
-        if ('next' in result) {
-          const delivery: AsyncIterator<GraphQLResult | IncrementalPayload> = result;
-          operation.iterator = delivery;
-          if (!current()) {
-            cancel(operation);
-            return;
+      function failed(cause: unknown) {
+        if (operation.cancelled) return;
+        abort(operation);
+        if (cause === inputDeadlineExceeded) return terminal('error', [deadlineError]);
+        const result = { errors: [formatError({ message: 'Unable to execute the GraphQL operation.', cause })] };
+        terminal('error', (security.maskErrors ? maskResult(result) : result).errors);
+      }
+
+      async function drain(delivery: AsyncIterator<GraphQLResult | IncrementalPayload>) {
+        operation.iterator = delivery;
+        if (operation.cancelled) return abort(operation);
+        while (!operation.cancelled) {
+          const step = await delivery.next();
+          if (operation.cancelled) return;
+          if (step.done) {
+            operation.iterator = undefined;
+            return terminal('complete');
           }
-          while (current()) {
-            const step = await delivery.next();
-            if (!current()) return;
-            if (step.done) {
-              operation.iterator = undefined;
-              break;
-            }
-            const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskDelivery(step.value) : step.value) + '}');
-            if (sent) await sent;
-          }
-        } else if (current()) {
-          if (!('data' in result)) {
-            await terminal('error', (security.maskErrors ? maskResult(result, selected.operation === 'subscription' ? 'execution' : 'input') : result).errors);
-            return;
-          }
-          const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');
+          const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskDelivery(step.value) : step.value) + '}');
           if (sent) await sent;
         }
-        await terminal('complete');
-      } catch (cause) {
-        if (cause === inputDeadlineExceeded && current()) {
-          cancel(operation);
-          await terminal('error', [deadlineError]);
-        } else if (admitting && (isSyntaxError(cause) || cause instanceof ParserLimitError ||
-            cause instanceof HTTPRequestError || isRequestProblem(cause))) {
-          await terminal('error', [formatError(cause)]);
-        } else if (current()) {
-          cancel(operation);
-          const result = { errors: [formatError({ message: 'Unable to execute the GraphQL operation.', cause })] };
-          await terminal('error', (security.maskErrors ? maskResult(result) : result).errors);
+      }
+
+      async function ready() {
+        if (!acknowledged) await acknowledgement;
+        if (trusted?.ready) await trusted.ready;
+      }
+
+      if (!acknowledged || trusted?.ready) void ready().then(start, failed);
+      else start();
+
+      function start() {
+        if (operation.cancelled) return;
+        let admitting = true;
+        try {
+          const document = readDocument(payload.documentKey);
+          const selected = getOperation(document, payload.operationName);
+          admitting = false;
+          const activeSchema = selected.operation === 'subscription' ? standardSchema : schema;
+          const issues = checkDocument(activeSchema, document, payload);
+          if (issues?.length) {
+            const result = { errors: issues.map(formatError) };
+            return terminal('error', (security.maskErrors ? maskResult(result, 'validation') : result).errors);
+          }
+          const request = executionRequest(activeSchema, document, payload, context, operation.controller.signal, deadlineAt(selected));
+          const work = selected.operation === 'subscription'
+            ? subscribeWithEventSchema(request, schema)
+            : streaming(request, canReuse(document, payload, issues), selected);
+
+          function publish(result: Awaited<typeof work>) {
+            if ('next' in result) return void drain(result).catch(failed);
+            if (operation.cancelled) return;
+            try {
+              if (!('data' in result)) {
+                const phase = selected.operation === 'subscription' ? 'execution' : 'input';
+                return terminal('error', (security.maskErrors ? maskResult(result, phase) : result).errors);
+              }
+              const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');
+              if (sent) void sent.then(() => terminal('complete'));
+              else terminal('complete');
+            } catch (cause) {
+              failed(cause);
+            }
+          }
+
+          // NOTE(@kitten): Keep the ID cancellable until publication, even for synchronous results.
+          if ('then' in work) void Promise.resolve(work).then(publish, failed);
+          else queueMicrotask(() => publish(work));
+        } catch (cause) {
+          if (admitting && (isSyntaxError(cause) || cause instanceof ParserLimitError ||
+              cause instanceof HTTPRequestError || isRequestProblem(cause))) {
+            return terminal('error', [formatError(cause)]);
+          }
+          failed(cause);
         }
       }
     }
@@ -183,7 +202,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         const { type, id, payload } = message;
         if (type === 'connection_init' || type === 'ping' || type === 'pong') {
           if (payload != null && !record(payload)) return close(4400, 'Invalid payload');
-          if (type === 'ping') return await send(JSON.stringify({ type: 'pong', payload }));
+          if (type === 'ping') return await send(payload === undefined ? '{"type":"pong"}' : JSON.stringify({ type: 'pong', payload }));
           if (type === 'pong') return;
           if (acknowledgement) return close(4429, 'Too many initialisation requests');
           clearTimeout(timer);
@@ -214,11 +233,11 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         }
         if (!acknowledgementDispatched) return close(4401, 'Unauthorized');
         if (active.has(id)) return close(4409, 'Operation ID already subscribed');
-        const operation = { controller: new AbortController() };
+        const operation = { controller: new AbortController(), cancelled: false };
         active.set(id, operation);
-        void run(id, parameters, operation).catch(() => close(1011, 'Unable to send GraphQL response'));
+        executeOp(id, parameters, operation);
       } catch {
-        close(1011, 'Unable to send GraphQL response');
+        sendFailed();
       }
     }
 

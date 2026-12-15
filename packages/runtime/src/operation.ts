@@ -53,7 +53,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
       security.denyIntrospection);
   const suppliedCache = http ? options.parseCache : undefined;
   const configuredParseCache = trusted && suppliedCache !== false ? undefined : suppliedCache;
-  const allowRecipe = http !== undefined && configuredParseCache === undefined && !incremental && !extraRules;
+  const allowRecipe = configuredParseCache === undefined && !incremental && !extraRules;
   const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
     (profile?.oneOf !== false ? 2 : 0) | (incremental ? 4 : 0)) + ':';
   const { queryMs, mutationMs } = security.deadlines;
