@@ -270,7 +270,8 @@ Bound call-stack use independently of input depth. Visit only supplied
 branches. Skip scalars and lists of scalars, including nested lists.
 Never inspect omitted fields to determine enum reachability. Read the
 current mapping at each supplied enum.
-Keep shared native defaults shared during one projection. Discard the
+Keep shared native defaults shared within each input type during one projection.
+Project the same object independently under different input types. Discard the
 traversal map before the callback so the next alias sees live enum values.
 Rebuild just the changed branches with null-prototype input records.
 Share compatible lists and objects, including in `info.variableValues`.

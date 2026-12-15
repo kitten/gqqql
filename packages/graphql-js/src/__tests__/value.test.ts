@@ -63,3 +63,28 @@ test('recognizes a back edge to the root of an unchecked composite input', () =>
   const document = parse('query($n: Opaque) { value(node: $n) }');
   expect(executeSync({ schema, document, variableValues: { n: true } })).toEqual({ data: { value: true } });
 });
+
+test.each([0, 20])('projects shared objects by input type at depth %i', depth => {
+  const schema = buildSchema(`
+    scalar Opaque
+    enum A { RED }
+    enum B { RED }
+    input Left { color: A }
+    input Right { color: B }
+    input Pair { left: Left right: Right again: Left next: Pair }
+    type Query { value(pair: Pair): Boolean }
+  `);
+  (schema.getType('A') as GraphQLEnumType).getValue('RED')!.value = 1;
+  (schema.getType('B') as GraphQLEnumType).getValue('RED')!.value = 2;
+  const shared = { color: 'RED' };
+  let input: object = { left: shared, right: shared, again: shared };
+  for (let i = 0; i < depth; i++) input = { next: input };
+  (schema.getType('Opaque') as GraphQLScalarType).coerceInputValue = () => input;
+  schema.getQueryType()!.getFields().value.resolve = (_, { pair }) => {
+    for (let i = 0; i < depth; i++) pair = pair.next;
+    return pair.left.color === 1 && pair.right.color === 2 && pair.again === pair.left;
+  };
+  const document = parse('query($p: Opaque) { value(pair: $p) }');
+  expect(executeSync({ schema, document, variableValues: { p: true } })).toEqual({ data: { value: true } });
+  expect(shared.color).toBe('RED');
+});

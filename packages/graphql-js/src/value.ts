@@ -95,7 +95,7 @@ function namedValue(node: ValueNode, type: GraphQLNamedInputType, variables?: Ob
   }
 }
 
-type Projection = { readonly parent?: Projection; index: number; item?: unknown } & (
+type Projection = { readonly parent?: Projection; readonly seen: Map<object, object>; index: number; item?: unknown } & (
   | { readonly keys: readonly string[]; readonly fields: ReturnType<GraphQLInputObjectType['getFields']>;
       readonly input: ObjMap; copy?: Record<string, unknown> }
   | { readonly keys?: undefined; readonly type: GraphQLInputType; readonly input: readonly unknown[]; copy?: unknown[] }
@@ -103,16 +103,26 @@ type Projection = { readonly parent?: Projection; index: number; item?: unknown 
 
 // @ref LLP 0011#variable-and-argument-adaptation
 function project(input: ObjMap, previous: Record<string, unknown> | undefined, key: string, value: unknown) {
-  const copy: Record<string, unknown> = previous ?? Object.assign(Object.create(null), input);
+  const copy: Record<string, unknown> = previous ?? Object.assign(createValueMap(), input);
   copy[key] = value;
   return copy;
 }
 
 interface ProjectionState {
   readonly root: object;
-  first?: object;
-  result?: object;
-  projected?: Map<object, object>;
+  readonly rootType: GraphQLInputType;
+  projections?: Map<GraphQLInputType, Map<object, object>>;
+}
+
+function projections(state: ProjectionState, type: GraphQLInputType) {
+  const byType = state.projections ??= new Map();
+  let seen = byType.get(type);
+  if (!seen) {
+    seen = new Map<object, object>();
+    if (type === state.rootType) seen.set(state.root, state.root);
+    byType.set(type, seen);
+  }
+  return seen;
 }
 
 const directProjectionDepth = 16;
@@ -125,13 +135,9 @@ function projectDirect(
   if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
   if (typeof value !== 'object' || type instanceof GraphQLScalarType) return value;
 
-  // NOTE(@kitten): Keep the first nested container inline until a second needs the identity map.
-  if (depth && value === state.root) return value;
-  if (depth && !state.first) state.first = value;
-  else if (depth) {
-    const projected = state.projected ??= new Map<object, object>()
-      .set(state.root, state.root).set(state.first!, state.result ?? state.first!);
-    if (depth === directProjectionDepth) return projectIterative(type, value, projected);
+  if (depth === directProjectionDepth) return projectIterative(type, value, state);
+  const projected = depth ? projections(state, type) : undefined;
+  if (projected) {
     const seen = projected.get(value);
     if (seen) return seen;
     projected.set(value, value);
@@ -160,31 +166,29 @@ function projectDirect(
     }
     result = copy ?? value;
   }
-  if (depth && result !== value) {
-    if (state.projected) state.projected.set(value, result);
-    else state.result = result;
-  }
+  if (result !== value) projected?.set(value, result);
   return result;
 }
 
-function projectIterative(type: GraphQLInputType, value: unknown, projected: Map<object, object>): unknown {
+function projectIterative(type: GraphQLInputType, value: unknown, state: ProjectionState): unknown {
   let parent: Projection | undefined;
   for (;;) {
     if (type instanceof GraphQLNonNull) type = type.ofType;
     if (value != null && type instanceof GraphQLEnumType) {
       value = type.getValue(String(value))?.value;
     } else if (value && typeof value === 'object' && !(type instanceof GraphQLScalarType)) {
+      const projected = projections(state, type);
       const seen = projected.get(value);
       if (seen) value = seen;
       else {
         projected.set(value, value);
         if (type instanceof GraphQLInputObjectType) {
           parent = {
-            parent, fields: type.getFields(), input: value as ObjMap, keys: Object.keys(value),
+            parent, seen: projected, fields: type.getFields(), input: value as ObjMap, keys: Object.keys(value),
             index: -1, item: undefined, copy: undefined,
           };
         } else if (type instanceof GraphQLList && Array.isArray(value)) {
-          parent = { parent, type: type.ofType, input: value, keys: undefined, index: -1, item: undefined, copy: undefined };
+          parent = { parent, seen: projected, type: type.ofType, input: value, keys: undefined, index: -1, item: undefined, copy: undefined };
         }
       }
     }
@@ -213,7 +217,7 @@ function projectIterative(type: GraphQLInputType, value: unknown, projected: Map
         }
       }
       value = parent.copy ?? parent.input;
-      if (parent.copy) projected.set(parent.input, parent.copy);
+      if (parent.copy) parent.seen.set(parent.input, parent.copy);
       parent = parent.parent;
     }
     if (!parent) return value;
@@ -221,7 +225,11 @@ function projectIterative(type: GraphQLInputType, value: unknown, projected: Map
 }
 
 export function adaptInput(type: GraphQLInputType, value: unknown): unknown {
-  return value == null || getNamedType(type) instanceof GraphQLScalarType ? value : projectDirect(type, value, 0, { root: value });
+  if (value == null) return value;
+  if (type instanceof GraphQLNonNull) type = type.ofType;
+  if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
+  if (typeof value !== 'object' || getNamedType(type) instanceof GraphQLScalarType) return value;
+  return projectDirect(type, value, 0, { root: value, rootType: type });
 }
 
 // @ref LLP 0011#variable-and-argument-adaptation
