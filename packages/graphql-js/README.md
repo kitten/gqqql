@@ -62,10 +62,10 @@ integration coverage.
 
 | Surface | GraphQL.js 17.1 | gqqql shim |
 |---|---|---|
-| Parsed documents | Ordinary AST objects with locations by default | Lazy read-only AST views always omit `loc`. Use `fromNativeDocument` to prepare a public AST. Treat it as immutable once supplied to the shim. Only shim-parsed documents reuse their native conversion. Return a new document from `visit` for changes. |
+| Parsed documents | Ordinary AST objects with locations by default | Lazy AST views always omit `loc`. You can replace `SelectionSetNode.selections` before handoff. Use `fromNativeDocument` to prepare a public AST. Treat it as immutable once supplied to the shim. Only shim-parsed documents reuse their native conversion. Return a new document from `visit` for changes. |
 | Errors | Validation and execution can refer to AST nodes and source locations | Results still carry `GraphQLError` instances. Parser locations are computed on access. Validation and execution preserve supplied nodes, locations and paths. Custom literal and introspection depth failures use `extensions.coordinate` when available. No source replay. Generated diagnostics shorten long document names, rejected literals and embedded scalar messages. The shim honors `maxErrors` regardless of total text length. Diagnostics can differ in wording. |
-| Schemas | Type classes directly hold configuration and resolvers | Stable type wrappers expose writable field resolvers over readonly native metadata. SDL and source-free schemas expose lazy applied-directive headers. Caller-supplied AST nodes retain their identity. Structural AST rewriting, mapSchema, merging and stitching are unsupported. |
-| Execution | The stock executor consumes GraphQL.js ASTs and schema objects. Resolver info has own data properties. | Execution maps requests to native plans. Resolvers receive the original context and arguments in the same order. Resolver info reads use [shared prototype getters](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#lazy-resolver-info), which are absent from own-key enumeration and object spread. Ordinary native resolvers use the [native per-object info interface](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#per-object-resolver-info). |
+| Schemas | Type classes directly hold configuration and resolvers | Stable type wrappers expose writable field resolvers over readonly native metadata. SDL and source-free schemas expose lazy applied-directive headers with required AST properties, including field and input types. Optional members can be absent. Caller-supplied AST nodes retain their identity. Structural AST rewriting, mapSchema, merging and stitching are unsupported. |
+| Execution | The stock executor consumes GraphQL.js ASTs and schema objects. Resolver info has own data properties. | Execution maps requests to native plans. Resolvers receive the original context and arguments in the same order. Resolver info has enumerable own properties. Spreading it reads the [lazy fields](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#lazy-resolver-info). Ordinary native resolvers use the [native per-object info interface](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#per-object-resolver-info). |
 | Returned errors | Returning an `Error` fails its field or list item. Subscription setup errors include the root response key in the path. | The shim preserves the returned error as `originalError` and skips descendant callbacks. Subscription setup errors are pathless. Native execution treats returned errors as ordinary values. See [returned error tests](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/__tests__/execution.returned-errors.test.ts). |
 | Writable field resolver hooks | Read when resolving each field position | See the [execution-entry hook binding](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#resolver-routing-by-coordinate). |
 | Null conditional directive variable | Coercing a null variable for `@include(if:)` or `@skip(if:)` raises an execution error, even when a non-null variable default makes the use valid. | Field collection reads the coerced variable directly. Null excludes the selection for `@include` and keeps it for `@skip`. See [LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#field-plans). |
@@ -89,17 +89,24 @@ re-exports of the `graphql` dependency.
 
 ### Import paths
 
-| Path after `@gqqql/graphql-js` | Surface |
+Supported root symbols are also available from their GraphQL.js modules.
+File paths work with or without `.js`. Directory imports also accept
+`/index` and `/index.js`. See the [complete export map](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/package.json)
+for individual modules.
+
+| Path after `@gqqql/graphql-js` | Examples |
 |---|---|
 | root, `/index`, `/index.js` | All root exports indexed below |
-| `/language/ast` | AST record types, `OperationTypeNode`, `Location` and `Token` |
-| `/language/parser`, `/language/parser.js` | `parse`, `parseValue`, `parseConstValue`, `parseType`, `parseSchemaCoordinate`, `ParseOptions`, `Parser` |
-| `/language/lexer`, `/language/lexer.js` | `Lexer`, `LexerInterface`, `TokenKind`, `Token`, `createToken`, `isPunctuatorTokenKind`, `printCodePointAt`, `readName`, `checkTokenStart` |
-| `/validation/validate`, `/validation/validate.js` | `validate`, `specifiedRules`, `MaxIntrospectionDepthRule`, `ValidationOptions`, `ValidationRule`, `validateSDL`, `assertValidSDL`, `assertValidSDLExtension` |
-| `/type`, `/type.js` | Schema/type builders, classes, guards, scalars, directives, introspection and their configuration types |
-| `/execution`, `/execution/execute`, `/execution/execute.js` | `execute`, `defaultFieldResolver`, `validateExecutionArgs` |
-| `/execution/values`, `/execution/values.js` | `getArgumentValues`, `getDirectiveValues`, `getVariableValues`, `VariableValues` |
-| `/jsutils/isObjectLike`, `/jsutils/isObjectLike.js` | `isObjectLike` |
+| `/graphql`, `/version` | `graphqlSync`, `versionInfo` |
+| `/language` | `/language/ast.js`, `/language/kinds`, `/language/visitor`, `/language/printer` |
+| `/language/parser` | Parser functions, `ParseOptions`, `Parser` |
+| `/language/lexer` | `Lexer`, `LexerInterface`, `TokenKind`, `Token`, `createToken`, `isPunctuatorTokenKind`, `printCodePointAt`, `readName`, `checkTokenStart` |
+| `/type`, `/type.js` | `/type/definition`, `/type/schema`, `/type/scalars`, `/type/directives` |
+| `/error` | `/error/GraphQLError`, `/error/locatedError`, `/error/syntaxError` |
+| `/execution` | `/execution/execute`, `/execution/values`, `/execution/ExecutionArgs` |
+| `/validation` | `/validation/validate`, `/validation/specifiedRules`, `/validation/rules/KnownDirectivesRule` |
+| `/utilities` | `/utilities/buildASTSchema`, `/utilities/printSchema`, `/utilities/TypeInfo` |
+| `/jsutils/isObjectLike` | `isObjectLike` |
 
 ### Root export index
 
@@ -189,7 +196,13 @@ export declare function fromErrorRecord(error: ErrorRecord, source?: Source): Gr
 
 ### `fromResponseError(error: ResponseError, cause?: unknown) => GraphQLError`
 
-Wraps a native response error as a GraphQL error and retains an optional original cause.
+Wraps a native response error as a GraphQL error. Both shim import modes use
+the CommonJS implementation. The ESM and CommonJS builds of `@gqqql/errors`
+store causes in separate `WeakMap`s keyed by the response error object.
+For an error formatted by the ESM build, pass the original cause explicitly
+as `fromResponseError(error, cause)` or call
+`fromResponseError(error, responseErrorCause(error))` using
+`responseErrorCause` from the same module instance that formatted the error.
 
 ```ts
 export declare function fromResponseError(error: ResponseError, cause?: unknown): GraphQLError;
@@ -298,7 +311,7 @@ export interface ExecutionArgs {
 - `abortSignal`: Caller cancellation signal.
 - `enableEarlyExecution`: Compatibility execution option accepted by this surface.
 - `hooks`: Execution lifecycle callbacks.
-- `options`: Nested coercion/execution settings.
+- `options.maxCoercionErrors` is accepted for compatibility and does not change the native coercion limit.
 
 [Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/execution.ts)
 
@@ -380,7 +393,8 @@ export interface ParseOptions {
     maxTokens?: number | undefined;
     maxComments?: number | undefined;
     maxSourceLength?: number | undefined;
-    [fragmentArgumentsOption]?: boolean | undefined;
+    fragmentArguments?: boolean | undefined;
+    experimentalFragmentArguments?: boolean | undefined;
     allowEmptySelectionSets?: boolean | undefined;
     lexer?: LexerInterface | undefined;
 }
@@ -391,7 +405,9 @@ export interface ParseOptions {
 - `maxTokens`: Maximum significant lexical tokens accepted. Independently, parsing reports a located syntax error above 256 active grammar constructs.
 - `maxComments`: Maximum comment tokens accepted by the lexer.
 - `maxSourceLength`: Maximum source length in UTF-16 code units.
-- `[fragmentArgumentsOption]`: Fragment-argument parser feature setting.
+- `fragmentArguments` enables fragment arguments. The GraphQL.js spelling
+  `experimentalFragmentArguments` is an alias. An explicit `fragmentArguments`
+  value takes precedence.
 - `allowEmptySelectionSets`: Accepted for compatibility. The parser accepts empty selection sets regardless of this flag.
 - `lexer`: Optional caller-provided lexer state.
 
@@ -399,7 +415,11 @@ export interface ParseOptions {
 
 ### `toNativeSchema(schema: GraphQLSchema) => Schema`
 
-Returns the native schema underlying a public schema wrapper.
+Returns the native schema metadata underlying a public schema wrapper.
+The result omits field resolvers, subscription handlers and custom scalar
+hooks. Use the shim executor to keep the installed behavior. For native
+execution, supply resolvers separately and pass `scalarHooks(schema)` as
+the scalar map.
 
 ```ts
 export declare function toNativeSchema(schema: GraphQLSchema): Schema;

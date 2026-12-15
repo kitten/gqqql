@@ -29,7 +29,9 @@ before promoting singleton literals to lists.
 - It targets the graphql 17.1 API.
 - Unimplemented exports are omitted, so an import of one fails at build
   time. The shim provides its own implementation of the supported exports.
-- Keep the deep imports exercised by the [consumer probes](../bench/compat/probe.mjs)
+- Expose supported root symbols at their standard GraphQL.js module paths,
+  with both extensionless and `.js` file imports and the public directory aliases.
+  Keep the deep imports exercised by the [consumer probes](../bench/compat/probe.mjs)
   and the [published entry points](../packages/graphql-js/README.md#import-paths).
 - The [differences table](../packages/graphql-js/README.md#differences-from-graphqljs-171)
   is updated with changes to observable shim behaviour. Add a workspace-built consumer
@@ -37,8 +39,10 @@ before promoting singleton literals to lists.
 - The unbound shim translates GraphQL.js's fragment parser and incremental
   execution options. When wrapping a profile-bound schema, both module
   formats enforce its native policy (LLP 0017).
-  The shim parser uses `fragmentArguments`. Stock GraphQL.js 17.1 spells
-  this option `experimentalFragmentArguments`.
+  The shim parser accepts `experimentalFragmentArguments` as an alias of
+  `fragmentArguments`. An explicit `fragmentArguments` setting takes precedence.
+  Accept `enableEarlyExecution`, `hideSuggestions`, `options.maxCoercionErrors`,
+  `allowEmptySelectionSets` and `noLocation` at their compatibility boundaries.
 - Workspace compatibility probes resolve `graphql` to the built shim. The shim’s CommonJS
   implementation backs both import modes and deep imports so constructors
   and rule identities agree.
@@ -161,7 +165,9 @@ need to preserve their identities.
   Validate replacement records even under reserved names. Preserve argument
   applications on explicit overrides of standard directives. Untagged nodes
   have no synthetic AST metadata. Do not synthesize fields, arguments, values,
-  type/interface members or root operations for these views. Retain supplied AST
+  or type/interface members for these views. Include required definition data
+  so readers and printers can use tagged nodes. Project field and input types,
+  schema root operations, directive locations and repeatability. Retain supplied AST
   metadata by identity. Use the language converter
   for full document nodes. Share the private empty native graph for built-in
   views, introspection and meta-fields. On extension, transfer the current
@@ -175,6 +181,10 @@ need to preserve their identities.
   Public node interfaces support declaration merging. Constant literals
   exclude variables throughout lists, object fields and directive arguments.
   `SelectionSetNode` permits assignment to its `kind` and `selections`.
+  Replacing selections before handoff detaches the changed branch and its
+  ancestors from their native conversions and completed validation passes.
+  Accept per-kind maps under `enter` and `leave` as well as kind-first visitors
+  and generic callbacks. Resolve kind-first handlers first.
   Each `Kind` member is also available as a string literal type.
 - Utilities in the consumers' surface (`buildClientSchema`, `getOperationAST`,
   `TypeInfo`, `valueFromAST` and others) are implemented here on top of
@@ -197,6 +207,9 @@ custom visitors remain. Reuse the standard kind index when
 the native adapters match in order, including copied arrays with extra
 visitors. Run other adapter sequences directly. Preserve duplicates
 and replacement subsets. Include the shim’s field check for composite parents.
+Keep directive existence and location checks together in `KnownDirectivesRule`.
+Include unknown and missing required input fields in `ValuesOfCorrectTypeRule`.
+Selecting or removing either rule controls its whole group.
 
 Include the pinned GraphQL.js incremental checks in the specified rules
 for every schema, regardless of profile or directive definitions. Define
@@ -372,8 +385,9 @@ interface implementations with the schema that owns them.
 
 ### Lazy resolver info
 
-Build `GraphQLResolveInfo` from the native resolver field view. Shared
-prototype getters lazily build field nodes, paths, variables and helpers.
+Build `GraphQLResolveInfo` from the native resolver field view. Expose its
+fields as enumerable own properties so object spread preserves the public
+shape. Lazily build field nodes, paths, variables and helpers.
 Skip composite and enum output adaptation for scalar fields. Pass fresh
 arguments, context and a retainable info view even to callbacks that
 declare fewer parameters.
