@@ -424,9 +424,10 @@ export function parsedDocument(document: DocumentNode): NativeDocument | undefin
   if (view instanceof DocumentView) return view.native;
 }
 
-export function validationPasses(document: DocumentNode, schema: GraphQLSchema) {
+export function validationPasses(document: DocumentNode, schema: GraphQLSchema, create = true) {
   const owner = nativeByView.get(document);
   if (!(owner instanceof DocumentView)) return;
+  if (!create) return owner.passes?.get(schema);
   const passes = owner.passes ??= new WeakMap();
   let rules = passes.get(schema);
   if (!rules) passes.set(schema, rules = new WeakSet());

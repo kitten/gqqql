@@ -443,14 +443,16 @@ export function validate(
 ): readonly GraphQLError[] {
   const max = options?.maxErrors ?? 100;
   if (max !== Infinity && (!Number.isSafeInteger(max) || max < 0)) throw new RangeError('maxErrors must be a non-negative integer.');
+  const cacheable = rules.length > 0 && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets;
   const known: WeakSet<ValidationRule | typeof specifiedRules> | undefined =
-    rules.length && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
-      ? validationPasses(documentAST, schema) : undefined;
+    cacheable ? validationPasses(documentAST, schema, false) : undefined;
   if (rules === specifiedRules && known?.has(specifiedRules)) return [];
   try {
-    const issues = runRules(schema, documentAST, rules, max, options, known);
-    if (rules === specifiedRules && known && max > 0 && !issues.length &&
-        known.has(ValuesOfCorrectTypeRule) && known.has(MaxIntrospectionDepthRule)) known.add(specifiedRules);
+    const issues = runRules(schema, documentAST, rules, max, options, known, cacheable);
+    if (rules === specifiedRules && cacheable && max > 0 && !issues.length) {
+      const passed = known ?? validationPasses(documentAST, schema, false);
+      if (passed?.has(ValuesOfCorrectTypeRule) && passed.has(MaxIntrospectionDepthRule)) passed.add(specifiedRules);
+    }
     return issues;
   } catch (cause) {
     if (isAbort(cause)) return [cause];
@@ -460,9 +462,8 @@ export function validate(
 
 function runRules(
   schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[], max: number,
-  options?: ValidationOptions, known?: WeakSet<ValidationRule>,
+  options?: ValidationOptions, known?: WeakSet<ValidationRule>, cacheable = false,
 ): readonly GraphQLError[] {
-  const passed = max > 0 ? known : undefined;
   let native: NativeRule[];
   const custom: ValidationRule[] = [];
   if (rules === specifiedRules && !known) {
@@ -503,6 +504,8 @@ function runRules(
     } : undefined,
   } : undefined;
   const records = document ? validateNative(compatibilitySchema(toNativeSchema(schema), document), document, nativeOptions) : [];
+  const passed = cacheable && max > 0 && parsed && (custom.length || !records.length)
+    ? known ?? validationPasses(documentAST, schema) : undefined;
   if (traversal && !traversal.schemaIntrospection && custom.length === 1 && custom[0] === MaxIntrospectionDepthRule) {
     passed?.add(MaxIntrospectionDepthRule);
     custom.length = 0;
