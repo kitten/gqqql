@@ -1,6 +1,6 @@
 // @ref LLP 0018#construction-and-scope
 import { Kind, type TypeRef, type InputValueDefinition } from '@gqqql/ast';
-import { getField, isCompositeType, isOutputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
+import { getField, isCompositeType, isOutputType, schemaValidationRequired, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation';
 
 interface DepthLimits {
@@ -157,22 +157,30 @@ function listWidth(ref: TypeRef): number {
   return lists;
 }
 
-function inputListDepth(schema: Schema): number {
-  let depth = 1;
+function measureSchemaLists(schema: Schema, needInputDepth: boolean) {
+  let inputDepth = 1;
+  let maxListWidth = 0;
   function measure(inputs: readonly InputValueDefinition[]): void {
-    for (const input of inputs) {
-      const lists = listWidth(input.type);
-      if (lists > depth) depth = lists;
+    for (let i = 0; i < inputs.length; i++) {
+      const lists = listWidth(inputs[i].type);
+      if (lists > inputDepth) inputDepth = lists;
     }
   }
   for (const type of schema.types.values()) {
-    if (type.kind === Kind.InputObjectType) measure(type.fields);
-    else if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) {
-      for (const field of type.fields) measure(field.arguments);
+    if (type.kind === Kind.InputObjectType) {
+      if (needInputDepth) measure(type.fields);
+    } else if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) {
+      const fields = type.fields;
+      for (let i = 0; i < fields.length; i++) {
+        const field = fields[i];
+        const lists = listWidth(field.type);
+        if (lists > maxListWidth) maxListWidth = lists;
+        if (needInputDepth) measure(field.arguments);
+      }
     }
   }
-  for (const directive of schema.directives.values()) measure(directive.arguments);
-  return depth;
+  if (needInputDepth) for (const directive of schema.directives.values()) measure(directive.arguments);
+  return { inputDepth, maxListWidth };
 }
 
 function depthLimits({ maxDepth, maxListDepth, maxSelfReferences }: DepthLimits): DepthLimits {
@@ -199,23 +207,18 @@ class Scope {
 }
 
 function compileFieldAdmission(
-  schema: Schema, ordinary: ReturnType<typeof compileDepthPolicy>, introspection: ReturnType<typeof compileDepthPolicy>,
+  schema: Schema, maxListWidth: number, ordinary: ReturnType<typeof compileDepthPolicy>, introspection: ReturnType<typeof compileDepthPolicy>,
 ) {
   const scopes = new Map<OutputType, Scope>();
+  function get(type: OutputType): Scope {
+    let scope = scopes.get(type);
+    if (!scope) scopes.set(type, scope = new Scope(type, compile));
+    return scope;
+  }
+
   const maxDepth = Math.min(ordinary.maxDepth, introspection.maxDepth);
   const maxListDepth = Math.min(ordinary.maxListDepth, introspection.maxListDepth);
   const maxSelfReferences = Math.min(ordinary.maxSelfReferences, introspection.maxSelfReferences);
-  let maxListWidth = 0;
-  for (const type of schema.types.values()) {
-    if (!isOutputType(type)) continue;
-    scopes.set(type, new Scope(type, compile));
-    if (type.kind !== Kind.ObjectType && type.kind !== Kind.InterfaceType) continue;
-    const fields = type.fields;
-    for (let i = 0; i < fields.length; i++) {
-      const lists = listWidth(fields[i].type);
-      if (lists > maxListWidth) maxListWidth = lists;
-    }
-  }
 
   function compile(type: OutputType): AdmissionFields {
     const fields: AdmissionFields = new Map();
@@ -231,12 +234,15 @@ function compileFieldAdmission(
       }
       const next = schema.types.get(ref.name);
       fields.set(field.name, {
-        field, next: isOutputType(next) ? scopes.get(next) : undefined, listDepth, introspectionRoot,
+        field, next: isOutputType(next) ? get(next) : undefined, listDepth, introspectionRoot,
         ordinary: service?.get(field) ?? ordinary.defaults,
         introspection: inspection?.get(field) ?? introspection.defaults,
       });
     }
-    if (type.kind !== Kind.UnionType) type.fieldMap.forEach(field => add(field));
+    if (type.kind !== Kind.UnionType) {
+      // NOTE(@kitten): Match the schema index's first definition when startup validation is disabled.
+      for (let i = type.fields.length - 1; i >= 0; i--) add(type.fields[i]);
+    }
     add(getField(schema, type, '__typename')!);
     if (type.name !== schema.roots.query) return fields;
     const schemaField = getField(schema, type, '__schema');
@@ -246,7 +252,7 @@ function compileFieldAdmission(
     return fields;
   }
   return {
-    scopes, proofDepth: { maxDepth, maxListDepth, maxSelfReferences }, maxListWidth,
+    scopes: { get }, proofDepth: { maxDepth, maxListDepth, maxSelfReferences }, maxListWidth,
     safeNesting: Math.min(maxDepth, Math.floor(maxListDepth / maxListWidth), maxSelfReferences + 1),
   };
 }
@@ -271,12 +277,14 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     throw new TypeError('preflightHeader must be a browser-settable, non-safelisted HTTP header name.');
   }
 
-  if (!trusted && limits?.maxVariableListDepth === undefined) defaults.maxVariableListDepth = inputListDepth(schema);
+  const lists = !trusted && limits?.maxVariableListDepth === undefined ? measureSchemaLists(schema, true) : undefined;
+  if (lists) defaults.maxVariableListDepth = lists.inputDepth;
   const limitPolicy = numbers(defaults, limits);
   const ordinaryDepth = depthLimits(limitPolicy);
   const introspectionDepth = numbers(defaultIntrospection, introspection);
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
-  const inspection = compileDepthPolicy(schema, introspectionDepth, introspection?.coordinateOverrides, true);
+  const inspection = compileDepthPolicy(schema, introspectionDepth, introspection?.coordinateOverrides,
+    !trusted || introspection?.coordinateOverrides !== undefined || schemaValidationRequired(schema));
   const denyIntrospection = mode === 'deny';
   const inspectAdmission = denyIntrospection || ordinary.bounded || inspection.bounded ||
     limitPolicy.maxAliasesPerOperation !== Infinity || limitPolicy.maxDirectivesPerDocument !== Infinity ||
@@ -297,7 +305,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
       admission: !trusted && inspectAdmission ? {
         limits: limitPolicy,
         denyIntrospection,
-        ...compileFieldAdmission(schema, ordinary, inspection),
+        ...compileFieldAdmission(schema, lists?.maxListWidth ?? measureSchemaLists(schema, false).maxListWidth, ordinary, inspection),
         safeTokens: Math.min(limitPolicy.maxExpandedSelections, 3 * limitPolicy.maxAliasesPerOperation + 2,
           2 * limitPolicy.maxDirectivesPerDocument + 1),
         safeRootTokens: Math.min(limitPolicy.maxQueryRootKeys, limitPolicy.maxMutationRootKeys),

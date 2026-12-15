@@ -42,6 +42,26 @@ test('accounts for the widest output before first visiting its parent scope', as
   }
 });
 
+test('keeps the first field definition for list admission when schema checks are disabled', async () => {
+  const schema = buildTestSchema('type Query { values: [[[Int]]] values: Int }');
+  const run = createRunner({ schema, validateSchema: false, security: { limits: { maxListDepth: 2 } } });
+  expect(await run.runOperation({ query: '{ values }' }, host)).toMatchObject({
+    phase: 'validation', result: { errors: [{ message: 'GraphQL document exceeds maxListDepth.', extensions: { code: limitCode } }] },
+  });
+});
+
+test('bounds ofType independently of the general introspection repeat limit on structural schemas', async () => {
+  const run = createRunner({
+    schema: { ...schema }, validateSchema: false, security: { introspection: { maxSelfReferences: Infinity } },
+  });
+  const chain = (n: number) => 'ofType { '.repeat(n) + 'name' + ' }'.repeat(n);
+  const query = (n: number) => '{ __type(name: "Query") { ofType { ...Tail } } } fragment Tail on __Type { ' + chain(n) + ' }';
+  expect((await run.runOperation({ query: query(9) }, host)).phase).toBe('execution');
+  expect(await run.runOperation({ query: query(10) }, host)).toMatchObject({
+    phase: 'validation', result: { errors: [{ message: 'GraphQL document exceeds maxSelfReferences.', extensions: { code: limitCode } }] },
+  });
+});
+
 test('does not echo an operation selector supplied outside the parsed source', async () => {
   const request = { query: 'query Q { one }', operationName: 'other'.repeat(1024) };
   const { result } = await createRunner({ schema }).runOperation(request, host);

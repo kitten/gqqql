@@ -44,7 +44,7 @@ export interface AdmissionPolicy {
   readonly safeTokens: number;
   readonly safeNesting: number;
   readonly safeRootTokens: number;
-  readonly scopes: ReadonlyMap<OutputType, AdmissionScope>;
+  readonly scopes: Pick<ReadonlyMap<OutputType, AdmissionScope>, 'get'>;
 }
 
 
