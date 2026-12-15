@@ -62,11 +62,13 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
     child?: Parent;
   };
   const stack: Frame[] = [];
+  let depth = 0;
   let stopped = false;
   let result: unknown;
 
   function enter(source: Parent, key?: Key, parent?: Parent) {
     if (key !== undefined) path.push(key);
+    let fields: readonly string[] | undefined;
     if (isNode(source)) {
       const enter = getEnterLeaveForKind(visitor, source.kind).enter;
       const entered = enter?.call(visitor, source, key, parent, path, ancestors);
@@ -76,19 +78,23 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
         if (!isNode(entered)) return entered;
         source = entered;
       }
-      const fields = visitorKeys[source.kind] as readonly string[] | undefined;
-      stack.push({ source, key, index: 0, fields: fields ?? [] });
-    } else {
-      if (!Array.isArray(source)) throw new TypeError('Invalid AST child at ' + key);
-      stack.push({ source, key, index: 0 });
-    }
+      fields = (visitorKeys[source.kind] ?? []) as readonly string[];
+    } else if (!Array.isArray(source)) throw new TypeError('Invalid AST child at ' + key);
+    const frame = stack[depth++];
+    if (frame) {
+      frame.source = source;
+      frame.key = key;
+      frame.index = 0;
+      frame.fields = fields;
+      frame.record = frame.items = frame.child = undefined;
+    } else stack.push({ source, key, index: 0, fields, record: undefined, items: undefined, child: undefined });
     if (parent) ancestors.push(parent);
   }
 
   try {
     result = enter(root);
-    while (stack.length) {
-      const frame = stack[stack.length - 1];
+    while (depth) {
+      const frame = stack[depth - 1];
       const { source, fields, key } = frame;
       const length = fields ? fields.length : (source as readonly ASTNode[]).length;
       if (!stopped && frame.index < length) {
@@ -99,8 +105,8 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
         result = enter(child, childKey, source);
         if (result === undefined) continue;
       } else {
-        stack.pop();
-        const parent = stack[stack.length - 1]?.source;
+        depth--;
+        const parent = stack[depth - 1]?.source;
         if (parent) ancestors.pop();
         if (fields) {
           const node = source as ASTNode;
@@ -122,7 +128,7 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
         if (!parent) break;
       }
 
-      const container = stack[stack.length - 1];
+      const container = stack[depth - 1];
       const childKey = path.pop()!;
       const original = container.child;
       if (typeof childKey === 'number') {

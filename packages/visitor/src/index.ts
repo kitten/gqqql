@@ -154,6 +154,7 @@ export function visit(root: Node, visitor: Visitor): void {
   const info: VisitInfo = { path };
 
   const stack: { node: Node; key: number; list?: readonly Node[]; index: number; skipped: ActiveVisitor | null }[] = [];
+  let depth = 0;
   function enter(node: Node) {
     let previous = active;
     let skipped: ActiveVisitor | null = null;
@@ -173,12 +174,17 @@ export function visit(root: Node, visitor: Visitor): void {
       }
     }
 
-    stack.push({ node, key: 0, index: 0, skipped });
+    const frame = stack[depth++];
+    if (frame) {
+      frame.node = node;
+      frame.key = 0;
+      frame.skipped = skipped;
+    } else stack.push({ node, key: 0, index: 0, list: undefined, skipped });
   }
 
   if (active.next) enter(root);
-  while (stack.length) {
-    const frame = stack[stack.length - 1];
+  while (depth) {
+    const frame = stack[depth - 1];
     const { node } = frame;
     const keys = children[node.kind];
     if (frame.list) {
@@ -227,8 +233,8 @@ export function visit(root: Node, visitor: Visitor): void {
       previous = skipped;
       skipped = next;
     }
-    stack.pop();
-    if (stack.length && !stack[stack.length - 1].list) path.pop();
+    depth--;
+    if (depth && !stack[depth - 1].list) path.pop();
   }
 }
 
@@ -242,9 +248,19 @@ export function fold(root: Node, folder: Folder): Node {
     node: Node; key: number; copy?: Node;
     list?: readonly Node[]; items?: Node[]; index: number;
   };
-  const stack: Frame[] = [{ node: root, key: 0, index: 0 }];
+  const stack: Frame[] = [];
+  let depth = 0;
+  function enter(node: Node) {
+    const frame = stack[depth++];
+    if (frame) {
+      frame.node = node;
+      frame.key = 0;
+      frame.copy = undefined;
+    } else stack.push({ node, key: 0, index: 0, copy: undefined, list: undefined, items: undefined });
+  }
+  enter(root);
   for (;;) {
-    const frame = stack[stack.length - 1];
+    const frame = stack[depth - 1];
     const keys = children[frame.node.kind];
     if (frame.key < keys.length) {
       const child = childAt(frame.node, keys[frame.key++]);
@@ -253,21 +269,20 @@ export function fold(root: Node, folder: Folder): Node {
         if (!child.length) continue;
         frame.list = child;
         frame.index = 0;
-        stack.push({ node: child[0], key: 0, index: 0 });
-      } else stack.push({ node: child, key: 0, index: 0 });
+        enter(child[0]);
+      } else enter(child);
       continue;
     }
     const result = frame.copy ?? frame.node;
     const hook = folder[result.kind] as ((node: Node) => Node | undefined) | undefined;
     const replacement = hook?.(result) ?? result;
-    stack.pop();
-    if (!stack.length) return replacement;
-    const parent = stack[stack.length - 1];
+    if (!--depth) return replacement;
+    const parent = stack[depth - 1];
     const key = children[parent.node.kind][parent.key - 1];
     if (parent.list) {
       if (replacement !== frame.node) (parent.items ??= parent.list.slice())[parent.index] = replacement;
       if (++parent.index < parent.list.length) {
-        stack.push({ node: parent.list[parent.index], key: 0, index: 0 });
+        enter(parent.list[parent.index]);
         continue;
       }
       if (parent.items) Object.assign(parent.copy ??= { ...parent.node }, { [key]: parent.items });
