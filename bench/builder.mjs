@@ -5,24 +5,16 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 import {cpus,platform,release} from 'node:os';
-import DataLoader from 'dataloader';
-import {buildSchema,execute as stockExecute,parse as stockParse} from 'graphql';
 const args=process.argv.slice(2),option=(name,fallback)=>args.includes(name)?args[args.indexOf(name)+1]:fallback;
 const workspaceRoot=resolve(option('--root',fileURLToPath(new URL('../',import.meta.url))));
 const load=(name,entry='index')=>import(pathToFileURL(resolve(workspaceRoot,`packages/${name}/dist/${entry}.js`)).href);
-const {createBuilder}=await load('builder');
-const {execute,fieldFailure}=await load('execution');
-const {parse}=await load('query-parser');
-const {parseSchema}=await load('schema-parser');
-const {resolveFeatures}=await load('ast');
-const {schemaFromSDL,profileSchemaFromSDL,printSchema}=await load('schema','internal');
-const {createRunner}=await load('runtime','runner');
-const samples=Number(option('--samples','9')),duration=Number(option('--duration','150'));
+let createBuilder,parseSchema,resolveFeatures,schemaFromSDL,profileSchemaFromSDL,printSchema,createRunner;
+const samples=Number(option('--samples','7')),duration=Number(option('--duration','100'));
 if(!Number.isInteger(samples)||samples<3||!Number.isFinite(duration)||duration<1)throw Error('Invalid sampling settings');
 const quantile=(a,p)=>[...a].sort((x,y)=>x-y)[Math.min(a.length-1,Math.floor(a.length*p))];
 const rows=[],only=option('--only',null);
 const annotate=(name,metadata)=>{if(rows.at(-1)?.name===name)Object.assign(rows.at(-1),metadata)};
-const allocation=args.includes('--allocation'),allocationOperations=Number(option('--operations','10000'));
+const allocation=args.includes('--allocation'),allocationOperations=Number(option('--operations','2000'));
 if(allocation&&(!Number.isInteger(allocationOperations)||allocationOperations<1||args.includes('--cold-arm')))throw Error('Allocation profiling requires a positive operation count and no cold arm');
 let allocationSession,allocationObserver,gcDurations=[];
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -35,7 +27,9 @@ async function profileAllocations(name,run,check){
  }
  const post=(method,params={})=>new Promise((resolve,reject)=>allocationSession.post(method,params,(error,result)=>error?reject(error):resolve(result)));
  const asynchronous=run.constructor.name==='AsyncFunction';
- for(let i=0;i<1000;i++)check(asynchronous?await run():run());
+ for(let i=0;i<2;i++)check(asynchronous?await run():run());
+ if(asynchronous){for(let i=0;i<198;i++)await run()}
+ else{for(let i=0;i<198;i++)run()}
  global.gc?.();await tick();await tick();gcDurations=[];
  await post('HeapProfiler.startSampling',{samplingInterval:32768,includeObjectsCollectedByMajorGC:true,includeObjectsCollectedByMinorGC:true});
  let last;
@@ -68,16 +62,18 @@ function buildNatural(){
 function fromSDL(mode='default',bound=false){
  return {schema:bound?profileSchemaFromSDL(parseSchema(sdl),resolveFeatures()):schemaFromSDL(parseSchema(sdl)),root,...(mode==='plain'?{plainResolvers:plain}:mode==='rich'?{resolvers:rich}:{})};
 }
-const doc=parse('{nodes{id value child{id}}}'),expected={data:{nodes:root.nodes.map(x=>({id:x.id,value:x.value,child:null}))}};
 function normalize(value){return JSON.parse(JSON.stringify(value));}
 async function measure(name,run,check){
  if(only&&name!==only)return;
  if(allocation)return profileAllocations(name,run,check);
- for(let i=0;i<100;i++)check(await run());
+ const asynchronous=run.constructor.name==='AsyncFunction';
+ for(let i=0;i<2;i++)check(asynchronous?await run():run());
+ if(asynchronous){for(let i=0;i<98;i++)await run()}
+ else{for(let i=0;i<98;i++)run()}
  global.gc?.();const heap=process.memoryUsage().heapUsed,timings=[];let cpu=0,ops=0,last;
  for(let sample=0;sample<samples;sample++){
   const start=performance.now(),startCPU=process.cpuUsage();let count=0;
-  if(run.constructor.name==='AsyncFunction'){
+  if(asynchronous){
    do{last=await run();count++}while(performance.now()-start<duration);
   }else{
    do{for(let i=0;i<32;i++)last=run();count+=32}while(performance.now()-start<duration);
@@ -89,6 +85,13 @@ async function measure(name,run,check){
 }
 const coldArm=option('--cold-arm',null);
 if(coldArm){
+ if(coldArm.startsWith('builder'))({createBuilder}=await load('builder'));
+ else{
+  ({parseSchema}=await load('schema-parser'));
+  if(coldArm.includes('bound'))({resolveFeatures}=await load('ast'));
+  ({schemaFromSDL,profileSchemaFromSDL}=await load('schema','internal'));
+ }
+ if(coldArm.endsWith('runner'))({createRunner}=await load('runtime','runner'));
  const startCPU=process.cpuUsage();
  const start=performance.now();
  const bundle=coldArm.startsWith('builder-natural')?buildNatural():coldArm.startsWith('builder')?build():fromSDL('default',coldArm.includes('bound'));
@@ -98,6 +101,16 @@ if(coldArm){
  assert(coldArm.endsWith('runner')?typeof value==='function':!!value.schema);
  console.log(JSON.stringify({ns,cpuUs}));process.exit(0);
 }
+({createBuilder}=await load('builder'));
+const {execute,fieldFailure}=await load('execution');
+const {parse}=await load('query-parser');
+({parseSchema}=await load('schema-parser'));
+({resolveFeatures}=await load('ast'));
+({schemaFromSDL,profileSchemaFromSDL,printSchema}=await load('schema','internal'));
+({createRunner}=await load('runtime','runner'));
+const {default:DataLoader}=await import('dataloader');
+const {buildSchema,execute:stockExecute,parse:stockParse}=await import('graphql');
+const doc=parse('{nodes{id value child{id}}}'),expected={data:{nodes:root.nodes.map(x=>({id:x.id,value:x.value,child:null}))}};
 if(!allocation)for(const arm of ordered(['builder-schema','builder-natural-schema','sdl-schema','sdl-bound-schema','builder-runner','builder-natural-runner','sdl-runner','sdl-bound-runner'])){
  if(only&&only!=='cold-first/'+arm)continue;
  const sampleNs=[],sampleCpuUs=[];

@@ -6,11 +6,11 @@ import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { cpus, platform, release } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { fixtures } from './builder-fixtures.mjs';
+import { fixtureNames, getFixture } from './builder-fixtures.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
-  console.log('Usage: node --expose-gc bench/builder-startup.mjs [--root directory] [--samples 9] [--duration 150] [--reverse] [--only exact-row-name] [--output file] [--verify-only | --allocation [--operations 100]]');
+  console.log('Usage: node --expose-gc bench/builder-startup.mjs [--root directory] [--samples 7] [--duration 100] [--reverse] [--only exact-row-name] [--output file] [--verify-only | --allocation [--operations 100]]');
   process.exit(0);
 }
 function option(name, fallback) {
@@ -20,15 +20,16 @@ function option(name, fallback) {
   return args[index + 1];
 }
 const root = resolve(option('--root', fileURLToPath(new URL('../', import.meta.url))));
-const samples = Number(option('--samples', '9'));
-const durationMs = Number(option('--duration', '150'));
+const samples = Number(option('--samples', '7'));
+const durationMs = Number(option('--duration', '100'));
 const only = option('--only', undefined);
 const coldArm = option('--cold-arm', undefined);
 const coldFixture = option('--cold-fixture', undefined);
+const coldVerify = args.includes('--cold-verify');
 const allocation = args.includes('--allocation');
 const allocationOperations = Number(option('--operations', '100'));
 if (!Number.isInteger(samples) || samples < 3 || !Number.isFinite(durationMs) || durationMs < 1) throw Error('Invalid sampling settings');
-if (allocation && (args.includes('--verify-only') || coldArm !== undefined || coldFixture !== undefined)) throw Error('Allocation profiling is separate from verification and cold-child modes');
+if (allocation && (args.includes('--verify-only') || coldArm !== undefined || coldFixture !== undefined || coldVerify)) throw Error('Allocation profiling is separate from verification and cold-child modes');
 if (allocation && (!Number.isInteger(allocationOperations) || allocationOperations < 1)) throw Error('Allocation profiling requires a positive operation count');
 const entries = {};
 async function load(name, entry = 'index') {
@@ -36,16 +37,22 @@ async function load(name, entry = 'index') {
   entries[`${name}/${entry}`] = path;
   return import(pathToFileURL(path).href);
 }
-const { createBuilder } = await load('builder');
-const { execute } = await load('execution');
-const { parse } = await load('query-parser');
-const { parseSchema } = await load('schema-parser');
-const { resolveFeatures } = await load('ast');
-const schemaAPI = await load('schema', 'internal');
-const { schemaFromSDL, profileSchemaFromSDL, printSchema, validateSchema } = schemaAPI;
-const builderNeedsValidation = typeof schemaAPI.schemaValidationRequired !== 'function';
-const { validate } = await load('validation');
-const { createRunner } = await load('runtime', 'runner');
+let createBuilder, execute, parse, parseSchema, resolveFeatures, schemaAPI;
+let schemaFromSDL, profileSchemaFromSDL, printSchema, validateSchema, builderNeedsValidation, validate, createRunner;
+async function loadSchemaAPI() {
+  if (schemaAPI) return;
+  schemaAPI = await load('schema', 'internal');
+  ({ schemaFromSDL, profileSchemaFromSDL, printSchema, validateSchema } = schemaAPI);
+  builderNeedsValidation = typeof schemaAPI.schemaValidationRequired !== 'function';
+}
+async function loadVerifyPackages() {
+  if (!execute) ({ execute } = await load('execution'));
+  if (!parse) ({ parse } = await load('query-parser'));
+  if (!parseSchema) ({ parseSchema } = await load('schema-parser'));
+  await loadSchemaAPI();
+  if (!validate) ({ validate } = await load('validation'));
+  if (!createRunner) ({ createRunner } = await load('runtime', 'runner'));
+}
 const arms = ['builder-schema', 'sdl-runnable-schema', 'sdl-bound-runnable-schema', 'sdl-schema', 'sdl-bound-schema',
   'builder-runner', 'sdl-runner', 'sdl-bound-runner'];
 const ordered = values => args.includes('--reverse') ? [...values].reverse() : values;
@@ -84,7 +91,7 @@ async function checkRunner(runner, fixture) {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), fixture.expected);
 }
-async function checkBundle(bundle, fixture, printed) {
+async function checkBundle(bundle, fixture, printed, existingRunner) {
   assert.equal(printSchema(bundle.schema), printed);
   assert.deepEqual(validateSchema(bundle.schema), []);
   const document = parse(fixture.source);
@@ -92,7 +99,7 @@ async function checkBundle(bundle, fixture, printed) {
   assert.deepEqual(normalize(await execute({ ...bundle, document })), fixture.expected);
   for (const registry of ['plainResolvers', 'resolvers', 'batchResolvers']) assert.equal(bundle[registry], undefined);
   for (const [name, callback] of Object.entries(fixture.abstractResolvers)) assert.equal(bundle.abstractResolvers[name], callback);
-  await checkRunner(createRunner({ ...bundle, validateSchema: true }), fixture);
+  await checkRunner(existingRunner ?? createRunner({ ...bundle, validateSchema: true }), fixture);
 }
 function checkFresh(first, second) {
   assert.notEqual(first.schema, second.schema);
@@ -119,8 +126,17 @@ async function preflight(fixture) {
 }
 
 if (coldArm !== undefined) {
-  if (!arms.includes(coldArm) || !Object.hasOwn(fixtures, coldFixture)) throw Error('Unknown cold fixture or arm');
-  const fixture = fixtures[coldFixture];
+  if (!arms.includes(coldArm) || !fixtureNames.includes(coldFixture)) throw Error('Unknown cold fixture or arm');
+  if (coldArm.startsWith('builder-')) {
+    ({ createBuilder } = await load('builder'));
+    await loadSchemaAPI();
+  } else {
+    ({ parseSchema } = await load('schema-parser'));
+    ({ resolveFeatures } = await load('ast'));
+    await loadSchemaAPI();
+  }
+  if (coldArm.endsWith('-runner')) ({ createRunner } = await load('runtime', 'runner'));
+  const fixture = getFixture(coldFixture);
   const startCPU = process.cpuUsage();
   const start = performance.now();
   const bundle = construct(fixture, coldArm);
@@ -128,13 +144,29 @@ if (coldArm !== undefined) {
   const ns = (performance.now() - start) * 1e6;
   const usedCPU = process.cpuUsage(startCPU);
   if (coldArm.startsWith('builder-') && !builderNeedsValidation) assert.equal(schemaAPI.schemaValidationRequired(bundle.schema), false);
-  // NOTE(@kitten): Child correctness runs after its first timed construction.
-  await checkBundle(bundle, fixture, printSchema(construct(fixture, 'sdl-schema').schema));
-  if (coldArm.endsWith('-runner')) await checkRunner(value, fixture);
+  if (coldVerify) {
+    // NOTE(@kitten): Child correctness runs after its first timed construction.
+    await loadVerifyPackages();
+    await checkBundle(bundle, fixture, printSchema(construct(fixture, 'sdl-schema').schema), coldArm.endsWith('-runner') ? value : undefined);
+  } else {
+    assert.equal(bundle.schema.roots.query, 'Query');
+    assert.ok(bundle.schema.types.size >= fixture.descriptor.explicitTypeCount);
+    assert.equal(bundle.schema.buildErrors.length, 0);
+    if (coldArm.endsWith('-runner')) assert.equal(typeof value, 'function');
+  }
   console.log(JSON.stringify({ ns, cpuUs: usedCPU.user + usedCPU.system }));
   process.exit(0);
 }
 
+({ createBuilder } = await load('builder'));
+({ execute } = await load('execution'));
+({ parse } = await load('query-parser'));
+({ parseSchema } = await load('schema-parser'));
+({ resolveFeatures } = await load('ast'));
+await loadSchemaAPI();
+({ validate } = await load('validation'));
+({ createRunner } = await load('runtime', 'runner'));
+const fixtures = Object.fromEntries(fixtureNames.map(name => [name, getFixture(name)]));
 const rowSpecs = ordered(Object.entries(fixtures).flatMap(([fixtureName, fixture]) =>
   arms.map(arm => ({ fixtureName, fixture, arm }))));
 const names = rowSpecs.flatMap(({ fixtureName, arm }) => [`cold-first/${fixtureName}/${arm}`, `startup/${fixtureName}/${arm}`]);
@@ -213,8 +245,10 @@ if (!allocation) for (const spec of rowSpecs) {
   if (only !== undefined && name !== only) continue;
   const sampleNs = [], sampleCpuUs = [];
   for (let sample = 0; sample < samples; sample++) {
-    const child = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url),
-      '--root', root, '--cold-fixture', spec.fixtureName, '--cold-arm', spec.arm], { encoding: 'utf8' });
+    const childArgs = [...process.execArgv, fileURLToPath(import.meta.url),
+      '--root', root, '--cold-fixture', spec.fixtureName, '--cold-arm', spec.arm];
+    if (sample === 0) childArgs.push('--cold-verify');
+    const child = spawnSync(process.execPath, childArgs, { encoding: 'utf8' });
     if (child.error) throw child.error;
     if (child.status !== 0) throw Error(`Cold ${name} failed: ${child.stderr || child.stdout}`);
     const result = JSON.parse(child.stdout);

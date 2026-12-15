@@ -9,7 +9,7 @@ import { buildSchema, execute as executeStock, parse as parseStock } from 'graph
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
-  console.log('Usage: node --expose-gc bench/loader-core.mjs [--root directory] [--output file] [--samples 9] [--duration 150] [--only row-name] [--waves]');
+  console.log('Usage: node --expose-gc bench/loader-core.mjs [--root directory] [--output file] [--samples 7] [--duration 100] [--only row-name] [--waves]');
   process.exit(0);
 }
 function option(name, fallback) {
@@ -17,8 +17,8 @@ function option(name, fallback) {
   return index < 0 ? fallback : args[index + 1];
 }
 const root = resolve(option('--root', fileURLToPath(new URL('../', import.meta.url))));
-const samples = Number(option('--samples', '9'));
-const duration = Number(option('--duration', '150'));
+const samples = Number(option('--samples', '7'));
+const duration = Number(option('--duration', '100'));
 const only = option('--only', undefined);
 if (only !== undefined && args.includes('--waves')) throw Error('--only selects non-loader rows; run --waves separately');
 if (!Number.isInteger(samples) || samples < 3 || !Number.isFinite(duration) || duration < 1) throw Error('Invalid sampling settings');
@@ -66,8 +66,11 @@ function summary(name, timings, cpu, operations, retainedDeltaBytes, extras = {}
 }
 function measure(name, run, expected, warmup = 1500) {
   if (only !== undefined && name !== only) return;
-  for (let i = 0; i < 100; i++) assert.deepEqual(run(), expected);
+  for (let i = 0; i < 2; i++) assert.deepEqual(run(), expected);
+  const warmStart = performance.now();
   for (let i = 0; i < warmup; i++) run();
+  const opMs = (performance.now() - warmStart) / warmup;
+  const batch = Math.max(1, Math.min(128, Math.floor(2 / Math.max(opMs, 1e-4))));
   global.gc?.();
   const heap = process.memoryUsage().heapUsed;
   const timings = [];
@@ -79,8 +82,8 @@ function measure(name, run, expected, warmup = 1500) {
     const start = performance.now();
     let count = 0;
     do {
-      for (let i = 0; i < 128; i++) last = run();
-      count += 128;
+      for (let i = 0; i < batch; i++) last = run();
+      count += batch;
     } while (performance.now() - start < duration);
     timings.push((performance.now() - start) * 1e6 / count);
     const used = process.cpuUsage(startCpu);

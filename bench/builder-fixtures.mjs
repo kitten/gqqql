@@ -200,4 +200,10 @@ function createFixture(name, domainCount) {
   return Object.freeze({descriptor, sdl, root, source, expected, abstractResolvers: Object.freeze(abstractResolvers), build: createBuilder => buildModel(createBuilder, model, root)});
 }
 
-export const fixtures = Object.freeze({medium: createFixture('medium', 8), large: createFixture('large', 58)});
+export const fixtureNames = Object.freeze(['medium', 'large']);
+const domainCounts = { medium: 8, large: 58 };
+const cache = Object.create(null);
+export function getFixture(name) {
+  if (!Object.hasOwn(domainCounts, name)) throw Error(`Unknown fixture: ${name}`);
+  return (cache[name] ??= createFixture(name, domainCounts[name]));
+}
