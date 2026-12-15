@@ -68,7 +68,7 @@ for (const size of [1, 512]) {
     const run = () => dispatch(documents[cursor++ % size]);
     await preflight(label, run, { data: { echo: 7 } }, true);
     bench(label, async () => { await run(); }, size === 1 ? matrixOptions : {
-      ...matrixOptions, warmupTime: 500, warmupIterations: size * 2,
+      ...matrixOptions, warmupIterations: size * 2,
     });
   }
 }

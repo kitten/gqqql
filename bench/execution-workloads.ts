@@ -214,7 +214,7 @@ export const executionWorkloads = [
   ...[1, 10, 100, 1_000, 10_000].map(flat),
   ...[1, 6, 18].flatMap(depth => [10, 100].map(breadth => tree(depth, breadth))),
   lazyList,
-  ...Array.from({ length: 18 }, (_, i) => tree(i + 1)),
+  ...[1, 4, 8, 12, 18].map(depth => tree(depth)),
   introspection,
   typeFanout(20, 'sparse'),
   typeFanout(500, 'sparse'),

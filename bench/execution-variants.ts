@@ -11,33 +11,42 @@ const require = createRequire(import.meta.url);
 const graphql: typeof import('graphql') = require('graphql');
 const { compileQuery, isCompiledQuery }: typeof import('graphql-jit') = require('graphql-jit');
 
+export function prepareNative(workload: ExecutionWorkload) {
+  const schema = schemaFromSDL(parseSchema(workload.sdl));
+  const document = parse(workload.query);
+  return (
+    asyncMode: boolean, batch: boolean,
+    onLoad?: (ids: readonly number[]) => void,
+  ): () => ReturnType<typeof execute> => {
+    const resolvers: Record<string, FieldResolver> = {};
+    const batchResolvers: Record<string, BatchResolver> = {};
+    for (const [coordinate, read] of Object.entries(workload.resolvers)) {
+      if (batch) {
+        batchResolvers[coordinate] = asyncMode
+          ? async ({ args }, parents) => parents.map(parent => read(parent, args))
+          : ({ args }, parents) => parents.map(parent => read(parent, args));
+      } else {
+        resolvers[coordinate] = asyncMode ? async (parent, args) => read(parent, args) : read;
+      }
+    }
+    if (workload.lazyField) {
+      const read = (ids: readonly number[]) => ids.map(id => id * 2 + 1);
+      const load = onLoad ? (ids: readonly number[]) => { onLoad(ids); return read(ids); } : read;
+      const loader = asyncMode ? async (ids: readonly number[]) => load(ids) : load;
+      const resolve = (parent: unknown) => lazy(loader, (parent as { id: number }).id);
+      if (batch) batchResolvers[workload.lazyField] = (_field, parents) => parents.map(resolve);
+      else resolvers[workload.lazyField] = resolve;
+    }
+    const request = { schema, document, root: workload.root, variables: workload.variables, resolvers, batchResolvers };
+    return () => execute(request);
+  };
+}
+
 export function native(
   workload: ExecutionWorkload, asyncMode: boolean, batch: boolean,
   onLoad?: (ids: readonly number[]) => void,
 ): () => ReturnType<typeof execute> {
-  const schema = schemaFromSDL(parseSchema(workload.sdl));
-  const document = parse(workload.query);
-  const resolvers: Record<string, FieldResolver> = {};
-  const batchResolvers: Record<string, BatchResolver> = {};
-  for (const [coordinate, read] of Object.entries(workload.resolvers)) {
-    if (batch) {
-      batchResolvers[coordinate] = asyncMode
-        ? async ({ args }, parents) => parents.map(parent => read(parent, args))
-        : ({ args }, parents) => parents.map(parent => read(parent, args));
-    } else {
-      resolvers[coordinate] = asyncMode ? async (parent, args) => read(parent, args) : read;
-    }
-  }
-  if (workload.lazyField) {
-    const read = (ids: readonly number[]) => ids.map(id => id * 2 + 1);
-    const load = onLoad ? (ids: readonly number[]) => { onLoad(ids); return read(ids); } : read;
-    const loader = asyncMode ? async (ids: readonly number[]) => load(ids) : load;
-    const resolve = (parent: unknown) => lazy(loader, (parent as { id: number }).id);
-    if (batch) batchResolvers[workload.lazyField] = (_field, parents) => parents.map(resolve);
-    else resolvers[workload.lazyField] = resolve;
-  }
-  const request = { schema, document, root: workload.root, variables: workload.variables, resolvers, batchResolvers };
-  return () => execute(request);
+  return prepareNative(workload)(asyncMode, batch, onLoad);
 }
 
 function baseline<Schema extends { getTypeMap(): unknown }>(
@@ -77,6 +86,9 @@ export function referenceVariants(workload: ExecutionWorkload, asyncMode: boolea
     { name: 'graphql-js 17 ' + mode + ' per-object', run: () => graphql.execute({ schema, document, ...inputs }) },
     { name: 'graphql-js 16 ' + mode + ' per-object', run: () => graphql16.execute({ schema: schema16, document: document16, ...inputs }) },
     { name: 'graphql-jit ' + mode + ' per-object', run: () => jit.query(workload.root, undefined, workload.variables) },
-    { name: 'graphql-jit ' + mode + ' compile + execute', run: () => compile().query(workload.root, undefined, workload.variables) },
+    ...(asyncMode ? [] : [{
+      name: 'graphql-jit ' + mode + ' compile + execute',
+      run: () => compile().query(workload.root, undefined, workload.variables),
+    }]),
   ];
 }
