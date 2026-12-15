@@ -201,7 +201,9 @@ export function executeValidated<Context>(
 ): PromiseOrValue<IncrementalExecutionResult> {
   const { schema, document } = request;
   const selector = (selected ? selected.name : request.operationName) ?? null;
-  const prior = reuse && inline ? findOperationRecipe(document, schema, selector, selected) : undefined;
+  // NOTE(@kitten): Staged deadlines include collection checks even without delivery directives.
+  const timedStaged = !inline && (request as DeadlineOptions)[operationDeadline] !== undefined;
+  const prior = reuse && !timedStaged ? findOperationRecipe(document, schema, selector, selected) : undefined;
   try {
     const asyncLists = prior?.asyncLists ?? (schemaProfile(schema)?.incrementalDelivery === true);
     const mode = request.validate;
@@ -217,7 +219,7 @@ export function executeValidated<Context>(
       return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, cancellation, asyncLists, prior, cursor);
     }
     const operation = selected ?? getOperation(document, selector);
-    const delivery = asyncLists && (!inline || requiresIncrementalDelivery(document));
+    const delivery = asyncLists && (timedStaged || requiresIncrementalDelivery(document));
     const template = planOperation(schema, document, operation, validated, !delivery && prior === undefined);
     if (delivery) {
       const prepared = prepareOperation(request, template, inputs);

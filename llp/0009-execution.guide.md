@@ -64,7 +64,9 @@ execution without touching the WeakMap or attaching a separate mark.
 Keep caller-supplied structural roots request-local. Attempt bounded admission
 on repeated direct execution or repeated requests with an eligible HTTP reuse proof.
 Apply the same admission rules on incremental-enabled schemas when the
-document contains no `@defer` or `@stream` selections. Preserve the exact
+document contains no `@defer` or `@stream` selections, including untimed
+requests for staged delivery. Keep timed staged requests on the delivery
+path so every collection scope checks the deadline. Preserve the exact
 selected operation and the schema's list semantics on every hit. Keep
 documents containing delivery directives on the delivery path (LLP 0010).
 

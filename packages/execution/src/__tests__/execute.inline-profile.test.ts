@@ -191,14 +191,16 @@ it('prefers the async iterator of dual lists even inside a warm projection', asy
   }
 });
 
-it('closes a suspended list and its resolver signal on abort after recipe admission', async () => {
+it.each([execute, executeIncrementally])('closes a suspended list and its resolver signal on abort after %s recipe admission', async run => {
   const document = parse('{ values }');
-  for (let i = 0; i < 4; i++) await execute({ schema: enabled, document, root: { values } });
+  for (let i = 0; i < 2; i++) {
+    expect(await run({ schema: enabled, document, root: { values } })).toEqual({ data: { values: [1, 2] } });
+  }
   expect(findOperationRecipe(document, enabled, null)?.operation).toBe(document.definitions[0]);
   const controller = new AbortController();
   let signal!: AbortSignal;
   const closed = vi.fn(() => signal.reason);
-  const result = execute({
+  const result = run({
     schema: enabled, document, signal: controller.signal,
     resolvers: { 'Query.values': (_, __, ___, field) => {
       signal = field.signal;
