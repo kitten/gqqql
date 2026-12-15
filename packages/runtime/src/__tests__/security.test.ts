@@ -989,11 +989,17 @@ test('stops policy preparation when the operation deadline expires', async () =>
   const later = vi.fn(() => 1);
   const first = { get costWeight() { clock.mockReturnValue(10); return 1; } };
   const second = { get costWeight() { return later(); } };
-  const schema = schemaFromSDL(input, { fieldPolicies: { 'Query.one': first, 'Query.two': second } });
-  const run = createRunner({ schema, security: { deadlines: { queryMs: 10 }, limits: { maxOperationCost: 10 } } });
+  const names = Array.from({ length: 64 }, (_, index) => 'x' + index);
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { one: Int box: Box }
+    type Box { ${names.join(': Int ')}: Int item: Item }
+    type Item { two: Int }
+  `), { fieldPolicies: { 'Query.one': first, 'Item.two': second } });
+  const run = createRunner({ schema, security: { deadlines: { queryMs: 10 }, limits: { maxOperationCost: 100 } } });
   clock.mockReturnValue(0);
   later.mockClear();
-  expect(await run.runOperation({ query: '{ one two }' }, host)).toMatchObject({
+  const query = `{ one box { ${names.join(' ')} item { two } } }`;
+  expect(await run.runOperation({ query }, host)).toMatchObject({
     phase: 'input', result: { errors: [timeout] },
   });
   expect(later).not.toHaveBeenCalled();

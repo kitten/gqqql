@@ -30,7 +30,7 @@ interface BindingIndex {
 function policyScope(index: BindingIndex, operation: OperationPlan, scope: SelectionScope): SelectionScope {
   const entries = operation.bindings?.scopes.get(scope);
   if (!entries) return scope;
-  // NOTE(@kitten): Bound scopes are fresh views. Match the ordered sets and their binding identities.
+  // NOTE(@kitten): Bound scopes are fresh views. Match ordered sets and binding identities, which follow spreads, not values.
   for (const { set, variables } of entries) {
     for (const key of [set, variables]) {
       let next = index.next.get(key);
@@ -104,6 +104,7 @@ export function prepareFieldPolicies(
   }
 
   let cost = 0;
+  let steps = 0;
   const checked = new Map<SelectionScope, Map<ObjectType, number>>();
   const bindings = operation.bindings && { next: new Map<object, BindingIndex>() };
   const pending: Visit[] = [
@@ -111,7 +112,11 @@ export function prepareFieldPolicies(
   ];
   try {
     while (pending.length) {
-      if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+      // NOTE(@kitten): Read the clock after a bounded number of visits and collected fields.
+      if (++steps > 64) {
+        if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+        steps = 0;
+      }
       const visit = pending[pending.length - 1];
       const { scope, concrete, multiplier, parent, size, totals } = visit;
       // NOTE(@kitten): Cache the cost per item. Charge each path in full, including shared subtrees.
@@ -130,9 +135,9 @@ export function prepareFieldPolicies(
       const root = scope === operation.root && concrete === operation.rootType;
       const single = root && operation.operation.operation === 'query' && rootFieldSchedule(operation);
       const fields = single ? [single] : collectFields(operation, scope, concrete, variables);
+      steps += fields.length;
       if (root && !(scope instanceof RecipeScope)) coercion.rootFields = fields;
       for (const field of fields) {
-        if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
         const policy = field.coordinate && policies?.[field.coordinate];
         const applied = policy && (policy.pagination || policy.bulkIds) ? check(field) : undefined;
         if (applied && !applied.result.ok) return applied.result.error;
