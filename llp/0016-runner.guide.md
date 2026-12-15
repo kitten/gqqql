@@ -257,9 +257,10 @@ reserved until terminal delivery or client cancellation. Allow cancellation
 before publishing even a synchronous result. Suppress further frames for a
 cancelled operation even if the client reuses its ID. Send a terminal `error`
 for request failures and `complete` after the last execution result.
-If a terminal error cannot be encoded, release the ID without sending a
-frame and keep the socket open for validation, input or setup errors,
-but close with 1011 for source or iterator failures.
+If an error returned in a result cannot be encoded as a terminal `error`
+frame, release the ID without sending a frame and keep the socket open.
+Close the socket with the WebSocket internal error code if a thrown failure
+cannot be encoded as a terminal `error` frame or if any host send fails.
 
 
 ## Runtime checks at transport boundaries
