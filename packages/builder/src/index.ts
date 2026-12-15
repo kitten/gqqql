@@ -1,5 +1,7 @@
 export type {
   Builder,
+  BuilderOptions,
+  OneOf,
   BuilderBundle,
   Definition,
   NamedRef,
@@ -22,3 +24,6 @@ export type {
   SubscriptionFieldBuilder,
 } from './types';
 export { createBuilder } from './runtime';
+export { Kind } from '@gqqql/ast';
+export { fieldFailure, lazy, orderResults } from '@gqqql/execution';
+export { printSDL } from './print';
