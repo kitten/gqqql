@@ -47,6 +47,8 @@ Returns validation errors in traversal/rule order. With no options it runs the s
 
 Standalone field merging bounds expansion and comparison work across the
 document. Exhausting this budget returns a single `Validation aborted.` error.
+Rule diagnostics also have a cumulative text budget independent of `maxErrors`.
+On overflow, validation ends with `Validation aborted.` after the earlier errors.
 
 - `document`: parsed native executable/combined document.
 

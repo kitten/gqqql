@@ -124,6 +124,8 @@ const incrementalSchedule = schedule(incrementalRoutes, false);
 const standardMergeGate = schedule(standardRoutes, true);
 const incrementalMergeGate = schedule(incrementalRoutes, true);
 const defaultVisitInfo = { path: EMPTY };
+const diagnosticLimit = 65_536;
+const aborted = 'Validation aborted.';
 
 export function validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[] {
   const maxErrors = options?.maxErrors ?? Infinity;
@@ -152,12 +154,14 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   }
   let errors: ErrorRecord[] | undefined;
   let limit: symbol | undefined;
+  let remainingText = diagnosticLimit - aborted.length;
   function report(error: ErrorRecord, scalar = false) {
     if (active) pending?.delete(active);
     else if (!scalar) standardFailed = true;
     const issues = errors ??= [];
-    issues.push(error);
-    if (issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
+    if (!scalar) remainingText -= error.message.length + (error.coordinate?.length ?? 0);
+    issues.push(remainingText < 0 ? { message: aborted } : error);
+    if (remainingText < 0 || issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
   }
   const internal: validate.Options | undefined = options;
   const traversal = internal?.traversal;
@@ -191,7 +195,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   } : undefined;
   const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {
     report(coordinate === undefined ? { message } : { message, coordinate });
-  }, fragmentArguments, standard, checkScalarLiteral, options, external, maxErrors);
+  }, fragmentArguments, standard, checkScalarLiteral, options, external, Math.min(maxErrors, diagnosticLimit));
   const routes = replacement ?? (profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
     : (context.fragments.size ? standardSchedule : standardMergeGate));

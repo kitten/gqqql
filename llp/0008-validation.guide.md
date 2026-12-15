@@ -76,7 +76,12 @@ variable definitions and reachable usages once for the selected checks.
 Retain at most the most recent shared root's usage sequence. Distinct
 forwarding fragments can all reach the same large tail.
 Keep fragment-local bindings separate. Bound pending diagnostics by the
-error cap and format them only at their reporting hook.
+error cap and format them only at their reporting hook. Quote a bounded
+prefix of long variable and fragment names in variable diagnostics.
+Limit cumulative rule message and coordinate text independently of the
+error count. Reserve space for a final `Validation aborted.` diagnostic,
+stop at the first overflow and never certify the interrupted checks.
+Keep custom scalar rejection handling under its own rendering policy.
 Leave fragment-name uniqueness, unused-fragment and fragment-cycle rules
 out of the standard fragment-free schedule. Keep checks for unknown
 spread targets and inline-fragment conditions in that schedule.

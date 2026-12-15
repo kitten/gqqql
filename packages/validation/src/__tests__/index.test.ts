@@ -514,3 +514,21 @@ it('compares singleton variable positions through deep schema wrappers', () => {
   expect(validate(graph, document, { rules: [singletonListVariableUsages] })).toEqual([]);
   expect(validate(graph, document)).toHaveLength(1);
 });
+
+it('bounds names in variable diagnostics from shared fragments at the reporting hook', () => {
+  const name = 'v'.repeat(4096);
+  const document = parse(`query A { ...F } query B { ...F } fragment F on Query { value(arg: $${name}) }`);
+  const error = { message: 'Variable $' + name.slice(0, 256) + '... (truncated) is not defined by this operation.' };
+  expect(validate(schema, document)).toEqual([error, error]);
+  expect(validate(schema, document, { rules: [specifiedRules.allVariableUsesDefined], maxErrors: 1 })).toEqual([error]);
+});
+
+it('bounds cumulative reference diagnostics even for short names and an unlimited error count', () => {
+  const queries = Array.from({ length: 64 }, (_, i) => `query Q${i} { ...F }`);
+  const fields = Array.from({ length: 64 }, (_, i) => `v${i}: value(arg: $v${i})`);
+  const document = parse(queries.join(' ') + ' fragment F on Query { ' + fields.join(' ') + ' }');
+  const errors = validate(schema, document, { maxErrors: Infinity });
+  expect(errors[0].message).toBe('Variable $v0 is not defined by this operation.');
+  expect(errors.at(-1)?.message).toBe('Validation aborted.');
+  expect(errors.reduce((size, error) => size + error.message.length, 0)).toBeLessThanOrEqual(65_536);
+});
