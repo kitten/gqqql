@@ -3,7 +3,7 @@
 import { Kind, type LeafValue, type StringValue } from '@gqqql/ast';
 import { syntaxError } from '@gqqql/errors';
 const state = { source: '', length: 0, offset: 0, lookahead: 0 };
-const surrogateCodeUnit = /[\uD800-\uDFFF]/;
+const isWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean }).isWellFormed;
 const loneSurrogate = /[\uD800-\uDFFF]/u;
 const nameContinue = new Uint8Array(128);
 for (let code = 0; code < nameContinue.length; code++) {
@@ -15,7 +15,7 @@ function codeAt(cursor: number): number {
 }
 
 export function start(source: string): void {
-  if (surrogateCodeUnit.test(source)) {
+  if (!isWellFormed?.call(source)) {
     const invalid = source.search(loneSurrogate);
     if (invalid !== -1) throw syntaxError(source, invalid, 'Invalid Unicode source character.');
   }
@@ -213,15 +213,17 @@ function quotedString(): string {
 }
 
 function blockStringValue(raw: string): string {
+  if (!raw.includes('\n') && !raw.includes('\r')) return /[^ \t]/.test(raw) ? raw : '';
   if (raw.includes('\r')) raw = raw.replace(/\r\n?/g, '\n');
   let common = raw.length;
-  let first = -1, last = 0;
+  let first = -1, last = 0, contentLines = 0;
   for (let start = 0; start < raw.length;) {
     let end = raw.indexOf('\n', start);
     if (end < 0) end = raw.length;
     let cursor = start;
     while (cursor < end && (raw.charCodeAt(cursor) === 32 || raw.charCodeAt(cursor) === 9)) cursor++;
     if (cursor < end) {
+      contentLines++;
       if (first < 0) first = start;
       if (start && cursor - start < common) common = cursor - start;
       last = end;
@@ -229,8 +231,9 @@ function blockStringValue(raw: string): string {
     start = end + 1;
   }
   if (first < 0) return '';
+  if (contentLines === 1) return raw.slice(first ? first + common : 0, last);
   const value = raw.slice(first, last);
-  if (!common || common === raw.length) return value;
+  if (!common) return value;
   const lines = value.split('\n');
   for (let i = first ? 0 : 1; i < lines.length; i++) lines[i] = lines[i].slice(common);
   return lines.join('\n');
@@ -255,7 +258,7 @@ function blockString(): string {
 }
 
 export function stringValue(): StringValue {
-  const block = state.source.startsWith('"""', state.offset);
+  const block = state.source.charCodeAt(state.offset + 1) === 34 && state.source.charCodeAt(state.offset + 2) === 34;
   state.offset += block ? 3 : 1;
   const value = block ? blockString() : quotedString();
   skipIgnored();
