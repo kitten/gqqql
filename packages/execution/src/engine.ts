@@ -1586,7 +1586,7 @@ export class Engine<Context> {
     type: TypeRef, position: Position, value: PromiseLike<unknown>, field: FieldPlan, args: Arguments, fieldValue: boolean,
   ): void {
     this.settlePending(value, [position], value => this.complete(type, position, value, field, args, fieldValue),
-      cause => this.fail(position, field, cause));
+      cause => this.complete(type, position, fieldFailure(cause), field, args, fieldValue));
   }
 
   private projectRoot(position: Position, field: FieldPlan, value: unknown): boolean {

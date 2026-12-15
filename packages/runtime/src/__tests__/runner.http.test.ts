@@ -438,6 +438,21 @@ test.each(['{ fatal }', '{ broken }', '{ broken fatal }'])('returns a plain 500 
   }
 });
 
+test('keeps siblings when a nullable list item rejects with an unreadable cause', async () => {
+  const cause = { get message(): never { throw new Error('getter failed'); } };
+  const run = createRunner({
+    schema: buildTestSchema('type Query { items: [Int] sibling: Int }'),
+    root: { sibling: 2 },
+    resolvers: { 'Query.items': () => [1, Promise.reject(cause), 3] },
+  });
+  const response = await run(post({ query: '{ items sibling }' }));
+  expect(response.status).toBe(294);
+  expect(await response.json()).toEqual({
+    data: { items: [1, null, 3], sibling: 2 },
+    errors: [{ message: 'Internal server error.', path: ['items', 1], extensions: { code: 'INTERNAL_SERVER_ERROR' } }],
+  });
+});
+
 test('cancels pending work and stops serial mutations when a queued field failure cannot be inspected', async () => {
   const pending = deferredPromise<object>();
   const child = vi.fn(() => 1);
