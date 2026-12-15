@@ -294,16 +294,15 @@ interface ResolverState {
   signals?: SignalScopes;
 }
 
-let viewPosition: (view: ResolverPosition, materialize: boolean) => Position | undefined;
+let viewPosition: (view: LazyPositionResolverView, materialize: boolean) => Position | undefined;
 
-class ResolverPosition {
+class LazyPositionResolverView implements ResolverField {
   readonly #plan: FieldPlan;
   readonly #args: Arguments;
   readonly #state: ResolverState;
   #position: Position;
   #data?: Data;
   #signal: AbortSignal | undefined;
-  #batchSignal: AbortSignal | undefined;
   #otherSignals: Map<number, AbortSignal> | undefined;
 
   constructor(plan: FieldPlan, args: Arguments, state: ResolverState, position: Position, data?: Data) {
@@ -339,18 +338,19 @@ class ResolverPosition {
   get args() { return this.#args; }
   get variables() { return this.#state.variables; }
 
-  protected readPath(index = 0): ResponsePath {
+  get signal() { return this.signalAt(0); }
+
+  path(index = 0): ResponsePath {
     const current = viewPosition(this, true)!;
     const position = index === 0 ? current : [current][index];
     if (!position) throw new RangeError('Invalid resolver batch index.');
     return fullPath(position, this.#state.basePath);
   }
 
-  protected readSignal(index: number): AbortSignal {
+  signalAt(index: number): AbortSignal {
     const current = viewPosition(this, true)!;
     if (index === 0) return this.#signal ??= this.#createSignal(current);
-    if (index === -1) return this.#batchSignal ??= this.#createSignal(current);
-    const position = [current][index];
+    const position = index === -1 ? current : [current][index];
     if (!position) throw new RangeError('Invalid resolver batch index.');
     const otherSignals = this.#otherSignals ??= new Map();
     let signal = otherSignals.get(index);
@@ -363,19 +363,18 @@ class ResolverPosition {
   }
 }
 
-class LazyPositionResolverView extends ResolverPosition implements ResolverField {
-  get signal() { return this.signalAt(0); }
-  path(index = 0) { return this.readPath(index); }
-  signalAt(index: number) { return this.readSignal(index); }
-}
-
-class AbstractResolverView extends ResolverPosition implements ResolverField {
+class AbstractResolverView extends LazyPositionResolverView {
   #path?: ResolverField['path'];
   #signalAt?: ResolverField['signalAt'];
 
-  get signal() { return this.readSignal(0); }
-  get path() { return this.#path ??= this.readPath.bind(this); }
-  get signalAt() { return this.#signalAt ??= this.readSignal.bind(this); }
+  // NOTE(@kitten): Abstract resolvers can retain the indexed methods without their receiver.
+  static {
+    const { path, signalAt } = LazyPositionResolverView.prototype;
+    Object.defineProperties(this.prototype, {
+      path: { get(this: AbstractResolverView) { return this.#path ??= path.bind(this); } },
+      signalAt: { get(this: AbstractResolverView) { return this.#signalAt ??= signalAt.bind(this); } },
+    });
+  }
 }
 
 function createPosition(
