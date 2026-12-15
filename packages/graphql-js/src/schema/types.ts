@@ -354,9 +354,19 @@ export class GraphQLScalarType<TInternal = any, TExternal = any> extends Named<S
   }
 }
 
+function typeString(type: GraphQLType): string {
+  let lists = 0, suffix = '';
+  while (isWrappingType(type)) {
+    if (isListType(type)) lists++;
+    suffix = (isListType(type) ? ']' : '!') + suffix;
+    type = type.ofType;
+  }
+  return '['.repeat(lists) + String(type) + suffix;
+}
+
 export class GraphQLList<T extends GraphQLType> {
   constructor(readonly ofType: T) {}
-  toString(): string { return `[${this.ofType}]`; }
+  toString(): string { return typeString(this); }
   toJSON(): string { return this.toString(); }
 }
 
@@ -364,7 +374,7 @@ export class GraphQLNonNull<T extends GraphQLNullableType> {
   constructor(readonly ofType: T) {
     if (isNonNullType(ofType)) throw new TypeError('A non-null type cannot wrap a non-null type.');
   }
-  toString(): string { return `${this.ofType}!`; }
+  toString(): string { return typeString(this); }
   toJSON(): string { return this.toString(); }
 }
 

@@ -198,6 +198,20 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   const existing = lazy ? views.get(native) : undefined;
   if (existing) return existing;
 
+  if (!lazy && (native.kind === NativeKind.ListType || native.kind === NativeKind.NonNullType)) {
+    const wrappers = [];
+    while (native.kind !== NativeKind.NamedType) {
+      wrappers.push(native.kind);
+      native = native.type;
+    }
+    let result: TypeNode = { kind: Kind.NAMED_TYPE, name: publicName(native.name) };
+    while (wrappers.length) {
+      if (wrappers.pop() === NativeKind.ListType) result = { kind: Kind.LIST_TYPE, type: result };
+      else result = { kind: Kind.NON_NULL_TYPE, type: result } as TypeNode;
+    }
+    return result;
+  }
+
   const kind = override ?? viewKind(native);
   if (kind === undefined) throw new TypeError('Unknown native AST kind: ' + native.kind);
   const node: Record<string, unknown> = { kind };
@@ -286,6 +300,21 @@ function convertNode(node: ASTNode, convert: Convert): Node | string {
   if (original) return original as Node;
 
   switch (node.kind) {
+    case Kind.LIST_TYPE:
+    case Kind.NON_NULL_TYPE: {
+      const wrappers = [];
+      while (node.kind !== Kind.NAMED_TYPE && !nativeByView.has(node)) {
+        wrappers.push(node);
+        node = node.type;
+      }
+      let result = convert(node) as TypeRef;
+      while (wrappers.length) {
+        const wrapper = wrappers.pop()!;
+        result = { kind: wrapper.kind === Kind.LIST_TYPE ? NativeKind.ListType : NativeKind.NonNullType, type: result } as TypeRef;
+        if (convert === convertForeignNode && 'loc' in wrapper) viewByNative.set(result, wrapper);
+      }
+      return result;
+    }
     case Kind.SELECTION_SET:
       return { kind: NativeKind.SelectionSet, selections: toField(node.selections, 'nodes', convert) } as Node;
     case Kind.FIELD:

@@ -247,6 +247,8 @@ cross-reference this boundary. Specialization keeps request admission counters,
 policy ceilings, spreads, variable values and fragment argument syntax out of
 schema parsing. Guard recursive constant lists and objects at the structural
 ceiling (LLP 0006). Report a syntax error at the first excess opener.
+Read list and non-null type wrappers iteratively. Keep wrapper depth off the
+call stack during interface comparison, printing and introspection export.
 Schema validation happens afterwards.
 
 Neither core parser accepts mixed documents or depends on its sibling. The

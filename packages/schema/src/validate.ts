@@ -69,18 +69,25 @@ function argumentSite(owner: string, field: string | null, name: string): string
 }
 
 export function sameType(left: TypeRef, right: TypeRef): boolean {
-  if (left === right) return true;
-  if (left.kind === Kind.NamedType) return right.kind === Kind.NamedType && left.name === right.name;
-  return right.kind === left.kind && sameType(left.type, right.type);
+  while (left !== right) {
+    if (left.kind === Kind.NamedType) return right.kind === Kind.NamedType && left.name === right.name;
+    if (right.kind !== left.kind) return false;
+    left = left.type;
+    right = right.type;
+  }
+  return true;
 }
 
 export function isSubtype(schema: Schema, actual: TypeRef, expected: TypeRef): boolean {
-  if (actual === expected) return true;
-  if (actual.kind === Kind.NonNullType) {
-    return isSubtype(schema, actual.type, expected.kind === Kind.NonNullType ? expected.type : expected);
-  }
-  if (actual.kind === Kind.ListType) {
-    return expected.kind === Kind.ListType && isSubtype(schema, actual.type, expected.type);
+  while (actual.kind !== Kind.NamedType) {
+    if (actual === expected) return true;
+    if (actual.kind === Kind.NonNullType) {
+      if (expected.kind === Kind.NonNullType) expected = expected.type;
+    } else {
+      if (expected.kind !== Kind.ListType) return false;
+      expected = expected.type;
+    }
+    actual = actual.type;
   }
   if (expected.kind !== Kind.NamedType) return false;
   if (actual.name === expected.name) return true;

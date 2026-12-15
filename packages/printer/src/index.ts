@@ -143,9 +143,15 @@ function render(node: Node, indent: string): string {
     case Kind.TypeCoordinate:
       return node.name;
     case Kind.ListType:
-      return '[' + render(node.type, indent) + ']';
-    case Kind.NonNullType:
-      return render(node.type, indent) + '!';
+    case Kind.NonNullType: {
+      let lists = 0, suffix = '';
+      while (node.kind !== Kind.NamedType) {
+        if (node.kind === Kind.ListType) lists++;
+        suffix = (node.kind === Kind.ListType ? ']' : '!') + suffix;
+        node = node.type;
+      }
+      return '['.repeat(lists) + node.name + suffix;
+    }
     case Kind.MemberCoordinate:
       return node.type + '.' + node.member;
     case Kind.ArgumentCoordinate:
