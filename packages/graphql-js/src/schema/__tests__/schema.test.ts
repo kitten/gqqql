@@ -495,10 +495,20 @@ test.each(['production', 'development'])('guards only owned directive locations 
     gql.introspectionFromSchema(graph).__schema.directives.find(node => node.name === name)!.locations;
   const skip = locations(schema, 'skip');
   expect(skip).toBe(locations(gql.buildSchema(source), 'skip'));
-  const converted = gql.buildASTSchema(structuredClone(gql.parse(source)));
+  const foreign = structuredClone(gql.parse(source));
+  const directive = foreign.definitions[0];
+  if (directive.kind !== 'DirectiveDefinition') throw new Error('Expected a directive');
+  const cached = ['FIELD'];
+  Object.defineProperty(directive.locations, 'map', { value: () => cached });
+  const converted = gql.buildASTSchema(foreign);
+  const translated = locations(converted, 'tag');
+  expect(translated).toEqual(cached);
+  expect(translated).not.toBe(cached);
+  expect(translated).toBe(locations(converted, 'tag'));
+  expect(Object.isFrozen(cached)).toBe(false);
   const tag = locations(schema, 'tag');
   expect(tag).toBe(locations(schema, 'tag'));
-  for (const list of [skip, tag, locations(converted, 'tag'), locations(gql.lexicographicSortSchema(schema), 'tag')]) {
+  for (const list of [skip, tag, translated, locations(gql.lexicographicSortSchema(schema), 'tag')]) {
     expect(Object.isFrozen(list)).toBe(mode === 'development');
     if (mode === 'development') expect(Reflect.set(list, 0, 'QUERY')).toBe(false);
   }

@@ -266,7 +266,7 @@ function toField(value: unknown, shape: Shape, convert: Convert): unknown {
     case 'namedType':
     case 'variable':
       return (value as { name: NameNode } | undefined)?.name.value ?? null;
-    case 'names': return value == null ? EMPTY : sharedArray((value as readonly NameNode[]).map(name => name.value));
+    case 'names': return value == null ? EMPTY : sharedArray(Array.from(value as readonly NameNode[], name => name.value));
     case 'namedTypes':
       return value == null ? EMPTY : (value as readonly { name: NameNode }[]).map(type => type.name.value);
   }
