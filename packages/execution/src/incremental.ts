@@ -6,7 +6,7 @@ import type { ArgumentCoercionPlan } from '@gqqql/values';
 import { compileArgumentCoercion } from '@gqqql/values/internal';
 import { onAbort, StreamCancellation, type AbortSource } from './stream';
 import { Engine, type ListCursor, type Coercion, type CollectedFields } from './engine';
-import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectIncrementalFields, scopedVariables, streamSuppressed, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {
   fieldFailure, message, pending, quiet, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
 } from './resolvers';
@@ -140,7 +140,7 @@ export class IncrementalDelivery<Context> {
     if (result.value.if === false) return undefined;
     const initialCount = result.value.initialCount as number;
     if (initialCount < 0) throw new Error('The @stream initialCount must be non-negative.');
-    if (!this.partition || field.streamSuppressed) return undefined;
+    if (!this.partition || streamSuppressed(field)) return undefined;
     return { initialCount, label: typeof result.value.label === 'string' ? result.value.label : undefined };
   }
 

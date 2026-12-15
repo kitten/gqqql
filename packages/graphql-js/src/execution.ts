@@ -242,8 +242,8 @@ interface BoundField {
 interface ResolverBindings {
   readonly fields: readonly BoundField[];
   readonly subscriptionType: GraphQLObjectType | undefined;
-  readonly resolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
-  readonly subscribeResolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
+  readonly resolvers?: Record<string, FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter>>;
+  readonly subscribeResolvers?: Record<string, FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter>>;
 }
 
 interface DocumentRouting {
@@ -400,13 +400,13 @@ function bindResolvers(
     const { route, definition } = binding;
     if (binding.hook || binding.check || route.enumOutput || plan.dynamic?.has(route)) {
       const hook = binding.hook;
-      const bound: FieldResolver<ExecutionAdapter> = hook && !route.composite && !route.enumOutput
+      const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = hook && !route.composite && !route.enumOutput
         ? (source, args, resolve, field) => resolve.resolveScalar(source, args, field, route, definition, hook)
         : (source, args, resolve, field) => resolve.resolve(source, args, field, binding);
       (resolvers ??= Object.create(null))[route.coordinate] = bound;
     }
     if (route.parent === subscriptionType) {
-      const bound: FieldResolver<ExecutionAdapter> = (source, args, resolve, field) =>
+      const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = (source, args, resolve, field) =>
         map(resolve.resolve(source, args, field, binding, true), value => resolve.subscriptionSource(value));
       (subscribeResolvers ??= Object.create(null))[route.coordinate] = bound;
     }

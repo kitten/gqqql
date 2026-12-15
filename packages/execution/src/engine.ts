@@ -6,7 +6,7 @@ import type { ExecutionResult } from './response';
 import { hasPossibleType, introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema/internal';
 import { compileLeafResultCoercion, type LeafResultCoercionPlan, type ScalarHooks, EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
 import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
-import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectFields, collectIncrementalFields, streamSuppressed, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import { onAbort, type AbortSource, StreamCancellation } from './stream';
 import type { IncrementalDelivery } from './incremental';
 import { canProjectArrays } from './projector';
@@ -319,6 +319,8 @@ function signalFor(
 }
 
 interface ResolverState {
+  readonly schema: OperationPlan['schema'];
+  readonly fragments: OperationPlan['fragments'];
   readonly variables: Arguments;
   readonly basePath?: ResponsePath;
   readonly deliverySignal?: StreamCancellation;
@@ -366,7 +368,9 @@ class LazyPositionResolverView implements ResolverField {
   get node() { return this.#plan.node; }
   get children() { return this.#state.recipe ? this.#state.recipe.children(this.#plan) : resolverScope(this.#plan.children); }
   get mergedNodes() { return this.#plan.mergedNodes; }
-  get streamSuppressed() { return this.#plan.streamSuppressed; }
+  get streamSuppressed() { return streamSuppressed(this.#plan); }
+  get schema() { return this.#state.schema; }
+  get fragments() { return this.#state.fragments; }
   get args() { return this.#args; }
   get variables() { return this.#state.variables; }
 
@@ -420,7 +424,9 @@ class AbstractResolverView implements ResolverField {
   get node() { return this.#plan.node; }
   get children() { return this.#state.recipe ? this.#state.recipe.children(this.#plan) : resolverScope(this.#plan.children); }
   get mergedNodes() { return this.#plan.mergedNodes; }
-  get streamSuppressed() { return this.#plan.streamSuppressed; }
+  get streamSuppressed() { return streamSuppressed(this.#plan); }
+  get schema() { return this.#state.schema; }
+  get fragments() { return this.#state.fragments; }
   get args() { return this.#args; }
   get variables() { return this.#state.variables; }
 
@@ -600,7 +606,7 @@ export class Engine<Context> {
     return this.start(root);
   }
 
-  runRootValue(field: FieldPlan, value: unknown, plain?: PlainFieldResolver<Context>): PromiseOrValue<ExecutionResult> {
+  runRootValue(field: FieldPlan, value: unknown, plain?: PlainFieldResolver<unknown, Arguments, Context>): PromiseOrValue<ExecutionResult> {
     const target = { position: this.rootPosition, source: undefined, data: this.result.data! };
     if (this.cancellation) onAbort(this.cancellation, this.abortListener = this.abort.bind(this));
     if (this.cancellation && !plain && isFieldFailure(value) && !deadlinePassed(this.deadline)) {
@@ -998,6 +1004,7 @@ export class Engine<Context> {
 
   private resolverState(): ResolverState {
     return this.views ??= {
+      schema: this.plan.schema, fragments: this.plan.fragments,
       variables: this.variables, basePath: this.basePath,
       deliverySignal: this.delivery?.cancellation ?? (this.asyncLists ? new StreamCancellation() : undefined),
       recipe: recipeResolverViews(this.plan),
@@ -1014,7 +1021,7 @@ export class Engine<Context> {
     let batch: AbortSignal | undefined;
     let perPosition: Map<number, AbortSignal> | undefined;
     return new IndexedResolverView(
-      plan, args, this.variables,
+      plan, args, this.variables, state,
       (index = 0) => {
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
@@ -1251,7 +1258,7 @@ export class Engine<Context> {
 
   private completeScalarPrefix(
     field: FieldPlan, records: readonly Target[], leaf: Leaf,
-    resolve: PlainFieldResolver<Context> | undefined, args: Arguments, rich?: FieldResolver<Context>,
+    resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined, args: Arguments, rich?: FieldResolver<unknown, Arguments, Context>,
   ): ScalarResume | undefined {
     const builtin = primitive(leaf);
     let plan: LeafResultCoercionPlan | undefined;
@@ -1292,7 +1299,7 @@ export class Engine<Context> {
   }
 
   private resolvePerObject(
-    field: FieldPlan, records: readonly Target[], valueArgs: Arguments, explicit: FieldResolver<Context> | undefined,
+    field: FieldPlan, records: readonly Target[], valueArgs: Arguments, explicit: FieldResolver<unknown, Arguments, Context> | undefined,
   ): void {
     const coordinates = field.coordinate;
     if (coordinates === undefined && field.name === '__typename' && this.deadline === undefined) {
@@ -1318,8 +1325,8 @@ export class Engine<Context> {
   }
 
   private resolveRows(
-    field: FieldPlan, records: readonly Target[], valueArgs: Arguments, plain: PlainFieldResolver<Context> | undefined,
-    resolve: FieldResolver<Context> | undefined, leaf?: Leaf, prefetched?: ScalarResume,
+    field: FieldPlan, records: readonly Target[], valueArgs: Arguments, plain: PlainFieldResolver<unknown, Arguments, Context> | undefined,
+    resolve: FieldResolver<unknown, Arguments, Context> | undefined, leaf?: Leaf, prefetched?: ScalarResume,
   ): void {
     const timed = this.deadline !== undefined;
     const responseKey = field.responseKey;

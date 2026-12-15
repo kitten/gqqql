@@ -37,7 +37,7 @@ export interface LoaderOptions<Key, Context, Result, CacheKey = Key> {
   readonly cache?: boolean;
 }
 export interface ObjectLoader<Context = unknown> {
-  readonly loader: LoaderSource<unknown, Context, unknown>;
+  readonly loader: LoaderSource<any, Context, unknown>;
   readonly isKey: (value: unknown) => boolean;
 }
 export interface LazyValue<Key, Context = unknown, Result = unknown> {

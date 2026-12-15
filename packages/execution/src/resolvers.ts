@@ -1,7 +1,7 @@
 import { Kind } from '@gqqql/ast';
 import type { Object as ObjectType } from '@gqqql/schema/internal';
 import type { ValueMap } from '@gqqql/values';
-import type { FieldPlan } from './plan';
+import type { FieldPlan, OperationPlan } from './plan';
 import type { FieldFailure, ObjectLoader, PromiseOrValue } from './resolver-values';
 
 export type { PromiseOrValue } from './resolver-values';
@@ -9,6 +9,8 @@ export type Arguments<T extends object = Record<string, unknown>> = ValueMap<T>;
 export type ResponsePath = readonly (string | number)[];
 
 export interface ResolverField<TArgs extends object = Record<string, unknown>> extends FieldPlan {
+  readonly schema: OperationPlan['schema'];
+  readonly fragments: OperationPlan['fragments'];
   readonly args: Arguments<TArgs>;
   readonly signal: AbortSignal;
   readonly variables: Arguments;
@@ -16,9 +18,9 @@ export interface ResolverField<TArgs extends object = Record<string, unknown>> e
   signalAt(index: number): AbortSignal;
 }
 
-export type FieldResolver<Context = unknown, TArgs extends object = Record<string, unknown>, Parent = unknown, Result = unknown> =
+export type FieldResolver<Parent = unknown, TArgs extends object = Record<string, unknown>, Context = unknown, Result = unknown> =
   (parent: Parent, args: Arguments<TArgs>, context: Context, field: ResolverField<TArgs>) => Result;
-export type PlainFieldResolver<Context = unknown, TArgs extends object = Record<string, unknown>, Parent = unknown, Result = unknown> =
+export type PlainFieldResolver<Parent = unknown, TArgs extends object = Record<string, unknown>, Context = unknown, Result = unknown> =
   (parent: Parent, args: Arguments<TArgs>, context: Context) => Result;
 export type BatchResolver<Context = unknown, TArgs extends object = Record<string, unknown>, Parent = unknown, Result = unknown> =
   (field: ResolverField<TArgs>, parents: readonly Parent[], context: Context) => PromiseOrValue<readonly (Result | FieldFailure)[]>;
@@ -28,12 +30,12 @@ export type AbstractResolver<Context = unknown, TArgs extends object = Record<st
 
 export interface ResolverOptions<Context = unknown> {
   readonly context?: Context;
-  readonly resolvers?: ResolverRegistry<FieldResolver<Context>>;
-  readonly plainResolvers?: ResolverRegistry<PlainFieldResolver<Context>>;
-  readonly fallbackResolver?: FieldResolver<Context>;
-  readonly batchResolvers?: ResolverRegistry<BatchResolver<Context>>;
+  readonly resolvers?: ResolverRegistry<FieldResolver<any, any, Context>>;
+  readonly plainResolvers?: ResolverRegistry<PlainFieldResolver<any, any, Context>>;
+  readonly fallbackResolver?: FieldResolver<any, any, Context>;
+  readonly batchResolvers?: ResolverRegistry<BatchResolver<Context, any, any>>;
   readonly objectLoaders?: Readonly<Record<string, ObjectLoader<Context>>>;
-  readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context>>;
+  readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context, any>>;
   readonly signal?: AbortSignal;
 }
 

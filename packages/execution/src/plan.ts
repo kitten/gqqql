@@ -54,7 +54,10 @@ export interface FieldPlan {
   readonly node: Field;
   readonly mergedNodes?: readonly Field[];
   readonly children: SelectionScope | undefined;
-  readonly streamSuppressed?: boolean;
+}
+
+export function streamSuppressed(field: FieldPlan): boolean | undefined {
+  return (field as FieldPlan & { readonly streamSuppressed?: boolean }).streamSuppressed;
 }
 
 interface ScopeBranch {
@@ -244,7 +247,7 @@ export function collectFields(
         if (node.directives.length && !allows(node.directives, currentVariables)) continue;
         const definition = getField(operation.schema, type, node.name);
         if (!definition) {
-          if (requireKnownFields) throw requestProblem('A subscription root field is not defined by its schema.');
+          if (requireKnownFields) throw requestProblem('Undefined subscription root field "' + type.name + '.' + node.name + '".');
           continue;
         }
         const field = fieldPlan(operation, type, node, definition, shapes, bindings && currentVariables);
@@ -387,7 +390,7 @@ interface ScopedSet {
   readonly variables: ValueMap;
 }
 
-interface FragmentBindings {
+export interface FragmentBindings {
   readonly variables: ValueMap;
   readonly inputs: InputPlan;
   readonly scopes: WeakMap<SelectionScope, readonly ScopedSet[]>;

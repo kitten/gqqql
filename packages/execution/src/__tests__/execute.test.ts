@@ -6,7 +6,7 @@ import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
 import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from '../index';
-import { collectFields, collectIncrementalFields, directScopeFields } from '../plan';
+import { collectFields, collectIncrementalFields, directScopeFields, streamSuppressed } from '../plan';
 import { operationCost, subscriptionEventDeadline } from '../integration';
 import { operationDeadline } from '../deadline';
 
@@ -60,8 +60,8 @@ it('collects ordered breadth groups per request with merged fragments, live argu
   expect(scheduled.map(field => field.responseKey)).toEqual(['first', 'branch', 'middle', 'last']);
   expect(scheduled[1].mergedNodes).toHaveLength(2);
   const staged = collectIncrementalFields(operation, scope, type, {});
-  expect(staged.fields[1].streamSuppressed).toBe(true);
-  expect(scheduled[1].streamSuppressed).toBeUndefined();
+  expect(streamSuppressed(staged.fields[1])).toBe(true);
+  expect(streamSuppressed(scheduled[1])).toBeUndefined();
 
   const root = { item: { nested: { id: 'n' } } };
   for (const prefix of ['one', 'two']) {
@@ -232,7 +232,7 @@ it('keeps strict subscription root collection separate from ordinary schedules',
     expect(collectFields(operation, operation.root, operation.rootType, {}).map(field => field.name)).toEqual(['item']);
   }
   expect(() => collectFields(operation, operation.root, operation.rootType, {}, true))
-    .toThrow(expect.objectContaining({ message: 'A subscription root field is not defined by its schema.' }));
+    .toThrow(expect.objectContaining({ message: 'Undefined subscription root field "Subscription.missing".' }));
 });
 
 it('reports the response and input paths for a mixed argument on plan reuse', () => {
@@ -371,7 +371,7 @@ it('reads the live plain resolver registry on a prepared root entry', async () =
   const schema = buildTestSchema('type Query { value: Int! }');
   const document = parse('{ value }');
   const resolver = vi.fn((_root: unknown, _args: Readonly<Record<string, unknown>>, context: number) => context);
-  const load = vi.fn<() => PlainFieldResolver<number>>(() => resolver);
+  const load = vi.fn<() => PlainFieldResolver<unknown, Record<string, unknown>, number>>(() => resolver);
   const plainResolvers = { get 'Query.value'() { return load(); } };
   expect(execute({ schema, document, plainResolvers, context: 1 })).toEqual({ data: { value: 1 } });
   const replacement = vi.fn(() => Promise.resolve(2));
@@ -2030,4 +2030,21 @@ it.each(['invalid', 'null', 'undefined', 'hole'])('stops a non-null leaf array a
     data: { before: 1, numbers: null, after: 2 },
     errors: [{ message, path: ['numbers', 1], extensions: { coordinate: 'Query.numbers' } }],
   });
+});
+
+it('shares the active schema and named fragments with rich and batch resolvers', () => {
+  const document = parse('{ item { ...Details } } fragment Details on Item { id }');
+  const seen: ResolverField[] = [];
+  const result = execute({
+    schema, document,
+    resolvers: { 'Query.item': (_parent, _args, _context, field) => { seen.push(field); return {}; } },
+    batchResolvers: { 'Item.id': field => { seen.push(field); return ['id']; } },
+  });
+  expect(result).toEqual({ data: { item: { id: 'id' } } });
+  expect(seen).toHaveLength(2);
+  for (const field of seen) {
+    expect(field.schema).toBe(schema);
+    expect(field.fragments.get('Details')).toBe(document.definitions[1]);
+  }
+  expect(seen[0].fragments).toBe(seen[1].fragments);
 });

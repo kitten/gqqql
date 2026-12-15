@@ -366,8 +366,11 @@ resolver author to `fieldFailure`. Keep the returned error's message private.
 An internal integration option completes returned `Error` values as field
 failures with the value as cause for the graphql-js shim (LLP 0011).
 
-Export nameable FieldFailure and Arguments plus trailing parent/result generics
-on PlainFieldResolver, FieldResolver and BatchResolver. Inputs remain deeply
+Export `FieldFailure`, `Arguments`, `ResolverRegistry` and `SelectionScope`.
+Order `FieldResolver` and `PlainFieldResolver` parameters as parent, arguments,
+context and result. Keep the batch order of context, arguments, parent and
+result. Accept coordinate-specific resolver types and typed loader handles
+in shared registries while preserving their context type. Inputs remain deeply
 readonly, batch args remain already coerced, and result hooks run at each
 completion even for cached/projected results. orderResults matches unordered
 rows by canonical key, rejects duplicate requested row keys, ignores unsolicited
@@ -381,8 +384,9 @@ The exact public declarations and builder consumer contract are in
 
 Preserve callback signatures. Use the lazy field-view contract wherever
 native execution supplies resolver metadata.
-Native rich resolvers receive a field-plan view with arguments, variables,
-path and signal access. The view retains its own position when kept by the
+Resolver views expose the active schema and fragment map by reference,
+alongside arguments, variables, path and signal access. Stream suppression
+is internal to the delivery plan. The view retains its own position when kept by the
 resolver. Materialise scalar positions on demand. Use the same position
 for metadata, failure and suspension without replaying a callback.
 Build paths and per-position signals only when read. Use the receiving

@@ -1,10 +1,12 @@
 // @ref LLP 0009#per-object-resolver-info
-import type { FieldPlan } from './plan';
+import { streamSuppressed, type FieldPlan, type OperationPlan } from './plan';
 import type { RecipeResolverViews } from './operation-recipe';
 import type { Arguments, ResolverField } from './resolvers';
 import { resolverScope } from './request-scope';
 
 export class IndexedResolverView implements ResolverField {
+  readonly #schema: OperationPlan['schema'];
+  readonly #fragments: OperationPlan['fragments'];
   readonly #field: FieldPlan;
   readonly #args: Arguments;
   readonly #variables: Arguments;
@@ -14,9 +16,11 @@ export class IndexedResolverView implements ResolverField {
   readonly #recipe: RecipeResolverViews | undefined;
 
   constructor(
-    field: FieldPlan, args: Arguments, variables: Arguments,
+    field: FieldPlan, args: Arguments, variables: Arguments, operation: Pick<OperationPlan, 'schema' | 'fragments'>,
     path: ResolverField['path'], signalAt: ResolverField['signalAt'], signalIndex: number, recipe?: RecipeResolverViews,
   ) {
+    this.#schema = operation.schema;
+    this.#fragments = operation.fragments;
     this.#field = field;
     this.#args = args;
     this.#variables = variables;
@@ -36,7 +40,9 @@ export class IndexedResolverView implements ResolverField {
   get node() { return this.#field.node; }
   get children() { return this.#recipe ? this.#recipe.children(this.#field) : resolverScope(this.#field.children); }
   get mergedNodes() { return this.#field.mergedNodes; }
-  get streamSuppressed() { return this.#field.streamSuppressed; }
+  get streamSuppressed() { return streamSuppressed(this.#field); }
+  get schema() { return this.#schema; }
+  get fragments() { return this.#fragments; }
   get args() { return this.#args; }
   get variables() { return this.#variables; }
   get path() { return this.#path; }

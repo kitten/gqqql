@@ -29,8 +29,8 @@ export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Con
   readonly root?: unknown;
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
   readonly validate?: boolean | ValidationOptions;
-  readonly subscribeResolvers?: ResolverRegistry<FieldResolver<Context>>;
-  readonly fallbackSubscribeResolver?: FieldResolver<Context>;
+  readonly subscribeResolvers?: ResolverRegistry<FieldResolver<any, any, Context>>;
+  readonly fallbackSubscribeResolver?: FieldResolver<any, any, Context>;
 }
 
 function inputsFor<Context>(request: ExecutionRequest<Context>) {
@@ -296,7 +296,7 @@ function prepareSubscription<Context>(
   onSourceOpen?.();
   let signal = request.signal;
   const sourceField = new IndexedResolverView(
-    field, args.value, variables, () => [field.responseKey], () => signal ??= new AbortController().signal, 0,
+    field, args.value, variables, operation, () => [field.responseKey], () => signal ??= new AbortController().signal, 0,
   );
   const finish = (source: unknown) => {
     try {

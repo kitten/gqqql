@@ -114,7 +114,6 @@ export interface FieldPlan {
     readonly node: Field;
     readonly mergedNodes?: readonly Field[];
     readonly children: SelectionScope | undefined;
-    readonly streamSuppressed?: boolean;
 }
 ```
 
@@ -128,7 +127,6 @@ export interface FieldPlan {
 - `node`: Original native field node.
 - `mergedNodes`: Native field nodes merged into this response key.
 - `children`: Compiled child selection scope when the field has a selection set.
-- `streamSuppressed`: Whether stream delivery is suppressed for this field plan.
 
 ### `interface OperationPlan`
 
@@ -249,6 +247,9 @@ Return a lazy value from a resolver. Pass a batch function or a handle from
 ### Resolver types
 
 Use the [resolver declarations](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolvers.ts) for the generic signatures.
+`FieldResolver` and `PlainFieldResolver` take type parameters in the order
+`Parent, TArgs, Context, Result`. The order for `BatchResolver` is
+`Context, TArgs, Parent, Result`. A `ResolverRegistry<T>` maps coordinates to callbacks.
 A `PlainFieldResolver` receives the parent, coerced arguments and context.
 A `FieldResolver` also receives the field view. A `BatchResolver` receives the
 field view, ordered parents and context. Return one result or `FieldFailure`
@@ -277,6 +278,8 @@ Rich native field view containing argument, schema and response metadata, lazily
 
 ```ts
 export interface ResolverField<TArgs extends object = Record<string, unknown>> extends FieldPlan {
+    readonly schema: Schema;
+    readonly fragments: ReadonlyMap<string, Fragment>;
     readonly args: Arguments<TArgs>;
     readonly signal: AbortSignal;
     readonly variables: Arguments;
@@ -297,12 +300,12 @@ Resolver registries and fallback hooks, plus execution context and cancellation 
 ```ts
 export interface ResolverOptions<Context = unknown> {
     readonly context?: Context;
-    readonly resolvers?: ResolverRegistry<FieldResolver<Context>>;
-    readonly plainResolvers?: ResolverRegistry<PlainFieldResolver<Context>>;
-    readonly fallbackResolver?: FieldResolver<Context>;
-    readonly batchResolvers?: ResolverRegistry<BatchResolver<Context>>;
+    readonly resolvers?: ResolverRegistry<FieldResolver<any, any, Context>>;
+    readonly plainResolvers?: ResolverRegistry<PlainFieldResolver<any, any, Context>>;
+    readonly fallbackResolver?: FieldResolver<any, any, Context>;
+    readonly batchResolvers?: ResolverRegistry<BatchResolver<Context, any, any>>;
     readonly objectLoaders?: Readonly<Record<string, ObjectLoader<Context>>>;
-    readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context>>;
+    readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context, any>>;
     readonly signal?: AbortSignal;
 }
 ```
@@ -475,8 +478,8 @@ export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Con
     readonly root?: unknown;
     readonly scalars?: ReadonlyMap<string, ScalarHooks>;
     readonly validate?: boolean | ValidationOptions;
-    readonly subscribeResolvers?: ResolverRegistry<FieldResolver<Context>>;
-    readonly fallbackSubscribeResolver?: FieldResolver<Context>;
+    readonly subscribeResolvers?: ResolverRegistry<FieldResolver<any, any, Context>>;
+    readonly fallbackSubscribeResolver?: FieldResolver<any, any, Context>;
 }
 ```
 

@@ -1,6 +1,7 @@
 import { expectTypeOf, test } from 'vitest';
 import {
-  createLoader, fieldFailure, lazy, orderResults,
+  createLoader, execute, fieldFailure, lazy, orderResults, type ExecutionRequest, type InitialIncrementalPayload,
+  type FieldPlan, type ResolverField, type ResolverRegistry, type SelectionScope,
   type Arguments, type BatchResolver, type FieldFailure, type FieldResolver,
   type LazyValue, type Loader, type LoaderHandle, type ObjectLoader, type PlainFieldResolver, type PromiseOrValue,
 } from '../index';
@@ -77,14 +78,14 @@ test('preserves explicit one- and two-generic legacy lazy calls', () => {
   lazy<string, Context>(contextual, 1);
 });
 
-test('narrows trailing parent/result generics without changing existing generic order', () => {
-  const plain: PlainFieldResolver<Context, Args, Row, string> = (parent, args, context) => {
+test('types field resolvers in argument order and batch resolvers with context first', () => {
+  const plain: PlainFieldResolver<Row, Args, Context, string> = (parent, args, context) => {
     expectTypeOf(args).toEqualTypeOf<Arguments<Args>>();
     // @ts-expect-error
     args.filter.ids.push('mutation');
     return context.prefix + parent.name;
   };
-  const rich: FieldResolver<Context, Args, Row, string> = (parent, args, context, field) => {
+  const rich: FieldResolver<Row, Args, Context, string> = (parent, args, context, field) => {
     expectTypeOf(field.args).toEqualTypeOf<typeof args>();
     return plain(parent, args, context);
   };
@@ -92,6 +93,19 @@ test('narrows trailing parent/result generics without changing existing generic 
     parents.map(parent => rich(parent, field.args, context, field));
   expectTypeOf(batch).returns.toMatchTypeOf<PromiseOrValue<readonly (string | FieldFailure)[]>>();
   // @ts-expect-error
-  const wrong: PlainFieldResolver<Context, Args, Row, number> = () => 'wrong';
+  const wrong: PlainFieldResolver<Row, Args, Context, number> = () => 'wrong';
   void wrong;
+  const loader = createLoader({ batch: (keys: readonly string[], ctx: Context) => keys.map(id => ({ id, name: ctx.prefix })) });
+  const plainResolvers: ResolverRegistry<typeof plain> = { 'Row.a': plain };
+  const request = {} as ExecutionRequest<Context>;
+  execute({
+    ...request, plainResolvers, resolvers: { 'Row.b': rich }, batchResolvers: { 'Row.c': batch },
+    objectLoaders: { Row: { loader, isKey: value => typeof value === 'string' } },
+  });
+  expectTypeOf<FieldPlan['children']>().toEqualTypeOf<SelectionScope | undefined>();
+  expectTypeOf<FieldPlan>().not.toHaveProperty('streamSuppressed');
+  expectTypeOf<ResolverField>().not.toHaveProperty('streamSuppressed');
+  // @ts-expect-error
+  const initial: InitialIncrementalPayload = { errors: [], pending: [], hasNext: true };
+  void initial;
 });
