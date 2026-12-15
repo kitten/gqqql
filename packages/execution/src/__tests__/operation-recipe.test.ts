@@ -78,7 +78,7 @@ test('retains timed sibling paths after warming a concrete type projection', () 
   } finally { clock.mockRestore(); }
 });
 
-test('binds alternating projected enums once per execution and coerces Float directly', async () => {
+test('projects alternating enums and Float directly', async () => {
   const schema = buildTestSchema(`
     type Query { rows: [Row] } type Row { ratio: Float tag: Tag size: Size }
     enum Tag { A B } enum Size { S L }
@@ -90,10 +90,38 @@ test('binds alternating projected enums once per execution and coerces Float dir
     for (let i = 0; i < 2; i++) {
       compile.mockClear();
       expect(await execute({ schema, document, root })).toEqual({ data: root });
-      expect(compile.mock.calls.map(([type]) => type.name)).toEqual(['Tag', 'Size']);
+      expect(compile).not.toHaveBeenCalled();
     }
   } finally { compile.mockRestore(); }
   expect(findOperationRecipe(document, schema, null)?.projection?.coordinates.has('Row.ratio')).toBe(true);
+});
+
+test('falls back at invalid enum properties and list entries in a warmed projection', async () => {
+  const schema = buildTestSchema('type Query { row: Row } type Row { tag: Tag tags: [Tag] } enum Tag { A B }');
+  const document = parse('{ row { tag tags } }');
+  const row = { tag: 'A', tags: ['B', null] };
+  for (let i = 0; i < 2; i++) expect(await execute({ schema, document, root: { row } })).toEqual({ data: { row } });
+  const property = await execute({ schema, document, root: { row: { ...row, tag: 'C' } } });
+  expect(property.data).toEqual({ row: { tag: null, tags: row.tags } });
+  expect(property.errors?.map(error => error.path)).toEqual([['row', 'tag']]);
+  const list = await execute({ schema, document, root: { row: { ...row, tags: ['A', 'C', 1] } } });
+  expect(list.data).toEqual({ row: { tag: 'A', tags: ['A', null, null] } });
+  expect(list.errors?.map(error => error.path)).toEqual([['row', 'tags', 1], ['row', 'tags', 2]]);
+});
+
+test('checks the deadline before publishing a warmed enum projection', () => {
+  const schema = buildTestSchema('type Query { row: Row } type Row { tag: Tag } enum Tag { A B }');
+  const document = parse('{ row { tag } }');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const root = { row: { get tag() { clock.mockReturnValue(10); return 'A'; } } };
+    for (let i = 0; i < 2; i++) execute({ schema, document, root });
+    clock.mockReturnValue(0);
+    expect(execute({ schema, document, root, ...{ [operationDeadline]: 10 } })).toEqual({
+      data: { row: null },
+      errors: [{ message: 'The GraphQL operation deadline was exceeded.', path: ['row'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    });
+  } finally { clock.mockRestore(); }
 });
 
 test('rejects invalid Float properties and list entries at their original paths', async () => {

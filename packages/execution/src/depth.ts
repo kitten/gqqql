@@ -6,7 +6,7 @@ import { bail, canProjectArrays, project } from './projector';
 import { hasObjectLoader, type ResolverOptions } from './resolvers';
 
 export function tryDepthCompletion<Context>(
-  plan: OperationPlan, field: FieldPlan, value: unknown, options: ResolverOptions<Context>, coercion: Coercion,
+  plan: OperationPlan, field: FieldPlan, value: unknown, options: ResolverOptions<Context>, _coercion: Coercion,
   returnedErrors: boolean, asyncLists: boolean,
 ): unknown {
   if (options.fallbackResolver || !canProjectArrays()) return;
@@ -31,7 +31,7 @@ export function tryDepthCompletion<Context>(
             batchResolvers && Object.hasOwn(batchResolvers, coordinate)) return;
       }
     }
-    const result = project(program.output, value, coercion, returnedErrors, asyncLists);
+    const result = project(program.output, value, returnedErrors, asyncLists);
     return result === bail ? undefined : result;
   } catch {
     return undefined;

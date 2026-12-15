@@ -48,7 +48,7 @@ function compile(
     const fields = fieldsFor(plan, field.children, leaf, builder);
     return fields && { kind: OutputKind.Object, required, fields };
   }
-  if (leaf?.kind === Kind.EnumType) return { kind: OutputKind.Leaf, required, leaf };
+  if (leaf?.kind === Kind.EnumType) return { kind: OutputKind.Enum, required, values: leaf.valueMap };
   if (leaf?.kind !== Kind.ScalarType) return;
   switch (leaf.name) {
     case 'Boolean': return { kind: OutputKind.Boolean, required };
