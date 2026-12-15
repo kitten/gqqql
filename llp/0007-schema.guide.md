@@ -309,7 +309,8 @@ uses the native executor (LLP 0009) to resolve introspection queries through
 those views. Ordered schema entries drive the returned lists. The types list
 and named lookup omit unreferenced built-in scalars. Reconstruction from
 introspection carries fields, roots, wrapped types, defaults, and the
-built-in metadata the response exposes.
+built-in metadata the response exposes. Check each imported name against the
+GraphQL Name production before placing it in a schema record or lookup.
 
 The [seeded introspection suite](../bench/differential/__tests__/introspection.test.ts)
 executes the full introspection query on both SDL and source-free native

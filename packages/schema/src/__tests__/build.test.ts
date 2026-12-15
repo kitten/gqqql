@@ -615,3 +615,29 @@ it('validates long default dependencies and implicit singleton list wrappers wit
   const schema = schemaFromSDL(parseSchema('type Query { f(x: I0): Int } ' + inputs.join(' ') + leaf));
   expect(validateSchema(schema)).toEqual([]);
 });
+
+it('checks names at every introspection import site before exposing schema records', () => {
+  const type = { kind: 'SCALAR', name: 'Int' };
+  const field = { name: '_a0', type };
+  const query = { kind: 'OBJECT', name: 'Query', fields: [field] } as const;
+  const data = { queryType: query, types: [query], directives: [] };
+  const bad = { name: 'bad name' };
+  const directive = { name: 'tag', locations: ['FIELD'] };
+  expect(validateSchema(schemaFromIntrospection({ __schema: data }))).toEqual([]);
+  for (const change of [
+    { queryType: bad }, { mutationType: bad }, { subscriptionType: bad },
+    { types: [{ ...query, ...bad }] }, { types: [{ ...query, interfaces: [bad] }] },
+    { types: [{ kind: 'UNION', name: 'Result', possibleTypes: [bad] }] },
+    { types: [{ kind: 'ENUM', name: 'Color', enumValues: [bad] }] },
+    { types: [{ kind: 'INPUT_OBJECT', name: 'Options', inputFields: [{ type, ...bad }] }] },
+    { types: [{ ...query, fields: [{ ...field, args: [{ type, ...bad }] }] }] },
+    { types: [{ ...query, fields: [{ ...field, type: { ...type, ...bad } }] }] },
+    { directives: [{ ...directive, ...bad }] }, { directives: [{ ...directive, args: [{ type, ...bad }] }] },
+  ] as const) {
+    expect(() => schemaFromIntrospection({ __schema: { ...data, ...change } })).toThrow(/name/i);
+  }
+  for (const name of ['', '0a', 'x-y', 'é', 'a\n', 'a: Int', 1 as never]) {
+    const types = [{ ...query, fields: [{ name, type }] }];
+    expect(() => schemaFromIntrospection({ __schema: { ...data, types } })).toThrow(/name/i);
+  }
+});

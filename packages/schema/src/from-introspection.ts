@@ -78,6 +78,13 @@ function deprecation(node: Deprecation): readonly MetadataDirective[] {
   ])];
 }
 
+function checkedName(name: string): string {
+  if (typeof name !== 'string' || !/^[_A-Za-z][_0-9A-Za-z]*$/.test(name)) {
+    throw new TypeError('Invalid GraphQL name in introspection result.');
+  }
+  return name;
+}
+
 function ref(node: IntrospectionTypeRef): TypeRef {
   if (node.kind === 'NON_NULL' || node.kind === 'LIST') {
     if (!node.ofType) throw new TypeError('Introspection result is missing the wrapped type.');
@@ -87,19 +94,19 @@ function ref(node: IntrospectionTypeRef): TypeRef {
     return { kind: Kind.NonNullType, type };
   }
   if (!node.name) throw new TypeError('Introspection result is missing a named type.');
-  return { kind: Kind.NamedType, name: node.name };
+  return { kind: Kind.NamedType, name: checkedName(node.name) };
 }
 
 function mapped<T, U>(items: readonly T[] | null | undefined, project: (item: T) => U): readonly U[] {
   return items == null || (Array.isArray(items) && !items.length) ? EMPTY : items.map(project);
 }
 
-const typeName = (item: Name) => item.name;
+const typeName = (item: Name) => checkedName(item.name);
 
 function input(node: IntrospectionInput): InputValueDefinition {
   return {
     kind: Kind.InputValueDefinition,
-    name: node.name,
+    name: checkedName(node.name),
     description: description(node),
     directives: deprecation(node),
     type: ref(node.type),
@@ -110,7 +117,7 @@ function input(node: IntrospectionInput): InputValueDefinition {
 function field(node: IntrospectionField): FieldDefinition {
   return {
     kind: Kind.FieldDefinition,
-    name: node.name,
+    name: checkedName(node.name),
     description: description(node),
     directives: deprecation(node),
     type: ref(node.type),
@@ -119,11 +126,10 @@ function field(node: IntrospectionField): FieldDefinition {
 }
 
 function enumValue(node: Name & Description & Deprecation): EnumValueDefinition {
-  return { kind: Kind.EnumValueDefinition, name: node.name, description: description(node), directives: deprecation(node) };
+  return { kind: Kind.EnumValueDefinition, name: checkedName(node.name), description: description(node), directives: deprecation(node) };
 }
 
-function type(node: IntrospectionNamedType): TypeDefinition {
-  const name = node.name;
+function type(node: IntrospectionNamedType, name: string): TypeDefinition {
   const text = description(node);
   switch (node.kind) {
     case 'SCALAR':
@@ -157,7 +163,7 @@ function type(node: IntrospectionNamedType): TypeDefinition {
 
 function directive(node: IntrospectionDirective): DirectiveDefinition {
   return {
-    kind: Kind.DirectiveDefinition, name: node.name, description: description(node), extension: false,
+    kind: Kind.DirectiveDefinition, name: checkedName(node.name), description: description(node), extension: false,
     directives: deprecation(node), arguments: mapped(node.args, input),
     repeatable: node.isRepeatable ?? false, locations: node.locations,
   };
@@ -170,12 +176,17 @@ export function schemaFromIntrospection(result: IntrospectionResult): SourceSche
 /** @internal */
 export function profileSchemaFromIntrospection(result: IntrospectionResult, profile?: FeatureProfile): SourceSchema {
   const data = result.__schema;
-  const roots: Partial<Record<OperationKind, string>> = { query: data.queryType.name };
-  if (data.mutationType) roots.mutation = data.mutationType.name;
-  if (data.subscriptionType) roots.subscription = data.subscriptionType.name;
+  const roots: Partial<Record<OperationKind, string>> = { query: checkedName(data.queryType.name) };
+  if (data.mutationType) roots.mutation = checkedName(data.mutationType.name);
+  if (data.subscriptionType) roots.subscription = checkedName(data.subscriptionType.name);
+  const types: TypeDefinition[] = [];
+  for (const item of data.types) {
+    const name = checkedName(item.name);
+    if (!name.startsWith('__') && !scalarNames.has(name)) types.push(type(item, name));
+  }
   return profileSchemaFromConfig({
     roots, description: data.description,
-    types: data.types.filter(item => !item.name.startsWith('__') && !scalarNames.has(item.name)).map(type),
+    types,
     directives: data.directives.map(directive),
   }, profile);
 }
