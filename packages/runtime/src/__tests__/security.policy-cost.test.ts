@@ -243,6 +243,9 @@ const boundCases: readonly CostCase[] = [
   pagedTwice('K=3 depth 3 bound zero page walked first', { types: ABC, depth: 3 },
     '{ node { ...S(n: 2) ...Z(n: 0) } } fragment S($n: Int) on Node { some: list(n: $n) { ...L_0 } } ' +
     'fragment Z($n: Int) on Node { zero: list(n: $n) { ...L_0 } }', 730, paged),
+  pagedTwice('K=3 depth 3 bound page of 2 walked first', { types: ABC, depth: 3 },
+    '{ node { ...Z(n: 0) ...S(n: 2) } } fragment S($n: Int) on Node { some: list(n: $n) { ...L_0 } } ' +
+    'fragment Z($n: Int) on Node { zero: list(n: $n) { ...L_0 } }', 730, paged),
   pagedTwice('K=3 depth 3 bound pages of 2 and 3 with costWeights', { types: ABC, depth: 3, markerLeaf: 'other' },
     '{ node { ...S(n: 2) ...Z(n: 3) } } fragment S($n: Int) on Node { some: list(n: $n) { ...L_0 } } ' +
     'fragment Z($n: Int) on Node { zero: list(n: $n) { ...L_0 } }', 4816, { ...paged, ...weights }),
