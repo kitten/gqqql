@@ -19,6 +19,9 @@ test.each([
   ['text/plain;q=0, */*', 'image/png'],
   ['text/plain;CHARSET="UTF-8";q=0, text/plain, image/*;q=0.1', 'image/png'],
   ['text/plain;title="a\\";,b";q=0, */*', 'image/png'],
+  ['text/plain;charset=ascii;title="a\\";,b";CHARSET=utf-8', 'text/plain'],
+  ['text/plain;charset=utf-8;title=bad, image/png', 'image/png'],
+  ['text/plain, text/plain;charset=utf-8;q=0, image/png', 'image/png'],
   ['image/png;q=0.5, text/plain;q=0.5', 'image/png'],
   ['text/plain;q=0.0010, image/png;q=1.001', null],
 ] as const)('negotiates %s against explicit and ordinary offers', (accept, expected) => {

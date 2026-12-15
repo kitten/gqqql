@@ -1,5 +1,7 @@
 type MediaRange = {
   readonly media: string;
+  readonly key: string | undefined;
+  readonly value: string | undefined;
   readonly parameters: ReadonlyMap<string, string> | undefined;
   readonly quality: number;
 };
@@ -36,6 +38,8 @@ export function parseAccept(header: string | undefined): string | MediaRange[] {
     end = separator(header, start);
     const media = header.slice(start, end).trim().toLowerCase();
     let quality = 1;
+    let firstKey: string | undefined;
+    let firstValue: string | undefined;
     let parameters: Map<string, string> | undefined;
     while (header[end] === ';') {
       const from = end + 1;
@@ -50,10 +54,14 @@ export function parseAccept(header: string | undefined): string | MediaRange[] {
         continue;
       }
       if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).replace(/\\(.)/g, '$1');
-      (parameters ??= new Map()).set(key, key === 'charset' ? value.toLowerCase() : value);
+      if (key === 'charset') value = value.toLowerCase();
+      if (firstKey === undefined || firstKey === key) {
+        firstKey = key;
+        firstValue = value;
+      } else (parameters ??= new Map()).set(key, value);
     }
     if (!validRange(media)) continue;
-    ranges.push({ media, parameters, quality });
+    ranges.push({ media, key: firstKey, value: firstValue, parameters, quality });
   }
   return ranges;
 }
@@ -104,11 +112,12 @@ export function selectMediaType<T extends string>(
     let selectedQuality = 0;
     let order = Infinity;
     rangesLoop: for (let i = 0; i < ranges.length; i++) {
-      const { media: type, parameters: params, quality } = ranges[i];
+      const { media: type, key, value, parameters: params, quality } = ranges[i];
       const rank = specificity(type, offer);
       if (rank < 0) continue;
-      const size = params?.size ?? 0;
+      const size = key === undefined ? 0 : 1 + (params?.size ?? 0);
       if (rank < selectedRank || (rank === selectedRank && size <= parameterCount)) continue;
+      if (key !== undefined && (!offer.parameters || !Object.hasOwn(offer.parameters, key) || offer.parameters[key] !== value)) continue;
       if (params) for (const [key, value] of params) {
         if (!offer.parameters || !Object.hasOwn(offer.parameters, key) || offer.parameters[key] !== value) {
           continue rangesLoop;
@@ -122,6 +131,7 @@ export function selectMediaType<T extends string>(
     if (selectedQuality > winningQuality || (selectedQuality > 0 && selectedQuality === winningQuality && order < winningOrder)) {
       winner = offer.mediaType;
       winningQuality = selectedQuality;
+      if (selectedQuality === 1 && order === 0) return winner;
       winningOrder = order;
     }
   }
