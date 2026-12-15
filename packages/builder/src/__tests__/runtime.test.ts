@@ -104,6 +104,8 @@ it('combines explicit recall fragments without a mutable hidden definition regis
   expect(printSchema(onlyId.schema)).not.toContain('name:');
   const accumulated = t.object(id, { fields: f => ({ name: f.string() }) });
   expect(printSchema(t.schema({ query, types: [accumulated] }).schema)).toBe(printSchema(bundle.schema));
+  expect(() => (t as any).object(accumulated, { fields: (f: any) => ({ name: f.string(), id: f.id() }) }))
+    .toThrow('Duplicate field User.name');
 });
 
 it('preserves root identity and serial mutation callback behavior', async () => {
