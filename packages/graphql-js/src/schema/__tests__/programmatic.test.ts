@@ -210,6 +210,16 @@ test('collects a child before reading its field arguments', () => {
   expect(() => new GraphQLSchema({ query }).getTypeMap()).toThrow('first thunk');
 });
 
+test('selects the first indexed enum value even when iteration is reversed', () => {
+  class Reverse<T> extends Array<T> {
+    override [Symbol.iterator]() { return this.slice().reverse().values(); }
+  }
+  const type = new GraphQLEnumType({ name: 'E', values: { A: { value: 1 }, B: { value: 1 } } });
+  const values = new Reverse(...type.getValues());
+  type.getValues = () => values;
+  expect(type.serialize(1)).toBe('A');
+});
+
 test('reads a matching NaN enum value once', () => {
   const type = new GraphQLEnumType({ name: 'E', values: { A: {} } });
   let reads = 0;
