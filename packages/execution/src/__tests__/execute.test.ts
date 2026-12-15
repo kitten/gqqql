@@ -2,6 +2,7 @@ import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { Kind } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
+import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
 import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from '../index';
@@ -130,6 +131,18 @@ it('uses the costed root group once and charges every selected alias before a mu
   expect(write).not.toHaveBeenCalled();
   expect(execute({ ...request, variables: { last: false } })).toEqual({ data: { a: 1 } });
   expect(write).toHaveBeenCalledOnce();
+});
+
+it('bounds policy preparation over cyclic fragments in an unvalidated document', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { q: Query n(ids: [ID]): Int }'),
+    { fieldPolicies: { 'Query.n': { bulkIds: { argument: 'ids' } } } });
+  const document = parse('{ q { ...F } } fragment F on Query { n q { ...F } }');
+  const unbounded = { schema, document, root: {}, [operationCost]: Infinity };
+  const bounded = { ...unbounded, [operationCost]: 100 };
+  expect(execute(unbounded)).toEqual({ data: { q: null } });
+  expect(execute(bounded)).toMatchObject({
+    errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+  });
 });
 
 it('shares field metadata only for the same schema and concrete field', () => {

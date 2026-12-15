@@ -132,6 +132,8 @@ export function prepareFieldPolicies(
         continue;
       }
       visit.cost = 0;
+      // NOTE(@kitten): An unvalidated cyclic scope reaches itself while open and costs without bound.
+      totals.set(concrete, Infinity);
       const root = scope === operation.root && concrete === operation.rootType;
       const single = root && operation.operation.operation === 'query' && rootFieldSchedule(operation);
       const fields = single ? [single] : collectFields(operation, scope, concrete, variables);
