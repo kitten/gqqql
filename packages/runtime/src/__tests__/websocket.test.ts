@@ -336,7 +336,7 @@ test('validates a cached document separately for incremental queries and subscri
 
 test('closes with 1011 when a source failure cannot be encoded', async () => {
   const failure = markSafeError({ message: 'Failed', extensions: { value: 1n } });
-  const closed = deferredPromise<number>();
+  const closed = deferredPromise<[number, string]>();
   const connection = createWebSocketRunner({
     schema,
     subscribeResolvers: {
@@ -345,10 +345,10 @@ test('closes with 1011 when a source failure cannot be encoded', async () => {
         throw failure;
       },
     },
-  })({ protocol: graphqlTransportWs, send() {}, close(code) { closed.resolve(code); } });
+  })({ protocol: graphqlTransportWs, send() {}, close(code, reason) { closed.resolve([code, reason]); } });
   await connection.receive('{"type":"connection_init"}');
   await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query: 'subscription { number }' } }));
-  expect(await closed.promise).toBe(1011);
+  expect(await closed.promise).toEqual([1011, 'Unable to send GraphQL response']);
 });
 
 test('reserves a synchronous operation ID until its result can be published', async () => {
