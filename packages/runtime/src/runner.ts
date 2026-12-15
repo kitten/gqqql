@@ -3,7 +3,7 @@ import type { Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { getOperation, isRequestProblem } from '@gqqql/execution';
 import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, subscribeWithEventSchema } from '@gqqql/execution/internal';
-import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
+import type { ExecutionResult, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
 import { jsonOffers, legacy, modern, parseAccept, selectMediaType, type MediaOffer } from './accept';
 import { callHost, HostCallbackFailure, prepareRunner, type OperationParameters } from './operation';
@@ -399,7 +399,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
           await result.return?.();
           return single(formatted);
         }
-        payload = { ...formatted, pending, hasNext };
+        payload = { ...formatted as ExecutionResult, pending, hasNext };
         subsequent = formatIncremental(subsequent, format);
       }
       const payloads = prepend<IncrementalPayload>(payload, subsequent);

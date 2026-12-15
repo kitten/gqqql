@@ -51,7 +51,8 @@ draft as `HTTP §N.N`.
 
 Import `IncrementalPayload`, `InitialIncrementalPayload` and
 `SubsequentIncrementalPayload` from `@gqqql/execution`. Its initial
-payload combines a `GraphQLResult` with `pending` and `hasNext: true`.
+payload combines an `ExecutionResult` with `pending` and `hasNext: true`.
+Request errors return before the stream opens.
 Subsequent payloads carry `hasNext` and optional `pending`, `incremental`,
 `completed`, and `extensions` fields. `encodeMultipart` includes the next
 boundary delimiter in each emitted part so clients can decode it immediately,

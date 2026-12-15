@@ -395,7 +395,7 @@ export type IncrementalPayload = InitialIncrementalPayload | SubsequentIncrement
 initial incremental payload shape used by native execution and response delivery. The declared fields distinguish the supported result variants.
 
 ```ts
-export type InitialIncrementalPayload = GraphQLResult & {
+export type InitialIncrementalPayload = ExecutionResult & {
     readonly hasNext: true;
     readonly pending: readonly PendingResult[];
     readonly incremental?: never;

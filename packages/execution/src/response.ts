@@ -49,7 +49,7 @@ export type CompletedResult = {
   readonly errors?: readonly ResponseError[];
 };
 
-export type InitialIncrementalPayload = GraphQLResult & {
+export type InitialIncrementalPayload = ExecutionResult & {
   readonly hasNext: true;
   readonly pending: readonly PendingResult[];
   readonly incremental?: never;
