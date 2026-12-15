@@ -19,7 +19,13 @@ type KindVisitor = {
   readonly [N in ASTNode as N['kind']]?: ASTVisitFn<N> | EnterLeaveVisitor<N>;
 };
 
-export type ASTVisitor = (EnterLeaveVisitor<ASTNode> | KindVisitor) & {
+type VisitPhase = ASTVisitFn<ASTNode> | {
+  readonly [N in ASTNode as N['kind']]?: ASTVisitFn<N>;
+};
+
+export type ASTVisitor = KindVisitor & {
+  readonly enter?: VisitPhase | undefined;
+  readonly leave?: VisitPhase | undefined;
   /** @internal */
   readonly [composite]?: boolean;
 };
@@ -44,7 +50,13 @@ export const BREAK = {};
 export function getEnterLeaveForKind(visitor: ASTVisitor, kind: Kind): EnterLeaveVisitor<ASTNode> {
   const specific = (visitor as Record<string, ASTVisitFn<ASTNode> | EnterLeaveVisitor<ASTNode>>)[kind];
   if (typeof specific === 'function') return { enter: specific };
-  return specific ?? (visitor as EnterLeaveVisitor<ASTNode>);
+  if (specific) return specific;
+  const { enter, leave } = visitor;
+  if (typeof enter !== 'object' && typeof leave !== 'object') return visitor as EnterLeaveVisitor<ASTNode>;
+  return {
+    enter: typeof enter === 'function' ? enter : enter?.[kind] as ASTVisitFn<ASTNode> | undefined,
+    leave: typeof leave === 'function' ? leave : leave?.[kind] as ASTVisitFn<ASTNode> | undefined,
+  };
 }
 
 export function visit<N extends ASTNode>(root: N, visitor: ASTVisitor, visitorKeys?: ASTVisitorKeyMap): N;

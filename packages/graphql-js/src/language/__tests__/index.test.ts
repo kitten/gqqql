@@ -390,3 +390,25 @@ it('finds a fragment beneath deeply nested foreign fields', () => {
   const tree = { kind: Kind.DOCUMENT, definitions: [operation, document.definitions[1]] };
   expect(separateOperations(tree)[''].definitions[1]).toBe(document.definitions[1]);
 });
+
+it('accepts the fragment argument alias on native, counted and custom lexer paths', () => {
+  const source = '{ ...F(a: 1) } fragment F($a: Int) on Query { x(a: $a) }';
+  const expected = print(parse(source, { fragmentArguments: true }));
+  for (const options of [{}, { maxTokens: 100 }, { lexer: new Lexer(new Source(source)) }]) {
+    expect(print(parse(source, { ...options, experimentalFragmentArguments: true }))).toBe(expected);
+  }
+  expect(() => parse(source, { fragmentArguments: false, experimentalFragmentArguments: true })).toThrow();
+});
+
+it('dispatches per-kind enter and leave maps through parallel visitors', () => {
+  const events: string[] = [];
+  const edited = visit(parse('{ a { b } }'), visitInParallel([{
+    enter: { Field(node) { events.push('+' + node.name.value); } },
+    leave: { Field(node) {
+      events.push('-' + node.name.value);
+      if (node.name.value === 'b') return { ...node, name: { ...node.name, value: 'c' } };
+    } },
+  }]));
+  expect(events).toEqual(['+a', '+b', '-b', '-a']);
+  expect(print(edited)).toBe(print(parse('{ a { c } }')));
+});

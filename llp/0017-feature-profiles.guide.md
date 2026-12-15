@@ -17,7 +17,9 @@ schema bundle carrying its selected profile. A host can instantiate multiple
 profiles in the same process. No mutable global switches or per-request
 overrides. Lower layers receive profile information at construction boundaries
 and expose no separate feature knobs.
-Use the single spelling `fragmentArguments` at native and shim entry points.
+Use `fragmentArguments` at native entry points. The shim parser also accepts
+the GraphQL.js alias described in LLP 0011. Both spellings respect a bound
+schema’s feature profile.
 Keep profile helpers internal to the workspace. For hot code with a flag
 branch, measure the disabled profile against an equivalent build with the
 branch removed. The branch cost must be negligible on representative workloads.

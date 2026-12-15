@@ -19,12 +19,16 @@ import { Source, type Location, type Token } from './source';
 import { languageSyntaxError, rethrowSyntaxError } from './syntax';
 import { TokenKind } from './tokenKind';
 
+// @ref LLP 0011#scope-decided
+const fragmentArgumentsAlias = 'experimentalFragmentArguments';
+
 export interface ParseOptions {
   noLocation?: boolean | undefined;
   maxLexicalTokens?: number | undefined;
   maxTokens?: number | undefined;
   maxComments?: number | undefined;
   maxSourceLength?: number | undefined;
+  [fragmentArgumentsAlias]?: boolean | undefined;
   [fragmentArgumentsOption]?: boolean | undefined;
   allowEmptySelectionSets?: boolean | undefined;
   lexer?: LexerInterface | undefined;
@@ -98,7 +102,7 @@ export function parse(source: string | Source, options?: ParseOptions): Document
   checkSourceLength(input, options);
   const limit = maxTokens(options);
   const limited = limit !== Infinity || options?.maxComments !== undefined;
-  const fragments = options?.[fragmentArgumentsOption] === true;
+  const fragments = (options?.[fragmentArgumentsOption] ?? options?.[fragmentArgumentsAlias]) === true;
   try {
     if (limited) {
       const { document, tokenCount } = parseCounted(input.body, fragments, limit, options?.maxComments);
@@ -165,7 +169,10 @@ export class Parser {
   constructor(source: string | Source, { lexer, ...options }: ParseOptions = {}) {
     const input = lexer?.source ?? asSource(source);
     checkSourceLength(input, options);
-    this._options = { ...options, noLocation: true };
+    this._options = {
+      ...options, noLocation: true,
+      [fragmentArgumentsOption]: options[fragmentArgumentsOption] ?? options[fragmentArgumentsAlias],
+    };
     this._lexer = lexer ?? new Lexer(input);
     if (options.maxComments !== undefined) this._lexer._maxComments = options.maxComments;
   }
