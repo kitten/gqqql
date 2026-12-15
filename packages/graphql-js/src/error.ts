@@ -219,7 +219,8 @@ export function fromErrorRecord(error: ErrorRecord, source?: Source): GraphQLErr
 }
 
 export function fromResponseError(error: ResponseError, cause = responseErrorCause(error)): GraphQLError {
-  const extensions = error.extensions && Object.assign(Object.create(null), error.extensions);
+  const extensions = error.extensions ? Object.assign(Object.create(null), error.extensions)
+    : cause instanceof Error ? undefined : Object.create(null);
   const originalError = cause instanceof Error ? cause
     : cause !== undefined || error.path !== undefined ? new Error(error.message, { cause }) : undefined;
   const path = error.path && cause instanceof GraphQLError ? cause.path ?? error.path : error.path;

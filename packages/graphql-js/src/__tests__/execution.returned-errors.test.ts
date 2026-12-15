@@ -179,3 +179,17 @@ test.each([false, true])('stops at a required item error with isTypeOf=%s', asyn
   expect(result.errors?.map(error => error.path)).toEqual([['rows', 0], ['bad'], ['stored', 0]]);
   expect(result.errors?.[0]?.originalError).toBe(denied);
 });
+
+test('only inherits resolver extensions from Error instances', async () => {
+  const schema = shim.buildSchema('type Query { a: String b: String } type Subscription { event: String }');
+  const cause = { message: 'm', extensions: { internal: 'sql: ...' } };
+  const fail = () => { throw cause; };
+  const result = await shim.execute({
+    schema, document: shim.parse('{ a b }'), rootValue: { a: fail, b: () => Promise.reject(cause) },
+  });
+  expect(result.errors?.map(error => error.extensions)).toEqual([{ coordinate: 'Query.a' }, { coordinate: 'Query.b' }]);
+  schema.getSubscriptionType()!.getFields().event.subscribe = fail;
+  const subscription = await shim.subscribe({ schema, document: shim.parse('subscription { event }') });
+  if (!('errors' in subscription)) throw new Error('Expected source failure.');
+  expect(subscription.errors?.[0].extensions).toEqual({});
+});

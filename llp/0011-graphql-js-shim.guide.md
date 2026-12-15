@@ -116,8 +116,10 @@ need to preserve their identities.
   native parsing and custom lexers. The shim's `execute` and
   `subscribe` return results carrying `GraphQLError`s, which is the contract
   envelop's result-processing plugins (`useMaskedErrors`,
-  `usePayloadFormatter`) rely on. Field failures with primitive causes
+  `usePayloadFormatter`) rely on. Field failures with non-Error causes
   carry an ordinary `Error` as `originalError` so Envelop can mask them.
+  Preserve execution metadata such as coordinates, but never inherit
+  extensions from a non-Error resolver failure, including source setup.
   Request coercion errors identified by an input path carry
   `BAD_USER_INPUT` when no error code is set. This lets Apollo classify
   malformed input without source positions.

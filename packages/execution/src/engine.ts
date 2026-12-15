@@ -1050,7 +1050,7 @@ export class Engine<Context> {
     }
     if (!args.ok) {
       for (const record of records) {
-        if (isAlive(record.position)) this.fail(this.fieldPosition(field, record), field, args.error);
+        if (isAlive(record.position)) this.fail(this.fieldPosition(field, record), field, args.error, args.error.extensions);
       }
       return;
     }
@@ -1942,12 +1942,15 @@ export class Engine<Context> {
     this.fail(position, field, 'Cannot return null for non-nullable field ' + (field.coordinate ?? field.name) + '.');
   }
 
-  private fail(position: Position, field: FieldPlan, cause: unknown): void {
+  private fail(position: Position, field: FieldPlan, cause: unknown, extensions?: ErrorRecord['extensions']): void {
     if (!isAlive(position)) return;
     try {
-      const value = cause !== null && typeof cause === 'object' && 'extensions' in cause ? cause.extensions : undefined;
-      const extensions = value !== null && typeof value === 'object' && !Array.isArray(value)
-        ? value as Readonly<Record<string, unknown>> : undefined;
+      if (cause instanceof Error && 'extensions' in cause) {
+        const value = cause.extensions;
+        if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+          extensions = value as Readonly<Record<string, unknown>>;
+        }
+      }
       (this.errors ??= []).push({ message: message(cause), path: this.responsePath(position), coordinate: field.coordinate, cause, extensions });
     } catch (error) {
       if (!this.completion) throw error;

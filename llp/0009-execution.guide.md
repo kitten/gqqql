@@ -349,6 +349,8 @@ Abstract values must first become actual objects, including callable objects;
 read their implicit __typename consistently. A bare key cannot select a concrete
 abstract member. Native runtime forwards the registry unchanged.
 
+Inherit resolver extensions only from `Error` instances. Pass argument
+coercion extensions directly from the diagnostic record.
 If inspecting a resolver failure throws, propagate that exception through
 the execution call or its promise. Never strand the operation in a detached
 promise callback.
