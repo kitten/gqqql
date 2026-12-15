@@ -149,10 +149,18 @@ function resolveByPredicate(types?: readonly GraphQLObjectType[]): GraphQLTypeRe
   const hooks = types?.map(type => type.isTypeOf);
   return (value, context, info, abstract) => {
     const possible = types ?? info.schema.getPossibleTypes(abstract);
-    const checks = possible.map((type, i) =>
-      (hooks ? hooks[i] : type.isTypeOf)?.call(type, value, context, info) ?? false);
-    const find = (success: readonly boolean[]) => possible[success.indexOf(true)]?.name;
-    return checks.some(pending) ? Promise.all(checks).then(find) : find(checks as boolean[]);
+    let first = -1;
+    let checks: PromiseOrValue<boolean>[] | undefined;
+    for (let i = 0; i < possible.length; i++) {
+      const type = possible[i];
+      const result = (hooks ? hooks[i] : type.isTypeOf)?.call(type, value, context, info) ?? false;
+      if (result === true && first < 0) first = i;
+      // Later predicates can fail even after a match. Inspect thenables after all hooks have run.
+      if (typeof result !== 'boolean') (checks ??= new Array(possible.length).fill(false))[i] = result;
+    }
+    if (!checks?.some(pending)) return possible[first]?.name;
+    if (first >= 0) checks[first] = true;
+    return Promise.all(checks).then(success => possible[success.indexOf(true)]?.name);
   };
 }
 
