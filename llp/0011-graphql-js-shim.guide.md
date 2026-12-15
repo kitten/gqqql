@@ -9,7 +9,7 @@
 ## Scope (decided)
 
 Include `MaxIntrospectionDepthRule` in `specifiedRules` with the list
-depth semantics and rejection message of the pinned GraphQL.js release. Respect
+depth semantics and rejection message of the pinned GraphQL.js 17.1.0. Respect
 explicit rule replacement. Native runner security ceilings and masking
 do not apply to the shim (LLP 0018). Enforce the structural stack guard
 (LLP 0006) on counted, mixed and custom-lexer input too. Report nesting
@@ -26,7 +26,7 @@ before promoting singleton literals to lists.
   consumer gate. Match observable contracts and documented differences.
   Consumer unit-test wording and parser-location assertions do not set
   the compatibility contract.
-- Target the GraphQL.js API pinned in the [benchmark workspace](../bench/package.json).
+- It targets the graphql 17.1 API.
 - Unimplemented exports are omitted, so an import of one fails at build
   time. The shim provides its own implementation of the supported exports.
 - Keep the deep imports exercised by the [consumer probes](../bench/compat/probe.mjs)
@@ -37,14 +37,14 @@ before promoting singleton literals to lists.
 - The unbound shim translates GraphQL.js's fragment parser and incremental
   execution options. When wrapping a profile-bound schema, both module
   formats enforce its native policy (LLP 0017).
-  The shim parser uses `fragmentArguments`. The pinned GraphQL.js release spells
+  The shim parser uses `fragmentArguments`. Stock GraphQL.js 17.1 spells
   this option `experimentalFragmentArguments`.
 - Workspace compatibility probes resolve `graphql` to the built shim. The shim’s CommonJS
   implementation backs both import modes and deep imports so constructors
   and rule identities agree.
 - Keep integrations needed by supported consumers. Remove Envelop-specific
   machinery that serves no supported contract. The shim does not support
-  `graphql-jit` or Mercurius JIT mode. Compare stock Mercurius with JIT enabled
+  `graphql-jit` or Mercurius JIT mode. Compare stock Mercurius with `jit: 1`
   separately and aim to beat that baseline on applicable workloads
   (LLP 0013).
 
@@ -107,7 +107,7 @@ need to preserve their identities.
   treating CRLF as one terminator. Apply the Source origin to printed
   excerpts. Use schema coordinates when a document has no positions.
   Keep message, extensions, stack and locations writable for hosts.
-  Use `maxLexicalTokens` before `maxTokens`. Mercurius recognizes the
+  Use `maxLexicalTokens` before `maxTokens`. Mercurius recognizes the v17
   error `Syntax Error: Document contains more than N tokens. Parsing aborted.`
   with the effective limit in place of N. Keep the same wording for
   native parsing and custom lexers. The shim's `execute` and

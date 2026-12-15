@@ -160,8 +160,8 @@ after validation.
 
 ## Unspecified readings
 
-Keep the pinned kit's unspecified vectors separate from graded verdicts.
-Apply these readings when checking validation results.
+The pinned kit submits 13 unspecified vectors and records the validator's
+readings separately from its graded verdicts.
 
 | Vectors | Reading |
 |---|---|
