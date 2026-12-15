@@ -10,7 +10,7 @@ const host = { context: undefined };
 const timeout = { message: 'The GraphQL operation deadline was exceeded.', extensions: { code: 'OPERATION_TIMEOUT' } };
 const fieldTimeout = { ...timeout, path: ['one'] };
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 function clock() {
   let count = 0;
@@ -223,6 +223,39 @@ test.each([
         : { data: { one: null }, errors: [fieldTimeout] });
     }
   }
+});
+
+test.each(['plainResolvers', 'resolvers'] as const)('keeps the Fetch deadline ahead of an equal-time abort from %s', async registry => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const controller = new AbortController();
+  const run = createRunner({
+    schema: plain, security, context: () => false,
+    [registry]: { 'Query.one': () => {
+      setTimeout(() => controller.abort(), 10);
+      return new Promise<number>(() => {});
+    } },
+  });
+  const request = post('{ one }', 'application/json', controller.signal);
+  const time = vi.spyOn(performance, 'now');
+  const pending = run(request);
+  await vi.advanceTimersByTimeAsync(10);
+  const response = await pending;
+  expect(time).toHaveBeenCalledTimes(7);
+  expect(response.status).toBe(294);
+  expect(await response.json()).toEqual({ data: { one: null }, errors: [fieldTimeout] });
+});
+
+test.each([10, 11])('preserves pending Fetch completion after synchronous context at sample %i', async cutoff => {
+  const time = clock();
+  const run = createRunner({
+    schema: plain, security, context: () => false, plainResolvers: { 'Query.one': () => Promise.resolve(1) },
+  });
+  const request = post('{ one }');
+  time.start(cutoff);
+  const response = await run(request);
+  expect(time.stop()).toBe(10);
+  expect(response.status).toBe(cutoff === 10 ? 294 : 200);
+  expect(await response.json()).toEqual({ data: { one: 1 }, ...(cutoff === 10 && { errors: [timeout] }) });
 });
 
 test.each([2, 3, 4])('checks a cancellable plain root at sample %i', async cutoff => {
