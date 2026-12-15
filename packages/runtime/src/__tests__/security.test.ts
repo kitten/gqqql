@@ -1824,3 +1824,69 @@ test('expires a pending WebSocket list stream against the original query deadlin
   expect(returned).toHaveBeenCalledOnce();
   connection.closed();
 });
+
+test.each(['list', 'stream', 'subscription'])('keeps completed WebSocket %s items when a later item expires', async mode => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const stream = mode === 'stream';
+  const subscription = mode === 'subscription';
+  const dataSchema = buildTestSchema('type Query { list: [Row] } type Subscription { row: Row } type Row { value: Int }');
+  const query = subscription ? 'subscription { row { value } }' :
+    stream ? '{ list @stream(initialCount: 1) { value } }' : '{ list { value } }';
+  const frames: unknown[] = [];
+  const returned = vi.fn();
+  let late = false;
+  let signal: AbortSignal | undefined;
+  const connection = createWebSocketRunner({
+    schema: stream ? withIncrementalDirectives(dataSchema) : dataSchema,
+    security: { deadlines: { queryMs: 10, subscriptionEventMs: 10 } },
+    root: { list: [1, 2, 3] },
+    subscribeResolvers: {
+      'Subscription.row': async function* () {
+        try {
+          for (const row of [1, 2, 3, 4]) yield { row };
+        } finally {
+          returned();
+        }
+      },
+    },
+    resolvers: {
+      'Row.value': (item, _, __, field) => {
+        if (late && item === 3) {
+          signal = field.signal;
+          return new Promise(() => {});
+        }
+        return item;
+      },
+    },
+  })({ protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); } });
+  await connection.receive('{"type":"connection_init"}');
+  const subscribe = JSON.stringify({ type: 'subscribe', id: '1', payload: { query } });
+  const complete = { type: 'complete', id: '1' };
+  for (let i = 0; i < 3; i++) {
+    await connection.receive(subscribe);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames.at(-1)).toEqual(complete);
+    frames.length = 0;
+  }
+  returned.mockClear();
+  late = true;
+  await connection.receive(subscribe);
+  await vi.advanceTimersByTimeAsync(10);
+  const errors = [{ ...argumentTimeout, path: subscription ? ['row', 'value'] : ['list', 2, 'value'] }];
+  const next = (payload: unknown) => ({ type: 'next', id: '1', payload });
+  expect(frames).toEqual([
+    ...(subscription ? [
+      next({ data: { row: { value: 1 } } }),
+      next({ data: { row: { value: 2 } } }),
+      next({ data: { row: { value: null } }, errors }),
+    ] : stream ? [
+      next({ data: { list: [{ value: 1 }] }, pending: [{ id: '0', path: ['list'] }], hasNext: true }),
+      next({ incremental: [{ id: '0', subPath: [1], items: [{ value: 2 }] }], hasNext: true }),
+      next({ incremental: [{ id: '0', subPath: [2], items: [{ value: null }], errors }], completed: [{ id: '0' }], hasNext: false }),
+    ] : [next({ data: { list: [{ value: 1 }, { value: 2 }, { value: null }] }, errors })]),
+    complete,
+  ]);
+  expect(signal?.aborted).toBe(true);
+  if (subscription) expect(returned).toHaveBeenCalledOnce();
+  connection.closed();
+});
