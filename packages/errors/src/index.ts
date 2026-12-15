@@ -56,17 +56,13 @@ export function syntaxError(source: string, offset: number, message: string): Sy
   return { kind: 'syntax', source, offset, message };
 }
 
-type SyntaxLocationFields = Pick<SyntaxErrorRecord, 'kind' | 'source' | 'offset'>;
-
-function hasSyntaxLocation(error: unknown): error is SyntaxLocationFields {
-  return error !== null && typeof error === 'object' &&
-    'kind' in error && error.kind === 'syntax' &&
-    'offset' in error && typeof error.offset === 'number' &&
-    'source' in error && typeof error.source === 'string';
+function hasSyntaxLocation(error: ErrorRecord & Partial<SyntaxErrorRecord>): error is SyntaxErrorRecord {
+  return error.kind === 'syntax' && typeof error.offset === 'number' && typeof error.source === 'string';
 }
 
 export function isSyntaxError(error: unknown): error is SyntaxErrorRecord {
-  return hasSyntaxLocation(error) && 'message' in error && typeof error.message === 'string';
+  return error !== null && typeof error === 'object' && 'message' in error &&
+    typeof error.message === 'string' && hasSyntaxLocation(error as ErrorRecord);
 }
 
 export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLocation {
@@ -95,15 +91,13 @@ export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLoc
 
 export function formatError(error: ErrorRecord): ResponseError {
   const { message, path, coordinate, extensions, locations } = error;
-  const response: ResponseError = {
-    message,
-    ...(locations !== undefined ? { locations }
-      : hasSyntaxLocation(error) && { locations: [syntaxLocation(error)] }),
-    ...(path !== undefined && { path }),
-    ...(coordinate !== undefined
-      ? { extensions: { ...extensions, coordinate } }
-      : extensions !== undefined && { extensions }),
-  };
+  const response: { -readonly [K in keyof ResponseError]: ResponseError[K] } = { message };
+  if (locations !== undefined) response.locations = locations;
+  else if (hasSyntaxLocation(error)) response.locations = [syntaxLocation(error)];
+  if (path !== undefined) response.path = path;
+  if (coordinate !== undefined) {
+    response.extensions = extensions === undefined ? { coordinate } : { ...extensions, coordinate };
+  } else if (extensions !== undefined) response.extensions = extensions;
   if (Object.hasOwn(error, 'cause')) causes.set(response, error.cause);
   return response;
 }
