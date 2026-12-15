@@ -1,10 +1,14 @@
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0018#admission-pipeline
+import { Kind, resolveFeatures } from '@gqqql/ast';
 import { responseErrorCause } from '@gqqql/errors';
 import type { FieldResolver } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { extendSchema, schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
+import {
+  bindNativeField, createNativeFieldTemplate, createNativeType, createNativeTypeRef, finishBuilderSchema, schemaValidationRequired,
+} from '@gqqql/schema/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 import { once } from 'node:events';
@@ -50,16 +54,21 @@ test('keeps the first field definition for list admission when schema checks are
   });
 });
 
-test('bounds ofType independently of the general introspection repeat limit on structural schemas', async () => {
-  const run = createRunner({
-    schema: { ...schema }, validateSchema: false, security: { introspection: { maxSelfReferences: Infinity } },
-  });
-  const chain = (n: number) => 'ofType { '.repeat(n) + 'name' + ' }'.repeat(n);
-  const query = (n: number) => '{ __type(name: "Query") { ofType { ...Tail } } } fragment Tail on __Type { ' + chain(n) + ' }';
-  expect((await run.runOperation({ query: query(9) }, host)).phase).toBe('execution');
-  expect(await run.runOperation({ query: query(10) }, host)).toMatchObject({
-    phase: 'validation', result: { errors: [{ message: 'GraphQL document exceeds maxSelfReferences.', extensions: { code: limitCode } }] },
-  });
+test('bounds ofType on open runners with structural and proven builder schemas', async () => {
+  const int = createNativeTypeRef({}, Kind.NamedType, 'Int', 'scalar');
+  const field = bindNativeField('x', createNativeFieldTemplate({}, int));
+  const root = createNativeType(Kind.ObjectType, 'Query', undefined, [], [field]);
+  const proven = finishBuilderSchema(new Map([['Query', root]]), { query: 'Query' }, resolveFeatures(), null, undefined);
+  expect(schemaValidationRequired(proven)).toBe(false);
+  const query = (n: number) => '{ __type(name: "Query") { ofType { ...Tail } } } fragment Tail on __Type { ' +
+    'ofType { '.repeat(n - 1) + 'name' + ' }'.repeat(n - 1) + ' }';
+  for (const options of [{ schema: { ...schema }, validateSchema: false }, { schema: proven }]) {
+    const run = createRunner({ ...options, security: { introspection: { maxSelfReferences: Infinity } } });
+    expect((await run.runOperation({ query: query(10) }, host)).phase).toBe('execution');
+    expect(await run.runOperation({ query: query(11) }, host)).toMatchObject({
+      phase: 'validation', result: { errors: [{ message: 'GraphQL document exceeds maxSelfReferences.', extensions: { code: limitCode } }] },
+    });
+  }
 });
 
 test('does not echo an operation selector supplied outside the parsed source', async () => {
