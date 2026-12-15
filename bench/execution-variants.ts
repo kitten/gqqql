@@ -42,13 +42,6 @@ export function prepareNative(workload: ExecutionWorkload) {
   };
 }
 
-export function native(
-  workload: ExecutionWorkload, asyncMode: boolean, batch: boolean,
-  onLoad?: (ids: readonly number[]) => void,
-): () => ReturnType<typeof execute> {
-  return prepareNative(workload)(asyncMode, batch, onLoad);
-}
-
 function baseline<Schema extends { getTypeMap(): unknown }>(
   api: { buildSchema(sdl: string): Schema },
   workload: ExecutionWorkload,
