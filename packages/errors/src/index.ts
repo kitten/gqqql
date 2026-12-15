@@ -56,13 +56,17 @@ export function syntaxError(source: string, offset: number, message: string): Sy
   return { kind: 'syntax', source, offset, message };
 }
 
-function hasSyntaxLocation(error: ErrorRecord & Partial<SyntaxErrorRecord>): error is SyntaxErrorRecord {
-  return error.kind === 'syntax' && typeof error.offset === 'number' && typeof error.source === 'string';
+type SyntaxLocationFields = Pick<SyntaxErrorRecord, 'kind' | 'source' | 'offset'>;
+
+function hasSyntaxLocation(error: unknown): error is SyntaxLocationFields {
+  return error !== null && typeof error === 'object' &&
+    'kind' in error && error.kind === 'syntax' &&
+    'offset' in error && typeof error.offset === 'number' &&
+    'source' in error && typeof error.source === 'string';
 }
 
 export function isSyntaxError(error: unknown): error is SyntaxErrorRecord {
-  return error !== null && typeof error === 'object' && 'message' in error &&
-    typeof error.message === 'string' && hasSyntaxLocation(error as ErrorRecord);
+  return hasSyntaxLocation(error) && 'message' in error && typeof error.message === 'string';
 }
 
 export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLocation {
