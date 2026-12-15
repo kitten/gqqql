@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  buildSchema, execute, executeSync, parse, type GraphQLEnumType, type GraphQLObjectType,
+  buildSchema, defaultFieldResolver, execute, executeSync, parse, type GraphQLEnumType, type GraphQLObjectType,
 } from '../index';
 
 test('keeps predicate order and later failures after a synchronous match', async () => {
@@ -52,4 +52,21 @@ test('serializes live enum values and preserves failures on individual list item
   state.getValue('B')!.value = -0;
   const states = [NaN, Promise.resolve(0), null];
   expect(await execute({ schema, document, rootValue: { states } })).toEqual({ data: { states: ['A', 'B', null] } });
+});
+
+test('preserves property order and method receivers with the explicit default resolver', () => {
+  const schema = buildSchema('type Query { rows: [Row] } type Row { a: Int b: Int }');
+  const document = parse('{ rows { a b } }');
+  const calls: string[] = [];
+  const rows = [1, 2].map(id => ({
+    id,
+    get a() { calls.push('a' + id); return id; },
+    b() { calls.push('b' + this.id); return this.id; },
+  }));
+  const request = { schema, document, rootValue: { rows } };
+  for (const fieldResolver of [defaultFieldResolver, undefined, defaultFieldResolver]) {
+    calls.length = 0;
+    expect(executeSync({ ...request, fieldResolver })).toEqual({ data: { rows: [{ a: 1, b: 1 }, { a: 2, b: 2 }] } });
+    if (fieldResolver) expect(calls).toEqual(['a1', 'a2', 'b1', 'b2']);
+  }
 });

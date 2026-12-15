@@ -397,7 +397,8 @@ function bindResolvers(
   plan: OperationRouting, subscriptionType: GraphQLObjectType | undefined,
   fallback: ExecutionArgs['fieldResolver'], subscribeFallback: ExecutionArgs['subscribeFieldResolver'],
 ): ResolverBindings {
-  const reusable = !fallback && !subscribeFallback;
+  const reusable = (!fallback || fallback === defaultFieldResolver) &&
+    (!subscribeFallback || subscribeFallback === defaultFieldResolver);
   const prior = reusable ? plan.bindings : undefined;
   let fields: BoundField[] | undefined = prior && prior.subscriptionType === subscriptionType ? undefined : [];
   for (let i = 0; i < plan.fields.length; i++) {
@@ -424,7 +425,7 @@ function bindResolvers(
     const adapt = binding.check || route.enumOutput || plan.dynamic?.has(route);
     if (binding.hook || adapt) {
       const hook = binding.hook;
-      const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = hook && !adapt
+      const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = hook && hook !== defaultFieldResolver && !adapt
         ? (source, args, resolve, field) => resolve.resolveDirect(source, args, field, route, definition, hook)
         : (source, args, resolve, field) => resolve.resolve(source, args, field, binding);
       (resolvers ??= Object.create(null))[route.coordinate] = bound;
@@ -608,7 +609,8 @@ class ExecutionAdapter {
     binding: BoundField, subscription = false,
   ): unknown {
     const { route, definition, check } = binding;
-    const resolver = subscription ? binding.subscribe : binding.hook;
+    const hook = subscription ? binding.subscribe : binding.hook;
+    const resolver = hook === defaultFieldResolver && !field.definition.arguments.length ? undefined : hook;
     const { parent, name, enumOutput } = route;
     const adaptOutput = !subscription && (enumOutput || !!check);
     const type = definition.type;
