@@ -193,11 +193,18 @@ the native adapters match in order, including copied arrays with extra
 visitors. Run other adapter sequences directly. Preserve duplicates
 and replacement subsets. Include the shim’s field check for composite parents.
 
-Include the native incremental checks in the specified rules for schemas
-bound to incremental delivery (LLP 0010, LLP 0017). Track the check by its
-own rule identity so a successful subset cannot suppress it. On unbound
-schemas, validate authored `@defer` and `@stream` definitions as ordinary
-directives. Do not infer the profile from directive names.
+Include the pinned GraphQL.js incremental checks in the specified rules
+for every schema, regardless of profile or directive definitions. Define
+them independently in the shim and match native validation when outcomes
+differ (LLP 0010). Keep a separate rule identity so a successful subset
+cannot suppress these checks. Preserve explicit rule replacement.
+
+Require list fields for `@stream` and unique literal labels across the
+document. Reject both directives at mutation and subscription roots, even
+when disabled. Report a root violation without an additional subscription
+error. Below a subscription root, reject unguarded directives with an
+omitted or literal true condition. Leave invalid literal types to ordinary
+coercion. Keep directive availability and execution policy separate.
 
 Keep completed checks only on the parser-owned document view, scoped by schema
 and rule identity under the default validation modes. Reuse the specified list

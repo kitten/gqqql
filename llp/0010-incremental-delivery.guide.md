@@ -24,8 +24,9 @@ draft as `HTTP §N.N`.
 
 ## Scope
 
-- Directive definitions and validation rules for `@defer`/`@stream` labels and
-  operation types, added only when the option is on.
+- Enable the native directive definitions and incremental validation rules
+  with the feature. Apply the shim's own `@defer` and `@stream` checks on
+  every schema without enabling delivery or adding directive definitions.
 - Execution: deferred fragments and streamed lists as plan units; early or
   late execution; inlining allowed.
 - Payloads: decided, the current draft format only (no older `path` +

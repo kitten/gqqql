@@ -1400,38 +1400,36 @@ test('keeps specified validation feature behavior for bound profiles', () => {
   expect(validate(schema, fragment).map(issue => issue.message)).toEqual(['Fragment arguments are disabled.']);
 });
 
-test('checks incremental directives only for schemas bound to incremental delivery', () => {
-  const sdl = `
-    type Query { value: Int values: [Int] }
-    type Mutation { values: [Int] }
-    type Subscription { values: [Int] event: Event }
-    type Event { values: [Int] }
-  `;
+test('checks incremental directives independently of schema binding and directive availability', () => {
+  const sdl = 'type Query { value: Int values: [Int!]! } type Subscription { event: Query }';
   const unbound = buildSchema(`
     directive @defer(if: Boolean = true, label: String) on INLINE_FRAGMENT | FRAGMENT_SPREAD
     directive @stream(if: Boolean = true, label: String) on FIELD
     ${sdl}
   `);
-  const bound = wrapSchema(withIncrementalDirectives(toNativeSchema(buildSchema(sdl))));
-  for (const source of [
-    '{ value @stream }',
-    'mutation { ... @defer { values } }',
-    'mutation { values @stream(if: false) }',
-    'subscription { ...F @defer } fragment F on Subscription { values }',
-    'subscription { values @stream }',
-    'subscription { event { ... @defer { values } } }',
-    'subscription { event { values @stream } }',
-    'query Q($label: String) { values @stream(label: $label) }',
-    '{ values @stream(label: "same") ... @defer(label: "same") { value } }',
-  ]) {
-    const document = parse(source);
-    expect(validate(unbound, document), source).toEqual([]);
-    expect(validate(bound, document, [FieldsOnCorrectTypeRule]), source).toEqual([]);
-    expect(validate(bound, document), source).toHaveLength(1);
-    expect(validate(bound, document, [...specifiedRules]), source).toHaveLength(1);
+  const native = toNativeSchema(buildSchema(sdl));
+  const disabled = wrapSchema(withSchemaProfile(native, resolveFeatures({ incrementalDelivery: false })));
+  const scalar = parse('{ value @stream }');
+  const incremental = specifiedRules.find(rule => rule.name === 'IncrementalDeliveryRule')!;
+  const cycle = parse('subscription { ...F ...F } fragment F on Subscription { ...F event { values @stream } }');
+  expect(validate(unbound, cycle, [context => incremental(context)]).map(error => error.message)).toEqual([
+    'Directive @stream must be disabled in a subscription.',
+  ]);
+  expect(validate(disabled, scalar).map(error => error.message)).toEqual([
+    'Unknown directive @stream.', 'Directive @stream requires a list field.',
+  ]);
+  for (const schema of [unbound, wrapSchema(withIncrementalDirectives(native))]) {
+    expect(validate(schema, scalar).map(error => error.message)).toEqual(['Directive @stream requires a list field.']);
+    expect(validate(schema, parse('{ values @stream ... @defer { value } }'))).toEqual([]);
+    expect(validate(schema, parse('subscription { event { values @stream(if: false) } }'))).toEqual([]);
+    const guarded = 'subscription S($skip: Boolean!) { event { ...F @skip(if: $skip) } }';
+    const fragment = 'fragment F on Query { values @stream }';
+    expect(validate(schema, parse(guarded + fragment))).toEqual([]);
+    const shared = 'subscription S($skip: Boolean!) { event { ...F @skip(if: $skip) ...F } }' + fragment;
+    expect(validate(schema, parse(shared)).map(error => error.message)).toEqual([
+      'Directive @stream must be disabled in a subscription.',
+    ]);
   }
-  expect(validate(bound, parse('{ values @stream ... @defer { value } }'))).toEqual([]);
-  expect(validate(bound, parse('subscription { event { values @stream(if: false) } }'))).toEqual([]);
 });
 
 test('keeps validation error metadata and location writes private to each error', () => {

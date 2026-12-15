@@ -147,9 +147,12 @@ retaining results. Charge each scope's authored selections, including
 edges to previously visited fragments. The runner's comparison ceiling
 applies independently. On work exhaustion return only `Validation aborted.`
 and publish no completion proof.
-Native default traversal
-respects the schema's feature profile. The shim adapts rule hooks and result
-shapes at its boundary (LLP 0011).
+
+Respect the schema's feature profile in native default traversal.
+Adapt rule hooks and result shapes at the shim boundary. Define the
+shim's `@defer` and `@stream` checks independently for every schema
+and match native incremental validation (LLP 0011).
+
 The runner's admission policy also bounds the list wrappers of each
 variable definition (LLP 0018).
 

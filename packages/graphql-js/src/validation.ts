@@ -3,7 +3,8 @@ import { Kind as NativeKind } from '@gqqql/ast';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
 import { inputPlan, type InputPlan } from '@gqqql/values/internal';
-import { configured, groupBuiltInRules, incrementalDeliveryRule, on, reportUnknownField, type validate as NativeValidation } from '@gqqql/validation/internal';
+import { configured, groupBuiltInRules, on, reportUnknownField, type validate as NativeValidation } from '@gqqql/validation/internal';
+import { incrementalDeliveryRule } from './validation-incremental';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
