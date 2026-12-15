@@ -313,6 +313,8 @@ Leave directive outcomes, runtime types and variables to execution.
 Read current field records and installed resolve, subscribe, type and object
 hooks at execution entry. For default abstract resolution, bind the current
 `isTypeOf` checks of possible objects before asynchronous work starts.
+Only the default type resolver may use `__typename` to resolve a type
+before constructing resolver info.
 Reuse schema callback bindings only on their operation route while field
 records, installed hooks and subscription source type match by identity.
 Keep each snapshot stable for overlapping executions. Keep request fallbacks,

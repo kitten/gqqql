@@ -139,7 +139,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     return [{ message: 'Fragment arguments are disabled.' }];
   }
   const extra = options?.additionalRules;
-  const proof: validate.Completion | undefined = options?.[ruleCompletion];
+  const proof = options?.[ruleCompletion];
   const standard = !customRules && !proof?.standard;
   let active: ValidationRule | undefined;
   let standardFailed = false;
@@ -159,7 +159,8 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     issues.push(error);
     if (issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
   }
-  const traversal = proof?.schemaIntrospection === undefined ? undefined : proof;
+  const internal: validate.Options | undefined = options;
+  const traversal = internal?.traversal;
   let checkedCustomLiteral = false;
   let schemaIntrospection = false;
   const scalars = options?.scalars;
@@ -268,8 +269,10 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
 
 /** @internal */
 export declare namespace validate {
-  type Completion = NonNullable<ValidationOptions[typeof ruleCompletion]> & {
-    checkedCustomLiteral?: boolean;
-    schemaIntrospection?: boolean;
-  };
+  interface Options extends ValidationOptions {
+    readonly traversal?: {
+      checkedCustomLiteral: boolean;
+      schemaIntrospection: boolean;
+    };
+  }
 }

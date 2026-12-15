@@ -128,6 +128,8 @@ interface ProjectionState {
   projected?: Map<object, object>;
 }
 
+const directProjectionDepth = 16;
+
 function projectDirect(
   type: GraphQLInputType, value: unknown, depth: number, state: ProjectionState,
 ): unknown {
@@ -142,7 +144,7 @@ function projectDirect(
   else if (depth) {
     const projected = state.projected ??= new Map<object, object>()
       .set(state.root, state.root).set(state.first!, state.result ?? state.first!);
-    if (depth === 16) return projectIterative(type, value, projected);
+    if (depth === directProjectionDepth) return projectIterative(type, value, projected);
     const seen = projected.get(value);
     if (seen) return seen;
     projected.set(value, value);

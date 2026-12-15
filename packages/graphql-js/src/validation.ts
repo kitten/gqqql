@@ -3,7 +3,7 @@ import { Kind as NativeKind } from '@gqqql/ast';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
 import { inputPlan, type InputPlan } from '@gqqql/values/internal';
-import { configured, groupBuiltInRules, on, ruleCompletion, type validate as NativeValidation } from '@gqqql/validation/internal';
+import { configured, groupBuiltInRules, on, type validate as NativeValidation } from '@gqqql/validation/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
@@ -438,18 +438,16 @@ function validateRules(
   }
   if (!native.length && !custom.length) return [];
   const parsed = parsedDocument(documentAST);
-  const completion = parsed && native.length ? {
-    standard: false, rules: new WeakSet<NativeRule>(), checkedCustomLiteral: true, schemaIntrospection: true,
-  } satisfies Required<NativeValidation.Completion> : undefined;
+  const traversal = parsed && native.length ? { checkedCustomLiteral: true, schemaIntrospection: true } : undefined;
   const plan = options?.[inputPlan];
   const hooks = native.includes(nativeRules.valuesOfCorrectType) ? plan?.scalars ?? scalarHooks(schema) : undefined;
   const scalars = hooks?.size ? hooks : undefined;
   const document = native.length ? parsed ?? toNativeDocument(documentAST) : undefined;
-  const records = document ? validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
+  const nativeOptions: NativeValidation.Options | undefined = document ? {
     rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
       ? groupedSpecifiedRules : native,
     ...merging && mergeBudget(),
-    [ruleCompletion]: completion,
+    traversal,
     maxErrors: max < Number.MAX_SAFE_INTEGER ? max + 1 : max,
     scalars,
     [inputPlan]: plan,
@@ -462,14 +460,15 @@ function validateRules(
       });
       return { message: issue.message, cause };
     } : undefined,
-  }) : [];
-  if (completion && !completion.schemaIntrospection && custom.length === 1 && custom[0] === MaxIntrospectionDepthRule) {
+  } : undefined;
+  const records = document ? validateNative(compatibilitySchema(toNativeSchema(schema), document), document, nativeOptions) : [];
+  if (traversal && !traversal.schemaIntrospection && custom.length === 1 && custom[0] === MaxIntrospectionDepthRule) {
     passed?.add(MaxIntrospectionDepthRule);
     custom.length = 0;
   }
-  if (passed && completion && !records.length) {
+  if (passed && traversal && !records.length) {
     for (const rule of rules) {
-      if (adapters.has(rule) && (rule !== ValuesOfCorrectTypeRule || !completion.checkedCustomLiteral)) passed.add(rule);
+      if (adapters.has(rule) && (rule !== ValuesOfCorrectTypeRule || !traversal.checkedCustomLiteral)) passed.add(rule);
     }
   }
   const overflow = records.length > max;
