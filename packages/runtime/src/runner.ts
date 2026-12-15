@@ -149,7 +149,6 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   async function runOperation(parsedBody: unknown, host: OperationContext<Context>): Promise<OperationResult> {
     let phase: OperationPhase = 'request';
     let operation: Operation | undefined;
-    let deadline: ExecutionDeadline | undefined;
     try {
       const parameters: OperationParameters = assertParameters(parsedBody, trusted !== undefined);
       if (trusted?.ready) await trusted.ready;
@@ -170,9 +169,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       phase = 'input';
       const expires = deadlineAt(operation);
-      if (incremental && expires !== undefined) deadline = new ExecutionDeadline(host.signal, expires);
       if (onPhase) callHost(() => onPhase('plan', selection));
-      const execution = executionRequest(active, document, parameters, host.context, host.signal, deadline ?? expires);
+      const execution = executionRequest(active, document, parameters, host.context, host.signal, expires);
       const executeStart = onPhase ? performance.now() : 0;
       phase = 'execution';
       const work = inline(execution, canReuse(document, parameters, issues), operation);
@@ -190,8 +188,6 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         return { phase, operation, result: { errors: [formatError(cause)] } };
       }
       throw cause;
-    } finally {
-      deadline?.stop();
     }
   }
 
@@ -294,7 +290,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
       phase = 'input';
       const expires = deadlineAt(operation);
-      if (expires !== undefined && (context || incremental)) deadline = new ExecutionDeadline(signal, expires);
+      if (expires !== undefined && context) deadline = new ExecutionDeadline(signal, expires);
       if (onPhase) callHost(() => onPhase('plan', selection));
       const pending = context && produceContext(request, fetchRequest);
       const value = pending && await (deadline ? deadline.wait(pending) : pending);

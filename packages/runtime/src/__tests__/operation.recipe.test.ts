@@ -23,12 +23,10 @@ const host = { context: undefined };
 
 test('admits a bounded recipe only for eligible default FIFO documents', async () => {
   const source = { query: '{ row { id } }' };
-  const run = createRunner({ schema, security: { limits: { maxAliasesPerOperation: 256 } } });
   for (const options of [
     { parseCache: new Map() },
     { parseCache: false as const },
     { validationRules: [() => ({})] },
-    { schema: withIncrementalDirectives(schema) },
     { trustedDocuments: new Map([['row', source.query]]), parseCache: false as const },
   ]) {
     const excluded = createRunner({ schema, ...options });
@@ -37,12 +35,15 @@ test('admits a bounded recipe only for eligible default FIFO documents', async (
     for (let i = 0; i < 6; i++) {
       expect((await excluded.runOperation(input, host)).phase).toBe('execution');
     }
-    expect(attempts.mock.calls.map(args => args[0])).toEqual('schema' in options ? [] : Array(6).fill(false));
+    expect(attempts.mock.calls.map(args => args[0])).toEqual(Array(6).fill(false));
   }
-  attempts.mockClear();
-  for (let i = 0; i < 5; i++) await run.runOperation(source, host);
-  await run(new Request('http://localhost/graphql?' + new URLSearchParams(source), { headers: { 'GraphQL-Require-Preflight': '1' } }));
-  expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true, true]);
+  for (const active of [schema, withIncrementalDirectives(schema)]) {
+    const run = createRunner({ schema: active, security: { limits: { maxAliasesPerOperation: 256 } } });
+    attempts.mockClear();
+    for (let i = 0; i < 5; i++) await run.runOperation(source, host);
+    await run(new Request('http://localhost/graphql?' + new URLSearchParams(source), { headers: { 'GraphQL-Require-Preflight': '1' } }));
+    expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true, true]);
+  }
 });
 
 test.each([false, true])('requires WebSocket admission proof for reuse (trusted %s)', async trusted => {

@@ -192,8 +192,11 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   WebSocket runner retains the document in its own FIFO. Require a matching
   validation stamp for open requests. For trusted requests, match the parser
   proof to the registered source and runner policy. Use ordinary planning
-  with additional validation rules or an incremental profile. Bind each
-  operation to its own inputs, cancellation signal and deadline (LLP 0009).
+  with additional validation rules or delivery directives. An enabled
+  profile alone permits reuse. Bind each operation to its own inputs,
+  cancellation signal and absolute deadline (LLP 0009). Preserve that
+  deadline across context preparation, execution and streamed results.
+
   Treat native scalar registries as readonly and hooks as pure. Keep one
   successful input plan with the cached document's schema proof. Require
   the same registry for reuse and report rejected literals by input coordinate.

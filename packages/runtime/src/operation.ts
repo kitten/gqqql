@@ -1,8 +1,8 @@
 // @ref LLP 0016#decoded-operations
 import type { Document, Operation } from '@gqqql/ast';
-import { executeIncrementally, type ExecutionRequest } from '@gqqql/execution';
+import type { ExecutionRequest } from '@gqqql/execution';
 import {
-  executeValidated, operationCost, operationDeadline, subscriptionEventDeadline, validatedDocument, type ExecutionDeadline,
+  executeValidated, operationCost, operationDeadline, subscriptionEventDeadline, validatedDocument, type ExecutionDeadline, type StreamCancellation,
   type ExecutionIntegrationOptions,
 } from '@gqqql/execution/internal';
 import { ParserLimitError } from '@gqqql/query-parser';
@@ -56,7 +56,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
       security.denyIntrospection);
   const suppliedCache = http ? options.parseCache : undefined;
   const configuredParseCache = trusted && suppliedCache !== false ? undefined : suppliedCache;
-  const allowRecipe = configuredParseCache === undefined && !incremental && !extraRules;
+  const allowRecipe = configuredParseCache === undefined && !extraRules;
   const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
     (profile?.oneOf !== false ? 2 : 0) | (incremental ? 4 : 0)) + ':';
   const { queryMs, mutationMs } = security.deadlines;
@@ -140,9 +140,10 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
     return readDocument(source);
   }
 
-  const ordinary = executeValidated<Context>;
-  const inline = incremental ? (request: ExecutionRequest<Context>) => executeIncrementally(request, { inline: true }) : ordinary;
-  const streaming = incremental ? (request: ExecutionRequest<Context>) => executeIncrementally(request) : ordinary;
+  const inline = executeValidated<Context>;
+  function streaming(request: ExecutionRequest<Context>, reuse: boolean, selected: Operation, cancellation?: StreamCancellation) {
+    return executeValidated(request, reuse, selected, cancellation, false);
+  }
   return { active, schema, incremental, trusted, security, measured, deadlineAt, executionRequest, checkDocument,
     readDocument: trusted ? registeredDocument : readDocument, canReuse, inline, streaming };
 }

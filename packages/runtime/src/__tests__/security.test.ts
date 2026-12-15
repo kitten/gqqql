@@ -1980,7 +1980,7 @@ test.each(['query', 'mutation'])('checks the deadline on both sides of rich Floa
   });
 });
 
-test.each([false, true])('enforces deadlines on warm scalar and trusted plans (trusted %s)', async trusted => {
+test.each([[false, false], [false, true], [true, false], [true, true]])('enforces warm deadlines (trusted %s, incremental %s)', async (trusted, incremental) => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const schema = buildTestSchema(`
     scalar Key
@@ -2002,7 +2002,7 @@ test.each([false, true])('enforces deadlines on warm scalar and trusted plans (t
       return 1;
     };
     const options = {
-      schema, security: { deadlines: { queryMs: 10, mutationMs: 10 } },
+      schema: incremental ? withIncrementalDirectives(schema) : schema, security: { deadlines: { queryMs: 10, mutationMs: 10 } },
       trustedDocuments: trusted ? new Map([['id', query]]) : undefined,
       scalars: new Map([['Key', { coerceInput: String }]]),
       root: { row: {}, list: [{}], item: {} }, abstractResolvers: { Item: () => 'Row' },
@@ -2177,4 +2177,75 @@ test.each(['list', 'stream', 'subscription'])('keeps completed WebSocket %s item
   expect(signal?.aborted).toBe(true);
   if (subscription) expect(returned).toHaveBeenCalledOnce();
   connection.closed();
+});
+
+test('stops a warm incremental-profile plain resolver when planning consumed the deadline', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  let expire = false;
+  const one = vi.fn(() => 1);
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
+    plainResolvers: { 'Query.one': one },
+    onPhase(phase) { if (expire && phase === 'plan') clock.mockReturnValue(10); },
+  });
+  for (let i = 0; i < 5; i++) await run.runOperation({ query: '{ one }' }, host);
+  expire = true;
+  expect((await run.runOperation({ query: '{ one }' }, host)).result).toEqual({
+    data: { one: null }, errors: [{ ...argumentTimeout, path: ['one'] }],
+  });
+  expect(one).toHaveBeenCalledTimes(5);
+});
+
+test('expires a warm inline async list and closes its pending read exactly once', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const started = deferredPromise<void>();
+  const closed = vi.fn();
+  const query = '{ one list { value } }';
+  const root = { one: 1, list: [] as unknown };
+  const run = createRunner({ schema: withIncrementalDirectives(schema), root, security: { deadlines: { queryMs: 10 } } });
+  for (let i = 0; i < 5; i++) await run.runOperation({ query }, host);
+  root.list = { [Symbol.asyncIterator]() {
+    return { next() { started.resolve(); return new Promise(() => {}); }, return: closed };
+  } };
+  const pending = run(post(query));
+  await started.promise;
+  await vi.advanceTimersByTimeAsync(10);
+  const response = await pending;
+  expect(response.status).toBe(294);
+  expect(await response.json()).toEqual({
+    data: { one: 1, list: null }, errors: [{ ...argumentTimeout, path: ['list'] }],
+  });
+  expect(closed).toHaveBeenCalledOnce();
+});
+
+test('keeps the completed sibling and list item path on incremental-profile property expiry', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  let expire = false;
+  const root = { list: [{ value: 1 }, { get value() { if (expire) clock.mockReturnValue(10); return 2; } }] };
+  const run = createRunner({ schema: withIncrementalDirectives(schema), root, security: { deadlines: { queryMs: 10 } } });
+  const query = '{ list { value } }';
+  for (let i = 0; i < 5; i++) await run.runOperation({ query }, host);
+  expire = true;
+  const response = await run(post(query));
+  expect(response.status).toBe(294);
+  expect(await response.json()).toEqual({
+    data: { list: [{ value: 1 }, { value: null }] }, errors: [{ ...argumentTimeout, path: ['list', 1, 'value'] }],
+  });
+});
+
+test('reports expiry after completing a warm incremental-profile scalar root', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  let expire = false;
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
+    plainResolvers: { 'Query.one': () => {
+      if (expire) clock.mockReturnValueOnce(0).mockReturnValue(10);
+      return 1;
+    } },
+  });
+  for (let i = 0; i < 5; i++) await run.runOperation({ query: '{ one }' }, host);
+  expire = true;
+  expect((await run.runOperation({ query: '{ one }' }, host)).result).toEqual({
+    data: { one: 1 }, errors: [argumentTimeout],
+  });
 });
