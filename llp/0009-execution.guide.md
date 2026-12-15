@@ -235,8 +235,11 @@ reading callbacks, then apply batch, rich, plain and fallback precedence
 at the field’s turn. Preserve default methods, live registry reads and
 the same deadline, error and suspension boundaries as ordinary dispatch.
 Complete the synchronous scalar prefix directly to avoid allocating a
-position for each simple result. Resume ordinary completion at the first
-row that needs it, reusing the value and any position already obtained.
+position for each simple result. Bind built-in introspection reads as plain
+resolvers. Use scalar prefix completion for their leaf fields while preserving
+per-position deadline checks on timed requests. Resume ordinary completion
+at the first row that needs it, reusing the value and any position already
+obtained.
 
 A response position carries its enclosing write target and ancestry.
 Preserve response order across suspension, timeouts and null propagation.

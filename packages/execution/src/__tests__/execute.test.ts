@@ -1942,6 +1942,23 @@ it.each(['plain', 'rich', 'method'])('skips result coercion after a %s callback 
   }
 });
 
+it('resumes introspection leaf reads once and reports the original list path', async () => {
+  const reads = [
+    vi.fn(() => 'first'),
+    vi.fn(() => { throw new Error('unavailable'); }),
+    vi.fn(() => Promise.resolve('last')),
+  ];
+  const result = await execute({
+    schema, document: parse('{ meta: __type(name: "Item") { fields { text: description } } }'),
+    resolvers: { '__Type.fields': () => reads.map(read => ({ typeName: '__Field', read })) },
+  });
+  expect(result).toMatchObject({
+    data: { meta: { fields: [{ text: 'first' }, { text: null }, { text: 'last' }] } },
+    errors: [{ message: 'unavailable', path: ['meta', 'fields', 1, 'text'] }],
+  });
+  for (const read of reads) expect(read).toHaveBeenCalledOnce();
+});
+
 it('resumes a scalar column at the same resolver position without replay', async () => {
   const views: ResolverField[] = [];
   const signals: AbortSignal[] = [];

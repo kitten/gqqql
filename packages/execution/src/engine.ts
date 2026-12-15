@@ -599,7 +599,7 @@ export class Engine<Context> {
     } else if (this.rootPosition.dead) quiet(value);
     else if (this.cancellation && plain) {
       // NOTE(@kitten): Resume at the ordinary row checks before inspecting a returned thenable.
-      this.resolveRows(field, [target], EMPTY_VALUES, plain, undefined, true, undefined, [0, value]);
+      this.resolveRows(field, [target], EMPTY_VALUES, plain, undefined, undefined, [0, value]);
     } else {
       const position = this.fieldPosition(field, target);
       try {
@@ -1071,7 +1071,7 @@ export class Engine<Context> {
       }
       const plain = lookup(options.plainResolvers, coordinate);
       const prefix = this.completeScalarPrefix(field, records, step, plain, EMPTY_VALUES);
-      if (prefix) this.resolveRows(field, records, EMPTY_VALUES, plain, undefined, true, step, prefix);
+      if (prefix) this.resolveRows(field, records, EMPTY_VALUES, plain, undefined, step, prefix);
     }
   }
 
@@ -1279,21 +1279,22 @@ export class Engine<Context> {
     const plain = !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
     const resolve = explicit ?? (useProperty && !plain ? this.options.fallbackResolver : undefined);
+    const read = plain ?? (!useProperty && !resolve ? this.metaField.bind(this, field) : undefined);
     const type = field.definition.type;
     const namedType = field.namedReturnType;
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
     let prefetched: ScalarResume | undefined;
-    if (leaf && (plain || useProperty && (!resolve || records.length > 1))) {
-      prefetched = this.completeScalarPrefix(field, records, leaf, plain, valueArgs, resolve);
+    if (leaf && (plain || (useProperty ? !resolve || records.length > 1 : !resolve && this.deadline === undefined))) {
+      prefetched = this.completeScalarPrefix(field, records, leaf, read, valueArgs, resolve);
       if (!prefetched) return;
     }
-    this.resolveRows(field, records, valueArgs, plain, resolve, useProperty, leaf, prefetched);
+    this.resolveRows(field, records, valueArgs, read, resolve, leaf, prefetched);
   }
 
   private resolveRows(
     field: FieldPlan, records: readonly Target[], valueArgs: Arguments, plain: PlainFieldResolver<Context> | undefined,
-    resolve: FieldResolver<Context> | undefined, useProperty: boolean, leaf?: Leaf, prefetched?: ScalarResume,
+    resolve: FieldResolver<Context> | undefined, leaf?: Leaf, prefetched?: ScalarResume,
   ): void {
     const timed = this.deadline !== undefined;
     const responseKey = field.responseKey;
@@ -1320,7 +1321,7 @@ export class Engine<Context> {
           value = plain(parent, valueArgs, this.context);
         } else if (resolve) {
           value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
-        } else if (useProperty) {
+        } else {
           const property = first ? prefetched[1] : readFieldProperty(parent, field.name);
           if (typeof property === 'function') {
             const view = this.resolverFieldAt(field, valueArgs, position);
@@ -1331,8 +1332,6 @@ export class Engine<Context> {
           } else {
             value = property;
           }
-        } else {
-          value = this.metaField(field, parent, valueArgs);
         }
         if (this.rootPosition.dead) { quiet(value); return; }
         if (timed && this.fieldExpired(position, value)) continue;
