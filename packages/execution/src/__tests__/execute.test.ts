@@ -1975,3 +1975,33 @@ it('completes sparse leaf arrays across the capacity limit and honors custom ite
   expected[65537] = 7;
   expect(result).toEqual({ data: { values: expected, tags: ['B', null, 'A'] } });
 });
+
+it('keeps nullable leaf array slots and reports primitive failures in response order', () => {
+  const schema = buildTestSchema('type Query { numbers: [Int] tags: [Tag] } enum Tag { A B }');
+  const numbers = [1, 'bad', null, undefined, 4.5];
+  numbers[6] = 7;
+  const request = { schema, document: parse('{ items: numbers tags }'), root: { numbers, tags: ['A', 'X', 'B'] } };
+  const invalid = 'Expected a result value of type "Int".';
+  expect(execute(request)).toEqual({
+    data: { items: [1, null, null, null, null, null, 7], tags: ['A', null, 'B'] },
+    errors: [
+      { message: invalid, path: ['items', 1], extensions: { coordinate: 'Query.numbers' } },
+      { message: invalid, path: ['items', 4], extensions: { coordinate: 'Query.numbers' } },
+      { message: 'Expected a result enum value of type "Tag".', path: ['tags', 1], extensions: { coordinate: 'Query.tags' } },
+    ],
+  });
+});
+
+it.each(['invalid', 'null', 'undefined', 'hole'])('stops a non-null leaf array at a mid-array %s', failure => {
+  const schema = buildTestSchema('type Query { before: Int numbers: [Int!] after: Int }');
+  const numbers: unknown[] = [1];
+  if (failure !== 'hole') numbers.push(failure === 'invalid' ? 'bad' : failure === 'null' ? null : undefined);
+  numbers[2] = 'later';
+  const root = { before: 1, numbers, after: 2 };
+  const message = failure === 'invalid' ? 'Expected a result value of type "Int".'
+    : 'Cannot return null for non-nullable field Query.numbers.';
+  expect(execute({ schema, document: parse('{ before numbers after }'), root })).toEqual({
+    data: { before: 1, numbers: null, after: 2 },
+    errors: [{ message, path: ['numbers', 1], extensions: { coordinate: 'Query.numbers' } }],
+  });
+});
