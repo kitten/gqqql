@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import {
-  BREAK, FieldsOnCorrectTypeRule, GraphQLError, type GraphQLScalarType, buildSchema, parse, specifiedRules, validate, visitInParallel,
+  BREAK, FieldsOnCorrectTypeRule, GraphQLInt, visit, GraphQLError, type GraphQLScalarType, buildSchema, parse, specifiedRules, validate, visitInParallel,
   TypeInfo, type ValidationRule, visitWithTypeInfo,
 } from '../index';
 
@@ -127,4 +127,48 @@ test('runs custom-only rules without converting a foreign document', () => {
   } finally {
     convert.mockRestore();
   }
+});
+
+test('checks introspection in foreign trees and replacements introduced by custom rules', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const ordinary = structuredClone(parse('{ value }'));
+  const deep = structuredClone(parse('{ __schema { types { fields { type { fields { type { fields { name } } } } } } } }'));
+  const replace: ValidationRule = () => ({ Document: () => deep });
+  expect(validate(schema, ordinary)).toEqual([]);
+  expect(validate(schema, ordinary, [...specifiedRules, replace]).map(error => error.message))
+    .toEqual(['Maximum introspection depth exceeded']);
+  expect(validate(schema, deep).map(error => error.message)).toEqual(['Maximum introspection depth exceeded']);
+});
+
+test('restores TypeInfo after nested inputs and skips generic leave for specific functions', () => {
+  const schema = buildSchema('input I { a: Int = 4 } type Query { f(x: [I]): Int g: Int }');
+  const info = new TypeInfo(schema, GraphQLInt);
+  const leaves: string[] = [];
+  visit(parse('{ f(x: [{a: 1}]) g }'), visitWithTypeInfo(info, {
+    Field() {
+      expect(info.getInputType()).toBeUndefined();
+      expect(info.getDefaultValue()).toBeUndefined();
+    },
+    IntValue() {
+      expect(info.getDefaultValue()).toBe(4);
+      expect(info.getParentInputType()?.toString()).toBe('I');
+    },
+    leave(node) { leaves.push(node.kind); },
+  }));
+  expect(leaves).not.toContain('Field');
+  expect(leaves).not.toContain('IntValue');
+  expect(info.getInputType()).toBe(GraphQLInt);
+  expect(info.getFieldDef()).toBeUndefined();
+});
+
+test('retains lazy default coercion errors during type tracking on foreign documents', () => {
+  const schema = buildSchema('scalar Token type Query { f(x: Token = "bad"): Int }');
+  const scalar = schema.getType('Token') as GraphQLScalarType;
+  scalar.parseLiteral = node => {
+    if (node.kind === 'StringValue' && node.value === 'bad') throw new Error('invalid default');
+    return 'ok';
+  };
+  const document = parse('{ f(x: "ok") }');
+  expect(validate(schema, document)).toEqual([]);
+  expect(() => validate(schema, structuredClone(document))).toThrow('invalid default');
 });

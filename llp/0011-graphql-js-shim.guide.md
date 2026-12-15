@@ -221,6 +221,8 @@ When only the introspection depth visitor remains at the shim boundary,
 skip it if the completed native traversal of a parser-owned document
 found neither `__schema` nor `__type`. Run the visitor directly for a
 standalone depth check, mixed custom visitors or caller-constructed documents.
+Preserve edits introduced by custom visitors and the evaluation of argument
+defaults during type tracking on caller-constructed documents.
 Keep the mapping between shipped shim rule functions and their native
 adapters with the rule table.
 Keep errors deterministic within the configured budget.

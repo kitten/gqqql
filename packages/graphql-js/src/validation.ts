@@ -8,7 +8,7 @@ import { incrementalDeliveryRule } from './validation-incremental';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
-  getEnterLeaveForKind, visit, toNativeDocument, type ASTNode, type ASTVisitor,
+  type ASTVisitFn, visit, toNativeDocument, type ASTNode, type ASTVisitor,
   type DocumentNode, type FragmentDefinitionNode, type FragmentSpreadNode, type OperationDefinitionNode,
   type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
 } from './language/index';
@@ -142,12 +142,21 @@ export class TypeInfo {
   leave(_node: ASTNode): void { if (this.frames.length > 1) this.frames.pop(); }
 }
 
+type Handler = ASTVisitFn<ASTNode>;
+type Handlers = { enter?: Handler; leave?: Handler };
+
+function handler(visitor: ASTVisitor, kind: ASTNode['kind'], phase: keyof Handlers) {
+  const specific = (visitor as Record<string, Handler | Handlers>)[kind];
+  if (typeof specific === 'function') return phase === 'enter' ? specific : undefined;
+  return (specific ?? visitor as Handlers)[phase];
+}
+
 export function visitWithTypeInfo(typeInfo: TypeInfo, visitor: ASTVisitor): ASTVisitor {
   return {
     [composite]: visitor[composite],
     enter(node, key, parent, path, ancestors) {
       typeInfo.enter(node);
-      const update = getEnterLeaveForKind(visitor, node.kind).enter?.call(visitor, node, key, parent, path, ancestors);
+      const update = handler(visitor, node.kind, 'enter')?.call(visitor, node, key, parent, path, ancestors);
       if (update !== undefined) {
         typeInfo.leave(node);
         if (update && typeof update === 'object' && 'kind' in update) typeInfo.enter(update as ASTNode);
@@ -156,7 +165,7 @@ export function visitWithTypeInfo(typeInfo: TypeInfo, visitor: ASTVisitor): ASTV
     },
     leave(node, key, parent, path, ancestors) {
       try {
-        return getEnterLeaveForKind(visitor, node.kind).leave?.call(visitor, node, key, parent, path, ancestors);
+        return handler(visitor, node.kind, 'leave')?.call(visitor, node, key, parent, path, ancestors);
       } finally { typeInfo.leave(node); }
     },
   };
@@ -426,13 +435,19 @@ function runRules(
   options?: ValidationOptions, known?: WeakSet<ValidationRule>,
 ): readonly GraphQLError[] {
   const passed = max > 0 ? known : undefined;
-  const native: NativeRule[] = [];
+  let native: NativeRule[];
   const custom: ValidationRule[] = [];
-  for (const rule of rules) {
-    if (known?.has(rule)) continue;
-    const implementation = adapters.get(rule);
-    if (implementation) native.push(implementation);
-    else custom.push(rule);
+  if (rules === specifiedRules && !known) {
+    native = specifiedAdapters;
+    custom.push(MaxIntrospectionDepthRule);
+  } else {
+    native = [];
+    for (const rule of rules) {
+      if (known?.has(rule)) continue;
+      const implementation = adapters.get(rule);
+      if (implementation) native.push(implementation);
+      else custom.push(rule);
+    }
   }
   if (!native.length && !custom.length) return [];
   const parsed = parsedDocument(documentAST);
@@ -442,7 +457,8 @@ function runRules(
   const scalars = hooks?.size ? hooks : undefined;
   const document = native.length ? parsed ?? toNativeDocument(documentAST) : undefined;
   const nativeOptions: NativeValidation.Options | undefined = document ? {
-    rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
+    rules: native === specifiedAdapters ||
+      (native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i]))
       ? groupedSpecifiedRules : native,
     onMergeLimit, traversal, documentLimits,
     maxErrors: max < Number.MAX_SAFE_INTEGER ? max + 1 : max,
@@ -486,7 +502,7 @@ function runRules(
     current: 0, edited: false, pending: new Set(custom),
     interrupt() { this.pending.delete(custom[this.current]); },
   };
-  const typeInfo: TypeInfo = new TypeInfo(schema, undefined, name => context.getFragmentSignatureByName()(name));
+  const typeInfo: TypeInfo = new TypeInfo(schema, undefined, name => lookup(name));
   const context: ValidationContext = new ValidationContext(schema, documentAST, typeInfo, error => {
     track?.interrupt();
     if (issues.length === max) {
@@ -495,6 +511,7 @@ function runRules(
     }
     issues.push(error);
   }, options);
+  const lookup = context.getFragmentSignatureByName();
   try {
     const visitors = custom.map((rule, index) => {
       if (track) track.current = index;
