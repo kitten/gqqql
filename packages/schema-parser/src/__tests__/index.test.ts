@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { Kind } from '@gqqql/ast';
 import { parseConstValue, parseSchema, parseSchemaExtension } from '../index';
 
@@ -102,6 +102,25 @@ test('keeps keyword boundaries, comments at EOF and mixed line endings in descri
     { description: { value: 'first\n  \nlast' }, interfaces: ['A_0', 'B'] },
   ]);
   expect(() => parseConstValue('"a\\t😀\\')).toThrow(expect.objectContaining({ offset: 6 }));
+});
+
+test('rejects lone surrogates at their UTF-16 offset without String.prototype.isWellFormed', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(String.prototype, 'isWellFormed');
+  vi.resetModules();
+  Reflect.deleteProperty(String.prototype, 'isWellFormed');
+  const { parseConstValue: read } = await import('../index').finally(() => {
+    if (descriptor) Object.defineProperty(String.prototype, 'isWellFormed', descriptor);
+    vi.resetModules();
+  });
+  expect(read('"😀"')).toMatchObject({ value: '😀' });
+  for (const lone of ['\ud800', '\udfff']) {
+    expect(() => read('"😀' + lone + '"')).toThrow(expect.objectContaining({ offset: 3 }));
+  }
+});
+
+test('dedents a sole content line only after a blank first line', () => {
+  expect(parseConstValue('"""  word  \r\n\t"""')).toMatchObject({ value: '  word  ' });
+  expect(parseConstValue('"""\r\n  word  \r\n\t"""')).toMatchObject({ value: 'word  ' });
 });
 
 test('constant readers preserve scalar spelling, Unicode, block normalization and ordered containers', () => {

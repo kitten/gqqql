@@ -1,7 +1,7 @@
 import { parseWithFragmentArguments } from '../internal';
 import { EMPTY, Kind, type Field } from '@gqqql/ast';
 import { formatError, isSyntaxError } from '@gqqql/errors';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { parse, parseConstValue, parseSchemaCoordinate, parseType, parseValue } from '../index';
 
 it('keeps names bare, lists present, and node shapes independent of source offsets', () => {
@@ -113,6 +113,25 @@ it('keeps the next token and EOF after scanning names and comments', () => {
   expect(() => parse('{ 9field }')).toThrow(expect.objectContaining({ offset: 2 }));
   expect(() => parse('{ field # at EOF')).toThrow(expect.objectContaining({ offset: 16 }));
   expect(() => parse('# 😀\ud800\n{}')).toThrow(expect.objectContaining({ offset: 4 }));
+});
+
+it('rejects lone surrogates at their UTF-16 offset without String.prototype.isWellFormed', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(String.prototype, 'isWellFormed');
+  vi.resetModules();
+  Reflect.deleteProperty(String.prototype, 'isWellFormed');
+  const { parseConstValue: read } = await import('../index').finally(() => {
+    if (descriptor) Object.defineProperty(String.prototype, 'isWellFormed', descriptor);
+    vi.resetModules();
+  });
+  expect(read('"😀"')).toMatchObject({ value: '😀' });
+  for (const lone of ['\ud800', '\udfff']) {
+    expect(() => read('"😀' + lone + '"')).toThrow(expect.objectContaining({ offset: 3 }));
+  }
+});
+
+it('dedents a sole content line only after a blank first line', () => {
+  expect(parseConstValue('"""  word  \r\n\t"""')).toMatchObject({ value: '  word  ' });
+  expect(parseConstValue('"""\r\n  word  \r\n\t"""')).toMatchObject({ value: 'word  ' });
 });
 
 it('decodes raw, variable-width and surrogate-pair Unicode into the same value', () => {
