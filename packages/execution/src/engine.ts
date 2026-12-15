@@ -1016,13 +1016,17 @@ export class Engine<Context> {
 
   protected dispatchPreparedStep(field: FieldPlan, records: readonly Target[]): void {
     const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
-    const deadline = this.deadline;
-    if (!step || records.length !== 1 || this.deadlineMisses || deadlinePassed(deadline)) {
+    if (!step || records.length !== 1) {
       this.resolveField(field, records);
       return;
     }
     const record = records[0];
     if (this.errors !== undefined && !isAlive(record.position)) return;
+    const deadline = this.deadline;
+    if (this.deadlineMisses || deadlinePassed(deadline)) {
+      this.missDeadline([this.fieldPosition(field, record)]);
+      return;
+    }
     const coordinates = field.coordinate!;
     const batch = lookup(this.options.batchResolvers, coordinates);
     if (batch) {
@@ -1055,37 +1059,32 @@ export class Engine<Context> {
         } else value = property;
       }
       if (this.rootPosition.dead) { quiet(value); return; }
+      const scalar = step !== true && value != null && typeof value !== 'object' && typeof value !== 'function';
+      const builtin = scalar && primitive(step);
+      if (builtin) value = builtin(value);
       if (deadline !== undefined && deadlinePassed(deadline)) {
         this.missDeadline([position ?? this.fieldPosition(field, record)]);
         quiet(value);
         return;
       }
-      if (step !== true) {
-        if (value == null) {
-          if (!required) {
-            if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
-            record.data[key] = null;
+      if (scalar || value == null && !required) {
+        if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
+        if (scalar && !builtin) {
+          value = coerceResult(this.coercion.leafPlan(step), value);
+          if (deadline !== undefined && deadlinePassed(deadline)) {
+            this.missDeadline([position ?? this.fieldPosition(field, record)]);
             return;
           }
-        } else if (typeof value !== 'object' && typeof value !== 'function') {
-          if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
-          const output = this.coercion.leaf(step, value);
-          if (deadline !== undefined && deadlinePassed(deadline)) this.missDeadline([position ?? this.fieldPosition(field, record)]);
-          else record.data[key] = output;
-          return;
         }
+        record.data[key] = value ?? null;
+        return;
       }
       const deferred = pending(value);
-      if (step === true && !deferred && !lookup(this.options.objectLoaders, field.namedReturnType!.name) &&
-          (value == null ? !required : !isFieldFailure(value) && !isLazy(value) && !(this.returnedErrors && value instanceof Error))) {
+      if (step === true && value != null && !deferred && !lookup(this.options.objectLoaders, field.namedReturnType!.name) &&
+          !isFieldFailure(value) && !isLazy(value) && !(this.returnedErrors && value instanceof Error)) {
         if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
         if (this.errors !== undefined && !isAlive(record.position)) return;
-        if (value == null) {
-          record.data[key] = null;
-          return;
-        }
         position ??= createPosition(record.position, key, required, record.data);
-        if (deadline !== undefined && this.fieldExpired(position)) return;
         const data: Data = { ...emptyResponse, __proto__: null };
         record.data[key] = data;
         if (field.children) this.enqueueRecords(field.children, field.namedReturnType as ObjectType, { position, source: value, data });
