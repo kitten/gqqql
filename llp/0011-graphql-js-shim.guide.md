@@ -358,7 +358,8 @@ can retain its view after execution or a later subscription event.
 
 ### Subscription boundary
 
-Deliver subscription events in source order. Queue overlapping pulls only.
+Deliver subscription events in source order. Start a pull directly when
+none is pending. Queue a pull only behind a pending pull.
 Cancel pending work promptly on return, throw, disposal or external abort.
 Follow LLP 0009’s subscription source failure rules for pending reads and
 at-most-once cleanup. Propagate cleanup failures on return or disposal
