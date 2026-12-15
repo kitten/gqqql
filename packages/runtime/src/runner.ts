@@ -199,9 +199,11 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     return context!(fetchRequest ? await fetchRequest() : request as Request);
   }
 
-  function events<Output>(reply: Reply<Output>, signal: AbortSignal, source: AsyncIterator<GraphQLResult>, format?: ResultFormatter) {
+  function events<Output>(
+    reply: Reply<Output>, signal: AbortSignal, source: AsyncIterator<GraphQLResult>, format?: ResultFormatter, abort?: () => void,
+  ) {
     return measured('serialise', () =>
-      reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format, security.maskErrors && !formatResult), signal));
+      reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format, security.maskErrors && !formatResult, abort), signal));
   }
 
   async function handle<Output>(
@@ -296,15 +298,27 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       if (onPhase) callHost(() => onPhase('plan', selection));
       const pending = context && produceContext(request, fetchRequest);
       const value = pending && await (deadline ? deadline.wait(pending) : pending);
-      const execution = executionRequest(activeSchema, document, parameters, value, signal, deadline ?? expires);
+      const controller = subscription ? new AbortController() : undefined;
+      const execution = executionRequest(activeSchema, document, parameters, value, controller?.signal ?? signal, deadline ?? expires);
       phase = 'execution';
       const executeStart = onPhase ? performance.now() : 0;
-      if (subscription) {
-        const result = await subscribeWithEventSchema(execution, active);
-        onPhase?.('execute', performance.now() - executeStart);
-        if (!formatResult) return events(reply, signal, 'next' in result ? result : prepend(result));
-        if ('next' in result) return events(reply, signal, result, executionFormatter(operation, value, signal));
-        return events(reply, signal, prepend(formatOutcome({ phase: resultPhase(result), operation, result }, { context: value as Context, signal })));
+      if (controller) {
+        const abort = () => controller.abort(signal.reason);
+        if (signal.aborted) abort();
+        else signal.addEventListener('abort', abort, { once: true });
+        try {
+          const result = await subscribeWithEventSchema(execution, active);
+          onPhase?.('execute', performance.now() - executeStart);
+          if ('next' in result) {
+            const format = formatResult ? executionFormatter(operation, value, signal) : undefined;
+            return events(reply, signal, result, format, abort);
+          }
+          const failure = formatResult
+            ? formatOutcome({ phase: resultPhase(result), operation, result }, { context: value as Context, signal }) : result;
+          return events(reply, signal, prepend(failure));
+        } finally {
+          signal.removeEventListener('abort', abort);
+        }
       }
 
       const stream = selected === sse || selected === multipart ? selected : undefined;

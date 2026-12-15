@@ -74,12 +74,12 @@ interface Read {
 
 export function responseStream(
   source: AsyncIterable<unknown>,
-  execute: (event: unknown, deadline?: number) => PromiseOrValue<ExecutionResult>,
+  execute: (event: unknown, cancellation: StreamCancellation, deadline?: number) => PromiseOrValue<ExecutionResult>,
   signal?: AbortSignal,
   deadlineMs = Infinity,
-  cancellation = new StreamCancellation(),
 ): AsyncIterableIterator<ExecutionResult> {
   const iterator = source[Symbol.asyncIterator]();
+  const cancellation = new StreamCancellation();
   let exhausted = false;
   let yielding = false;
   let head: Read | undefined;
@@ -142,7 +142,7 @@ export function responseStream(
       pulling = read.next;
       if (pulling) queueMicrotask(pull);
       const deadline = deadlineMs === Infinity ? undefined : performance.now() + deadlineMs;
-      const value = execute(result.value, deadline);
+      const value = execute(result.value, cancellation, deadline);
       if (pending(value)) {
         Promise.resolve(value).then(
           value => finish(read, { done: false, value }),

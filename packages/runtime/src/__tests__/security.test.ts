@@ -1400,7 +1400,7 @@ test('Fetch cancellation aborts a blocked subscription without waiting for gener
       try {
         yield { one: 1 };
         pulling.resolve(field.signal);
-        await new Promise<void>(resolve => field.signal.addEventListener('abort', () => resolve(), { once: true }));
+        await once(field.signal, 'abort');
       } finally {
         await cleanup.promise;
         closed.resolve();
@@ -1421,6 +1421,56 @@ test('Fetch cancellation aborts a blocked subscription without waiting for gener
     cleanup.resolve();
   }
   await closed.promise;
+});
+
+test('subscription cancellation clears the event deadline and observes late cleanup rejection', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const active = deferredPromise<AbortSignal>();
+  const cleanup = vi.fn();
+  const run = createRunner({
+    schema,
+    subscribeResolvers: { 'Subscription.one': async function* () {
+      try {
+        yield 1;
+      } finally {
+        cleanup();
+        throw new Error('cleanup failed');
+      }
+    } },
+    resolvers: { 'Subscription.one': (_root, _args, _context, field) => {
+      active.resolve(field.signal);
+      return new Promise<never>(() => {});
+    } },
+  });
+  const reader = (await run(post('subscription { one }', 'text/event-stream'))).body!.getReader();
+  const pending = reader.read();
+  const signal = await active.promise;
+  expect(vi.getTimerCount()).toBe(1);
+  await reader.cancel();
+  expect(signal.aborted).toBe(true);
+  expect(vi.getTimerCount()).toBe(0);
+  expect((await pending).done).toBe(true);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(cleanup).toHaveBeenCalledOnce();
+});
+
+test('forwards a request abort while opening a subscription', async () => {
+  const opening = deferredPromise<AbortSignal>();
+  const run = createRunner({
+    schema,
+    subscribeResolvers: { 'Subscription.one': async (_root, _args, _context, field) => {
+      opening.resolve(field.signal);
+      await once(field.signal, 'abort');
+      throw field.signal.reason;
+    } },
+  });
+  const controller = new AbortController();
+  const request = new Request(post('subscription { one }', 'text/event-stream'), { signal: controller.signal });
+  const response = run(request);
+  const signal = await opening.promise;
+  controller.abort(new Error('disconnected'));
+  expect(signal.reason).toBe(controller.signal.reason);
+  expect(await (await response).text()).toBe('');
 });
 
 test('canceling a timed incremental reply still aborts its active resolver', async () => {

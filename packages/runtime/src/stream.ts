@@ -50,9 +50,8 @@ export function streamBody(
         }
       }
     },
-    cancel() {
-      // NOTE(@kitten): An async generator can queue return behind a blocked pull.
-      if (stop()) void iterator.return?.().catch(() => undefined);
+    async cancel() {
+      if (stop()) await iterator.return?.();
     },
   }, { highWaterMark: 0 });
 }
@@ -81,7 +80,7 @@ export function prepend<T>(initial: T, source?: AsyncIterator<T>): AsyncIterable
 }
 
 export function subscriptionEvents(
-  source: AsyncIterator<GraphQLResult>, format?: ResultFormatter, mask = false,
+  source: AsyncIterator<GraphQLResult>, format?: ResultFormatter, mask = false, abort?: () => void,
 ): AsyncIterableIterator<Chunk> {
   let closed = false;
   let complete = false;
@@ -115,6 +114,8 @@ export function subscriptionEvents(
     async return() {
       if (!closed) {
         closed = true;
+        // NOTE(@kitten): Abort before a generator can queue return behind a blocked pull.
+        abort?.();
         await source.return?.();
       }
       return done;
