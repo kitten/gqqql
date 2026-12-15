@@ -355,6 +355,8 @@ Apply the same field recovery before and after suspension. If inspecting
 a failure throws, preserve sibling data wherever field completion can
 recover. Propagate only exceptions that escape recovery through the
 execution call or its promise before a queued drain can publish a result.
+Cancel pending work before rejecting execution so late settlements cannot
+dispatch descendants or advance a serial mutation.
 
 A returned `Error` is an ordinary value to native resolvers; use `fieldFailure`.
 An internal integration option completes returned `Error` values as field

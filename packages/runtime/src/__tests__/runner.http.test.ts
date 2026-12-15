@@ -1,3 +1,4 @@
+import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#verification-and-completion
 import { withIncrementalDirectives } from '@gqqql/schema';
@@ -435,4 +436,33 @@ test.each(['{ fatal }', '{ broken }', '{ broken fatal }'])('returns a plain 500 
     expect(response.status).toBe(500);
     expect(await response.text()).toBe('Unable to produce a GraphQL response.');
   }
+});
+
+test('cancels pending work and stops serial mutations when a queued field failure cannot be inspected', async () => {
+  const pending = deferredPromise<object>();
+  const child = vi.fn(() => 1);
+  const next = vi.fn(() => 2);
+  let signal!: AbortSignal;
+  const run = createRunner({
+    schema: buildTestSchema(`
+      type Query { unused: Int }
+      type Mutation { first: Parent next: Int }
+      type Parent { slow: Child bad: Int }
+      type Child { value: Int }
+    `),
+    resolvers: {
+      'Mutation.first': async () => ({}),
+      'Parent.slow': (_parent, _args, _context, field) => { signal = field.signal; return pending.promise; },
+      'Parent.bad': () => { throw { get message(): never { throw new Error('getter failed'); } }; },
+      'Child.value': child,
+      'Mutation.next': next,
+    },
+  });
+  const response = await run(post({ query: 'mutation { first { slow { value } bad } next }' }));
+  expect(response.status).toBe(500);
+  expect(signal.aborted).toBe(true);
+  pending.resolve({});
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(child).not.toHaveBeenCalled();
+  expect(next).not.toHaveBeenCalled();
 });

@@ -756,6 +756,7 @@ export class Engine<Context> {
         const result = this.drain();
         if (result) completion.resolve(result);
       } catch (cause) {
+        this.abort();
         completion.reject(cause);
       }
     });
