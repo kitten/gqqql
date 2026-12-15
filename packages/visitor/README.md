@@ -27,7 +27,7 @@ Traversal follows AST child properties and array indices in order. `compose` sha
 
 ## API Reference
 
-Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/visitor/src/index.ts); internal helpers are marked below.
+Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/visitor/src/index.ts).
 
 ### `Break`
 
@@ -84,7 +84,7 @@ Treat the returned list as readonly.
 ### `fold<K extends Kind>(root: Node & { readonly kind: K; }, folder: Folder): NodeByKind[K]`
 
 ```ts
-type NodeByKind = { [K in Kind]: Extract<Node, { kind: K }> };
+export type NodeByKind = { readonly [K in Kind]: Extract<Node, { kind: K }> };
 ```
 
 - `folder`: Optional postorder callback for each numeric node kind.
@@ -97,19 +97,19 @@ Returns the postorder-transformed root, retaining unchanged nodes and lists by i
 
 Walks depth-first with enter/leave hooks and path information. `Skip` suppresses that visitor’s children and leave hook; `Break` ends only that visitor in a composition. Copy `info.path` if retaining it after a callback.
 
-### `visitAll(node: Node, visitor: { enter(node: Node): void; leave(node: Node): void; }): void`
+### `visitAll(node: Node, visitor: { enter?(node: Node): void; leave?(node: Node): void; }): void`
 
 - `node`: Native root node.
-- `visitor`: Required `enter` and `leave` callbacks; their return values do not control traversal.
+- `visitor`: Optional `enter` and `leave` callbacks. Missing callbacks do nothing.
 
 Visits every node depth-first, calling enter before children and leave afterward. Callbacks return no traversal control and receive no path.
 
 ### `type Folder`
 
-Optional per-kind postorder transforms. A callback returns the same-kind replacement or `undefined` to keep the node.
+Optional per-kind postorder transforms. A callback returns the same-kind replacement or `undefined` to delete a list element. At the root or a singular child, `undefined` retains the transformed node. An omitted callback always retains it.
 
 ```ts
-type NodeByKind = { [K in Kind]: Extract<Node, { kind: K }> };
+export type NodeByKind = { readonly [K in Kind]: Extract<Node, { kind: K }> };
 type Folder = {
     [K in Kind]?: (node: NodeByKind[K]) => NodeByKind[K] | undefined;
 };
@@ -127,7 +127,7 @@ interface VisitInfo {
 
 - `path`: Response or traversal path of property names and indices.
 
-`path` is reused as traversal advances; retain a copied array for later use.
+`info.path` is reused and stable only during the callback. Copy it to retain the path.
 
 ### `interface Visitor`
 
@@ -135,12 +135,12 @@ Optional enter and leave callbacks returning traversal control.
 
 ```ts
 interface Visitor {
-    enter?(node: Node, info: VisitInfo): VisitFlow;
-    leave?(node: Node, info: VisitInfo): VisitFlow;
+    enter?(node: Node, info: VisitInfo): VisitFlow | void;
+    leave?(node: Node, info: VisitInfo): VisitFlow | void;
 }
 ```
 
 - `enter(node, info)`: Invoked before children.
 - `leave(node, info)`: Invoked after children unless skipped or broken.
 
-Both callbacks return `Next`, `Skip`, or `Break`; only `Break` affects traversal from a leave hook.
+Returning void continues like `Next`. An enter hook can also return `Skip` or `Break`. Only `Break` affects traversal from a leave hook.

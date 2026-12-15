@@ -6,15 +6,16 @@ export type VisitFlow = (typeof VisitFlow)[keyof typeof VisitFlow];
 export const { Next, Skip, Break } = VisitFlow;
 
 export interface VisitInfo {
+  // @ref LLP 0006#design-notes
   readonly path: readonly (string | number)[];
 }
 
 export interface Visitor {
-  enter?(node: Node, info: VisitInfo): VisitFlow;
-  leave?(node: Node, info: VisitInfo): VisitFlow;
+  enter?(node: Node, info: VisitInfo): VisitFlow | void;
+  leave?(node: Node, info: VisitInfo): VisitFlow | void;
 }
 
-type NodeByKind = { [K in Kind]: Extract<Node, { kind: K }> };
+export type NodeByKind = { readonly [K in Kind]: Extract<Node, { kind: K }> };
 type ChildKey<N> = {
   [K in keyof N]-?: N[K] extends Node | readonly Node[] | null ? K : never;
 }[keyof N];
@@ -87,12 +88,12 @@ function isList(child: Node | readonly Node[]): child is readonly Node[] {
 
 export function visitAll(
   node: Node,
-  visitor: { enter(node: Node): void; leave(node: Node): void },
+  visitor: { enter?(node: Node): void; leave?(node: Node): void },
 ): void {
   const stack: { node: Node; key: number; list?: readonly Node[]; index: number }[] = [];
   let depth = 0;
   descend: for (;;) {
-    visitor.enter(node);
+    visitor.enter?.(node);
     let key = 0;
     for (;;) {
       const keys = children[node.kind];
@@ -111,7 +112,7 @@ export function visitAll(
         node = list ? list[0] : child as Node;
         continue descend;
       }
-      visitor.leave(node);
+      visitor.leave?.(node);
       if (!depth) return;
       const frame = stack[depth - 1];
       if (frame.list && ++frame.index < frame.list.length) {
@@ -277,18 +278,22 @@ export function fold(root: Node, folder: Folder): Node {
     }
     const result = frame.copy ?? frame.node;
     const hook = folder[result.kind] as ((node: Node) => Node | undefined) | undefined;
-    const replacement = hook?.(result) ?? result;
-    if (!--depth) return replacement;
+    const replacement = hook ? hook(result) : result;
+    if (!--depth) return replacement ?? result;
     const parent = stack[depth - 1];
     const key = children[parent.node.kind][parent.key - 1];
     if (parent.list) {
-      if (replacement !== frame.node) (parent.items ??= parent.list.slice())[parent.index] = replacement;
+      if (!parent.items && replacement !== frame.node) parent.items = parent.list.slice(0, parent.index);
+      if (parent.items && replacement !== undefined) parent.items.push(replacement);
       if (++parent.index < parent.list.length) {
         enter(parent.list[parent.index]);
         continue;
       }
       if (parent.items) Object.assign(parent.copy ??= { ...parent.node }, { [key]: parent.items });
       parent.list = parent.items = undefined;
-    } else if (replacement !== frame.node) Object.assign(parent.copy ??= { ...parent.node }, { [key]: replacement });
+    } else {
+      const child = replacement ?? result;
+      if (child !== frame.node) Object.assign(parent.copy ??= { ...parent.node }, { [key]: child });
+    }
   }
 }

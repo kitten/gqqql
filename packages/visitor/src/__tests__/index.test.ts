@@ -186,6 +186,7 @@ test('fold runs bottom-up and copies only ancestors and lists on the edited path
       if (node.name === 'branch') {
         expect(node.selectionSet?.selections[0]).toMatchObject({ name: 'renamed' });
       }
+      return node;
     },
   });
 
@@ -223,4 +224,23 @@ test('visits and folds type wrappers without nesting calls', () => {
   let edited: TypeRef = fold(root, { [Kind.NamedType]: node => ({ ...node, name: 'ID' }) });
   while (edited.kind !== Kind.NamedType) edited = edited.type;
   expect(edited.name).toBe('ID');
+});
+
+test('void visitors continue and visitAll accepts either hook alone', () => {
+  const seen: string[] = [];
+  visit(root, { enter(node) { if (node.kind === Kind.Field) seen.push(node.name); } });
+  visitAll(root, { leave(node) { if (node.kind === Kind.Field) seen.push(node.name); } });
+  visitAll(root, { enter() {} });
+  expect(seen).toEqual(['branch', 'inner', 'sibling', 'inner', 'branch', 'sibling']);
+});
+
+test('fold deletes only list elements returned as undefined', () => {
+  const list = { ...root, selections: [inner, branch, sibling, inner] };
+  const edited = fold(list, {
+    [Kind.Field]: node => node === inner ? undefined : node,
+    [Kind.SelectionSet]: () => undefined,
+  });
+  expect(edited.selections).toEqual([{ ...branch, selectionSet: { ...branch.selectionSet, selections: [] } }, sibling]);
+  expect(edited.selections[1]).toBe(sibling);
+  expect(list.selections).toHaveLength(4);
 });

@@ -59,9 +59,13 @@ terminal lookahead. Never replay literals to obtain diagnostics. The shim
 maps supplied offsets to UTF-16 columns (LLP 0011).
 
 The [visitor](../packages/visitor/src/index.ts) composes enter and leave
-callbacks with independent Next, Skip and Break control. Use `visitorsOf`
-to observe each member of a composed rule without losing that control. The folder handles
-replacement nodes. Traverse and fold caller-supplied trees with explicit stacks.
+callbacks with independent Next, Skip and Break control. Returning void
+continues traversal. The reused `info.path` is stable only during the callback.
+Either callback may be omitted, including in `visitAll`. Use `visitorsOf`
+to observe each member of a composed rule without losing that control. Folder hooks return
+the same kind of node. An explicit hook returning `undefined` removes a list
+element and retains the transformed node at the root or a singular edge.
+Missing hooks always retain their nodes. Traverse and fold caller-supplied trees with explicit stacks.
 The [printer](../packages/printer/src/index.ts) renders
 both executable and type-system ASTs.
 
