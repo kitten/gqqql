@@ -214,15 +214,17 @@ const compatibilityModes = ['standard', 'strict', 'singleton'] as const;
 type Compatibility = typeof compatibilityModes[number];
 
 function compatible(actual: TypeRef, expected: TypeRef, mode: Compatibility): boolean {
-  if (expected.kind === Kind.NonNullType) {
-    return actual.kind === Kind.NonNullType && compatible(actual.type, expected.type, mode);
+  for (;;) {
+    if (expected.kind === Kind.NonNullType) {
+      if (actual.kind !== Kind.NonNullType) return false;
+      expected = expected.type;
+    }
+    if (actual.kind === Kind.NonNullType) actual = actual.type;
+    if (expected.kind === Kind.NamedType) return actual.kind === Kind.NamedType && actual.name === expected.name;
+    if (actual.kind === Kind.ListType) actual = actual.type;
+    else if (mode !== 'singleton') return false;
+    expected = expected.type;
   }
-  if (actual.kind === Kind.NonNullType) return compatible(actual.type, expected, mode);
-  if (expected.kind === Kind.ListType) {
-    if (actual.kind === Kind.ListType) return compatible(actual.type, expected.type, mode);
-    return mode === 'singleton' && compatible(actual, expected.type, mode);
-  }
-  return actual.kind === Kind.NamedType && actual.name === expected.name;
 }
 
 function allowed(variable: VariableDefinition, position: InputPosition, mode: Compatibility): boolean {

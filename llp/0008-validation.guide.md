@@ -181,7 +181,8 @@ the cross-scope pairs under the inherited exclusivity. Ordered spread-only
 scopes can reuse the same occurrences. Fragment-name uniqueness is a
 separate validation rule.
 
-Literal checks account for singleton coercion through nested list types.
+Check singleton coercion through nested list types. Compare variable and
+position wrappers iteratively, including implicit list promotion.
 Unknown types are handled by the rules for the enclosing position.
 SDL-only custom scalar values have no known coercion implementation.
 

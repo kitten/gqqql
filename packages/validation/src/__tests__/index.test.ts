@@ -506,3 +506,11 @@ it('starts each sibling list at zero even when scalar coercion re-enters validat
   expect(Object.keys(slots.a.children!)).toEqual(['0', '1']);
   expect(Object.keys(slots.b.children!)).toEqual(['0']);
 });
+
+it('compares singleton variable positions through deep schema wrappers', () => {
+  const type = '['.repeat(12000) + 'Int' + ']'.repeat(12000);
+  const graph = schemaFromSDL(parseSchema('type Query { f(x: ' + type + '): Int }'));
+  const document = parse('query($x:Int) { f(x:$x) }');
+  expect(validate(graph, document, { rules: [singletonListVariableUsages] })).toEqual([]);
+  expect(validate(graph, document)).toHaveLength(1);
+});
