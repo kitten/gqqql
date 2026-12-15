@@ -103,6 +103,12 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
     return {
       kind,
       ...('name' in node && typeof node.name === 'string' ? { name: { kind: ViewKind.NAME, value: node.name } } : null),
+      ...((node.kind === Kind.FieldDefinition || node.kind === Kind.InputValueDefinition)
+        ? { type: fromNativeNode(node.type) } : null),
+      ...(node.kind === Kind.Schema && !node.extension
+        ? { operationTypes: node.operations.map(operation => fromNativeNode(operation)) } : null),
+      ...(node.kind === Kind.DirectiveDefinition && !node.extension
+        ? { repeatable: node.repeatable, locations: node.locations.map(location => fromNativeNode(location)) } : null),
       directives: node.directives.map(directive => fromNativeNode(directive)),
     } as T;
   }
