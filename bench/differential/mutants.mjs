@@ -185,8 +185,8 @@ export const deliveryProtocolMutants = [
     id: 'delivery-drop-completion',
     suite: 'incremental.test.ts',
     file: 'packages/execution/src/incremental.ts',
-    find: 'completed.push(outcome.errors ? { id, errors: outcome.errors } : { id });',
-    replace: 'if (outcome.errors) completed.push({ id, errors: outcome.errors });',
+    find: 'completed = [outcome.errors ? { id, errors: outcome.errors } : { id }];',
+    replace: 'if (outcome.errors) completed = [{ id, errors: outcome.errors }];',
   },
   {
     id: 'delivery-move-deferred-error-to-completion',

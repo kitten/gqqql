@@ -403,3 +403,55 @@ it.each(['timeout', 'return'])('shares a frozen request’s numeric deadline unt
     vi.useRealTimers();
   }
 });
+
+it.each([1, 2, 3])('preserves streamed leaf expiry at completion sample %i', async cutoff => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const request = { schema, document: parse('{ loose @stream }'), root: { loose: [7] }, [operationDeadline]: 10 };
+    const output = stream(await executeIncrementally(request));
+    await output.next();
+    let sample = 0;
+    // NOTE(@kitten): The read checks the work and cursor before item completion.
+    clock.mockImplementation(() => ++sample >= cutoff + 2 ? 10 : 0);
+    const { value } = await output.next();
+    const timeout = { message: 'The GraphQL operation deadline was exceeded.', extensions: { code: 'OPERATION_TIMEOUT' } };
+    expect(value).toEqual({
+      hasNext: false, completed: [{ id: '0' }],
+      incremental: [{ id: '0', subPath: [0], items: [cutoff === 3 ? 7 : null],
+        errors: [cutoff === 3 ? timeout : { ...timeout, path: ['loose', 0] }] }],
+    });
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('shares arguments by field plan across items only within one delivery', async () => {
+  const schema = withIncrementalDirectives(buildTestSchema('scalar Filter type Query { rows: [Row] } type Row { n(f: Filter): Int }'));
+  const document = parse('query($id: Int!) { rows @stream { n(f: { id: $id }) } }');
+  const coerceLiteral = vi.fn((_node, variables) => variables.id);
+  for (const id of [1, 2]) {
+    const result = await executeIncrementally({
+      schema, document, variables: { id }, root: { rows: [{}, {}] },
+      scalars: new Map([['Filter', { coerceLiteral }]]), plainResolvers: { 'Row.n': (_, args) => args.f },
+    });
+    const [, first, second] = await payloads(result);
+    for (const patch of [first, second]) expect(patch).toMatchObject({ incremental: [{ items: [{ n: id }] }] });
+  }
+  expect(coerceLiteral).toHaveBeenCalledTimes(2);
+});
+
+it('reports a streamed coercion failure once at its item path and continues the list', async () => {
+  const schema = withIncrementalDirectives(buildTestSchema('scalar Token type Query { tokens: [Token] }'));
+  const coerceResult = vi.fn((value: unknown) => {
+    if (value === 'bad') throw new Error('bad token');
+    return value;
+  });
+  const result = await executeIncrementally({
+    schema, document: parse('{ tokens @stream }'), root: { tokens: ['bad', 'ok'] },
+    scalars: new Map([['Token', { coerceResult }]]),
+  });
+  const [, first, second] = await payloads(result);
+  expect(first).toMatchObject({ incremental: [{ items: [null], errors: [{ path: ['tokens', 0] }] }] });
+  expect(second).toMatchObject({ incremental: [{ items: ['ok'], subPath: [1] }] });
+  expect(coerceResult).toHaveBeenCalledTimes(2);
+});

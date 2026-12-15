@@ -535,7 +535,7 @@ export class Engine<Context> {
   private fields: CollectedFields | undefined;
   private indexedTypes: ObjectType[] | undefined;
   private indexedFields: (readonly FieldPlan[])[] | undefined;
-  private argumentsCache: Map<FieldPlan, ReturnType<Coercion['arguments']>> | undefined;
+  argumentsCache?: Map<FieldPlan, ReturnType<Coercion['arguments']>>;
   private active: Set<Pending | PendingColumn> | undefined;
   private pendingIndex: PendingIndex | undefined;
   private scannedPending = false;
@@ -1014,7 +1014,8 @@ export class Engine<Context> {
     if (field.definition.arguments.length !== 0) {
       if (singleDispatch) args = this.coercion.arguments(field);
       else {
-        const cache = this.argumentsCache ??= new Map();
+        const owner = this.delivery ?? this;
+        const cache = owner.argumentsCache ??= new Map();
         const cached = cache.get(field);
         if (cached) args = cached;
         else cache.set(field, args = this.coercion.arguments(field));

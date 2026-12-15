@@ -86,8 +86,9 @@ Root mutation and subscription selections disallow both directives. Nested subsc
 directives must be disableable, including via `if: false` or a variable. See the
 [delivery checks](references.md#incremental-delivery).
 
-Run each deferred group or stream item through the ordinary breadth
-scheduler in a separate stage. Serialize consumer reads and admit one
+Isolate each deferred group or stream item in its own stage. Apply ordinary
+leaf coercion, null propagation and deadline checks, including the distinction
+between item completion and publication. Schedule descendant work in breadth order. Serialize consumer reads and admit one
 stage per read. Settle synchronous stages without waiting for a later
 event-loop task.
 Cancellation must release blocked reads and queued demand. Preserve the
@@ -100,8 +101,9 @@ Inline nested mutation work to preserve serial root completion.
 
 Later stages reuse selection partitions by scope and resolved concrete type
 within the same delivery. The initial stage collects directly. Request
-variables stay with the delivery, and each stage still creates its own
-positions, schedules its own work, and announces its own IDs. Reuse is limited to the selection plan.
+variables and arguments belong to that delivery. Reuse coerced arguments
+only for the same field plan and binding. Keep positions, scheduled work
+and ID announcements local to each stage.
 
 A partition with no deferred groups returns the immediate result. Otherwise,
 collect the response keys of the immediate fields in a set. Check each deferred

@@ -1,5 +1,5 @@
 // @ref LLP 0010#scope
-import type { Directive, TypeRef } from '@gqqql/ast';
+import { Kind, type Directive, type TypeRef } from '@gqqql/ast';
 import { formatError, type ResponseError } from '@gqqql/errors';
 import type { Object as ObjectType } from '@gqqql/schema/internal';
 import type { ArgumentCoercionPlan } from '@gqqql/values';
@@ -8,12 +8,12 @@ import { onAbort, StreamCancellation, type AbortSource } from './stream';
 import { Engine, type ListCursor, type Coercion, type CollectedFields } from './engine';
 import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {
-  message, pending, quiet, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
+  fieldFailure, message, pending, quiet, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 import type {
   CompletedResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPayload, PendingResult, SubsequentIncrementalPayload,
 } from './response';
-import { deadlineExceeded, fieldTimeout, hasTimeout, operationDeadline, type DeadlineOptions, ExecutionDeadline } from './deadline';
+import { deadlineError, deadlineExceeded, fieldTimeout, hasTimeout, operationDeadline, type DeadlineOptions, ExecutionDeadline } from './deadline';
 
 type Read = IteratorResult<unknown>;
 type SourceScope = ListCursor['scope'];
@@ -58,6 +58,7 @@ function byPath(prefix: ResponsePath, path: ResponsePath): boolean {
 }
 
 export class IncrementalDelivery<Context> {
+  argumentsCache?: Map<FieldPlan, ReturnType<Coercion['arguments']>>;
   readonly cancellation = new StreamCancellation();
   private readonly work = new Map<string, Work>();
   private readonly sources = new Set<ListCursor>();
@@ -124,6 +125,7 @@ export class IncrementalDelivery<Context> {
   }
 
   streamOptions(field: FieldPlan): { initialCount: number; label?: string } | undefined {
+    if (!field.node.directives.length) return;
     const directive = field.node.directives.find(value => value.name === 'stream');
     if (!directive) return undefined;
     const plans = this.directivePlans ??= new WeakMap();
@@ -198,6 +200,8 @@ export class IncrementalDelivery<Context> {
   stream(field: FieldPlan, type: TypeRef, args: Arguments, cursor: ListCursor, start: number, label: string | undefined,
     path: ResponsePath, boundary: ResponsePath): void {
     this.source(cursor);
+    const named = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType ? field.namedReturnType : undefined;
+    const leaf = named?.kind === Kind.ScalarType || named?.kind === Kind.EnumType ? named : undefined;
     let index = start;
     const failed = (cause: unknown): WorkResult => {
       if (cause === deadlineExceeded) return { complete: true, timedOut: true, errors: [fieldTimeout([...path, index])] };
@@ -207,13 +211,16 @@ export class IncrementalDelivery<Context> {
         errors: [formatError({ message: message(cause), coordinate: field.coordinate, path, cause })],
       };
     };
+    const patch = (id: string, value: unknown, timedOut: boolean, errors?: readonly ResponseError[]): WorkResult => {
+      const subPath = [index++];
+      const items = [value];
+      return { complete: timedOut, timedOut, patch: errors ? { id, subPath, items, errors } : { id, subPath, items } };
+    };
     const finish = (id: string, result: ExecutionResult): WorkResult => {
       const { data, errors } = result;
       const timedOut = hasTimeout(result);
       if (data === null) return { complete: true, errors, invalidate: boundary, timedOut };
-      const subPath = [index++];
-      const items = [data.item];
-      return { complete: timedOut, timedOut, patch: errors ? { id, subPath, items, errors } : { id, subPath, items } };
+      return patch(id, data.item, timedOut, errors);
     };
     const complete = (id: string, item: Read): PromiseOrValue<WorkResult> => {
       if (item.done) return { complete: true };
@@ -221,7 +228,19 @@ export class IncrementalDelivery<Context> {
         quiet(item.value);
         return { complete: true };
       }
-      const result = this.engine(path, boundary).runItem(field, type, args, index, item.value);
+      let value = item.value;
+      if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function' && !this.deadline?.expired()) {
+        try {
+          const output = this.coercion.leaf(leaf, value);
+          if (!this.deadline?.expired()) {
+            // NOTE(@kitten): Expiry at publication preserves the completed item.
+            return this.deadline?.expired() ? patch(id, output, true, [deadlineError]) : patch(id, output, false);
+          }
+        } catch (cause) {
+          value = fieldFailure(cause);
+        }
+      }
+      const result = this.engine(path, boundary).runItem(field, type, args, index, value);
       return pending(result) ? Promise.resolve(result).then(value => finish(id, value)) : finish(id, result);
     };
     this.add(path, label, cursor.alive, id => {
@@ -250,14 +269,14 @@ export class IncrementalDelivery<Context> {
     if (work.cursor) this.release(work.cursor);
   }
 
-  private changes(completed: CompletedResult[], invalidate?: ResponsePath): PendingResult[] | undefined {
+  private changes(completed?: CompletedResult[], invalidate?: ResponsePath): PendingResult[] | undefined {
     if (!this.unannounced.length && !invalidate) return;
     let pending: PendingResult[] | undefined;
     for (const work of invalidate ? this.work.values() : this.unannounced) {
       const { id } = work;
       if (!work.alive() || (invalidate && byPath(invalidate, work.path))) {
         this.remove(id, work);
-        if (work.announced) completed.push({ id });
+        if (work.announced) completed?.push({ id });
       } else if (!work.announced) {
         work.announced = true;
         const { path, label } = work;
@@ -301,7 +320,7 @@ export class IncrementalDelivery<Context> {
       return { data, errors };
     }
     this.discardDeadSources();
-    const announcements = this.changes([]);
+    const announcements = this.changes();
     if (!announcements || this.cancellation.aborted) {
       this.abort();
       return result;
@@ -368,25 +387,25 @@ export class IncrementalDelivery<Context> {
   private publish(work: Work, outcome: WorkResult): IteratorResult<IncrementalPayload> {
     if (this.cancellation.aborted) return end;
     const { id } = work;
-    const completed: CompletedResult[] = [];
+    let completed: CompletedResult[] | undefined;
     if (outcome.complete) {
       this.remove(id, work);
-      completed.push(outcome.errors ? { id, errors: outcome.errors } : { id });
-    } else {
+      completed = [outcome.errors ? { id, errors: outcome.errors } : { id }];
+      if (outcome.timedOut) {
+        return { done: false, value: this.completeTimedOut(
+          completed, outcome.patch ? [outcome.patch] : [], outcome.invalidate,
+        ) };
+      }
+    } else if (this.work.size > 1) {
       this.work.delete(id);
       this.work.set(id, work);
-    }
-    if (outcome.timedOut) {
-      return { done: false, value: this.completeTimedOut(
-        completed, outcome.patch ? [outcome.patch] : [], outcome.invalidate,
-      ) };
     }
     const pending = this.changes(completed, outcome.invalidate);
     const hasNext = this.work.size !== 0;
     const value: { -readonly [K in keyof SubsequentIncrementalPayload]: SubsequentIncrementalPayload[K] } = { hasNext };
     if (pending) value.pending = pending;
     if (outcome.patch) value.incremental = [outcome.patch];
-    if (completed.length) value.completed = completed;
+    if (completed) value.completed = completed;
     return { done: false, value };
   }
 
