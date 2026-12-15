@@ -366,14 +366,31 @@ export function createInputCompiler(schema: Schema, options: CoercionOptions) {
 function inputCompiler(schema: Schema, options: CoercionOptions) {
   const objects = new Map<InputObject, Step>();
 
+  type FieldSlots = {
+    readonly entries: readonly (readonly [string, Step])[];
+    readonly mayNest: boolean;
+  };
+
+  function compileFields(fields: readonly InputValueDefinition[]): FieldSlots {
+    let mayNest = false;
+    const entries = fields.map(field => {
+      mayNest ||= inputType(schema, field.type)?.kind === Kind.InputObjectType;
+      return [field.name, slotStep(field)] as const;
+    });
+    return { entries, mayNest };
+  }
+
   function compileObject(type: InputObject): Step {
     const existing = objects.get(type);
     if (existing !== undefined) return existing;
 
-    let slots: readonly (readonly [string, Step])[] | undefined;
-    let mayNest = false;
+    let slots: FieldSlots | undefined;
     const fields = type.fieldMap;
     const oneOf = type.isOneOf;
+    // NOTE(@kitten): Unchecked schemas can still require work for omitted fields.
+    const choices = oneOf && fields.size === type.fields.length &&
+      type.fields.every(field => field.defaultValue === null && field.type.kind !== Kind.NonNullType)
+      ? new Map<InputValueDefinition, FieldSlots>() : undefined;
     const display = `"${type.name}"`;
     function unknownField(key: string, variables?: ValueMap) {
       const issue = failure(`Unknown field of input ${display}.`);
@@ -387,8 +404,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       return finishInput(values);
     }
     function deferObject(state: Coercion, input: ValueMap, variables: ValueMap | undefined, slot: InputSlot | undefined,
-      selected: string | undefined, active: Set<ValueMap> | undefined) {
-      const entries = slots!;
+      selected: string | undefined, active: Set<ValueMap> | undefined, entries: FieldSlots['entries']) {
       const values = map();
       let count = 0;
       let index = 0;
@@ -429,6 +445,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       }
 
       let selected: string | undefined;
+      let program: FieldSlots | undefined;
       if (oneOf) {
         for (const key in input) {
           if (!Object.hasOwn(input, key)) continue;
@@ -440,17 +457,19 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
           selected = key;
         }
         if (selected === undefined) return state.fail(oneOfError());
-        if (!fields.has(selected)) return state.fail(unknownField(selected, variables));
+        const field = fields.get(selected);
+        if (!field) return state.fail(unknownField(selected, variables));
+        if (choices) {
+          program = choices.get(field);
+          if (!program) choices.set(field, program = compileFields([field]));
+        }
       } else {
         for (const key in input) {
           if (!Object.hasOwn(input, key)) continue;
           if (!fields.has(key)) return state.fail(unknownField(key, variables));
         }
       }
-      const entries = slots ??= type.fields.map(field => {
-        mayNest ||= inputType(schema, field.type)?.kind === Kind.InputObjectType;
-        return [field.name, slotStep(field)] as const;
-      });
+      const { entries, mayNest } = program ?? (slots ??= compileFields(type.fields));
       let active: Set<ValueMap> | undefined;
       if (mayNest && variables === undefined) {
         const ancestors = state.ancestors ??= new Map();
@@ -459,7 +478,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         if (active.has(input)) return state.fail(failure('Input values form a cycle.'));
         active.add(input);
       }
-      if (depth >= maxDepth) return deferObject(state, input, variables, slot, selected, active);
+      if (depth >= maxDepth) return deferObject(state, input, variables, slot, selected, active, entries);
       const values = map();
       let count = 0;
       for (let index = 0; index < entries.length; index++) {
