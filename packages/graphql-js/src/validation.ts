@@ -3,7 +3,7 @@ import { Kind as NativeKind } from '@gqqql/ast';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
 import { inputPlan, type InputPlan } from '@gqqql/values/internal';
-import { configured, groupBuiltInRules, on } from '@gqqql/validation/internal';
+import { configured, groupBuiltInRules, on, ruleCompletion } from '@gqqql/validation/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
@@ -438,7 +438,9 @@ function validateRules(
   }
   if (!native.length && !custom.length) return [];
   const parsed = parsedDocument(documentAST);
-  let checkedCustomLiteral = false;
+  const completion = parsed && native.length ? {
+    standard: false, rules: new WeakSet<NativeRule>(), checkedCustomLiteral: true, schemaIntrospection: true,
+  } : undefined;
   const plan = options?.[inputPlan];
   const hooks = native.includes(nativeRules.valuesOfCorrectType) ? plan?.scalars ?? scalarHooks(schema) : undefined;
   const scalars = hooks?.size ? hooks : undefined;
@@ -447,13 +449,7 @@ function validateRules(
     rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
       ? groupedSpecifiedRules : native,
     ...merging && mergeBudget(),
-    onTraversal: parsed ? (checked, introspection) => {
-      checkedCustomLiteral = checked;
-      if (!introspection && custom.length === 1 && custom[0] === MaxIntrospectionDepthRule) {
-        passed?.add(MaxIntrospectionDepthRule);
-        custom.length = 0;
-      }
-    } : undefined,
+    [ruleCompletion]: completion,
     maxErrors: max < Number.MAX_SAFE_INTEGER ? max + 1 : max,
     scalars,
     [inputPlan]: plan,
@@ -467,9 +463,13 @@ function validateRules(
       return { message: issue.message, cause };
     } : undefined,
   }) : [];
-  if (passed && document && !records.length) {
+  if (completion && !completion.schemaIntrospection && custom.length === 1 && custom[0] === MaxIntrospectionDepthRule) {
+    passed?.add(MaxIntrospectionDepthRule);
+    custom.length = 0;
+  }
+  if (passed && completion && !records.length) {
     for (const rule of rules) {
-      if (adapters.has(rule) && (rule !== ValuesOfCorrectTypeRule || !checkedCustomLiteral)) passed.add(rule);
+      if (adapters.has(rule) && (rule !== ValuesOfCorrectTypeRule || !completion.checkedCustomLiteral)) passed.add(rule);
     }
   }
   const overflow = records.length > max;

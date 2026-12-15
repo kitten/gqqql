@@ -53,8 +53,6 @@ export interface ValidationOptions {
   /** @internal */
   readonly [inputPlan]?: InputPlan;
   /** @internal */
-  readonly onTraversal?: (checkedCustomLiteral: boolean, schemaIntrospection: boolean) => void;
-  /** @internal */
   readonly maskLiteralErrors?: boolean | ((cause: unknown, reported: number) => boolean);
   /** @internal */
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
@@ -161,7 +159,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     issues.push(error);
     if (issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
   }
-  const onTraversal = options?.onTraversal;
+  const traversal = proof && 'checkedCustomLiteral' in proof && 'schemaIntrospection' in proof ? proof : undefined;
   let checkedCustomLiteral = false;
   let schemaIntrospection = false;
   const scalars = options?.scalars;
@@ -222,7 +220,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     const references = recordReferences(context, !fragmentArguments && operations > 1, !context.fragments.size, admission?.summaries);
     function start(node: Node) {
       enter.enter(node, defaultVisitInfo);
-      if (onTraversal && node.kind === Kind.Field && (node.name === '__schema' || node.name === '__type')) {
+      if (traversal && node.kind === Kind.Field && (node.name === '__schema' || node.name === '__type')) {
         schemaIntrospection = true;
       }
       if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter(node, defaultVisitInfo);
@@ -251,7 +249,10 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
       finish(node);
       leave.leave(node, defaultVisitInfo);
     } });
-    if (!external) onTraversal?.(checkedCustomLiteral, schemaIntrospection);
+    if (traversal && !external) {
+      traversal.checkedCustomLiteral = checkedCustomLiteral;
+      traversal.schemaIntrospection = schemaIntrospection;
+    }
     if (proof && !limit) {
       if (standard && !standardFailed) proof.standard = true;
       if (pending) for (const rule of pending) {
