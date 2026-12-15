@@ -230,6 +230,26 @@ test('cancels a retained scalar signal first read after suspension', async () =>
   slow.resolve(1);
 });
 
+test.each([0, 1])('skips resolveType when the iterator aborts before row %i', at => {
+  const schema = buildSchema('type Query { rows: [Item] } interface Item { n: Int } type A implements Item { n: Int }');
+  const controller = new AbortController();
+  const seen: string[] = [];
+  const rows = [{ n: 1 }, { n: 2 }];
+  rows[Symbol.iterator] = function* (): Generator<typeof rows[number], undefined> {
+    try {
+      if (at === 1) yield rows[0];
+      controller.abort();
+      yield rows[at];
+      seen.push('resumed');
+    } finally { seen.push('closed'); }
+  };
+  const item = schema.getType('Item') as GraphQLInterfaceType;
+  item.resolveType = () => { seen.push('resolve'); return 'A'; };
+  const result = executeSync({ schema, document: parse('{ rows { n } }'), rootValue: { rows }, abortSignal: controller.signal });
+  expect(JSON.parse(JSON.stringify(result))).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  expect(seen).toEqual(at === 0 ? ['closed'] : ['resolve', 'closed']);
+});
+
 test('reads the default abstract discriminator once and respects explicit type resolvers', () => {
   const schema = buildSchema(`
     type Query { node: Node }

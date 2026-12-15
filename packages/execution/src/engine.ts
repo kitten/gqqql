@@ -1522,7 +1522,7 @@ export class Engine<Context> {
     write(position, result);
     const timed = this.deadline !== undefined;
     for (const entry of entries) {
-      if (timed && this.listExpired(position)) {
+      if ((timed && this.listExpired(position)) || (resolve && this.errors !== undefined && !isAlive(position))) {
         quiet(entry);
         quiet(entries);
         break;

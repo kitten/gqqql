@@ -38,6 +38,35 @@ for (const [kind, source] of forms) {
   });
 }
 
+it.each([0, 1])('stops abstract dispatch when the iterator aborts before row %i', at => {
+  const schema = buildTestSchema('type Query { rows: [Item] } interface Item { n: Int } type A implements Item { n: Int }');
+  const controller = new AbortController();
+  const seen: string[] = [];
+  const rows = [{ n: 1 }, { n: 2 }];
+  rows[Symbol.iterator] = function* (): Generator<typeof rows[number], undefined> {
+    try {
+      if (at === 1) yield rows[0];
+      controller.abort();
+      yield rows[at];
+      seen.push('resumed');
+    } finally { seen.push('closed'); }
+  };
+  let samples = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => {
+    if (controller.signal.aborted) samples++;
+    return 0;
+  });
+  try {
+    const result = execute({
+      schema, document: parse('{ rows { n } }'), root: { rows }, signal: controller.signal, ...{ [operationDeadline]: 10 },
+      abstractResolvers: { Item: () => { seen.push('resolve'); return 'A'; } },
+    });
+    expect(result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+    expect(seen).toEqual(at === 0 ? ['closed'] : ['resolve', 'closed']);
+    expect(samples).toBe(2);
+  } finally { clock.mockRestore(); }
+});
+
 for (const configured of [false, true]) {
   for (const entryMode of ['pending', 'lazy'] as const) {
     it.each(wrappers)(`excludes new ${entryMode} item timeouts with objectLoaders=${configured} for %s`, wrapper => {

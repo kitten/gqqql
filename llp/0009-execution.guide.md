@@ -249,7 +249,9 @@ in their wave even if a later item or iterator failure nulls the list.
 Keep group order and size across sibling lists and skip invalidated
 rows during dispatch.
 Observe the same list admission and item deadlines during grouping as
-during ordinary completion.
+during ordinary completion. If an iterator pull cancels the request,
+discard the yielded value and close the iterator without calling the
+abstract resolver.
 
 ### Loader scopes and loadable objects
 
