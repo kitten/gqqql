@@ -76,12 +76,7 @@ variable definitions and reachable usages once for the selected checks.
 Retain at most the most recent shared root's usage sequence. Distinct
 forwarding fragments can all reach the same large tail.
 Keep fragment-local bindings separate. Bound pending diagnostics by the
-error cap and format them only at their reporting hook. Quote a bounded
-prefix of long variable and fragment names in variable diagnostics.
-Limit cumulative rule message and coordinate text independently of the
-error count. Reserve space for a final `Validation aborted.` diagnostic,
-stop at the first overflow and never certify the interrupted checks.
-Keep custom scalar rejection handling under its own rendering policy.
+error cap and format them only at their reporting hook.
 Leave fragment-name uniqueness, unused-fragment and fragment-cycle rules
 out of the standard fragment-free schedule. Keep checks for unknown
 spread targets and inline-fragment conditions in that schedule.
@@ -133,6 +128,14 @@ extra policy can set `validationRules` on `createRunner` (LLP 0016).
 Pass the same resolved limits to bounded parsing and standard validation
 for client-authored source (LLP 0018). Check labels and variable types
 even when no field admission analysis is needed.
+
+Shorten long names in rule messages and coordinates at the reporting
+boundary. Count all generated messages and coordinates, including scalar
+rejections, against the native text budget independently of `maxErrors`.
+Reserve space for `Validation aborted.` and stop at the first overflow,
+even when every preceding error is distinct. Never certify interrupted
+checks. The shim applies its own error count policy (LLP 0011).
+
 Use the same document-wide merge work budget for standalone validation,
 the runner and the shim (LLP 0011). Charge comparisons before memoization.
 Reserve expansion, scope scans and fragment binding analysis before
@@ -211,8 +214,8 @@ error, the shim returns the original GraphQL error, or a rejection only
 signals that the error budget was exceeded. Preserve supplied locations. Never replay
 source to locate an input.
 
-Quote at most 1024 UTF-16 code units of a rejected literal's rendering in
-its diagnostic and end a longer rendering with `... (truncated)`. A
+Bound the quoted literal and the embedded hook message independently.
+End each shortened prefix with `... (truncated)`. A
 rendering within the bound is complete and unchanged. Render lazily and stop
 before splitting a surrogate pair. The printer's internal value prefix
 writer stops at the first excess code unit. A block string may need a
@@ -220,8 +223,7 @@ scan of the whole value to choose delimiters and indentation. Escape
 only the visible prefix with lookahead for a triple quote or surrogate
 pair. Never reprint a child for each enclosing list or object. The bound belongs to the
 diagnostic, so standalone validation, execution, the runner and the shim
-share it (LLP 0011, LLP 0018). A hook's own error text is host-authored and
-is embedded whole.
+share it (LLP 0011, LLP 0018). Preserve the original cause.
 
 ## Verification and completion
 

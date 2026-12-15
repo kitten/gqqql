@@ -47,8 +47,10 @@ Returns validation errors in traversal/rule order. With no options it runs the s
 
 Standalone field merging bounds expansion and comparison work across the
 document. Exhausting this budget returns a single `Validation aborted.` error.
-Rule diagnostics also have a cumulative text budget independent of `maxErrors`.
-On overflow, validation ends with `Validation aborted.` after the earlier errors.
+Validation shortens long names in diagnostics. Messages and coordinates,
+including scalar rejections, share a [text budget](https://github.com/kitten/gqqql/blob/main/packages/validation/src/validate.ts)
+independent of `maxErrors`. Even distinct errors can exhaust it. Validation
+then retains the earlier errors and ends with `Validation aborted.`.
 
 - `document`: parsed native executable/combined document.
 
@@ -162,7 +164,7 @@ Optional rule selection, error cap and custom-scalar hooks.
 
 - `rules`: replacement visitor-rule factories.
 - `maxErrors`: non-negative safe integer or Infinity; default Infinity. Other numbers throw RangeError.
-- `scalars`: scalar hooks keyed by scalar name. A rejection diagnostic quotes at most 1024 UTF-16 code units of the literal's rendering and marks a longer one with `... (truncated)`.
+- `scalars`: scalar hooks keyed by scalar name. A rejection diagnostic bounds the rendered literal and hook message separately, marking shortened text with `... (truncated)`.
 ### `specifiedRules`
 
 ```ts

@@ -532,3 +532,29 @@ it('bounds cumulative reference diagnostics even for short names and an unlimite
   expect(errors.at(-1)?.message).toBe('Validation aborted.');
   expect(errors.reduce((size, error) => size + error.message.length, 0)).toBeLessThanOrEqual(65_536);
 });
+
+it('shortens names in field, argument, directive, type and fragment errors at reporting', () => {
+  const name = 'n'.repeat(4096);
+  const short = name.slice(0, 256) + truncated;
+  const document = parse(`{ ${name} value(arg: 1, ${name}: 2) @${name} ... on ${name} { item { id } } ...${name} }`);
+  const messages = [
+    `Field ${short} is not defined on Query.`, `Unknown argument ${short}.`,
+    `Unknown directive @${short}.`, `Unknown fragment condition type ${short}.`, `Unknown fragment ${short}.`,
+  ];
+  for (const rules of [undefined, Object.values(specifiedRules)]) {
+    expect(validate(schema, document, { rules }).map(issue => issue.message)).toEqual(messages);
+  }
+});
+
+it('bounds scalar rejection text and stops invoking hooks when the text budget runs out', () => {
+  const cause = new Error('x'.repeat(4096));
+  const document = parse('{ ' + Array.from({ length: 100 }, (_, i) => `v${i}: single(value: 1)`).join(' ') + ' }');
+  let calls = 0;
+  const scalars = new Map([['Token', { coerceLiteral() { calls++; throw cause; } }]]);
+  const issues = validate(tokenSchema, document, { scalars });
+  expect(issues[0].message).toContain('x'.repeat(limit) + truncated);
+  expect(issues[0].cause).toBe(cause);
+  expect(issues.at(-1)).toEqual({ message: 'Validation aborted.' });
+  expect(calls).toBe(issues.length);
+  expect(calls).toBeLessThan(100);
+});

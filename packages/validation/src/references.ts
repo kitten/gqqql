@@ -203,14 +203,10 @@ export const fragmentSpreadIsPossible = on([Kind.FragmentSpread, Kind.InlineFrag
   }
 });
 
-function diagnosticName(name: string): string {
-  return name.length > 256 ? name.slice(0, 256) + '... (truncated)' : name;
-}
-
 export const variablesAreInputTypes = on([Kind.VariableDefinition], context => node => {
   const type = inputType(context.schema, node.type);
   if (!visibleType(context.schema, type)) {
-    context.report('Variable $' + diagnosticName(node.name) + ' must name an input type defined by the schema.');
+    context.report('Variable $' + node.name + ' must name an input type defined by the schema.');
   }
 });
 
@@ -299,12 +295,11 @@ function variableRule(check: VariableCheck) {
         graph.checked = true;
         checkVariables(context, graph, check);
       }
-      for (const failure of failures) {
-        const name = diagnosticName(failure.name);
+      for (const { name, position, fragment } of failures) {
         if (check === 'defined') context.report('Variable $' + name + ' is not defined by this operation.');
         else if (check === 'used') context.report('Variable $' + name + ' is not used by ' +
-          (failure.fragment ? 'fragment ' + diagnosticName(failure.fragment) : 'this operation') + '.');
-        else context.report('Variable $' + name + ' is not compatible with its input position.', failure.position?.coordinate);
+          (fragment ? 'fragment ' + fragment : 'this operation') + '.');
+        else context.report('Variable $' + name + ' is not compatible with its input position.', position?.coordinate);
       }
     };
   });

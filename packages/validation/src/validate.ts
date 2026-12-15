@@ -66,6 +66,7 @@ export interface ValidationOptions {
   readonly admission?: AdmissionPolicy;
   /** @internal */
   readonly documentLimits?: {
+    readonly maxDiagnosticCodeUnits?: number;
     readonly maxIncrementalLabelCodeUnits?: number;
     readonly maxVariableListDepth?: number;
   };
@@ -76,12 +77,20 @@ export interface ValidationOptions {
 }
 
 // @ref LLP 0008#custom-scalar-literals
-function printScalarLiteral(literal: Value): string {
-  const limit = 1024;
-  const text = printValuePrefix(literal, limit + 1);
+const scalarTextLimit = 1024;
+const nameLimit = 256;
+const nativeDiagnosticLimit = 65_536;
+
+function prefix(text: string, limit: number): string {
   if (text.length <= limit) return text;
   const last = text.charCodeAt(limit - 1);
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit) + '... (truncated)';
+}
+
+function diagnosticNames(text: string): string {
+  if (text.length <= nameLimit) return text;
+  if (text.length > nativeDiagnosticLimit) return prefix(text, nameLimit);
+  return text.replace(/[_A-Za-z][_0-9A-Za-z]*/g, name => prefix(name, nameLimit));
 }
 
 function causeMessage(cause: unknown): string {
@@ -126,7 +135,6 @@ const incrementalSchedule = schedule(incrementalRoutes, false);
 const standardMergeGate = schedule(standardRoutes, true);
 const incrementalMergeGate = schedule(incrementalRoutes, true);
 const defaultVisitInfo = { path: EMPTY };
-const diagnosticLimit = 65_536;
 const aborted = 'Validation aborted.';
 
 export function validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[] {
@@ -156,12 +164,13 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   }
   let errors: ErrorRecord[] | undefined;
   let limit: symbol | undefined;
+  const diagnosticLimit = options?.documentLimits?.maxDiagnosticCodeUnits ?? nativeDiagnosticLimit;
   let remainingText = diagnosticLimit - aborted.length;
   function report(error: ErrorRecord, scalar = false) {
     if (active) pending?.delete(active);
     else if (!scalar) standardFailed = true;
     const issues = errors ??= [];
-    if (!scalar) remainingText -= error.message.length + (error.coordinate?.length ?? 0);
+    remainingText -= error.message.length + (error.coordinate?.length ?? 0);
     issues.push(remainingText < 0 ? { message: aborted } : error);
     if (remainingText < 0 || issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
   }
@@ -188,15 +197,16 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     if (typeof mask === 'function' ? mask(cause, errors?.length ?? 0) : mask && 'cause' in result.error) {
       return report(result.error, true);
     }
-    const coordinate = context.frame.input?.coordinate ?? name;
-    const message = 'Expected value of type "' + name + '"' +
-      (cause == null ? ', found' : ', but encountered error "' + causeMessage(cause) + '"; found') +
-      ': ' + printScalarLiteral(literal) + '.';
+    const coordinate = diagnosticNames(context.frame.input?.coordinate ?? name);
+    const message = 'Expected value of type "' + diagnosticNames(name) + '"' +
+      (cause == null ? ', found' : ', but encountered error "' + prefix(causeMessage(cause), scalarTextLimit) + '"; found') +
+      ': ' + prefix(printValuePrefix(literal, scalarTextLimit + 1), scalarTextLimit) + '.';
     const issue = 'cause' in result.error ? { message, coordinate, cause } : { message, coordinate };
     report(options?.literalError?.(issue, literal) ?? issue, true);
   } : undefined;
   const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {
-    report(coordinate === undefined ? { message } : { message, coordinate });
+    message = diagnosticNames(message);
+    report(coordinate === undefined ? { message } : { message, coordinate: diagnosticNames(coordinate) });
   }, fragmentArguments, standard, checkScalarLiteral, options, external, Math.min(maxErrors, diagnosticLimit));
   const routes = replacement ?? (profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
