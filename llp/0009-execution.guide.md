@@ -349,6 +349,10 @@ Abstract values must first become actual objects, including callable objects;
 read their implicit __typename consistently. A bare key cannot select a concrete
 abstract member. Native runtime forwards the registry unchanged.
 
+If inspecting a resolver failure throws, propagate that exception through
+the execution call or its promise. Never strand the operation in a detached
+promise callback.
+
 A returned `Error` is an ordinary value to native resolvers; use `fieldFailure`.
 An internal integration option completes returned `Error` values as field
 failures with the value as cause for the graphql-js shim (LLP 0011).

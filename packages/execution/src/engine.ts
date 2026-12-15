@@ -547,7 +547,7 @@ export class Engine<Context> {
   protected readonly rootPosition: Position;
   private readonly result: { data: Data | null };
   private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
-  private completion: ((result: ExecutionResult) => void) | undefined;
+  private completion?: { resolve(result: ExecutionResult): void; reject(cause: unknown): void };
   private deadlineMisses: Set<Position> | undefined;
   private scheduled = false;
   private finished = false;
@@ -629,8 +629,7 @@ export class Engine<Context> {
     return this.start();
   }
 
-  private start(root?: Target): PromiseOrValue<ExecutionResult> {
-    if (this.cancellation) onAbort(this.cancellation, this.abortListener = this.abort.bind(this));
+  private initialDrain(root?: Target): ExecutionResult | undefined {
     if (root) {
       const field = this.delivery ? undefined : rootFieldSchedule(this.plan);
       if (field) {
@@ -646,14 +645,24 @@ export class Engine<Context> {
       }
       if (this.lazyQueue?.pending) this.drainLoaders();
     }
-    return this.finishStart();
+    return this.drain();
   }
 
-  private finishStart(): PromiseOrValue<ExecutionResult> {
-    const result = this.drain();
-    if (result) return result;
-    return new Promise(resolve => {
-      this.completion = resolve;
+  private start(root?: Target): PromiseOrValue<ExecutionResult> {
+    if (this.cancellation) onAbort(this.cancellation, this.abortListener = this.abort.bind(this));
+    return this.finishStart(root);
+  }
+
+  private finishStart(root?: Target): PromiseOrValue<ExecutionResult> {
+    try {
+      const result = this.initialDrain(root);
+      if (result) return result;
+    } catch (cause) {
+      this.abort();
+      throw cause;
+    }
+    return new Promise((resolve, reject) => {
+      this.completion = { resolve, reject };
       let deadline = this.deadline;
       if (typeof deadline === 'number') {
         this.deadline = deadline = new ExecutionDeadline(this.options.signal, deadline);
@@ -741,8 +750,14 @@ export class Engine<Context> {
     this.scheduled = true;
     queueMicrotask(() => {
       this.scheduled = false;
-      const result = this.drain();
-      if (result) this.completion?.(result);
+      const completion = this.completion;
+      if (!completion) return;
+      try {
+        const result = this.drain();
+        if (result) completion.resolve(result);
+      } catch (cause) {
+        completion.reject(cause);
+      }
     });
   }
 
@@ -1929,10 +1944,17 @@ export class Engine<Context> {
 
   private fail(position: Position, field: FieldPlan, cause: unknown): void {
     if (!isAlive(position)) return;
-    const extensions = cause !== null && typeof cause === 'object' && 'extensions' in cause &&
-      typeof cause.extensions === 'object' && cause.extensions !== null && !Array.isArray(cause.extensions)
-      ? cause.extensions as Readonly<Record<string, unknown>> : undefined;
-    (this.errors ??= []).push({ message: message(cause), path: this.responsePath(position), coordinate: field.coordinate, cause, extensions });
+    try {
+      const value = cause !== null && typeof cause === 'object' && 'extensions' in cause ? cause.extensions : undefined;
+      const extensions = value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? value as Readonly<Record<string, unknown>> : undefined;
+      (this.errors ??= []).push({ message: message(cause), path: this.responsePath(position), coordinate: field.coordinate, cause, extensions });
+    } catch (error) {
+      if (!this.completion) throw error;
+      this.abort();
+      this.completion.reject(error);
+      return;
+    }
     this.nullPosition(position);
   }
 

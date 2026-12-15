@@ -417,3 +417,22 @@ test('respects JSON quality exclusions when a preferred stream falls back on a r
     expectContentType(response, expected);
   }
 });
+
+test.each(['{ fatal }', '{ broken }', '{ broken fatal }'])('returns a plain 500 for unreadable errors in %s', async query => {
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  for (const cause of [
+    { get message(): never { throw new Error('getter failed'); } },
+    new class extends Error { get extensions(): never { throw new Error('getter failed'); } }(),
+    Object.assign(new Error('failure'), { extensions: { get code(): never { throw new Error('getter failed'); } } }),
+    proxy,
+  ]) {
+    const run = createRunner({ schema, resolvers: {
+      'Query.broken': () => Promise.reject(cause),
+      'Query.fatal': () => { throw cause; },
+    } });
+    const response = await run(post({ query }));
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe('Unable to produce a GraphQL response.');
+  }
+});
