@@ -814,7 +814,7 @@ export function executeSync(args: ExecutionArgs): ExecutionResult {
 type EventStep = IteratorResult<ExecutionResult, void>;
 
 class MappedStream implements AsyncGenerator<ExecutionResult, void, void> {
-  // NOTE(@kitten): A fresh iterator suppresses cleanup errors. An idle iterator has already pulled.
+  // NOTE(@kitten): An undefined tail means no pull has started. A null tail means the previous pull settled.
   #tail?: Promise<EventStep> | null;
   #pending = 0;
   readonly #source: AsyncIterableIterator<GraphQLResult>;
