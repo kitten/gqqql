@@ -52,6 +52,34 @@ test.each(['row', 'rows'])('checks %s before dispatch, after completion and at p
   }
 });
 
+test.each([
+  ['SSE', 7], ['SSE', 9], ['SSE', 10],
+  ['inline', 7], ['inline', 9], ['inline', 10],
+] as const)('reuses a plain-schema recipe across transports after %s warmup at sample %i', async (warmup, cutoff) => {
+  const time = clock();
+  const query = '{ row { value } }';
+  const sse = 'text/event-stream';
+  const warmSSE = warmup === 'SSE';
+  const value = vi.fn(() => 1);
+  const run = createRunner({ schema: plain, security, root: { row: {} }, resolvers: { 'Row.value': value } });
+  for (let i = 0; i < 6; i++) {
+    if (warmSSE) await (await run(post(query, sse))).text();
+    else await run.runOperation({ query }, host);
+  }
+  const request = post(query, warmSSE ? 'application/json' : sse);
+  value.mockClear();
+  time.start(cutoff);
+  const response = await run(request);
+  expect(time.stop()).toBe(Math.min(cutoff, 9));
+  expect(value).toHaveBeenCalledOnce();
+  expect(response.status).toBe(warmSSE && cutoff < 10 ? 294 : 200);
+  const result = warmSSE ? await response.json() : JSON.parse((await response.text()).split('\n')[1].slice(6));
+  expect(result).toEqual({
+    data: { row: { value: cutoff === 7 ? null : 1 } },
+    ...(cutoff < 10 && { errors: [cutoff === 7 ? { ...timeout, path: ['row', 'value'] } : timeout] }),
+  });
+});
+
 test('staged responses check every collection scope after inline recipe reuse', async () => {
   const time = clock();
   const run = createRunner({ schema, security, root: { row: {} }, resolvers: { 'Row.value': () => 1 } });

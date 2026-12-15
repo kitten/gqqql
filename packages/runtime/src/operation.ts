@@ -141,9 +141,9 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
   }
 
   const inline = executeValidated<Context>;
-  function streaming(request: ExecutionRequest<Context>, reuse: boolean, selected: Operation, cancellation?: StreamCancellation) {
+  function staged(request: ExecutionRequest<Context>, reuse: boolean, selected: Operation, cancellation?: StreamCancellation) {
     return executeValidated(request, reuse, selected, cancellation, false);
   }
   return { active, schema, incremental, trusted, security, measured, deadlineAt, executionRequest, checkDocument,
-    readDocument: trusted ? registeredDocument : readDocument, canReuse, inline, streaming };
+    readDocument: trusted ? registeredDocument : readDocument, canReuse, inline, streaming: incremental ? staged : inline };
 }
