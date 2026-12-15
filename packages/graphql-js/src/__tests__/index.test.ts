@@ -4,7 +4,7 @@ import { withIncrementalDirectives, withSchemaProfile } from '@gqqql/schema/inte
 import {
   FieldsOnCorrectTypeRule, GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
   Kind, MaxIntrospectionDepthRule, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
-  getOperationAST, getVariableValues, graphqlSync, parse, parseValue, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
+  getOperationAST, getVariableValues, graphqlSync, lexicographicSortSchema, parse, parseValue, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   toNativeDocument, toNativeNode, type GraphQLResolveInfo,
 } from '../index';
 import { syntaxError as nativeSyntaxError } from '@gqqql/errors';
@@ -1792,4 +1792,16 @@ test('closes a subscription generator that catches a thrown error and yields aga
   expect((await stream.next()).done).toBe(true);
   await stream.return();
   expect(close).toHaveBeenCalledOnce();
+});
+
+test('preserves a bound feature profile when sorting a schema', async () => {
+  const schema = wrapSchema(withSchemaProfile(toNativeSchema(buildSchema('type Query { value(n: Int): Int }')), resolveFeatures({})));
+  const sorted = lexicographicSortSchema(schema);
+  const fragment = parse('{ ...F(n: 1) } fragment F($n: Int) on Query { value(n: $n) }', {
+    [fragmentArgumentsOption]: true,
+  });
+  expect(validate(sorted, fragment).map(issue => issue.message)).toEqual(['Fragment arguments are disabled.']);
+  expect(await experimentalExecuteIncrementally({
+    schema: sorted, document: parse('{ ... @defer { value } }'),
+  })).toMatchObject({ errors: [{ message: 'Incremental delivery is disabled.' }] });
 });

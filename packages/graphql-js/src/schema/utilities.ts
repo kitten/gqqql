@@ -1,6 +1,5 @@
 import { Kind, type TypeSystemDefinition } from '@gqqql/ast';
-import { schemaFromSDL } from '@gqqql/schema';
-import { schemaDefinition, schemaDocumentDefinitions, selectDirectives } from '@gqqql/schema/internal';
+import { profileSchemaFromSDL, schemaDefinition, schemaDocumentDefinitions, schemaProfile, selectDirectives } from '@gqqql/schema/internal';
 import { toNativeSchema, wrapExtendedSchema, type GraphQLSchema } from './schema';
 import type { IntrospectionOptions } from './index';
 
@@ -36,7 +35,7 @@ export function lexicographicSortSchema(schema: GraphQLSchema): GraphQLSchema {
   const definitions = [...root ? [root] : [], ...facts].sort((first, second) =>
     compare(first.kind === Kind.Schema ? '' : first.name, second.kind === Kind.Schema ? '' : second.name),
   ).map(sortDefinition);
-  const sorted = schemaFromSDL({ kind: Kind.SchemaDocument, definitions });
+  const sorted = profileSchemaFromSDL({ kind: Kind.SchemaDocument, definitions }, schemaProfile(native));
   return wrapExtendedSchema(selectDirectives(sorted, [...native.directives.keys()].sort(compare)), schema);
 }
 

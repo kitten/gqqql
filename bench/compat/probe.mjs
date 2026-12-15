@@ -101,6 +101,10 @@ if (expected === '@gqqql/graphql-js') {
         schema, document: stream, rootValue: { numbers: [1, 2] },
       });
       assert.match(result.errors[0].message, /disabled/);
+      const sorted = await graphql.experimentalExecuteIncrementally({
+        schema: graphql.lexicographicSortSchema(schema), document: stream, rootValue: { numbers: [1, 2] },
+      });
+      assert.match(sorted.errors[0].message, /disabled/);
       const on = runtime.createGraphQL({ features: { fragmentArguments: true, incrementalDelivery: true } });
       const enabled = graphql.wrapSchema(on.schemaFromSDL(sdl));
       const fragment = '{ ...F(n: 3) } fragment F($n: Int!) on Query { item(n: $n) }';
