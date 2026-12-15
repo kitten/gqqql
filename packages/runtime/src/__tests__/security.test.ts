@@ -1183,6 +1183,25 @@ test.each(['query', 'mutation'])('keeps completed %s fields when argument coerci
   expect(lookup).not.toHaveBeenCalled();
 });
 
+test('publishes a late synchronous scalar as a timeout in its deferred payload', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
+    root: { one: 1, child: {} },
+    resolvers: { 'Item.value': () => { clock.mockReturnValue(10); return 1; } },
+  });
+  const response = await run(post('{ one ... @defer { child { value } } }', 'text/event-stream'));
+  expect(response.status).toBe(200);
+  const events = (await response.text()).trim().split('\n\n').map(event => JSON.parse(event.slice('data: '.length)));
+  expect(events).toEqual([
+    { data: { one: 1 }, pending: [{ id: '0', path: [] }], hasNext: true },
+    {
+      incremental: [{ id: '0', data: { child: { value: null } }, errors: [{ ...argumentTimeout, path: ['child', 'value'] }] }],
+      completed: [{ id: '0' }], hasNext: false,
+    },
+  ]);
+});
+
 test('keeps completed deferred fields when argument coercion expires', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const dataSchema = buildTestSchema('scalar Key type Query { one: Int two: Int lookup(id: Key!): Int }');
