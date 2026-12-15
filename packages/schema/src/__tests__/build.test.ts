@@ -94,6 +94,19 @@ function names(list: IntrospectionValue | undefined): IntrospectionValue[] {
   return items(list).map(value => value.read('name') ?? null);
 }
 
+it('keeps built-ins referenced after unrelated types or only by directive arguments', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { a: A b: B c: C d: D e: E next: Page }
+    scalar A scalar B scalar C scalar D scalar E
+    type Page { cursor: ID! }
+    directive @weight(value: Float) on FIELD
+  `));
+  const types = materializeIntrospection(schema).__schema.types.map(type => type.name);
+  expect(types).toContain('ID');
+  expect(types).toContain('Float');
+  expect(types).not.toContain('Int');
+});
+
 it('materializes directive defaults, empty reasons and fresh location lists', () => {
   const schema = schemaFromSDL(parseSchema(`
     directive @deprecated(reason: String = "legacy") on FIELD_DEFINITION

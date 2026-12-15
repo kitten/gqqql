@@ -71,20 +71,28 @@ function mentionedScalars(schema: Schema): ReadonlySet<string> {
   const cached = availableTypes.get(schema);
   if (cached) return cached;
   const names = new Set<string>();
+  const record = (ref: TypeRef) => {
+    const name = unwrapType(ref);
+    if (scalarNames.has(name)) names.add(name);
+  };
   const recordInputs = (inputs: readonly InputValueDefinition[]) => {
-    for (const entry of inputs) names.add(unwrapType(entry.type));
+    for (const entry of inputs) record(entry.type);
   };
   for (const type of schema.types.values()) {
+    if (names.size === scalarNames.size) break;
     if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) {
       for (const field of type.fields) {
-        names.add(unwrapType(field.type));
+        record(field.type);
         recordInputs(field.arguments);
       }
     } else if (type.kind === Kind.InputObjectType) {
       recordInputs(type.fields);
     }
   }
-  for (const directive of schema.directives.values()) recordInputs(directive.arguments);
+  for (const directive of schema.directives.values()) {
+    if (names.size === scalarNames.size) break;
+    recordInputs(directive.arguments);
+  }
   availableTypes.set(schema, names);
   return names;
 }
@@ -135,7 +143,6 @@ const nameOnly = (record: NamedType) => ({ name: record.name });
 const typeRef = (record: NamedType) => ({ kind: typeKinds[record.kind], name: record.name, ofType: null });
 
 type Output<T> = { -readonly [K in keyof T]: T[K] };
-type Deprecated = { isDeprecated?: boolean; deprecationReason?: string | null };
 
 export function materializeIntrospection(schema: Schema, options: IntrospectionOptions = {}): IntrospectionResult {
   const descriptions = options.descriptions !== false;
@@ -151,35 +158,54 @@ export function materializeIntrospection(schema: Schema, options: IntrospectionO
     return { kind: wrappingKind(ref), name: null, ofType: reference(ref.type) };
   }
 
-  function metadata(node: Described): Deprecated & { name: string; description?: string | null } {
-    return descriptions ? { name: node.name, description: node.description?.value ?? null } : { name: node.name };
-  }
-
-  function deprecate(result: Deprecated, node: Deprecatable) {
-    const value = stringArgument(node, 'deprecated', 'reason', reason);
-    result.isDeprecated = value !== null;
-    result.deprecationReason = value;
-  }
-
-  function argument(node: InputValueDefinition) {
-    const result = metadata(node) as Output<IntrospectionInput>;
-    result.type = reference(node.type);
-    result.defaultValue = defaultText(node);
-    if (includeInputs) deprecate(result, node);
+  function inputValues(nodes: readonly InputValueDefinition[]) {
+    const result: IntrospectionInput[] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (!includeInputs && hasDirective(node, 'deprecated')) continue;
+      const name = node.name;
+      const type = reference(node.type);
+      const defaultValue = defaultText(node);
+      if (includeInputs) {
+        const deprecationReason = stringArgument(node, 'deprecated', 'reason', reason);
+        const isDeprecated = deprecationReason !== null;
+        result.push(descriptions
+          ? { name, description: node.description?.value ?? null, type, defaultValue, isDeprecated, deprecationReason }
+          : { name, type, defaultValue, isDeprecated, deprecationReason });
+      } else {
+        result.push(descriptions ? { name, description: node.description?.value ?? null, type, defaultValue } : { name, type, defaultValue });
+      }
+    }
     return result;
   }
 
-  function field(node: FieldDefinition) {
-    const result = metadata(node) as Output<IntrospectionField>;
-    result.args = visible(node.arguments, includeInputs, argument);
-    result.type = reference(node.type);
-    deprecate(result, node);
+  function fieldsOf(nodes: readonly FieldDefinition[]) {
+    const result = new Array<IntrospectionField>(nodes.length);
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const name = node.name;
+      const args = inputValues(node.arguments);
+      const type = reference(node.type);
+      const deprecationReason = stringArgument(node, 'deprecated', 'reason', reason);
+      const isDeprecated = deprecationReason !== null;
+      result[i] = descriptions
+        ? { name, description: node.description?.value ?? null, args, type, isDeprecated, deprecationReason }
+        : { name, args, type, isDeprecated, deprecationReason };
+    }
     return result;
   }
 
-  function enumValue(node: EnumValueDefinition) {
-    const result = metadata(node);
-    deprecate(result, node);
+  function enumValues(nodes: readonly EnumValueDefinition[]) {
+    const result = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const name = node.name;
+      const deprecationReason = stringArgument(node, 'deprecated', 'reason', reason);
+      const isDeprecated = deprecationReason !== null;
+      result.push(descriptions
+        ? { name, description: node.description?.value ?? null, isDeprecated, deprecationReason }
+        : { name, isDeprecated, deprecationReason });
+    }
     return result;
   }
 
@@ -189,26 +215,43 @@ export function materializeIntrospection(schema: Schema, options: IntrospectionO
   data.mutationType = named(schema, schema.roots.mutation, nameOnly);
   data.subscriptionType = named(schema, schema.roots.subscription, nameOnly);
   data.types = types(schema, record => {
-    const result: Output<IntrospectionNamedType> & { ofType?: null } = { kind: typeKinds[record.kind], name: record.name };
-    if (descriptions) result.description = record.description?.value ?? null;
-    if (options.specifiedByUrl !== false) result.specifiedByURL = specifiedByURL(record);
-    result.fields = composite(record) ? record.fields.map(field) : null;
-    result.interfaces = interfaces(record)?.map(namedRef) ?? null;
-    result.possibleTypes = possible(schema, record)?.map(typeRef) ?? null;
-    result.enumValues = enums(record, true, enumValue);
-    result.inputFields = inputs(record, includeInputs, argument);
-    result.ofType = null;
+    const kind = typeKinds[record.kind];
+    const name = record.name;
+    const fields = composite(record) ? fieldsOf(record.fields) : null;
+    const implemented = interfaces(record)?.map(namedRef) ?? null;
+    const possibleTypes = possible(schema, record)?.map(typeRef) ?? null;
+    const values = record.kind === Kind.EnumType ? enumValues(record.values) : null;
+    const inputFields = record.kind === Kind.InputObjectType ? inputValues(record.fields) : null;
+    const description = descriptions ? record.description?.value ?? null : undefined;
+    const url = options.specifiedByUrl !== false ? specifiedByURL(record) : undefined;
+    const result: Output<IntrospectionNamedType> & { ofType: null } = description !== undefined
+      ? url !== undefined
+        ? { kind, name, description, specifiedByURL: url, fields, interfaces: implemented, possibleTypes, enumValues: values, inputFields, ofType: null }
+        : { kind, name, description, fields, interfaces: implemented, possibleTypes, enumValues: values, inputFields, ofType: null }
+      : url !== undefined
+        ? { kind, name, specifiedByURL: url, fields, interfaces: implemented, possibleTypes, enumValues: values, inputFields, ofType: null }
+        : { kind, name, fields, interfaces: implemented, possibleTypes, enumValues: values, inputFields, ofType: null };
     if (oneOf) result.isOneOf = isOneOf(record);
     return result;
   });
-  data.directives = visible(schema.directives.values(), directives, node => {
-    const result = metadata(node) as Output<IntrospectionDirective>;
-    result.locations = node.locations.slice();
-    result.args = visible(node.arguments, includeInputs, argument);
+  const definitions: IntrospectionDirective[] = [];
+  for (const node of schema.directives.values()) {
+    if (!directives && hasDirective(node, 'deprecated')) continue;
+    const name = node.name;
+    const locations = node.locations.slice();
+    const args = inputValues(node.arguments);
+    const result: Output<IntrospectionDirective> = descriptions
+      ? { name, description: node.description?.value ?? null, locations, args }
+      : { name, locations, args };
     if (options.directiveIsRepeatable !== false) result.isRepeatable = node.repeatable;
-    if (directives) deprecate(result, node);
-    return result;
-  });
+    if (directives) {
+      const value = stringArgument(node, 'deprecated', 'reason', reason);
+      result.isDeprecated = value !== null;
+      result.deprecationReason = value;
+    }
+    definitions.push(result);
+  }
+  data.directives = definitions;
   return { __schema: data };
 }
 
