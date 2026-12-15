@@ -172,6 +172,27 @@ it('publishes ready failures across loader identities in global destination orde
   ] });
 });
 
+it.each([false, true])('publishes undefined and duplicate results around a pending key (async batch=%s)', async asyncBatch => {
+  const late = deferredPromise<number>();
+  const values = [undefined, late.promise, 7];
+  const loader = createLoader({ batch: (_keys: readonly string[]) => asyncBatch ? Promise.resolve(values) : values });
+  const left = {};
+  const seen: unknown[] = [];
+  const select = (value: unknown) => { seen.push(value); return value ?? 1; };
+  const result = execute({ schema, document: parse('{ left { value required } right { value required } }'),
+    root: { left, right: {} },
+    plainResolvers: {
+      'Node.value': () => loader.load('missing', select),
+      'Node.required': parent => loader.load(parent === left ? 'late' : 'ready', select),
+    },
+  });
+  await Promise.resolve();
+  expect(seen).toEqual([undefined, undefined, 7]);
+  late.resolve(2);
+  expect(await result).toEqual({ data: { left: { value: 1, required: 2 }, right: { value: 1, required: 7 } } });
+  expect(seen).toEqual([undefined, undefined, 7, 2]);
+});
+
 it('removes completed destinations from the shared signal while other per-key rows remain pending', async () => {
   const rowA = deferredPromise<number>();
   const failure = deferredPromise<number>();
