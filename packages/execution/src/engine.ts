@@ -1060,23 +1060,24 @@ export class Engine<Context> {
       }
       if (this.rootPosition.dead) { quiet(value); return; }
       const scalar = step !== true && value != null && typeof value !== 'object' && typeof value !== 'function';
-      const builtin = scalar && primitive(step);
-      if (builtin) value = builtin(value);
+      if (scalar) {
+        if (position) {
+          if (deadline !== undefined) {
+            if (this.fieldExpired(position, value)) return;
+            write(position, null);
+          }
+          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+        }
+        const builtin = primitive(step);
+        value = builtin ? builtin(value) : coerceResult(this.coercion.leafPlan(step), value);
+      }
       if (deadline !== undefined && deadlinePassed(deadline)) {
-        this.missDeadline([position ?? this.fieldPosition(field, record)]);
+        this.missDeadline([position ?? createPosition(record.position, key, required, record.data)]);
         quiet(value);
         return;
       }
       if (scalar || value == null && !required) {
-        if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
-        if (scalar && !builtin) {
-          if (deadline !== undefined) record.data[key] = null;
-          value = coerceResult(this.coercion.leafPlan(step), value);
-          if (deadline !== undefined && deadlinePassed(deadline)) {
-            this.missDeadline([position ?? this.fieldPosition(field, record)]);
-            return;
-          }
-        }
+        if (!scalar && position?.ownedSignals) this.releaseSignals(position.ownedSignals);
         record.data[key] = value ?? null;
         return;
       }

@@ -927,3 +927,34 @@ for (const cursor of [true, false]) {
     } finally { clock.mockRestore(); }
   });
 }
+
+for (const scheduler of ['ordinary', 'cursor', 'column']) {
+  test.each(['plain', 'getter', 'null', 'object', 'coercion'])('preserves late field order for %s with ' + scheduler, async kind => {
+    const column = scheduler === 'column';
+    const schema = buildTestSchema('scalar Token type Query { row: Row spare: Row } type Row { token: Token one: Int next: Row two: Int }');
+    const field = kind === 'object' ? 'next { one }' : kind === 'coercion' ? 'token' : 'two';
+    const document = parse(`{ row { late: ${field} one } ${column ? 'spare { one }' : ''} }`);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    let late = false;
+    const read = () => {
+      if (late) clock.mockReturnValue(10);
+      return kind === 'null' ? null : 2;
+    };
+    const request = {
+      schema, document, [operationDeadline]: 10,
+      root: { row: { one: 1, token: 'ok', get two() { return read(); }, get next() { return { one: read() }; } } },
+      resolvers: { 'Row.one': () => 1 },
+      plainResolvers: kind === 'plain' ? { 'Row.two': read } : undefined,
+      scalars: new Map([['Token', { coerceResult: read }]]),
+    };
+    try {
+      if (scheduler !== 'ordinary') for (let i = 0; i < 3; i++) expect(execute(request)).not.toHaveProperty('errors');
+      late = true;
+      const result = await execute(request);
+      expect(result).toEqual({ data: { row: { late: null, one: null }, ...(column && { spare: null }) },
+        errors: ['late', 'one'].map(key => ({ message: 'The GraphQL operation deadline was exceeded.',
+          path: ['row', key], extensions: { code: 'OPERATION_TIMEOUT' } })) });
+      expect(Object.keys(result.data!.row as object)).toEqual(['one', 'late']);
+    } finally { clock.mockRestore(); }
+  });
+}
