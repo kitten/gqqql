@@ -41,8 +41,14 @@ describe('Spec §5.3.2', () => {
     }
   });
 
-  it('materializes distinct leaf keys when a parent pair or a spread needs them', () => {
-    const leaves = 'x: name a: name b: label c: count';
+  it('keeps interleaved pairs distinct within one scope', () => {
+    expect(conflicts('{ x: echo y: echo y: pet x: pet }').map(issue => issue.message)).toEqual([
+      'Fields with response name "x" conflict because they have incompatible return types.',
+      'Fields with response name "y" conflict because they have incompatible return types.',
+    ]);
+  });
+
+  it.each(['x: name', 'x: name a: name b: label c: count'])('materializes leaves for parent pairs and spreads: %s', leaves => {
     for (const source of [
       '{ box { ' + leaves + ' } box { x: label } }',
       '{ box { x: label ...Fields } } fragment Fields on Box { ' + leaves + ' }',

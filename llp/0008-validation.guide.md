@@ -86,9 +86,9 @@ spread targets and inline-fragment conditions in that schedule.
 Build scopes from resolved fields and spreads as the validator visits them.
 For fragment-free input, start at the first selection set with a possible
 collision or spread. Include all children of participating fields.
-For ordinary sets with at least four distinct leaf keys and no spreads,
-retain resolved types in encounter order and build occurrence records only
-if a parent pair or spread needs them. Preserve comparison accounting. Finish
+For ordinary selection sets containing only leaf fields with distinct response
+keys, preserve resolved types and encounter order. Defer occurrence records
+until a parent pair or spread needs them. Preserve comparison accounting. Finish
 admission before comparing occurrences. Charge each comparison before
 consulting overlap or prior pairs. Use deterministic traversal order. Fragment-argument comparisons read lexical variable
 identities from each occurrence’s binding when comparing arguments.

@@ -47,7 +47,7 @@ interface Scope {
   readonly id: number;
   readonly enclosing: Scope | undefined;
   readonly selections: number;
-  readonly direct: ResponseGroups;
+  direct?: ResponseGroups;
   readonly spreads: (Scope | FragmentSpread)[];
   readonly home: Fragment | undefined;
   fields?: ResponseGroups;
@@ -126,16 +126,17 @@ interface SpreadIndex {
 }
 
 function directFields(scope: Scope): ResponseGroups {
+  const direct = scope.direct ??= new Map();
   const leaves = scope.leaves;
   if (leaves) {
     scope.leaves = undefined;
     const { start, fields, parent, types } = leaves;
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i];
-      scope.direct.set(field.alias ?? field.name, { id: start + i, field, parent, type: types[i], children: undefined });
+      direct.set(field.alias ?? field.name, { id: start + i, field, parent, type: types[i], children: undefined });
     }
   }
-  return scope.direct;
+  return direct;
 }
 
 function collectFields(
@@ -146,7 +147,7 @@ function collectFields(
   if (scope.fields) return scope.fields;
   spend?.(1 + scope.selections);
   let shared: SpreadIndex | undefined;
-  if (scope.direct.size === 0) {
+  if (!scope.direct) {
     shared = root;
     for (const spread of scope.spreads) {
       if (!('kind' in spread)) { shared = undefined; break; }
@@ -247,7 +248,7 @@ export function createMerging(context: RuleContext) {
 
   function addScope(set: SelectionSet, home?: Fragment): Scope {
     const scope: Scope = {
-      id: scopes.length, enclosing: active, home, selections: set.selections.length, direct: new Map(), spreads: [],
+      id: scopes.length, enclosing: active, home, selections: set.selections.length, direct: undefined, spreads: [],
     };
     scopes.push(scope);
     return active = scope;
@@ -270,7 +271,7 @@ export function createMerging(context: RuleContext) {
           return;
         }
         const children = node.selectionSet ? addScope(node.selectionSet, scope.home) : undefined;
-        addGroup(scope.direct, node.alias ?? node.name, {
+        addGroup(scope.direct ??= new Map(), node.alias ?? node.name, {
           id: nextId++, field: node, parent, type: field?.type, children,
         });
       } else if (node.kind === Kind.InlineFragment) {
@@ -283,7 +284,7 @@ export function createMerging(context: RuleContext) {
           targets.add(node.name);
         }
       }
-      if (!edges && node.kind === Kind.SelectionSet && active && node.selections.length >= 4 &&
+      if (!edges && node.kind === Kind.SelectionSet && active &&
           node.selections.every((item): item is Field => item.kind === Kind.Field && !item.selectionSet) && !mayMergeFields(node)) {
         active.leaves = { start: nextId, fields: node.selections, types: [] };
         nextId += node.selections.length;
@@ -294,16 +295,16 @@ export function createMerging(context: RuleContext) {
     },
     finish() {
       if (edges) checkScopedFieldMerging(context.schema, scopes, fragments, edges, context.report, charge, context.flattenFields);
-      else compareScopes(context.schema, scopes, fragments, context.report, charge, context.flattenFields);
+      else compareScopes(context.schema, scopes, nextId, fragments, context.report, charge, context.flattenFields);
     },
   };
 }
 
 function compareScopes(
-  schema: Schema, scopes: readonly Scope[], fragments: ReadonlyMap<string, Scope>,
+  schema: Schema, scopes: readonly Scope[], stride: number, fragments: ReadonlyMap<string, Scope>,
   report: RuleContext['report'], charge?: () => void, spend?: (work: number) => void,
 ) {
-  const pairs = new Map<number, Map<number, Comparison>>();
+  const pairs = new Map<number | string, Comparison>();
   const spreadIndex: SpreadIndex = {};
   const pending: { left: Scope; right: Scope; exclusive: boolean }[] = [];
 
@@ -313,17 +314,17 @@ function compareScopes(
     if (left.id > right.id) [left, right] = [right, left];
 
     const exclusive = inherited || mutuallyExclusive(left, right);
-    let compared = pairs.get(left.id);
-    if (!compared) pairs.set(left.id, compared = new Map());
-    const previous = compared.get(right.id);
+    const index = left.id * stride + right.id;
+    const key = Number.isSafeInteger(index) ? index : left.id + ':' + right.id;
+    const previous = pairs.get(key);
     // NOTE(@kitten): Mark the pair before visiting its children.
     if (previous === Comparison.Full || (previous === Comparison.ShapeOnly && exclusive)) return;
-    compared.set(right.id, exclusive ? Comparison.ShapeOnly : Comparison.Full);
+    pairs.set(key, exclusive ? Comparison.ShapeOnly : Comparison.Full);
 
     const conflict = previous === undefined && !compatibleTypes(schema, left.type, right.type) ? shapeConflict :
       !exclusive && fieldConflict(left, right, spend);
     if (conflict) {
-      if (conflict === shapeConflict) compared.set(right.id, Comparison.Full);
+      if (conflict === shapeConflict) pairs.set(key, Comparison.Full);
       reportConflict(report, name, conflict, left, right);
     } else if (left.children && right.children && left.children !== right.children) {
       pending.push({ left: left.children, right: right.children, exclusive });
@@ -459,7 +460,7 @@ function checkScopedFieldMerging(
     for (let index = 0; index < pending.length; index++) {
       const { site, binding } = pending[index];
       spend?.(1 + site.selections);
-      for (const [name, group] of site.direct) {
+      for (const [name, group] of directFields(site)) {
         if (Array.isArray(group)) {
           for (const occurrence of group) addGroup(fields, name, { occurrence, binding });
         } else addGroup(fields, name, { occurrence: group, binding });
@@ -537,7 +538,7 @@ function checkScopedFieldMerging(
           if (target) pending.add(target);
         } else pending.add(spread);
       }
-      for (const [name, group] of current.direct) {
+      for (const [name, group] of directFields(current)) {
         result.fields.add(name);
         for (const occurrence of Array.isArray(group) ? group : [group]) {
           if (occurrence.field.arguments.length) result.arguments.add(name);
