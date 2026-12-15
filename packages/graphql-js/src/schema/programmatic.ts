@@ -57,7 +57,7 @@ export function collectTypes(
       } else if (frame.current) {
         const args = frame.current.args;
         frame.current = undefined;
-        if (args.length) stack.push({ inputs: args[Symbol.iterator]() });
+        stack.push({ inputs: args[Symbol.iterator]() });
       } else if (frame.index < frame.fields.length) {
         frame.current = frame.fields[frame.index++];
         enter(frame.current.type);

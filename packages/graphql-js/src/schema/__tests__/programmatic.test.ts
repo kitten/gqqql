@@ -8,7 +8,7 @@ import {
 import { parse, type ConstDirectiveNode } from '../../language';
 import {
   buildSchema, extendSchema, GraphQLDirective, GraphQLEnumType, GraphQLFloat, GraphQLInputObjectType,
-  GraphQLInterfaceType, GraphQLList, GraphQLObjectType, type GraphQLOutputType, GraphQLScalarType,
+  GraphQLInterfaceType, GraphQLList, GraphQLObjectType, type GraphQLArgument, type GraphQLOutputType, GraphQLScalarType,
   GraphQLSchema, GraphQLUnionType, toNativeSchema, wrapSchema,
 } from '../index';
 
@@ -208,4 +208,23 @@ test('collects a child before reading its field arguments', () => {
   const query = new GraphQLObjectType({ name: 'Query', fields: { child: { type: first } } });
   Object.defineProperty(query.getFields().child, 'args', { get() { throw new Error('later arguments'); } });
   expect(() => new GraphQLSchema({ query }).getTypeMap()).toThrow('first thunk');
+});
+
+test('reads a matching NaN enum value once', () => {
+  const type = new GraphQLEnumType({ name: 'E', values: { A: {} } });
+  let reads = 0;
+  Object.defineProperty(type.getValue('A')!, 'value', { get() { reads++; return NaN; } });
+  expect(type.serialize(NaN)).toBe('A');
+  expect(reads).toBe(1);
+});
+
+test('collects argument types from zero-length arrays with custom iterators', () => {
+  const hidden = new GraphQLScalarType({ name: 'Hidden' });
+  const query = new GraphQLObjectType({ name: 'Query', fields: { field: { type: GraphQLFloat } } });
+  const args: GraphQLArgument[] = [];
+  args[Symbol.iterator] = () => [{
+    name: 'arg', type: hidden, extensions: Object.create(null), defaultValue: undefined,
+  }].values();
+  query.getFields().field.args = args;
+  expect(new GraphQLSchema({ query }).getType('Hidden')).toBe(hidden);
 });

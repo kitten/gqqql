@@ -266,7 +266,7 @@ export class GraphQLEnumType extends Named<EnumTypeDefinitionNode, EnumTypeExten
 
   coerceOutputValue(value: unknown): string {
     for (const entry of this.getValues()) {
-      if (entry.value === value || Object.is(entry.value, value)) return entry.name;
+      if (Object.is(entry.value, value) || entry.value === value) return entry.name;
     }
     throw new TypeError(`Invalid output value for enum ${this.name}.`);
   }
