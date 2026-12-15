@@ -351,6 +351,19 @@ test('closes with 1011 when a source failure cannot be encoded', async () => {
   expect(await closed.promise).toBe(1011);
 });
 
+test('reserves a synchronous operation ID until its result can be published', async () => {
+  const close = vi.fn();
+  const send = vi.fn();
+  const connection = createWebSocketRunner({ schema, root: { greeting: 'Hello' } })({
+    protocol: graphqlTransportWs, send, close,
+  });
+  await connection.receive('{"type":"connection_init"}');
+  const subscribe = JSON.stringify({ type: 'subscribe', id: 'q', payload: { query: '{ greeting }' } });
+  await Promise.all([connection.receive(subscribe), connection.receive(subscribe)]);
+  expect(close).toHaveBeenCalledExactlyOnceWith(4409, 'Operation ID already subscribed');
+  expect(send).toHaveBeenCalledExactlyOnceWith('{"type":"connection_ack"}');
+});
+
 test('cancels a synchronous result before publication and during a pending write without completing its replacement', async () => {
   const pending = deferredPromise<void>();
   const frames: unknown[] = [];

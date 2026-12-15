@@ -1711,9 +1711,12 @@ test.each([false, true])('enforces deadlines on warm scalar and trusted plans (t
       root: { row: {}, list: [{}], item: {} }, abstractResolvers: { Item: () => 'Row' },
       resolvers: { 'Query.one': resolve, 'Mutation.one': resolve, 'Row.value': resolve },
     };
-    const run = createRunner(options);
+    const runners = [createRunner(options)];
+    if (trusted) runners.push(createRunner({ ...options, parseCache: new Map() }));
     const params = trusted ? { documentId: 'id' } : { query };
-    for (let i = 0; i < 5; i++) expect((await run.runOperation(params, host)).result.errors).toBeUndefined();
+    for (const run of runners) {
+      for (let i = 0; i < 5; i++) expect((await run.runOperation(params, host)).result.errors).toBeUndefined();
+    }
     const frames: unknown[] = [];
     const connection = createWebSocketRunner(options)({
       protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); },
@@ -1730,9 +1733,11 @@ test.each([false, true])('enforces deadlines on warm scalar and trusted plans (t
       { type: 'complete', id: '1' },
     ]);
     connection.closed();
-    const response = await run(new Request(endpoint, { method: 'POST', headers: bodyHeaders, body: JSON.stringify(params) }));
-    expect(response.status).toBe(294);
-    expect(await response.json()).toEqual({ data, errors: [{ ...argumentTimeout, path }] });
+    for (const run of runners) {
+      const response = await run(new Request(endpoint, { method: 'POST', headers: bodyHeaders, body: JSON.stringify(params) }));
+      expect(response.status).toBe(294);
+      expect(await response.json()).toEqual({ data, errors: [{ ...argumentTimeout, path }] });
+    }
   }
 });
 
