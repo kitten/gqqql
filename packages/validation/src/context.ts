@@ -190,12 +190,11 @@ export function createContext(
 
   const checks = checkFields && admissionPolicy && pendingAdmissionChecks(executableDocument, admissionPolicy);
   const admission = admissionPolicy && checks ? new AdmittedWalk(fragments, admissionPolicy, checks) : undefined;
-  let definition: ExecutableDefinition | undefined;
   let pointer: SchemaPointer | undefined;
 
   const frames: Frame[] = [];
   let depth = 0;
-  const context: RuleContext = {
+  const context: { -readonly [K in keyof RuleContext]: RuleContext[K] } = {
     schema,
     document,
     executableDocument,
@@ -204,10 +203,10 @@ export function createContext(
     maxErrors,
     loneAnonymousViolation: operations > 1 && anonymous > 0,
     multipleNamedOperations: operations - anonymous > 1,
-    get definition() { return definition; },
-    get definitionChild() { return depth > 2 ? frames[2].node : undefined; },
-    get frame() { return frames[depth - 1]; },
-    get parent() { return depth > 1 ? frames[depth - 2] : undefined; },
+    definition: undefined,
+    definitionChild: undefined,
+    frame: frames[0],
+    parent: undefined,
     checkScalarLiteral: checkScalarLiteral && ((name, literal) => checkScalarLiteral(name, literal, frames, depth)),
     compareFields: options?.compareFields,
     flattenFields: options?.flattenFields,
@@ -245,12 +244,12 @@ export function createContext(
       switch (node.kind) {
         case Kind.Operation:
           admission?.start(node);
-          definition = node;
+          context.definition = node;
           pointer = admission && admissionPolicy ? createAdmissionPointer(schema, admissionPolicy, node.operation) : createSchemaPointer(schema, node.operation);
           break;
         case Kind.Fragment:
           admission?.start(node);
-          definition = node;
+          context.definition = node;
           pointer = admission && admissionPolicy
             ? createAdmissionPointer(schema, admissionPolicy, { typeCondition: node.typeCondition })
             : createSchemaPointer(schema, { typeCondition: node.typeCondition });
@@ -323,6 +322,9 @@ export function createContext(
           }
           if (node.kind === Kind.Object && frame.input) frame.objectType = inputType(schema, frame.input.type);
       }
+      context.parent = previous;
+      context.frame = frame;
+      if (depth === 2) context.definitionChild = node;
       depth++;
       return Next;
     },
@@ -332,10 +334,13 @@ export function createContext(
       if (node.kind === Kind.Field && node.selectionSet) admission?.leaveField(frames[depth - 1]);
       if (node.kind === Kind.Field || node.kind === Kind.InlineFragment) pointer?.leave();
       if (node.kind === Kind.Fragment || node.kind === Kind.Operation) {
-        definition = undefined;
+        context.definition = undefined;
         pointer = undefined;
       }
       depth--;
+      if (depth === 2) context.definitionChild = undefined;
+      context.frame = context.parent!;
+      context.parent = depth > 1 ? frames[depth - 2] : undefined;
       return Next;
     },
   };

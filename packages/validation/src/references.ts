@@ -29,7 +29,7 @@ function references(context: RuleContext) {
     }
     return found;
   }
-  function* reachable(root: ExecutableDefinition) {
+  function reachable(root: ExecutableDefinition, visit: (usage: Usage) => boolean) {
     const seen = new Set<ExecutableDefinition>();
     const pending = [root];
     while (pending.length) {
@@ -38,7 +38,7 @@ function references(context: RuleContext) {
       seen.add(definition);
       const entry = graph.facts?.get(definition);
       if (!entry) continue;
-      yield* entry.usages;
+      if (!entry.usages.every(visit)) return;
       for (let i = entry.spreads.length - 1; i >= 0; i--) {
         const fragment = context.fragments.get(entry.spreads[i]);
         if (fragment) pending.push(fragment);
@@ -52,14 +52,21 @@ function references(context: RuleContext) {
       if (fragment) used.add(fragment);
     }
   }
-  function usages(operation: Operation): Iterable<Usage> {
+  function usages(operation: Operation, visit: (usage: Usage) => boolean) {
     const entry = graph.facts?.get(operation);
-    if (!entry || graph.operationOnly || !entry.spreads.length) return entry?.usages ?? EMPTY;
-    if (!graph.shareFragmentClosures || entry.spreads.length !== 1 || entry.usages.length) return reachable(operation);
+    if (!entry || graph.operationOnly || !entry.spreads.length) return entry?.usages.every(visit);
+    if (!graph.shareFragmentClosures || entry.spreads.length !== 1 || entry.usages.length) return reachable(operation, visit);
     const fragment = context.fragments.get(entry.spreads[0]);
-    if (!fragment) return EMPTY;
-    if (shared?.root !== fragment) shared = { root: fragment, uses: [...reachable(fragment)] };
-    return shared.uses;
+    if (!fragment) return;
+    if (shared?.root !== fragment) {
+      const uses: Usage[] = [];
+      reachable(fragment, usage => {
+        uses.push(usage);
+        return true;
+      });
+      shared = { root: fragment, uses };
+    }
+    shared.uses.every(visit);
   }
   const graph = {
     add, addSpreads, usages, facts: undefined as Map<ExecutableDefinition, References> | undefined, admitted: undefined as AdmittedSpreads | undefined,
@@ -257,7 +264,7 @@ function checkVariables(context: RuleContext, graph: ReturnType<typeof reference
     const defined = new Map<string, VariableDefinition>();
     for (const variable of variables) defined.set(variable.name, variable);
     const used = new Set<string>();
-    for (const usage of graph.usages(definition)) {
+    graph.usages(definition, usage => {
       const { name, position, local } = usage;
       const variable = local ?? defined.get(name);
       if (!local) {
@@ -268,8 +275,9 @@ function checkVariables(context: RuleContext, graph: ReturnType<typeof reference
         const failures = checks[mode]!;
         if (failures.length < limit && !allowed(variable, position, mode)) failures.push(usage);
       }
-      if (leading.length >= limit) return;
-    }
+      return leading.length < limit;
+    });
+    if (leading.length >= limit) return;
     if (unused) for (const { name } of variables) {
       if (!used.has(name) && unused.length < limit) unused.push({ name });
     }

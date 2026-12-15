@@ -21,8 +21,10 @@ export const onDocumentEnd = (prepare: (context: RuleContext) => (node: RuleCont
 
 export const configuredRules = new WeakMap<ValidationRule, ReturnType<typeof indexRules>>();
 
+const emptyRoutes = Object.values(Kind).map(() => undefined);
+
 export function indexRules(rules: readonly BuiltInRule[]) {
-  const enter: number[][] = [];
+  const enter: (number[] | undefined)[] = emptyRoutes.slice();
   const leave: number[] = [];
   for (const [index, rule] of rules.entries()) {
     if (rule.event === 'leave') leave.push(index);
@@ -58,7 +60,8 @@ function register(schedule: ReturnType<typeof indexRules>): ValidationRule {
     const checks = rules.map(rule => rule.prepare(context));
     const visitor: ReturnType<ValidationRule> = {};
     if (rules.length > leave.length) visitor.enter = node => {
-      for (const index of enter[node.kind] ?? EMPTY) checks[index](node);
+      const route = enter[node.kind] ?? EMPTY;
+      for (let i = 0; i < route.length; i++) checks[route[i]](node);
       return Next;
     };
     if (leave.length) visitor.leave = node => {

@@ -232,7 +232,10 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
           node.kind === Kind.InlineFragment || node.kind === Kind.FragmentSpread) {
         if (context.merging && context.merging !== true) context.merging.enter(node);
       }
-      if (checks) for (const index of routes.enter[node.kind] ?? EMPTY) checks[index](node);
+      if (checks) {
+        const route = routes.enter[node.kind] ?? EMPTY;
+        for (let i = 0; i < route.length; i++) checks[route[i]](node);
+      }
       if (!external && visitors) for (const visitor of visitors) visitor.enter?.(node, defaultVisitInfo);
       return Next;
     }

@@ -1,4 +1,4 @@
-import { Kind } from '@gqqql/ast';
+import { Kind, type Node } from '@gqqql/ast';
 import { formatError } from '@gqqql/errors';
 import { parse, parseValue } from '@gqqql/query-parser';
 import { print } from '@gqqql/printer';
@@ -15,6 +15,25 @@ import {
 const schema = schemaFromSDL(parseSchema(
   'type Query { value(arg: Int!): Int items(list: [Int]): Int item: Item } type Item { id: ID name: String }',
 ));
+
+it('exposes the active ancestry to both hooks across definition and selection siblings', () => {
+  const stack: Node[] = [];
+  const rule: ValidationRule = context => {
+    function check(node: Node) {
+      expect(context.frame.node).toBe(node);
+      expect(context.parent?.node).toBe(stack.at(-2));
+      expect(context.definition).toBe(stack[1]);
+      expect(context.definitionChild).toBe(stack[2]);
+    }
+    return {
+      enter(node) { stack.push(node); check(node); return Next; },
+      leave(node) { check(node); stack.pop(); return Next; },
+    };
+  };
+  const document = parse('query Q($n: Int!) @tag { value(arg: $n) item { ...F } } fragment F on Item { id name }');
+  expect(validate(schema, document, { rules: [rule] })).toEqual([]);
+  expect(stack).toEqual([]);
+});
 
 it('uses the imported graph for variables and fragment pointers', () => {
   const query = schema.types.get('Query');
