@@ -1,5 +1,6 @@
 // @ref LLP 0016#decisions
 import { EMPTY, type Document } from '@gqqql/ast';
+import { sharedArray } from '@gqqql/ast/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { Schema } from '@gqqql/schema/internal';
 import { specifiedRules, type ValidationOptions, type ValidationRule } from '@gqqql/validation';
@@ -37,7 +38,7 @@ function sourceBytes(source: string) {
   return bytes;
 }
 
-export const standardValidationHit: readonly ErrorRecord[] = [];
+export const standardValidationHit: readonly ErrorRecord[] = sharedArray([]);
 
 // NOTE(@kitten): Install private proof on the parser root itself, retaining its packed bounds.
 class Parsed implements Document {

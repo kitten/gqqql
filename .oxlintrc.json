@@ -53,6 +53,9 @@
         "gqqql/no-unlisted-freeze": [
           "error",
           {
+            "packages/ast/src/internal.ts": {
+              "sharedArray": "@ref LLP 0003#ast-shape"
+            },
             "packages/graphql-js/src/validation.ts": {
               "specifiedRules": "@ref LLP 0011#dispatch-for-specified-validation-rules"
             },

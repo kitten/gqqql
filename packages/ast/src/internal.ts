@@ -2,6 +2,13 @@
 import { Kind } from './kind';
 import type { Document, ExecutableDefinition, TypeSystemDefinition } from './index';
 
+const development = typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
+
+export function sharedArray<T>(items: readonly T[]): readonly T[] {
+  if (development) Object.freeze(items);
+  return items;
+}
+
 class ExecutableRecord implements Document {
   declare readonly kind: typeof Kind.Document;
   declare readonly definitions: readonly ExecutableDefinition[];

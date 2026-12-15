@@ -22,6 +22,9 @@ Retain proof only on an admitted parent (LLP 0016). An empty diagnostic list
 alone proves nothing. Only the internal standard success result discharges
 the executor’s standard check (LLP 0009). Test fresh arrays, subsets,
 failures, interruptions and budget cutoffs separately.
+Keep the standard success array and the runner's validation cache hit
+distinct from each other and from the shared empty AST list. Freeze these
+shared results in development before exposing them.
 
 Keep builtin dispatch descriptors weakly keyed by rule factory. Descriptors
 contain static kinds and preparation functions, never validation contexts or documents.

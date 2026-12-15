@@ -4,8 +4,9 @@ export { fragmentArgumentsOption, requiresFragmentArguments, requiresIncremental
 
 export { Kind } from './kind';
 import { Kind } from './kind';
+import { sharedArray } from './internal';
 export type OperationKind = 'query' | 'mutation' | 'subscription';
-export const EMPTY: readonly never[] = [];
+export const EMPTY: readonly never[] = sharedArray([]);
 
 export interface Document<Definition extends ExecutableDefinition | TypeSystemDefinition = ExecutableDefinition> {
   readonly kind: typeof Kind.Document;
