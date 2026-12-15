@@ -1697,6 +1697,14 @@ test.each([null, undefined])('matches variable lookup with a %s input map', inpu
   const schema = buildSchema(sdl);
   const reference = stock.buildSchema(sdl);
   expect(getVariableValues(schema, [], inputs)).toEqual(stock.getVariableValues(reference, [], inputs!));
+  const located = stock.getOperationAST(stock.parse('query Read($n: [Query!]!) { value }'))!.variableDefinitions!;
+  const expectedError = stock.getVariableValues(reference, located, inputs!).errors![0];
+  const actualError = getVariableValues(schema, located, inputs).errors![0];
+  expect(expectedError.nodes?.[0]).toBe(located[0].type);
+  expect(actualError.nodes?.[0]).toBe(located[0].type);
+  expect(expectedError.locations).toEqual([{ line: 1, column: 16 }]);
+  expect(actualError.locations).toEqual(expectedError.locations);
+
   for (const type of ['Int', 'Int!', 'Int = 1', 'Int! = 1', '[Query!]!', 'Missing, $other: Int']) {
     const source = 'query Read($n: ' + type + ') { value }';
     const definitions = getOperationAST(parse(source))!.variableDefinitions!;
