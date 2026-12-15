@@ -325,8 +325,12 @@ export function createNodeHandler(
       if (originForm && lazyOrigin === undefined) target = new URL(origin).origin + target;
       else if (!URL.canParse(origin)) throw new TypeError('Invalid Host.');
       const bodyBytes = Number(headers['content-length']);
-      const framedBody = http2 ? !http2.stream.endAfterHeaders : bodyBytes > 0 || Boolean(headers['transfer-encoding']);
-      const hasBody = method !== 'GET' && method !== 'HEAD' && framedBody;
+      const declaredBody = bodyBytes > 0 || Boolean(headers['transfer-encoding']);
+      const framedBody = http2 ? !http2.stream.endAfterHeaders : declaredBody;
+      // NOTE(@kitten): A trailing HTTP/2 DATA frame can be empty. Count it independently of Fetch body eligibility.
+      const hasBody = framedBody && (declaredBody
+        ? method !== 'GET' && method !== 'HEAD'
+        : bodyBytes !== 0 && !/^(?:get|head)$/i.test(method));
       let response: NodeReply;
       if (direct) {
         if (method !== 'POST') {

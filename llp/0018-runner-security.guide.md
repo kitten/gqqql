@@ -90,8 +90,10 @@ reader. Use that framing proof to skip counting each chunk. Keep actual
 byte counting when the raw header view may be truncated, framing is
 ambiguous or the request uses chunked transfer coding. For HTTP/2, a stream
 that ends with the initial headers has no body. Otherwise count DATA with
-or without a declared length, including on ignored bodies. Reuse the
-accumulated bytes when concatenating a counted body. Fetch Requests can
+or without a declared length, including on ignored bodies. A declared
+empty body gives Fetch a null body. For lengthless HTTP/2 streams, apply
+Fetch method normalization when deciding whether to supply a body.
+Reuse the accumulated bytes when concatenating a counted body. Fetch Requests can
 pair an independent body stream with the header, so keep counting their
 actual bytes. See [HTTP body framing](references.md#body-framing).
 Validate the Host before native dispatch. Resolve an origin-form target

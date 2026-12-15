@@ -533,22 +533,42 @@ test.each(['context', 'custom'])('builds a Fetch request from HTTP/2 headers for
   }
 });
 
-test.each(['GET', 'get', 'head'])('accepts bodyless HTTP/2 %s on direct and Fetch paths', async method => {
+test.each(['direct', 'custom'])('accepts bodyless HTTP/2 requests with %s handling', async mode => {
   const run = createRunner({ schema, root });
-  for (const handle of [run, (request: Request) => run(request)]) {
-    const client = await http2Client(createNodeHandler(handle));
-    try {
-      const stream = client.request({
-        ':method': method, ':path': '/' + query('{ greeting }'), 'graphql-require-preflight': '1',
-      }, { endStream: true });
-      const [headers] = await once(stream, 'response');
-      expect(headers[':status']).toBe(200);
-      let text = '';
-      for await (const chunk of stream) text += chunk;
-      expect(text).toBe(method === 'head' ? '' : JSON.stringify({ data: { greeting: root.greeting } }));
-    } finally {
-      client.destroy();
+  const client = await http2Client(createNodeHandler(mode === 'direct' ? run : request => run(request)));
+  try {
+    for (const method of ['GET', 'get', 'head']) {
+      for (const [framing, options] of [
+        [{}, { endStream: true }],
+        [{}, undefined],
+        [{ 'content-length': '0' }, { endStream: false }],
+      ] as const) {
+        const stream = client.request({
+          ':method': method, ':path': '/' + query('{ greeting }'), 'graphql-require-preflight': '1', ...framing,
+        }, options);
+        stream.end();
+        const [headers] = await once(stream, 'response');
+        expect(headers[':status']).toBe(200);
+        let text = '';
+        for await (const chunk of stream) text += chunk;
+        expect(text).toBe(method === 'head' ? '' : JSON.stringify({ data: { greeting: root.greeting } }));
+      }
     }
+  } finally {
+    client.destroy();
+  }
+});
+
+test('exposes a null Fetch body for HTTP/2 Content-Length zero', async () => {
+  const handle = vi.fn((request: Request) => new Response(request.body));
+  const client = await http2Client(createNodeHandler(handle));
+  try {
+    const stream = client.request({ ':method': 'POST', 'content-length': '0' });
+    stream.end();
+    await once(stream, 'response');
+    expect(handle.mock.calls[0][0].body).toBeNull();
+  } finally {
+    client.destroy();
   }
 });
 
