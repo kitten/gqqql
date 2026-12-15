@@ -1,0 +1,1 @@
+export { syntaxError } from '../../error';

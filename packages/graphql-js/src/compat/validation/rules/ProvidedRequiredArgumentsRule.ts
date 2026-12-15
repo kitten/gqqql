@@ -1,0 +1,1 @@
+export { ProvidedRequiredArgumentsRule } from '../../../validation';

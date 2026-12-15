@@ -21,7 +21,7 @@
       }
     },
     "./language/ast": {
-      "gqqql-source": "./src/language/ast.ts",
+      "gqqql-source": "./src/compat/language/ast.ts",
       "import": {
         "types": "./dist/language/ast.d.ts",
         "default": "./dist/language/ast.js"
@@ -197,6 +197,193 @@
       }
     },
     "./execution/execute": {
+      "gqqql-source": "./src/compat/execution/execute.ts",
+      "import": {
+        "types": "./dist/execution/execute.d.ts",
+        "default": "./dist/execution/execute.js"
+      },
+      "require": {
+        "types": "./dist/execution/execute.d.cts",
+        "default": "./dist/execution/execute.cjs"
+      }
+    },
+    "./execution/execute.js": {
+      "gqqql-source": "./src/compat/execution/execute.ts",
+      "import": {
+        "types": "./dist/execution/execute.d.ts",
+        "default": "./dist/execution/execute.js"
+      },
+      "require": {
+        "types": "./dist/execution/execute.d.cts",
+        "default": "./dist/execution/execute.cjs"
+      }
+    },
+    "./error/GraphQLError": {
+      "gqqql-source": "./src/compat/error/GraphQLError.ts",
+      "import": {
+        "types": "./dist/error/GraphQLError.d.ts",
+        "default": "./dist/error/GraphQLError.js"
+      },
+      "require": {
+        "types": "./dist/error/GraphQLError.d.cts",
+        "default": "./dist/error/GraphQLError.cjs"
+      }
+    },
+    "./error/GraphQLError.js": {
+      "gqqql-source": "./src/compat/error/GraphQLError.ts",
+      "import": {
+        "types": "./dist/error/GraphQLError.d.ts",
+        "default": "./dist/error/GraphQLError.js"
+      },
+      "require": {
+        "types": "./dist/error/GraphQLError.d.cts",
+        "default": "./dist/error/GraphQLError.cjs"
+      }
+    },
+    "./error/index": {
+      "gqqql-source": "./src/compat/error/index.ts",
+      "import": {
+        "types": "./dist/error/index.d.ts",
+        "default": "./dist/error/index.js"
+      },
+      "require": {
+        "types": "./dist/error/index.d.cts",
+        "default": "./dist/error/index.cjs"
+      }
+    },
+    "./error/index.js": {
+      "gqqql-source": "./src/compat/error/index.ts",
+      "import": {
+        "types": "./dist/error/index.d.ts",
+        "default": "./dist/error/index.js"
+      },
+      "require": {
+        "types": "./dist/error/index.d.cts",
+        "default": "./dist/error/index.cjs"
+      }
+    },
+    "./error": {
+      "gqqql-source": "./src/compat/error/index.ts",
+      "import": {
+        "types": "./dist/error/index.d.ts",
+        "default": "./dist/error/index.js"
+      },
+      "require": {
+        "types": "./dist/error/index.d.cts",
+        "default": "./dist/error/index.cjs"
+      }
+    },
+    "./error/locatedError": {
+      "gqqql-source": "./src/compat/error/locatedError.ts",
+      "import": {
+        "types": "./dist/error/locatedError.d.ts",
+        "default": "./dist/error/locatedError.js"
+      },
+      "require": {
+        "types": "./dist/error/locatedError.d.cts",
+        "default": "./dist/error/locatedError.cjs"
+      }
+    },
+    "./error/locatedError.js": {
+      "gqqql-source": "./src/compat/error/locatedError.ts",
+      "import": {
+        "types": "./dist/error/locatedError.d.ts",
+        "default": "./dist/error/locatedError.js"
+      },
+      "require": {
+        "types": "./dist/error/locatedError.d.cts",
+        "default": "./dist/error/locatedError.cjs"
+      }
+    },
+    "./error/syntaxError": {
+      "gqqql-source": "./src/compat/error/syntaxError.ts",
+      "import": {
+        "types": "./dist/error/syntaxError.d.ts",
+        "default": "./dist/error/syntaxError.js"
+      },
+      "require": {
+        "types": "./dist/error/syntaxError.d.cts",
+        "default": "./dist/error/syntaxError.cjs"
+      }
+    },
+    "./error/syntaxError.js": {
+      "gqqql-source": "./src/compat/error/syntaxError.ts",
+      "import": {
+        "types": "./dist/error/syntaxError.d.ts",
+        "default": "./dist/error/syntaxError.js"
+      },
+      "require": {
+        "types": "./dist/error/syntaxError.d.cts",
+        "default": "./dist/error/syntaxError.cjs"
+      }
+    },
+    "./execution/ExecutionArgs": {
+      "gqqql-source": "./src/compat/execution/ExecutionArgs.ts",
+      "import": {
+        "types": "./dist/execution/ExecutionArgs.d.ts",
+        "default": "./dist/execution/ExecutionArgs.js"
+      },
+      "require": {
+        "types": "./dist/execution/ExecutionArgs.d.cts",
+        "default": "./dist/execution/ExecutionArgs.cjs"
+      }
+    },
+    "./execution/ExecutionArgs.js": {
+      "gqqql-source": "./src/compat/execution/ExecutionArgs.ts",
+      "import": {
+        "types": "./dist/execution/ExecutionArgs.d.ts",
+        "default": "./dist/execution/ExecutionArgs.js"
+      },
+      "require": {
+        "types": "./dist/execution/ExecutionArgs.d.cts",
+        "default": "./dist/execution/ExecutionArgs.cjs"
+      }
+    },
+    "./execution/Executor": {
+      "gqqql-source": "./src/compat/execution/Executor.ts",
+      "import": {
+        "types": "./dist/execution/Executor.d.ts",
+        "default": "./dist/execution/Executor.js"
+      },
+      "require": {
+        "types": "./dist/execution/Executor.d.cts",
+        "default": "./dist/execution/Executor.cjs"
+      }
+    },
+    "./execution/Executor.js": {
+      "gqqql-source": "./src/compat/execution/Executor.ts",
+      "import": {
+        "types": "./dist/execution/Executor.d.ts",
+        "default": "./dist/execution/Executor.js"
+      },
+      "require": {
+        "types": "./dist/execution/Executor.d.cts",
+        "default": "./dist/execution/Executor.cjs"
+      }
+    },
+    "./execution/incremental/IncrementalExecutor": {
+      "gqqql-source": "./src/compat/execution/incremental/IncrementalExecutor.ts",
+      "import": {
+        "types": "./dist/execution/incremental/IncrementalExecutor.d.ts",
+        "default": "./dist/execution/incremental/IncrementalExecutor.js"
+      },
+      "require": {
+        "types": "./dist/execution/incremental/IncrementalExecutor.d.cts",
+        "default": "./dist/execution/incremental/IncrementalExecutor.cjs"
+      }
+    },
+    "./execution/incremental/IncrementalExecutor.js": {
+      "gqqql-source": "./src/compat/execution/incremental/IncrementalExecutor.ts",
+      "import": {
+        "types": "./dist/execution/incremental/IncrementalExecutor.d.ts",
+        "default": "./dist/execution/incremental/IncrementalExecutor.js"
+      },
+      "require": {
+        "types": "./dist/execution/incremental/IncrementalExecutor.d.cts",
+        "default": "./dist/execution/incremental/IncrementalExecutor.cjs"
+      }
+    },
+    "./execution/index": {
       "gqqql-source": "./src/compat/execution.ts",
       "import": {
         "types": "./dist/execution/index.d.ts",
@@ -207,7 +394,7 @@
         "default": "./dist/execution/index.cjs"
       }
     },
-    "./execution/execute.js": {
+    "./execution/index.js": {
       "gqqql-source": "./src/compat/execution.ts",
       "import": {
         "types": "./dist/execution/index.d.ts",
@@ -216,6 +403,1612 @@
       "require": {
         "types": "./dist/execution/index.d.cts",
         "default": "./dist/execution/index.cjs"
+      }
+    },
+    "./graphql": {
+      "gqqql-source": "./src/compat/graphql.ts",
+      "import": {
+        "types": "./dist/graphql.d.ts",
+        "default": "./dist/graphql.js"
+      },
+      "require": {
+        "types": "./dist/graphql.d.cts",
+        "default": "./dist/graphql.cjs"
+      }
+    },
+    "./graphql.js": {
+      "gqqql-source": "./src/compat/graphql.ts",
+      "import": {
+        "types": "./dist/graphql.d.ts",
+        "default": "./dist/graphql.js"
+      },
+      "require": {
+        "types": "./dist/graphql.d.cts",
+        "default": "./dist/graphql.cjs"
+      }
+    },
+    "./language/ast.js": {
+      "gqqql-source": "./src/compat/language/ast.ts",
+      "import": {
+        "types": "./dist/language/ast.d.ts",
+        "default": "./dist/language/ast.js"
+      },
+      "require": {
+        "types": "./dist/language/ast.d.cts",
+        "default": "./dist/language/ast.cjs"
+      }
+    },
+    "./language/directiveLocation": {
+      "gqqql-source": "./src/compat/language/directiveLocation.ts",
+      "import": {
+        "types": "./dist/language/directiveLocation.d.ts",
+        "default": "./dist/language/directiveLocation.js"
+      },
+      "require": {
+        "types": "./dist/language/directiveLocation.d.cts",
+        "default": "./dist/language/directiveLocation.cjs"
+      }
+    },
+    "./language/directiveLocation.js": {
+      "gqqql-source": "./src/compat/language/directiveLocation.ts",
+      "import": {
+        "types": "./dist/language/directiveLocation.d.ts",
+        "default": "./dist/language/directiveLocation.js"
+      },
+      "require": {
+        "types": "./dist/language/directiveLocation.d.cts",
+        "default": "./dist/language/directiveLocation.cjs"
+      }
+    },
+    "./language/index": {
+      "gqqql-source": "./src/compat/language/index.ts",
+      "import": {
+        "types": "./dist/language/index.d.ts",
+        "default": "./dist/language/index.js"
+      },
+      "require": {
+        "types": "./dist/language/index.d.cts",
+        "default": "./dist/language/index.cjs"
+      }
+    },
+    "./language/index.js": {
+      "gqqql-source": "./src/compat/language/index.ts",
+      "import": {
+        "types": "./dist/language/index.d.ts",
+        "default": "./dist/language/index.js"
+      },
+      "require": {
+        "types": "./dist/language/index.d.cts",
+        "default": "./dist/language/index.cjs"
+      }
+    },
+    "./language": {
+      "gqqql-source": "./src/compat/language/index.ts",
+      "import": {
+        "types": "./dist/language/index.d.ts",
+        "default": "./dist/language/index.js"
+      },
+      "require": {
+        "types": "./dist/language/index.d.cts",
+        "default": "./dist/language/index.cjs"
+      }
+    },
+    "./language/kinds": {
+      "gqqql-source": "./src/language/kinds.ts",
+      "import": {
+        "types": "./dist/language/kinds.d.ts",
+        "default": "./dist/language/kinds.js"
+      },
+      "require": {
+        "types": "./dist/language/kinds.d.cts",
+        "default": "./dist/language/kinds.cjs"
+      }
+    },
+    "./language/kinds.js": {
+      "gqqql-source": "./src/language/kinds.ts",
+      "import": {
+        "types": "./dist/language/kinds.d.ts",
+        "default": "./dist/language/kinds.js"
+      },
+      "require": {
+        "types": "./dist/language/kinds.d.cts",
+        "default": "./dist/language/kinds.cjs"
+      }
+    },
+    "./language/location": {
+      "gqqql-source": "./src/compat/language/location.ts",
+      "import": {
+        "types": "./dist/language/location.d.ts",
+        "default": "./dist/language/location.js"
+      },
+      "require": {
+        "types": "./dist/language/location.d.cts",
+        "default": "./dist/language/location.cjs"
+      }
+    },
+    "./language/location.js": {
+      "gqqql-source": "./src/compat/language/location.ts",
+      "import": {
+        "types": "./dist/language/location.d.ts",
+        "default": "./dist/language/location.js"
+      },
+      "require": {
+        "types": "./dist/language/location.d.cts",
+        "default": "./dist/language/location.cjs"
+      }
+    },
+    "./language/predicates": {
+      "gqqql-source": "./src/compat/language/predicates.ts",
+      "import": {
+        "types": "./dist/language/predicates.d.ts",
+        "default": "./dist/language/predicates.js"
+      },
+      "require": {
+        "types": "./dist/language/predicates.d.cts",
+        "default": "./dist/language/predicates.cjs"
+      }
+    },
+    "./language/predicates.js": {
+      "gqqql-source": "./src/compat/language/predicates.ts",
+      "import": {
+        "types": "./dist/language/predicates.d.ts",
+        "default": "./dist/language/predicates.js"
+      },
+      "require": {
+        "types": "./dist/language/predicates.d.cts",
+        "default": "./dist/language/predicates.cjs"
+      }
+    },
+    "./language/printLocation": {
+      "gqqql-source": "./src/compat/language/printLocation.ts",
+      "import": {
+        "types": "./dist/language/printLocation.d.ts",
+        "default": "./dist/language/printLocation.js"
+      },
+      "require": {
+        "types": "./dist/language/printLocation.d.cts",
+        "default": "./dist/language/printLocation.cjs"
+      }
+    },
+    "./language/printLocation.js": {
+      "gqqql-source": "./src/compat/language/printLocation.ts",
+      "import": {
+        "types": "./dist/language/printLocation.d.ts",
+        "default": "./dist/language/printLocation.js"
+      },
+      "require": {
+        "types": "./dist/language/printLocation.d.cts",
+        "default": "./dist/language/printLocation.cjs"
+      }
+    },
+    "./language/printer": {
+      "gqqql-source": "./src/compat/language/printer.ts",
+      "import": {
+        "types": "./dist/language/printer.d.ts",
+        "default": "./dist/language/printer.js"
+      },
+      "require": {
+        "types": "./dist/language/printer.d.cts",
+        "default": "./dist/language/printer.cjs"
+      }
+    },
+    "./language/printer.js": {
+      "gqqql-source": "./src/compat/language/printer.ts",
+      "import": {
+        "types": "./dist/language/printer.d.ts",
+        "default": "./dist/language/printer.js"
+      },
+      "require": {
+        "types": "./dist/language/printer.d.cts",
+        "default": "./dist/language/printer.cjs"
+      }
+    },
+    "./language/reducer": {
+      "gqqql-source": "./src/compat/language/reducer.ts",
+      "import": {
+        "types": "./dist/language/reducer.d.ts",
+        "default": "./dist/language/reducer.js"
+      },
+      "require": {
+        "types": "./dist/language/reducer.d.cts",
+        "default": "./dist/language/reducer.cjs"
+      }
+    },
+    "./language/reducer.js": {
+      "gqqql-source": "./src/compat/language/reducer.ts",
+      "import": {
+        "types": "./dist/language/reducer.d.ts",
+        "default": "./dist/language/reducer.js"
+      },
+      "require": {
+        "types": "./dist/language/reducer.d.cts",
+        "default": "./dist/language/reducer.cjs"
+      }
+    },
+    "./language/source": {
+      "gqqql-source": "./src/compat/language/source.ts",
+      "import": {
+        "types": "./dist/language/source.d.ts",
+        "default": "./dist/language/source.js"
+      },
+      "require": {
+        "types": "./dist/language/source.d.cts",
+        "default": "./dist/language/source.cjs"
+      }
+    },
+    "./language/source.js": {
+      "gqqql-source": "./src/compat/language/source.ts",
+      "import": {
+        "types": "./dist/language/source.d.ts",
+        "default": "./dist/language/source.js"
+      },
+      "require": {
+        "types": "./dist/language/source.d.cts",
+        "default": "./dist/language/source.cjs"
+      }
+    },
+    "./language/tokenKind": {
+      "gqqql-source": "./src/language/tokenKind.ts",
+      "import": {
+        "types": "./dist/language/tokenKind.d.ts",
+        "default": "./dist/language/tokenKind.js"
+      },
+      "require": {
+        "types": "./dist/language/tokenKind.d.cts",
+        "default": "./dist/language/tokenKind.cjs"
+      }
+    },
+    "./language/tokenKind.js": {
+      "gqqql-source": "./src/language/tokenKind.ts",
+      "import": {
+        "types": "./dist/language/tokenKind.d.ts",
+        "default": "./dist/language/tokenKind.js"
+      },
+      "require": {
+        "types": "./dist/language/tokenKind.d.cts",
+        "default": "./dist/language/tokenKind.cjs"
+      }
+    },
+    "./language/visitor": {
+      "gqqql-source": "./src/compat/language/visitor.ts",
+      "import": {
+        "types": "./dist/language/visitor.d.ts",
+        "default": "./dist/language/visitor.js"
+      },
+      "require": {
+        "types": "./dist/language/visitor.d.cts",
+        "default": "./dist/language/visitor.cjs"
+      }
+    },
+    "./language/visitor.js": {
+      "gqqql-source": "./src/compat/language/visitor.ts",
+      "import": {
+        "types": "./dist/language/visitor.d.ts",
+        "default": "./dist/language/visitor.js"
+      },
+      "require": {
+        "types": "./dist/language/visitor.d.cts",
+        "default": "./dist/language/visitor.cjs"
+      }
+    },
+    "./type/definition": {
+      "gqqql-source": "./src/compat/type/definition.ts",
+      "import": {
+        "types": "./dist/type/definition.d.ts",
+        "default": "./dist/type/definition.js"
+      },
+      "require": {
+        "types": "./dist/type/definition.d.cts",
+        "default": "./dist/type/definition.cjs"
+      }
+    },
+    "./type/definition.js": {
+      "gqqql-source": "./src/compat/type/definition.ts",
+      "import": {
+        "types": "./dist/type/definition.d.ts",
+        "default": "./dist/type/definition.js"
+      },
+      "require": {
+        "types": "./dist/type/definition.d.cts",
+        "default": "./dist/type/definition.cjs"
+      }
+    },
+    "./type/directives": {
+      "gqqql-source": "./src/compat/type/directives.ts",
+      "import": {
+        "types": "./dist/type/directives.d.ts",
+        "default": "./dist/type/directives.js"
+      },
+      "require": {
+        "types": "./dist/type/directives.d.cts",
+        "default": "./dist/type/directives.cjs"
+      }
+    },
+    "./type/directives.js": {
+      "gqqql-source": "./src/compat/type/directives.ts",
+      "import": {
+        "types": "./dist/type/directives.d.ts",
+        "default": "./dist/type/directives.js"
+      },
+      "require": {
+        "types": "./dist/type/directives.d.cts",
+        "default": "./dist/type/directives.cjs"
+      }
+    },
+    "./type/index": {
+      "gqqql-source": "./src/compat/type.ts",
+      "import": {
+        "types": "./dist/type.d.ts",
+        "default": "./dist/type.js"
+      },
+      "require": {
+        "types": "./dist/type.d.cts",
+        "default": "./dist/type.cjs"
+      }
+    },
+    "./type/index.js": {
+      "gqqql-source": "./src/compat/type.ts",
+      "import": {
+        "types": "./dist/type.d.ts",
+        "default": "./dist/type.js"
+      },
+      "require": {
+        "types": "./dist/type.d.cts",
+        "default": "./dist/type.cjs"
+      }
+    },
+    "./type/introspection": {
+      "gqqql-source": "./src/compat/type/introspection.ts",
+      "import": {
+        "types": "./dist/type/introspection.d.ts",
+        "default": "./dist/type/introspection.js"
+      },
+      "require": {
+        "types": "./dist/type/introspection.d.cts",
+        "default": "./dist/type/introspection.cjs"
+      }
+    },
+    "./type/introspection.js": {
+      "gqqql-source": "./src/compat/type/introspection.ts",
+      "import": {
+        "types": "./dist/type/introspection.d.ts",
+        "default": "./dist/type/introspection.js"
+      },
+      "require": {
+        "types": "./dist/type/introspection.d.cts",
+        "default": "./dist/type/introspection.cjs"
+      }
+    },
+    "./type/scalars": {
+      "gqqql-source": "./src/compat/type/scalars.ts",
+      "import": {
+        "types": "./dist/type/scalars.d.ts",
+        "default": "./dist/type/scalars.js"
+      },
+      "require": {
+        "types": "./dist/type/scalars.d.cts",
+        "default": "./dist/type/scalars.cjs"
+      }
+    },
+    "./type/scalars.js": {
+      "gqqql-source": "./src/compat/type/scalars.ts",
+      "import": {
+        "types": "./dist/type/scalars.d.ts",
+        "default": "./dist/type/scalars.js"
+      },
+      "require": {
+        "types": "./dist/type/scalars.d.cts",
+        "default": "./dist/type/scalars.cjs"
+      }
+    },
+    "./type/schema": {
+      "gqqql-source": "./src/compat/type/schema.ts",
+      "import": {
+        "types": "./dist/type/schema.d.ts",
+        "default": "./dist/type/schema.js"
+      },
+      "require": {
+        "types": "./dist/type/schema.d.cts",
+        "default": "./dist/type/schema.cjs"
+      }
+    },
+    "./type/schema.js": {
+      "gqqql-source": "./src/compat/type/schema.ts",
+      "import": {
+        "types": "./dist/type/schema.d.ts",
+        "default": "./dist/type/schema.js"
+      },
+      "require": {
+        "types": "./dist/type/schema.d.cts",
+        "default": "./dist/type/schema.cjs"
+      }
+    },
+    "./type/validate": {
+      "gqqql-source": "./src/compat/type/validate.ts",
+      "import": {
+        "types": "./dist/type/validate.d.ts",
+        "default": "./dist/type/validate.js"
+      },
+      "require": {
+        "types": "./dist/type/validate.d.cts",
+        "default": "./dist/type/validate.cjs"
+      }
+    },
+    "./type/validate.js": {
+      "gqqql-source": "./src/compat/type/validate.ts",
+      "import": {
+        "types": "./dist/type/validate.d.ts",
+        "default": "./dist/type/validate.js"
+      },
+      "require": {
+        "types": "./dist/type/validate.d.cts",
+        "default": "./dist/type/validate.cjs"
+      }
+    },
+    "./utilities/TypeInfo": {
+      "gqqql-source": "./src/compat/utilities/TypeInfo.ts",
+      "import": {
+        "types": "./dist/utilities/TypeInfo.d.ts",
+        "default": "./dist/utilities/TypeInfo.js"
+      },
+      "require": {
+        "types": "./dist/utilities/TypeInfo.d.cts",
+        "default": "./dist/utilities/TypeInfo.cjs"
+      }
+    },
+    "./utilities/TypeInfo.js": {
+      "gqqql-source": "./src/compat/utilities/TypeInfo.ts",
+      "import": {
+        "types": "./dist/utilities/TypeInfo.d.ts",
+        "default": "./dist/utilities/TypeInfo.js"
+      },
+      "require": {
+        "types": "./dist/utilities/TypeInfo.d.cts",
+        "default": "./dist/utilities/TypeInfo.cjs"
+      }
+    },
+    "./utilities/astFromValue": {
+      "gqqql-source": "./src/compat/utilities/astFromValue.ts",
+      "import": {
+        "types": "./dist/utilities/astFromValue.d.ts",
+        "default": "./dist/utilities/astFromValue.js"
+      },
+      "require": {
+        "types": "./dist/utilities/astFromValue.d.cts",
+        "default": "./dist/utilities/astFromValue.cjs"
+      }
+    },
+    "./utilities/astFromValue.js": {
+      "gqqql-source": "./src/compat/utilities/astFromValue.ts",
+      "import": {
+        "types": "./dist/utilities/astFromValue.d.ts",
+        "default": "./dist/utilities/astFromValue.js"
+      },
+      "require": {
+        "types": "./dist/utilities/astFromValue.d.cts",
+        "default": "./dist/utilities/astFromValue.cjs"
+      }
+    },
+    "./utilities/buildASTSchema": {
+      "gqqql-source": "./src/compat/utilities/buildASTSchema.ts",
+      "import": {
+        "types": "./dist/utilities/buildASTSchema.d.ts",
+        "default": "./dist/utilities/buildASTSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/buildASTSchema.d.cts",
+        "default": "./dist/utilities/buildASTSchema.cjs"
+      }
+    },
+    "./utilities/buildASTSchema.js": {
+      "gqqql-source": "./src/compat/utilities/buildASTSchema.ts",
+      "import": {
+        "types": "./dist/utilities/buildASTSchema.d.ts",
+        "default": "./dist/utilities/buildASTSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/buildASTSchema.d.cts",
+        "default": "./dist/utilities/buildASTSchema.cjs"
+      }
+    },
+    "./utilities/buildClientSchema": {
+      "gqqql-source": "./src/compat/utilities/buildClientSchema.ts",
+      "import": {
+        "types": "./dist/utilities/buildClientSchema.d.ts",
+        "default": "./dist/utilities/buildClientSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/buildClientSchema.d.cts",
+        "default": "./dist/utilities/buildClientSchema.cjs"
+      }
+    },
+    "./utilities/buildClientSchema.js": {
+      "gqqql-source": "./src/compat/utilities/buildClientSchema.ts",
+      "import": {
+        "types": "./dist/utilities/buildClientSchema.d.ts",
+        "default": "./dist/utilities/buildClientSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/buildClientSchema.d.cts",
+        "default": "./dist/utilities/buildClientSchema.cjs"
+      }
+    },
+    "./utilities/concatAST": {
+      "gqqql-source": "./src/compat/utilities/concatAST.ts",
+      "import": {
+        "types": "./dist/utilities/concatAST.d.ts",
+        "default": "./dist/utilities/concatAST.js"
+      },
+      "require": {
+        "types": "./dist/utilities/concatAST.d.cts",
+        "default": "./dist/utilities/concatAST.cjs"
+      }
+    },
+    "./utilities/concatAST.js": {
+      "gqqql-source": "./src/compat/utilities/concatAST.ts",
+      "import": {
+        "types": "./dist/utilities/concatAST.d.ts",
+        "default": "./dist/utilities/concatAST.js"
+      },
+      "require": {
+        "types": "./dist/utilities/concatAST.d.cts",
+        "default": "./dist/utilities/concatAST.cjs"
+      }
+    },
+    "./utilities/extendSchema": {
+      "gqqql-source": "./src/compat/utilities/extendSchema.ts",
+      "import": {
+        "types": "./dist/utilities/extendSchema.d.ts",
+        "default": "./dist/utilities/extendSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/extendSchema.d.cts",
+        "default": "./dist/utilities/extendSchema.cjs"
+      }
+    },
+    "./utilities/extendSchema.js": {
+      "gqqql-source": "./src/compat/utilities/extendSchema.ts",
+      "import": {
+        "types": "./dist/utilities/extendSchema.d.ts",
+        "default": "./dist/utilities/extendSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/extendSchema.d.cts",
+        "default": "./dist/utilities/extendSchema.cjs"
+      }
+    },
+    "./utilities/getIntrospectionQuery": {
+      "gqqql-source": "./src/compat/utilities/getIntrospectionQuery.ts",
+      "import": {
+        "types": "./dist/utilities/getIntrospectionQuery.d.ts",
+        "default": "./dist/utilities/getIntrospectionQuery.js"
+      },
+      "require": {
+        "types": "./dist/utilities/getIntrospectionQuery.d.cts",
+        "default": "./dist/utilities/getIntrospectionQuery.cjs"
+      }
+    },
+    "./utilities/getIntrospectionQuery.js": {
+      "gqqql-source": "./src/compat/utilities/getIntrospectionQuery.ts",
+      "import": {
+        "types": "./dist/utilities/getIntrospectionQuery.d.ts",
+        "default": "./dist/utilities/getIntrospectionQuery.js"
+      },
+      "require": {
+        "types": "./dist/utilities/getIntrospectionQuery.d.cts",
+        "default": "./dist/utilities/getIntrospectionQuery.cjs"
+      }
+    },
+    "./utilities/getOperationAST": {
+      "gqqql-source": "./src/compat/utilities/getOperationAST.ts",
+      "import": {
+        "types": "./dist/utilities/getOperationAST.d.ts",
+        "default": "./dist/utilities/getOperationAST.js"
+      },
+      "require": {
+        "types": "./dist/utilities/getOperationAST.d.cts",
+        "default": "./dist/utilities/getOperationAST.cjs"
+      }
+    },
+    "./utilities/getOperationAST.js": {
+      "gqqql-source": "./src/compat/utilities/getOperationAST.ts",
+      "import": {
+        "types": "./dist/utilities/getOperationAST.d.ts",
+        "default": "./dist/utilities/getOperationAST.js"
+      },
+      "require": {
+        "types": "./dist/utilities/getOperationAST.d.cts",
+        "default": "./dist/utilities/getOperationAST.cjs"
+      }
+    },
+    "./utilities/index": {
+      "gqqql-source": "./src/compat/utilities/index.ts",
+      "import": {
+        "types": "./dist/utilities/index.d.ts",
+        "default": "./dist/utilities/index.js"
+      },
+      "require": {
+        "types": "./dist/utilities/index.d.cts",
+        "default": "./dist/utilities/index.cjs"
+      }
+    },
+    "./utilities/index.js": {
+      "gqqql-source": "./src/compat/utilities/index.ts",
+      "import": {
+        "types": "./dist/utilities/index.d.ts",
+        "default": "./dist/utilities/index.js"
+      },
+      "require": {
+        "types": "./dist/utilities/index.d.cts",
+        "default": "./dist/utilities/index.cjs"
+      }
+    },
+    "./utilities": {
+      "gqqql-source": "./src/compat/utilities/index.ts",
+      "import": {
+        "types": "./dist/utilities/index.d.ts",
+        "default": "./dist/utilities/index.js"
+      },
+      "require": {
+        "types": "./dist/utilities/index.d.cts",
+        "default": "./dist/utilities/index.cjs"
+      }
+    },
+    "./utilities/introspectionFromSchema": {
+      "gqqql-source": "./src/compat/utilities/introspectionFromSchema.ts",
+      "import": {
+        "types": "./dist/utilities/introspectionFromSchema.d.ts",
+        "default": "./dist/utilities/introspectionFromSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/introspectionFromSchema.d.cts",
+        "default": "./dist/utilities/introspectionFromSchema.cjs"
+      }
+    },
+    "./utilities/introspectionFromSchema.js": {
+      "gqqql-source": "./src/compat/utilities/introspectionFromSchema.ts",
+      "import": {
+        "types": "./dist/utilities/introspectionFromSchema.d.ts",
+        "default": "./dist/utilities/introspectionFromSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/introspectionFromSchema.d.cts",
+        "default": "./dist/utilities/introspectionFromSchema.cjs"
+      }
+    },
+    "./utilities/lexicographicSortSchema": {
+      "gqqql-source": "./src/compat/utilities/lexicographicSortSchema.ts",
+      "import": {
+        "types": "./dist/utilities/lexicographicSortSchema.d.ts",
+        "default": "./dist/utilities/lexicographicSortSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/lexicographicSortSchema.d.cts",
+        "default": "./dist/utilities/lexicographicSortSchema.cjs"
+      }
+    },
+    "./utilities/lexicographicSortSchema.js": {
+      "gqqql-source": "./src/compat/utilities/lexicographicSortSchema.ts",
+      "import": {
+        "types": "./dist/utilities/lexicographicSortSchema.d.ts",
+        "default": "./dist/utilities/lexicographicSortSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/lexicographicSortSchema.d.cts",
+        "default": "./dist/utilities/lexicographicSortSchema.cjs"
+      }
+    },
+    "./utilities/printSchema": {
+      "gqqql-source": "./src/compat/utilities/printSchema.ts",
+      "import": {
+        "types": "./dist/utilities/printSchema.d.ts",
+        "default": "./dist/utilities/printSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/printSchema.d.cts",
+        "default": "./dist/utilities/printSchema.cjs"
+      }
+    },
+    "./utilities/printSchema.js": {
+      "gqqql-source": "./src/compat/utilities/printSchema.ts",
+      "import": {
+        "types": "./dist/utilities/printSchema.d.ts",
+        "default": "./dist/utilities/printSchema.js"
+      },
+      "require": {
+        "types": "./dist/utilities/printSchema.d.cts",
+        "default": "./dist/utilities/printSchema.cjs"
+      }
+    },
+    "./utilities/separateOperations": {
+      "gqqql-source": "./src/compat/utilities/separateOperations.ts",
+      "import": {
+        "types": "./dist/utilities/separateOperations.d.ts",
+        "default": "./dist/utilities/separateOperations.js"
+      },
+      "require": {
+        "types": "./dist/utilities/separateOperations.d.cts",
+        "default": "./dist/utilities/separateOperations.cjs"
+      }
+    },
+    "./utilities/separateOperations.js": {
+      "gqqql-source": "./src/compat/utilities/separateOperations.ts",
+      "import": {
+        "types": "./dist/utilities/separateOperations.d.ts",
+        "default": "./dist/utilities/separateOperations.js"
+      },
+      "require": {
+        "types": "./dist/utilities/separateOperations.d.cts",
+        "default": "./dist/utilities/separateOperations.cjs"
+      }
+    },
+    "./utilities/stripIgnoredCharacters": {
+      "gqqql-source": "./src/compat/utilities/stripIgnoredCharacters.ts",
+      "import": {
+        "types": "./dist/utilities/stripIgnoredCharacters.d.ts",
+        "default": "./dist/utilities/stripIgnoredCharacters.js"
+      },
+      "require": {
+        "types": "./dist/utilities/stripIgnoredCharacters.d.cts",
+        "default": "./dist/utilities/stripIgnoredCharacters.cjs"
+      }
+    },
+    "./utilities/stripIgnoredCharacters.js": {
+      "gqqql-source": "./src/compat/utilities/stripIgnoredCharacters.ts",
+      "import": {
+        "types": "./dist/utilities/stripIgnoredCharacters.d.ts",
+        "default": "./dist/utilities/stripIgnoredCharacters.js"
+      },
+      "require": {
+        "types": "./dist/utilities/stripIgnoredCharacters.d.cts",
+        "default": "./dist/utilities/stripIgnoredCharacters.cjs"
+      }
+    },
+    "./utilities/typeComparators": {
+      "gqqql-source": "./src/compat/utilities/typeComparators.ts",
+      "import": {
+        "types": "./dist/utilities/typeComparators.d.ts",
+        "default": "./dist/utilities/typeComparators.js"
+      },
+      "require": {
+        "types": "./dist/utilities/typeComparators.d.cts",
+        "default": "./dist/utilities/typeComparators.cjs"
+      }
+    },
+    "./utilities/typeComparators.js": {
+      "gqqql-source": "./src/compat/utilities/typeComparators.ts",
+      "import": {
+        "types": "./dist/utilities/typeComparators.d.ts",
+        "default": "./dist/utilities/typeComparators.js"
+      },
+      "require": {
+        "types": "./dist/utilities/typeComparators.d.cts",
+        "default": "./dist/utilities/typeComparators.cjs"
+      }
+    },
+    "./utilities/typeFromAST": {
+      "gqqql-source": "./src/compat/utilities/typeFromAST.ts",
+      "import": {
+        "types": "./dist/utilities/typeFromAST.d.ts",
+        "default": "./dist/utilities/typeFromAST.js"
+      },
+      "require": {
+        "types": "./dist/utilities/typeFromAST.d.cts",
+        "default": "./dist/utilities/typeFromAST.cjs"
+      }
+    },
+    "./utilities/typeFromAST.js": {
+      "gqqql-source": "./src/compat/utilities/typeFromAST.ts",
+      "import": {
+        "types": "./dist/utilities/typeFromAST.d.ts",
+        "default": "./dist/utilities/typeFromAST.js"
+      },
+      "require": {
+        "types": "./dist/utilities/typeFromAST.d.cts",
+        "default": "./dist/utilities/typeFromAST.cjs"
+      }
+    },
+    "./utilities/typedQueryDocumentNode": {
+      "gqqql-source": "./src/compat/utilities/typedQueryDocumentNode.ts",
+      "import": {
+        "types": "./dist/utilities/typedQueryDocumentNode.d.ts",
+        "default": "./dist/utilities/typedQueryDocumentNode.js"
+      },
+      "require": {
+        "types": "./dist/utilities/typedQueryDocumentNode.d.cts",
+        "default": "./dist/utilities/typedQueryDocumentNode.cjs"
+      }
+    },
+    "./utilities/typedQueryDocumentNode.js": {
+      "gqqql-source": "./src/compat/utilities/typedQueryDocumentNode.ts",
+      "import": {
+        "types": "./dist/utilities/typedQueryDocumentNode.d.ts",
+        "default": "./dist/utilities/typedQueryDocumentNode.js"
+      },
+      "require": {
+        "types": "./dist/utilities/typedQueryDocumentNode.d.cts",
+        "default": "./dist/utilities/typedQueryDocumentNode.cjs"
+      }
+    },
+    "./utilities/valueFromAST": {
+      "gqqql-source": "./src/compat/utilities/valueFromAST.ts",
+      "import": {
+        "types": "./dist/utilities/valueFromAST.d.ts",
+        "default": "./dist/utilities/valueFromAST.js"
+      },
+      "require": {
+        "types": "./dist/utilities/valueFromAST.d.cts",
+        "default": "./dist/utilities/valueFromAST.cjs"
+      }
+    },
+    "./utilities/valueFromAST.js": {
+      "gqqql-source": "./src/compat/utilities/valueFromAST.ts",
+      "import": {
+        "types": "./dist/utilities/valueFromAST.d.ts",
+        "default": "./dist/utilities/valueFromAST.js"
+      },
+      "require": {
+        "types": "./dist/utilities/valueFromAST.d.cts",
+        "default": "./dist/utilities/valueFromAST.cjs"
+      }
+    },
+    "./utilities/valueFromASTUntyped": {
+      "gqqql-source": "./src/compat/utilities/valueFromASTUntyped.ts",
+      "import": {
+        "types": "./dist/utilities/valueFromASTUntyped.d.ts",
+        "default": "./dist/utilities/valueFromASTUntyped.js"
+      },
+      "require": {
+        "types": "./dist/utilities/valueFromASTUntyped.d.cts",
+        "default": "./dist/utilities/valueFromASTUntyped.cjs"
+      }
+    },
+    "./utilities/valueFromASTUntyped.js": {
+      "gqqql-source": "./src/compat/utilities/valueFromASTUntyped.ts",
+      "import": {
+        "types": "./dist/utilities/valueFromASTUntyped.d.ts",
+        "default": "./dist/utilities/valueFromASTUntyped.js"
+      },
+      "require": {
+        "types": "./dist/utilities/valueFromASTUntyped.d.cts",
+        "default": "./dist/utilities/valueFromASTUntyped.cjs"
+      }
+    },
+    "./validation/ValidationContext": {
+      "gqqql-source": "./src/compat/validation/ValidationContext.ts",
+      "import": {
+        "types": "./dist/validation/ValidationContext.d.ts",
+        "default": "./dist/validation/ValidationContext.js"
+      },
+      "require": {
+        "types": "./dist/validation/ValidationContext.d.cts",
+        "default": "./dist/validation/ValidationContext.cjs"
+      }
+    },
+    "./validation/ValidationContext.js": {
+      "gqqql-source": "./src/compat/validation/ValidationContext.ts",
+      "import": {
+        "types": "./dist/validation/ValidationContext.d.ts",
+        "default": "./dist/validation/ValidationContext.js"
+      },
+      "require": {
+        "types": "./dist/validation/ValidationContext.d.cts",
+        "default": "./dist/validation/ValidationContext.cjs"
+      }
+    },
+    "./validation/index": {
+      "gqqql-source": "./src/compat/validation/index.ts",
+      "import": {
+        "types": "./dist/validation/index.d.ts",
+        "default": "./dist/validation/index.js"
+      },
+      "require": {
+        "types": "./dist/validation/index.d.cts",
+        "default": "./dist/validation/index.cjs"
+      }
+    },
+    "./validation/index.js": {
+      "gqqql-source": "./src/compat/validation/index.ts",
+      "import": {
+        "types": "./dist/validation/index.d.ts",
+        "default": "./dist/validation/index.js"
+      },
+      "require": {
+        "types": "./dist/validation/index.d.cts",
+        "default": "./dist/validation/index.cjs"
+      }
+    },
+    "./validation": {
+      "gqqql-source": "./src/compat/validation/index.ts",
+      "import": {
+        "types": "./dist/validation/index.d.ts",
+        "default": "./dist/validation/index.js"
+      },
+      "require": {
+        "types": "./dist/validation/index.d.cts",
+        "default": "./dist/validation/index.cjs"
+      }
+    },
+    "./validation/rules/ExecutableDefinitionsRule": {
+      "gqqql-source": "./src/compat/validation/rules/ExecutableDefinitionsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/ExecutableDefinitionsRule.d.ts",
+        "default": "./dist/validation/rules/ExecutableDefinitionsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/ExecutableDefinitionsRule.d.cts",
+        "default": "./dist/validation/rules/ExecutableDefinitionsRule.cjs"
+      }
+    },
+    "./validation/rules/ExecutableDefinitionsRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/ExecutableDefinitionsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/ExecutableDefinitionsRule.d.ts",
+        "default": "./dist/validation/rules/ExecutableDefinitionsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/ExecutableDefinitionsRule.d.cts",
+        "default": "./dist/validation/rules/ExecutableDefinitionsRule.cjs"
+      }
+    },
+    "./validation/rules/FieldsOnCorrectTypeRule": {
+      "gqqql-source": "./src/compat/validation/rules/FieldsOnCorrectTypeRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/FieldsOnCorrectTypeRule.d.ts",
+        "default": "./dist/validation/rules/FieldsOnCorrectTypeRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/FieldsOnCorrectTypeRule.d.cts",
+        "default": "./dist/validation/rules/FieldsOnCorrectTypeRule.cjs"
+      }
+    },
+    "./validation/rules/FieldsOnCorrectTypeRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/FieldsOnCorrectTypeRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/FieldsOnCorrectTypeRule.d.ts",
+        "default": "./dist/validation/rules/FieldsOnCorrectTypeRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/FieldsOnCorrectTypeRule.d.cts",
+        "default": "./dist/validation/rules/FieldsOnCorrectTypeRule.cjs"
+      }
+    },
+    "./validation/rules/FragmentsOnCompositeTypesRule": {
+      "gqqql-source": "./src/compat/validation/rules/FragmentsOnCompositeTypesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/FragmentsOnCompositeTypesRule.d.ts",
+        "default": "./dist/validation/rules/FragmentsOnCompositeTypesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/FragmentsOnCompositeTypesRule.d.cts",
+        "default": "./dist/validation/rules/FragmentsOnCompositeTypesRule.cjs"
+      }
+    },
+    "./validation/rules/FragmentsOnCompositeTypesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/FragmentsOnCompositeTypesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/FragmentsOnCompositeTypesRule.d.ts",
+        "default": "./dist/validation/rules/FragmentsOnCompositeTypesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/FragmentsOnCompositeTypesRule.d.cts",
+        "default": "./dist/validation/rules/FragmentsOnCompositeTypesRule.cjs"
+      }
+    },
+    "./validation/rules/KnownArgumentNamesRule": {
+      "gqqql-source": "./src/compat/validation/rules/KnownArgumentNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/KnownArgumentNamesRule.d.ts",
+        "default": "./dist/validation/rules/KnownArgumentNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/KnownArgumentNamesRule.d.cts",
+        "default": "./dist/validation/rules/KnownArgumentNamesRule.cjs"
+      }
+    },
+    "./validation/rules/KnownArgumentNamesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/KnownArgumentNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/KnownArgumentNamesRule.d.ts",
+        "default": "./dist/validation/rules/KnownArgumentNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/KnownArgumentNamesRule.d.cts",
+        "default": "./dist/validation/rules/KnownArgumentNamesRule.cjs"
+      }
+    },
+    "./validation/rules/KnownDirectivesRule": {
+      "gqqql-source": "./src/compat/validation/rules/KnownDirectivesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/KnownDirectivesRule.d.ts",
+        "default": "./dist/validation/rules/KnownDirectivesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/KnownDirectivesRule.d.cts",
+        "default": "./dist/validation/rules/KnownDirectivesRule.cjs"
+      }
+    },
+    "./validation/rules/KnownDirectivesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/KnownDirectivesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/KnownDirectivesRule.d.ts",
+        "default": "./dist/validation/rules/KnownDirectivesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/KnownDirectivesRule.d.cts",
+        "default": "./dist/validation/rules/KnownDirectivesRule.cjs"
+      }
+    },
+    "./validation/rules/KnownFragmentNamesRule": {
+      "gqqql-source": "./src/compat/validation/rules/KnownFragmentNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/KnownFragmentNamesRule.d.ts",
+        "default": "./dist/validation/rules/KnownFragmentNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/KnownFragmentNamesRule.d.cts",
+        "default": "./dist/validation/rules/KnownFragmentNamesRule.cjs"
+      }
+    },
+    "./validation/rules/KnownFragmentNamesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/KnownFragmentNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/KnownFragmentNamesRule.d.ts",
+        "default": "./dist/validation/rules/KnownFragmentNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/KnownFragmentNamesRule.d.cts",
+        "default": "./dist/validation/rules/KnownFragmentNamesRule.cjs"
+      }
+    },
+    "./validation/rules/KnownOperationTypesRule": {
+      "gqqql-source": "./src/compat/validation/rules/KnownOperationTypesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/KnownOperationTypesRule.d.ts",
+        "default": "./dist/validation/rules/KnownOperationTypesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/KnownOperationTypesRule.d.cts",
+        "default": "./dist/validation/rules/KnownOperationTypesRule.cjs"
+      }
+    },
+    "./validation/rules/KnownOperationTypesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/KnownOperationTypesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/KnownOperationTypesRule.d.ts",
+        "default": "./dist/validation/rules/KnownOperationTypesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/KnownOperationTypesRule.d.cts",
+        "default": "./dist/validation/rules/KnownOperationTypesRule.cjs"
+      }
+    },
+    "./validation/rules/KnownTypeNamesRule": {
+      "gqqql-source": "./src/compat/validation/rules/KnownTypeNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/KnownTypeNamesRule.d.ts",
+        "default": "./dist/validation/rules/KnownTypeNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/KnownTypeNamesRule.d.cts",
+        "default": "./dist/validation/rules/KnownTypeNamesRule.cjs"
+      }
+    },
+    "./validation/rules/KnownTypeNamesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/KnownTypeNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/KnownTypeNamesRule.d.ts",
+        "default": "./dist/validation/rules/KnownTypeNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/KnownTypeNamesRule.d.cts",
+        "default": "./dist/validation/rules/KnownTypeNamesRule.cjs"
+      }
+    },
+    "./validation/rules/LoneAnonymousOperationRule": {
+      "gqqql-source": "./src/compat/validation/rules/LoneAnonymousOperationRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/LoneAnonymousOperationRule.d.ts",
+        "default": "./dist/validation/rules/LoneAnonymousOperationRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/LoneAnonymousOperationRule.d.cts",
+        "default": "./dist/validation/rules/LoneAnonymousOperationRule.cjs"
+      }
+    },
+    "./validation/rules/LoneAnonymousOperationRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/LoneAnonymousOperationRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/LoneAnonymousOperationRule.d.ts",
+        "default": "./dist/validation/rules/LoneAnonymousOperationRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/LoneAnonymousOperationRule.d.cts",
+        "default": "./dist/validation/rules/LoneAnonymousOperationRule.cjs"
+      }
+    },
+    "./validation/rules/MaxIntrospectionDepthRule": {
+      "gqqql-source": "./src/compat/validation/rules/MaxIntrospectionDepthRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/MaxIntrospectionDepthRule.d.ts",
+        "default": "./dist/validation/rules/MaxIntrospectionDepthRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/MaxIntrospectionDepthRule.d.cts",
+        "default": "./dist/validation/rules/MaxIntrospectionDepthRule.cjs"
+      }
+    },
+    "./validation/rules/MaxIntrospectionDepthRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/MaxIntrospectionDepthRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/MaxIntrospectionDepthRule.d.ts",
+        "default": "./dist/validation/rules/MaxIntrospectionDepthRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/MaxIntrospectionDepthRule.d.cts",
+        "default": "./dist/validation/rules/MaxIntrospectionDepthRule.cjs"
+      }
+    },
+    "./validation/rules/NoFragmentCyclesRule": {
+      "gqqql-source": "./src/compat/validation/rules/NoFragmentCyclesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/NoFragmentCyclesRule.d.ts",
+        "default": "./dist/validation/rules/NoFragmentCyclesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/NoFragmentCyclesRule.d.cts",
+        "default": "./dist/validation/rules/NoFragmentCyclesRule.cjs"
+      }
+    },
+    "./validation/rules/NoFragmentCyclesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/NoFragmentCyclesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/NoFragmentCyclesRule.d.ts",
+        "default": "./dist/validation/rules/NoFragmentCyclesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/NoFragmentCyclesRule.d.cts",
+        "default": "./dist/validation/rules/NoFragmentCyclesRule.cjs"
+      }
+    },
+    "./validation/rules/NoUndefinedVariablesRule": {
+      "gqqql-source": "./src/compat/validation/rules/NoUndefinedVariablesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/NoUndefinedVariablesRule.d.ts",
+        "default": "./dist/validation/rules/NoUndefinedVariablesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/NoUndefinedVariablesRule.d.cts",
+        "default": "./dist/validation/rules/NoUndefinedVariablesRule.cjs"
+      }
+    },
+    "./validation/rules/NoUndefinedVariablesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/NoUndefinedVariablesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/NoUndefinedVariablesRule.d.ts",
+        "default": "./dist/validation/rules/NoUndefinedVariablesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/NoUndefinedVariablesRule.d.cts",
+        "default": "./dist/validation/rules/NoUndefinedVariablesRule.cjs"
+      }
+    },
+    "./validation/rules/NoUnusedFragmentsRule": {
+      "gqqql-source": "./src/compat/validation/rules/NoUnusedFragmentsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/NoUnusedFragmentsRule.d.ts",
+        "default": "./dist/validation/rules/NoUnusedFragmentsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/NoUnusedFragmentsRule.d.cts",
+        "default": "./dist/validation/rules/NoUnusedFragmentsRule.cjs"
+      }
+    },
+    "./validation/rules/NoUnusedFragmentsRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/NoUnusedFragmentsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/NoUnusedFragmentsRule.d.ts",
+        "default": "./dist/validation/rules/NoUnusedFragmentsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/NoUnusedFragmentsRule.d.cts",
+        "default": "./dist/validation/rules/NoUnusedFragmentsRule.cjs"
+      }
+    },
+    "./validation/rules/NoUnusedVariablesRule": {
+      "gqqql-source": "./src/compat/validation/rules/NoUnusedVariablesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/NoUnusedVariablesRule.d.ts",
+        "default": "./dist/validation/rules/NoUnusedVariablesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/NoUnusedVariablesRule.d.cts",
+        "default": "./dist/validation/rules/NoUnusedVariablesRule.cjs"
+      }
+    },
+    "./validation/rules/NoUnusedVariablesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/NoUnusedVariablesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/NoUnusedVariablesRule.d.ts",
+        "default": "./dist/validation/rules/NoUnusedVariablesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/NoUnusedVariablesRule.d.cts",
+        "default": "./dist/validation/rules/NoUnusedVariablesRule.cjs"
+      }
+    },
+    "./validation/rules/OverlappingFieldsCanBeMergedRule": {
+      "gqqql-source": "./src/compat/validation/rules/OverlappingFieldsCanBeMergedRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/OverlappingFieldsCanBeMergedRule.d.ts",
+        "default": "./dist/validation/rules/OverlappingFieldsCanBeMergedRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/OverlappingFieldsCanBeMergedRule.d.cts",
+        "default": "./dist/validation/rules/OverlappingFieldsCanBeMergedRule.cjs"
+      }
+    },
+    "./validation/rules/OverlappingFieldsCanBeMergedRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/OverlappingFieldsCanBeMergedRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/OverlappingFieldsCanBeMergedRule.d.ts",
+        "default": "./dist/validation/rules/OverlappingFieldsCanBeMergedRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/OverlappingFieldsCanBeMergedRule.d.cts",
+        "default": "./dist/validation/rules/OverlappingFieldsCanBeMergedRule.cjs"
+      }
+    },
+    "./validation/rules/PossibleFragmentSpreadsRule": {
+      "gqqql-source": "./src/compat/validation/rules/PossibleFragmentSpreadsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/PossibleFragmentSpreadsRule.d.ts",
+        "default": "./dist/validation/rules/PossibleFragmentSpreadsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/PossibleFragmentSpreadsRule.d.cts",
+        "default": "./dist/validation/rules/PossibleFragmentSpreadsRule.cjs"
+      }
+    },
+    "./validation/rules/PossibleFragmentSpreadsRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/PossibleFragmentSpreadsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/PossibleFragmentSpreadsRule.d.ts",
+        "default": "./dist/validation/rules/PossibleFragmentSpreadsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/PossibleFragmentSpreadsRule.d.cts",
+        "default": "./dist/validation/rules/PossibleFragmentSpreadsRule.cjs"
+      }
+    },
+    "./validation/rules/ProvidedRequiredArgumentsRule": {
+      "gqqql-source": "./src/compat/validation/rules/ProvidedRequiredArgumentsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/ProvidedRequiredArgumentsRule.d.ts",
+        "default": "./dist/validation/rules/ProvidedRequiredArgumentsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/ProvidedRequiredArgumentsRule.d.cts",
+        "default": "./dist/validation/rules/ProvidedRequiredArgumentsRule.cjs"
+      }
+    },
+    "./validation/rules/ProvidedRequiredArgumentsRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/ProvidedRequiredArgumentsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/ProvidedRequiredArgumentsRule.d.ts",
+        "default": "./dist/validation/rules/ProvidedRequiredArgumentsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/ProvidedRequiredArgumentsRule.d.cts",
+        "default": "./dist/validation/rules/ProvidedRequiredArgumentsRule.cjs"
+      }
+    },
+    "./validation/rules/ScalarLeafsRule": {
+      "gqqql-source": "./src/compat/validation/rules/ScalarLeafsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/ScalarLeafsRule.d.ts",
+        "default": "./dist/validation/rules/ScalarLeafsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/ScalarLeafsRule.d.cts",
+        "default": "./dist/validation/rules/ScalarLeafsRule.cjs"
+      }
+    },
+    "./validation/rules/ScalarLeafsRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/ScalarLeafsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/ScalarLeafsRule.d.ts",
+        "default": "./dist/validation/rules/ScalarLeafsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/ScalarLeafsRule.d.cts",
+        "default": "./dist/validation/rules/ScalarLeafsRule.cjs"
+      }
+    },
+    "./validation/rules/SingleFieldSubscriptionsRule": {
+      "gqqql-source": "./src/compat/validation/rules/SingleFieldSubscriptionsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/SingleFieldSubscriptionsRule.d.ts",
+        "default": "./dist/validation/rules/SingleFieldSubscriptionsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/SingleFieldSubscriptionsRule.d.cts",
+        "default": "./dist/validation/rules/SingleFieldSubscriptionsRule.cjs"
+      }
+    },
+    "./validation/rules/SingleFieldSubscriptionsRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/SingleFieldSubscriptionsRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/SingleFieldSubscriptionsRule.d.ts",
+        "default": "./dist/validation/rules/SingleFieldSubscriptionsRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/SingleFieldSubscriptionsRule.d.cts",
+        "default": "./dist/validation/rules/SingleFieldSubscriptionsRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueArgumentNamesRule": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueArgumentNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueArgumentNamesRule.d.ts",
+        "default": "./dist/validation/rules/UniqueArgumentNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueArgumentNamesRule.d.cts",
+        "default": "./dist/validation/rules/UniqueArgumentNamesRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueArgumentNamesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueArgumentNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueArgumentNamesRule.d.ts",
+        "default": "./dist/validation/rules/UniqueArgumentNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueArgumentNamesRule.d.cts",
+        "default": "./dist/validation/rules/UniqueArgumentNamesRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueDirectivesPerLocationRule": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueDirectivesPerLocationRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueDirectivesPerLocationRule.d.ts",
+        "default": "./dist/validation/rules/UniqueDirectivesPerLocationRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueDirectivesPerLocationRule.d.cts",
+        "default": "./dist/validation/rules/UniqueDirectivesPerLocationRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueDirectivesPerLocationRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueDirectivesPerLocationRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueDirectivesPerLocationRule.d.ts",
+        "default": "./dist/validation/rules/UniqueDirectivesPerLocationRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueDirectivesPerLocationRule.d.cts",
+        "default": "./dist/validation/rules/UniqueDirectivesPerLocationRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueFragmentNamesRule": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueFragmentNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueFragmentNamesRule.d.ts",
+        "default": "./dist/validation/rules/UniqueFragmentNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueFragmentNamesRule.d.cts",
+        "default": "./dist/validation/rules/UniqueFragmentNamesRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueFragmentNamesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueFragmentNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueFragmentNamesRule.d.ts",
+        "default": "./dist/validation/rules/UniqueFragmentNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueFragmentNamesRule.d.cts",
+        "default": "./dist/validation/rules/UniqueFragmentNamesRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueInputFieldNamesRule": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueInputFieldNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueInputFieldNamesRule.d.ts",
+        "default": "./dist/validation/rules/UniqueInputFieldNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueInputFieldNamesRule.d.cts",
+        "default": "./dist/validation/rules/UniqueInputFieldNamesRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueInputFieldNamesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueInputFieldNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueInputFieldNamesRule.d.ts",
+        "default": "./dist/validation/rules/UniqueInputFieldNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueInputFieldNamesRule.d.cts",
+        "default": "./dist/validation/rules/UniqueInputFieldNamesRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueOperationNamesRule": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueOperationNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueOperationNamesRule.d.ts",
+        "default": "./dist/validation/rules/UniqueOperationNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueOperationNamesRule.d.cts",
+        "default": "./dist/validation/rules/UniqueOperationNamesRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueOperationNamesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueOperationNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueOperationNamesRule.d.ts",
+        "default": "./dist/validation/rules/UniqueOperationNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueOperationNamesRule.d.cts",
+        "default": "./dist/validation/rules/UniqueOperationNamesRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueVariableNamesRule": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueVariableNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueVariableNamesRule.d.ts",
+        "default": "./dist/validation/rules/UniqueVariableNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueVariableNamesRule.d.cts",
+        "default": "./dist/validation/rules/UniqueVariableNamesRule.cjs"
+      }
+    },
+    "./validation/rules/UniqueVariableNamesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/UniqueVariableNamesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/UniqueVariableNamesRule.d.ts",
+        "default": "./dist/validation/rules/UniqueVariableNamesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/UniqueVariableNamesRule.d.cts",
+        "default": "./dist/validation/rules/UniqueVariableNamesRule.cjs"
+      }
+    },
+    "./validation/rules/ValuesOfCorrectTypeRule": {
+      "gqqql-source": "./src/compat/validation/rules/ValuesOfCorrectTypeRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/ValuesOfCorrectTypeRule.d.ts",
+        "default": "./dist/validation/rules/ValuesOfCorrectTypeRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/ValuesOfCorrectTypeRule.d.cts",
+        "default": "./dist/validation/rules/ValuesOfCorrectTypeRule.cjs"
+      }
+    },
+    "./validation/rules/ValuesOfCorrectTypeRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/ValuesOfCorrectTypeRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/ValuesOfCorrectTypeRule.d.ts",
+        "default": "./dist/validation/rules/ValuesOfCorrectTypeRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/ValuesOfCorrectTypeRule.d.cts",
+        "default": "./dist/validation/rules/ValuesOfCorrectTypeRule.cjs"
+      }
+    },
+    "./validation/rules/VariablesAreInputTypesRule": {
+      "gqqql-source": "./src/compat/validation/rules/VariablesAreInputTypesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/VariablesAreInputTypesRule.d.ts",
+        "default": "./dist/validation/rules/VariablesAreInputTypesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/VariablesAreInputTypesRule.d.cts",
+        "default": "./dist/validation/rules/VariablesAreInputTypesRule.cjs"
+      }
+    },
+    "./validation/rules/VariablesAreInputTypesRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/VariablesAreInputTypesRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/VariablesAreInputTypesRule.d.ts",
+        "default": "./dist/validation/rules/VariablesAreInputTypesRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/VariablesAreInputTypesRule.d.cts",
+        "default": "./dist/validation/rules/VariablesAreInputTypesRule.cjs"
+      }
+    },
+    "./validation/rules/VariablesInAllowedPositionRule": {
+      "gqqql-source": "./src/compat/validation/rules/VariablesInAllowedPositionRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/VariablesInAllowedPositionRule.d.ts",
+        "default": "./dist/validation/rules/VariablesInAllowedPositionRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/VariablesInAllowedPositionRule.d.cts",
+        "default": "./dist/validation/rules/VariablesInAllowedPositionRule.cjs"
+      }
+    },
+    "./validation/rules/VariablesInAllowedPositionRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/VariablesInAllowedPositionRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/VariablesInAllowedPositionRule.d.ts",
+        "default": "./dist/validation/rules/VariablesInAllowedPositionRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/VariablesInAllowedPositionRule.d.cts",
+        "default": "./dist/validation/rules/VariablesInAllowedPositionRule.cjs"
+      }
+    },
+    "./validation/rules/custom/NoSchemaIntrospectionCustomRule": {
+      "gqqql-source": "./src/compat/validation/rules/custom/NoSchemaIntrospectionCustomRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/custom/NoSchemaIntrospectionCustomRule.d.ts",
+        "default": "./dist/validation/rules/custom/NoSchemaIntrospectionCustomRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/custom/NoSchemaIntrospectionCustomRule.d.cts",
+        "default": "./dist/validation/rules/custom/NoSchemaIntrospectionCustomRule.cjs"
+      }
+    },
+    "./validation/rules/custom/NoSchemaIntrospectionCustomRule.js": {
+      "gqqql-source": "./src/compat/validation/rules/custom/NoSchemaIntrospectionCustomRule.ts",
+      "import": {
+        "types": "./dist/validation/rules/custom/NoSchemaIntrospectionCustomRule.d.ts",
+        "default": "./dist/validation/rules/custom/NoSchemaIntrospectionCustomRule.js"
+      },
+      "require": {
+        "types": "./dist/validation/rules/custom/NoSchemaIntrospectionCustomRule.d.cts",
+        "default": "./dist/validation/rules/custom/NoSchemaIntrospectionCustomRule.cjs"
+      }
+    },
+    "./validation/specifiedRules": {
+      "gqqql-source": "./src/compat/validation/specifiedRules.ts",
+      "import": {
+        "types": "./dist/validation/specifiedRules.d.ts",
+        "default": "./dist/validation/specifiedRules.js"
+      },
+      "require": {
+        "types": "./dist/validation/specifiedRules.d.cts",
+        "default": "./dist/validation/specifiedRules.cjs"
+      }
+    },
+    "./validation/specifiedRules.js": {
+      "gqqql-source": "./src/compat/validation/specifiedRules.ts",
+      "import": {
+        "types": "./dist/validation/specifiedRules.d.ts",
+        "default": "./dist/validation/specifiedRules.js"
+      },
+      "require": {
+        "types": "./dist/validation/specifiedRules.d.cts",
+        "default": "./dist/validation/specifiedRules.cjs"
+      }
+    },
+    "./version": {
+      "gqqql-source": "./src/compat/version.ts",
+      "import": {
+        "types": "./dist/version.d.ts",
+        "default": "./dist/version.js"
+      },
+      "require": {
+        "types": "./dist/version.d.cts",
+        "default": "./dist/version.cjs"
+      }
+    },
+    "./version.js": {
+      "gqqql-source": "./src/compat/version.ts",
+      "import": {
+        "types": "./dist/version.d.ts",
+        "default": "./dist/version.js"
+      },
+      "require": {
+        "types": "./dist/version.d.cts",
+        "default": "./dist/version.cjs"
       }
     }
   },
@@ -295,10 +2088,499 @@
         "dist/jsutils/isObjectLike.d.ts"
       ],
       "execution/execute": [
-        "dist/execution/index.d.ts"
+        "dist/execution/execute.d.ts"
       ],
       "execution/execute.js": [
+        "dist/execution/execute.d.ts"
+      ],
+      "error/GraphQLError": [
+        "dist/error/GraphQLError.d.ts"
+      ],
+      "error/GraphQLError.js": [
+        "dist/error/GraphQLError.d.ts"
+      ],
+      "error/index": [
+        "dist/error/index.d.ts"
+      ],
+      "error/index.js": [
+        "dist/error/index.d.ts"
+      ],
+      "error": [
+        "dist/error/index.d.ts"
+      ],
+      "error/locatedError": [
+        "dist/error/locatedError.d.ts"
+      ],
+      "error/locatedError.js": [
+        "dist/error/locatedError.d.ts"
+      ],
+      "error/syntaxError": [
+        "dist/error/syntaxError.d.ts"
+      ],
+      "error/syntaxError.js": [
+        "dist/error/syntaxError.d.ts"
+      ],
+      "execution/ExecutionArgs": [
+        "dist/execution/ExecutionArgs.d.ts"
+      ],
+      "execution/ExecutionArgs.js": [
+        "dist/execution/ExecutionArgs.d.ts"
+      ],
+      "execution/Executor": [
+        "dist/execution/Executor.d.ts"
+      ],
+      "execution/Executor.js": [
+        "dist/execution/Executor.d.ts"
+      ],
+      "execution/incremental/IncrementalExecutor": [
+        "dist/execution/incremental/IncrementalExecutor.d.ts"
+      ],
+      "execution/incremental/IncrementalExecutor.js": [
+        "dist/execution/incremental/IncrementalExecutor.d.ts"
+      ],
+      "execution/index": [
         "dist/execution/index.d.ts"
+      ],
+      "execution/index.js": [
+        "dist/execution/index.d.ts"
+      ],
+      "graphql": [
+        "dist/graphql.d.ts"
+      ],
+      "graphql.js": [
+        "dist/graphql.d.ts"
+      ],
+      "language/ast.js": [
+        "dist/language/ast.d.ts"
+      ],
+      "language/directiveLocation": [
+        "dist/language/directiveLocation.d.ts"
+      ],
+      "language/directiveLocation.js": [
+        "dist/language/directiveLocation.d.ts"
+      ],
+      "language/index": [
+        "dist/language/index.d.ts"
+      ],
+      "language/index.js": [
+        "dist/language/index.d.ts"
+      ],
+      "language": [
+        "dist/language/index.d.ts"
+      ],
+      "language/kinds": [
+        "dist/language/kinds.d.ts"
+      ],
+      "language/kinds.js": [
+        "dist/language/kinds.d.ts"
+      ],
+      "language/location": [
+        "dist/language/location.d.ts"
+      ],
+      "language/location.js": [
+        "dist/language/location.d.ts"
+      ],
+      "language/predicates": [
+        "dist/language/predicates.d.ts"
+      ],
+      "language/predicates.js": [
+        "dist/language/predicates.d.ts"
+      ],
+      "language/printLocation": [
+        "dist/language/printLocation.d.ts"
+      ],
+      "language/printLocation.js": [
+        "dist/language/printLocation.d.ts"
+      ],
+      "language/printer": [
+        "dist/language/printer.d.ts"
+      ],
+      "language/printer.js": [
+        "dist/language/printer.d.ts"
+      ],
+      "language/reducer": [
+        "dist/language/reducer.d.ts"
+      ],
+      "language/reducer.js": [
+        "dist/language/reducer.d.ts"
+      ],
+      "language/source": [
+        "dist/language/source.d.ts"
+      ],
+      "language/source.js": [
+        "dist/language/source.d.ts"
+      ],
+      "language/tokenKind": [
+        "dist/language/tokenKind.d.ts"
+      ],
+      "language/tokenKind.js": [
+        "dist/language/tokenKind.d.ts"
+      ],
+      "language/visitor": [
+        "dist/language/visitor.d.ts"
+      ],
+      "language/visitor.js": [
+        "dist/language/visitor.d.ts"
+      ],
+      "type/definition": [
+        "dist/type/definition.d.ts"
+      ],
+      "type/definition.js": [
+        "dist/type/definition.d.ts"
+      ],
+      "type/directives": [
+        "dist/type/directives.d.ts"
+      ],
+      "type/directives.js": [
+        "dist/type/directives.d.ts"
+      ],
+      "type/index": [
+        "dist/type.d.ts"
+      ],
+      "type/index.js": [
+        "dist/type.d.ts"
+      ],
+      "type/introspection": [
+        "dist/type/introspection.d.ts"
+      ],
+      "type/introspection.js": [
+        "dist/type/introspection.d.ts"
+      ],
+      "type/scalars": [
+        "dist/type/scalars.d.ts"
+      ],
+      "type/scalars.js": [
+        "dist/type/scalars.d.ts"
+      ],
+      "type/schema": [
+        "dist/type/schema.d.ts"
+      ],
+      "type/schema.js": [
+        "dist/type/schema.d.ts"
+      ],
+      "type/validate": [
+        "dist/type/validate.d.ts"
+      ],
+      "type/validate.js": [
+        "dist/type/validate.d.ts"
+      ],
+      "utilities/TypeInfo": [
+        "dist/utilities/TypeInfo.d.ts"
+      ],
+      "utilities/TypeInfo.js": [
+        "dist/utilities/TypeInfo.d.ts"
+      ],
+      "utilities/astFromValue": [
+        "dist/utilities/astFromValue.d.ts"
+      ],
+      "utilities/astFromValue.js": [
+        "dist/utilities/astFromValue.d.ts"
+      ],
+      "utilities/buildASTSchema": [
+        "dist/utilities/buildASTSchema.d.ts"
+      ],
+      "utilities/buildASTSchema.js": [
+        "dist/utilities/buildASTSchema.d.ts"
+      ],
+      "utilities/buildClientSchema": [
+        "dist/utilities/buildClientSchema.d.ts"
+      ],
+      "utilities/buildClientSchema.js": [
+        "dist/utilities/buildClientSchema.d.ts"
+      ],
+      "utilities/concatAST": [
+        "dist/utilities/concatAST.d.ts"
+      ],
+      "utilities/concatAST.js": [
+        "dist/utilities/concatAST.d.ts"
+      ],
+      "utilities/extendSchema": [
+        "dist/utilities/extendSchema.d.ts"
+      ],
+      "utilities/extendSchema.js": [
+        "dist/utilities/extendSchema.d.ts"
+      ],
+      "utilities/getIntrospectionQuery": [
+        "dist/utilities/getIntrospectionQuery.d.ts"
+      ],
+      "utilities/getIntrospectionQuery.js": [
+        "dist/utilities/getIntrospectionQuery.d.ts"
+      ],
+      "utilities/getOperationAST": [
+        "dist/utilities/getOperationAST.d.ts"
+      ],
+      "utilities/getOperationAST.js": [
+        "dist/utilities/getOperationAST.d.ts"
+      ],
+      "utilities/index": [
+        "dist/utilities/index.d.ts"
+      ],
+      "utilities/index.js": [
+        "dist/utilities/index.d.ts"
+      ],
+      "utilities": [
+        "dist/utilities/index.d.ts"
+      ],
+      "utilities/introspectionFromSchema": [
+        "dist/utilities/introspectionFromSchema.d.ts"
+      ],
+      "utilities/introspectionFromSchema.js": [
+        "dist/utilities/introspectionFromSchema.d.ts"
+      ],
+      "utilities/lexicographicSortSchema": [
+        "dist/utilities/lexicographicSortSchema.d.ts"
+      ],
+      "utilities/lexicographicSortSchema.js": [
+        "dist/utilities/lexicographicSortSchema.d.ts"
+      ],
+      "utilities/printSchema": [
+        "dist/utilities/printSchema.d.ts"
+      ],
+      "utilities/printSchema.js": [
+        "dist/utilities/printSchema.d.ts"
+      ],
+      "utilities/separateOperations": [
+        "dist/utilities/separateOperations.d.ts"
+      ],
+      "utilities/separateOperations.js": [
+        "dist/utilities/separateOperations.d.ts"
+      ],
+      "utilities/stripIgnoredCharacters": [
+        "dist/utilities/stripIgnoredCharacters.d.ts"
+      ],
+      "utilities/stripIgnoredCharacters.js": [
+        "dist/utilities/stripIgnoredCharacters.d.ts"
+      ],
+      "utilities/typeComparators": [
+        "dist/utilities/typeComparators.d.ts"
+      ],
+      "utilities/typeComparators.js": [
+        "dist/utilities/typeComparators.d.ts"
+      ],
+      "utilities/typeFromAST": [
+        "dist/utilities/typeFromAST.d.ts"
+      ],
+      "utilities/typeFromAST.js": [
+        "dist/utilities/typeFromAST.d.ts"
+      ],
+      "utilities/typedQueryDocumentNode": [
+        "dist/utilities/typedQueryDocumentNode.d.ts"
+      ],
+      "utilities/typedQueryDocumentNode.js": [
+        "dist/utilities/typedQueryDocumentNode.d.ts"
+      ],
+      "utilities/valueFromAST": [
+        "dist/utilities/valueFromAST.d.ts"
+      ],
+      "utilities/valueFromAST.js": [
+        "dist/utilities/valueFromAST.d.ts"
+      ],
+      "utilities/valueFromASTUntyped": [
+        "dist/utilities/valueFromASTUntyped.d.ts"
+      ],
+      "utilities/valueFromASTUntyped.js": [
+        "dist/utilities/valueFromASTUntyped.d.ts"
+      ],
+      "validation/ValidationContext": [
+        "dist/validation/ValidationContext.d.ts"
+      ],
+      "validation/ValidationContext.js": [
+        "dist/validation/ValidationContext.d.ts"
+      ],
+      "validation/index": [
+        "dist/validation/index.d.ts"
+      ],
+      "validation/index.js": [
+        "dist/validation/index.d.ts"
+      ],
+      "validation": [
+        "dist/validation/index.d.ts"
+      ],
+      "validation/rules/ExecutableDefinitionsRule": [
+        "dist/validation/rules/ExecutableDefinitionsRule.d.ts"
+      ],
+      "validation/rules/ExecutableDefinitionsRule.js": [
+        "dist/validation/rules/ExecutableDefinitionsRule.d.ts"
+      ],
+      "validation/rules/FieldsOnCorrectTypeRule": [
+        "dist/validation/rules/FieldsOnCorrectTypeRule.d.ts"
+      ],
+      "validation/rules/FieldsOnCorrectTypeRule.js": [
+        "dist/validation/rules/FieldsOnCorrectTypeRule.d.ts"
+      ],
+      "validation/rules/FragmentsOnCompositeTypesRule": [
+        "dist/validation/rules/FragmentsOnCompositeTypesRule.d.ts"
+      ],
+      "validation/rules/FragmentsOnCompositeTypesRule.js": [
+        "dist/validation/rules/FragmentsOnCompositeTypesRule.d.ts"
+      ],
+      "validation/rules/KnownArgumentNamesRule": [
+        "dist/validation/rules/KnownArgumentNamesRule.d.ts"
+      ],
+      "validation/rules/KnownArgumentNamesRule.js": [
+        "dist/validation/rules/KnownArgumentNamesRule.d.ts"
+      ],
+      "validation/rules/KnownDirectivesRule": [
+        "dist/validation/rules/KnownDirectivesRule.d.ts"
+      ],
+      "validation/rules/KnownDirectivesRule.js": [
+        "dist/validation/rules/KnownDirectivesRule.d.ts"
+      ],
+      "validation/rules/KnownFragmentNamesRule": [
+        "dist/validation/rules/KnownFragmentNamesRule.d.ts"
+      ],
+      "validation/rules/KnownFragmentNamesRule.js": [
+        "dist/validation/rules/KnownFragmentNamesRule.d.ts"
+      ],
+      "validation/rules/KnownOperationTypesRule": [
+        "dist/validation/rules/KnownOperationTypesRule.d.ts"
+      ],
+      "validation/rules/KnownOperationTypesRule.js": [
+        "dist/validation/rules/KnownOperationTypesRule.d.ts"
+      ],
+      "validation/rules/KnownTypeNamesRule": [
+        "dist/validation/rules/KnownTypeNamesRule.d.ts"
+      ],
+      "validation/rules/KnownTypeNamesRule.js": [
+        "dist/validation/rules/KnownTypeNamesRule.d.ts"
+      ],
+      "validation/rules/LoneAnonymousOperationRule": [
+        "dist/validation/rules/LoneAnonymousOperationRule.d.ts"
+      ],
+      "validation/rules/LoneAnonymousOperationRule.js": [
+        "dist/validation/rules/LoneAnonymousOperationRule.d.ts"
+      ],
+      "validation/rules/MaxIntrospectionDepthRule": [
+        "dist/validation/rules/MaxIntrospectionDepthRule.d.ts"
+      ],
+      "validation/rules/MaxIntrospectionDepthRule.js": [
+        "dist/validation/rules/MaxIntrospectionDepthRule.d.ts"
+      ],
+      "validation/rules/NoFragmentCyclesRule": [
+        "dist/validation/rules/NoFragmentCyclesRule.d.ts"
+      ],
+      "validation/rules/NoFragmentCyclesRule.js": [
+        "dist/validation/rules/NoFragmentCyclesRule.d.ts"
+      ],
+      "validation/rules/NoUndefinedVariablesRule": [
+        "dist/validation/rules/NoUndefinedVariablesRule.d.ts"
+      ],
+      "validation/rules/NoUndefinedVariablesRule.js": [
+        "dist/validation/rules/NoUndefinedVariablesRule.d.ts"
+      ],
+      "validation/rules/NoUnusedFragmentsRule": [
+        "dist/validation/rules/NoUnusedFragmentsRule.d.ts"
+      ],
+      "validation/rules/NoUnusedFragmentsRule.js": [
+        "dist/validation/rules/NoUnusedFragmentsRule.d.ts"
+      ],
+      "validation/rules/NoUnusedVariablesRule": [
+        "dist/validation/rules/NoUnusedVariablesRule.d.ts"
+      ],
+      "validation/rules/NoUnusedVariablesRule.js": [
+        "dist/validation/rules/NoUnusedVariablesRule.d.ts"
+      ],
+      "validation/rules/OverlappingFieldsCanBeMergedRule": [
+        "dist/validation/rules/OverlappingFieldsCanBeMergedRule.d.ts"
+      ],
+      "validation/rules/OverlappingFieldsCanBeMergedRule.js": [
+        "dist/validation/rules/OverlappingFieldsCanBeMergedRule.d.ts"
+      ],
+      "validation/rules/PossibleFragmentSpreadsRule": [
+        "dist/validation/rules/PossibleFragmentSpreadsRule.d.ts"
+      ],
+      "validation/rules/PossibleFragmentSpreadsRule.js": [
+        "dist/validation/rules/PossibleFragmentSpreadsRule.d.ts"
+      ],
+      "validation/rules/ProvidedRequiredArgumentsRule": [
+        "dist/validation/rules/ProvidedRequiredArgumentsRule.d.ts"
+      ],
+      "validation/rules/ProvidedRequiredArgumentsRule.js": [
+        "dist/validation/rules/ProvidedRequiredArgumentsRule.d.ts"
+      ],
+      "validation/rules/ScalarLeafsRule": [
+        "dist/validation/rules/ScalarLeafsRule.d.ts"
+      ],
+      "validation/rules/ScalarLeafsRule.js": [
+        "dist/validation/rules/ScalarLeafsRule.d.ts"
+      ],
+      "validation/rules/SingleFieldSubscriptionsRule": [
+        "dist/validation/rules/SingleFieldSubscriptionsRule.d.ts"
+      ],
+      "validation/rules/SingleFieldSubscriptionsRule.js": [
+        "dist/validation/rules/SingleFieldSubscriptionsRule.d.ts"
+      ],
+      "validation/rules/UniqueArgumentNamesRule": [
+        "dist/validation/rules/UniqueArgumentNamesRule.d.ts"
+      ],
+      "validation/rules/UniqueArgumentNamesRule.js": [
+        "dist/validation/rules/UniqueArgumentNamesRule.d.ts"
+      ],
+      "validation/rules/UniqueDirectivesPerLocationRule": [
+        "dist/validation/rules/UniqueDirectivesPerLocationRule.d.ts"
+      ],
+      "validation/rules/UniqueDirectivesPerLocationRule.js": [
+        "dist/validation/rules/UniqueDirectivesPerLocationRule.d.ts"
+      ],
+      "validation/rules/UniqueFragmentNamesRule": [
+        "dist/validation/rules/UniqueFragmentNamesRule.d.ts"
+      ],
+      "validation/rules/UniqueFragmentNamesRule.js": [
+        "dist/validation/rules/UniqueFragmentNamesRule.d.ts"
+      ],
+      "validation/rules/UniqueInputFieldNamesRule": [
+        "dist/validation/rules/UniqueInputFieldNamesRule.d.ts"
+      ],
+      "validation/rules/UniqueInputFieldNamesRule.js": [
+        "dist/validation/rules/UniqueInputFieldNamesRule.d.ts"
+      ],
+      "validation/rules/UniqueOperationNamesRule": [
+        "dist/validation/rules/UniqueOperationNamesRule.d.ts"
+      ],
+      "validation/rules/UniqueOperationNamesRule.js": [
+        "dist/validation/rules/UniqueOperationNamesRule.d.ts"
+      ],
+      "validation/rules/UniqueVariableNamesRule": [
+        "dist/validation/rules/UniqueVariableNamesRule.d.ts"
+      ],
+      "validation/rules/UniqueVariableNamesRule.js": [
+        "dist/validation/rules/UniqueVariableNamesRule.d.ts"
+      ],
+      "validation/rules/ValuesOfCorrectTypeRule": [
+        "dist/validation/rules/ValuesOfCorrectTypeRule.d.ts"
+      ],
+      "validation/rules/ValuesOfCorrectTypeRule.js": [
+        "dist/validation/rules/ValuesOfCorrectTypeRule.d.ts"
+      ],
+      "validation/rules/VariablesAreInputTypesRule": [
+        "dist/validation/rules/VariablesAreInputTypesRule.d.ts"
+      ],
+      "validation/rules/VariablesAreInputTypesRule.js": [
+        "dist/validation/rules/VariablesAreInputTypesRule.d.ts"
+      ],
+      "validation/rules/VariablesInAllowedPositionRule": [
+        "dist/validation/rules/VariablesInAllowedPositionRule.d.ts"
+      ],
+      "validation/rules/VariablesInAllowedPositionRule.js": [
+        "dist/validation/rules/VariablesInAllowedPositionRule.d.ts"
+      ],
+      "validation/rules/custom/NoSchemaIntrospectionCustomRule": [
+        "dist/validation/rules/custom/NoSchemaIntrospectionCustomRule.d.ts"
+      ],
+      "validation/rules/custom/NoSchemaIntrospectionCustomRule.js": [
+        "dist/validation/rules/custom/NoSchemaIntrospectionCustomRule.d.ts"
+      ],
+      "validation/specifiedRules": [
+        "dist/validation/specifiedRules.d.ts"
+      ],
+      "validation/specifiedRules.js": [
+        "dist/validation/specifiedRules.d.ts"
+      ],
+      "version": [
+        "dist/version.d.ts"
+      ],
+      "version.js": [
+        "dist/version.d.ts"
       ]
     }
   },

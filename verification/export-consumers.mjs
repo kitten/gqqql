@@ -78,7 +78,7 @@ import { coerceVariables } from '@gqqql/values';
   writeFileSync(join(directory, 'consumer.cjs'), entries.map(entry => `require(${JSON.stringify(entry)});`).join('\n'));
   for (const file of ['consumer.mjs', 'consumer.cjs']) execFileSync(process.execPath, [join(directory, file)], { stdio: 'pipe' });
   assert.equal(packages, 13);
-  assert.equal(entries.length, 45);
+  assert.equal(entries.length, 208);
   console.log(`All-export consumers passed: ${packages} packages, ${entries.length} export paths, ${entries.length * 2} runtime imports, ${examples} README examples, a strict Node10 consumer and 2 strict NodeNext consumers covering both formats without source conditions.`);
 } catch (error) {
   if (error.stdout) process.stderr.write(error.stdout);

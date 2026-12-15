@@ -1,0 +1,1 @@
+export { KnownArgumentNamesRule } from '../../../validation';

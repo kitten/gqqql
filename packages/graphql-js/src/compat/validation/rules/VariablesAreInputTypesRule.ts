@@ -1,0 +1,1 @@
+export { VariablesAreInputTypesRule } from '../../../validation';

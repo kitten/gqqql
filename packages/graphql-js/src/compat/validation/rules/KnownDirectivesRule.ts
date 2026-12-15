@@ -1,0 +1,1 @@
+export { KnownDirectivesRule } from '../../../validation';

@@ -1,0 +1,1 @@
+export { ScalarLeafsRule } from '../../../validation';

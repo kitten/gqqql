@@ -1,0 +1,1 @@
+export { VariablesInAllowedPositionRule } from '../../../validation';

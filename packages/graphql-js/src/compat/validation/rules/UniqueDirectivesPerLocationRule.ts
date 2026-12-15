@@ -1,0 +1,1 @@
+export { UniqueDirectivesPerLocationRule } from '../../../validation';

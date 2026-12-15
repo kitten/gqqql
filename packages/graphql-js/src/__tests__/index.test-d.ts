@@ -1,3 +1,9 @@
+import { type FieldNode, type DocumentNode, QueryDocumentKeys } from '@gqqql/graphql-js/language/ast.js';
+import { visit } from '@gqqql/graphql-js/language/visitor';
+import { GraphQLError as DeepError } from '@gqqql/graphql-js/error/GraphQLError.js';
+import { KnownDirectivesRule } from '@gqqql/graphql-js/validation/rules/KnownDirectivesRule';
+import { specifiedRules } from '@gqqql/graphql-js/validation/specifiedRules.js';
+import { executeSync } from '@gqqql/graphql-js/execution/execute.js';
 import { expectTypeOf } from 'vitest';
 import type { ExecutionArgs as UpstreamExecutionArgs, ExecutionResult as UpstreamExecutionResult } from 'graphql';
 import {
@@ -51,3 +57,16 @@ new GraphQLScalarType({
     return null;
   },
 });
+
+const document: DocumentNode = parse('{ output }', {
+  experimentalFragmentArguments: true, noLocation: false, allowEmptySelectionSets: true,
+});
+visit(document, {
+  enter: { Field(node) { expectTypeOf(node).toEqualTypeOf<FieldNode>(); } },
+  leave: { Field(node) { expectTypeOf(node).toEqualTypeOf<FieldNode>(); } },
+}, QueryDocumentKeys);
+expectTypeOf(DeepError).toEqualTypeOf<typeof GraphQLError>();
+validate(args.schema, document, specifiedRules.filter(rule => rule !== KnownDirectivesRule), {
+  hideSuggestions: true, allowEmptySelectionSets: false,
+});
+executeSync({ ...args, enableEarlyExecution: true, hideSuggestions: true, options: { maxCoercionErrors: 10 } });
