@@ -110,6 +110,8 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       const nextPrefix = '{"type":"next","id":' + encodedId + ',"payload":';
       function terminal(type: 'error' | 'complete', errors?: readonly unknown[]) {
         if (operation.cancelled) return;
+        // NOTE(@kitten): Encoding can throw after this ID has been released.
+        operation.cancelled = true;
         active.delete(id);
         send(type === 'error' ? JSON.stringify({ type, id, payload: errors }) : '{"type":"complete","id":' + encodedId + '}');
       }

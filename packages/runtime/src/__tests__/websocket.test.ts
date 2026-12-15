@@ -334,6 +334,32 @@ test('validates a cached document separately for incremental queries and subscri
   });
 });
 
+test.each([
+  { phase: 'subscription setup', query: 'subscription { number }' },
+  { phase: 'input', query: 'query($key: Key!) { field(key: $key) }', variables: { key: 'x' } },
+  { phase: 'validation', query: '{ field(key: "x") }' },
+])('releases the ID without retrying an unencodable $phase error', async ({ query, variables }) => {
+  const fail = vi.fn(() => { throw markSafeError({ message: 'Failed', extensions: { value: 1n } }); });
+  const frames: unknown[] = [];
+  const close = vi.fn();
+  const connection = createWebSocketRunner({
+    schema: buildTestSchema('scalar Key type Query { field(key: Key!): Int } type Subscription { number: Int }'),
+    subscribeResolvers: { 'Subscription.number': fail },
+    scalars: new Map([['Key', { coerceInput: fail, coerceLiteral: fail }]]),
+  })({ protocol: graphqlTransportWs, close, send(text) { frames.push(JSON.parse(text)); } });
+  await connection.receive('{"type":"connection_init"}');
+  await connection.receive(JSON.stringify({ type: 'subscribe', id: 'q', payload: { query, variables } }));
+  expect(fail).toHaveBeenCalledOnce();
+  expect(frames).toEqual([{ type: 'connection_ack' }]);
+  await connection.receive('{"type":"subscribe","id":"q","payload":{"query":"{ __typename }"}}');
+  expect(frames.slice(1)).toEqual([
+    { type: 'next', id: 'q', payload: { data: { __typename: 'Query' } } },
+    { type: 'complete', id: 'q' },
+  ]);
+  expect(close).not.toHaveBeenCalled();
+  connection.closed();
+});
+
 test('closes with 1011 when a source failure cannot be encoded', async () => {
   const failure = markSafeError({ message: 'Failed', extensions: { value: 1n } });
   const closed = deferredPromise<[number, string]>();
