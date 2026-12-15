@@ -421,10 +421,11 @@ function bindResolvers(
   let subscribeResolvers: ResolverBindings['subscribeResolvers'];
   for (const binding of fields) {
     const { route, definition } = binding;
-    if (binding.hook || binding.check || route.enumOutput || plan.dynamic?.has(route)) {
+    const adapt = binding.check || route.enumOutput || plan.dynamic?.has(route);
+    if (binding.hook || adapt) {
       const hook = binding.hook;
-      const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = hook && !route.composite && !route.enumOutput
-        ? (source, args, resolve, field) => resolve.resolveScalar(source, args, field, route, definition, hook)
+      const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = hook && !adapt
+        ? (source, args, resolve, field) => resolve.resolveDirect(source, args, field, route, definition, hook)
         : (source, args, resolve, field) => resolve.resolve(source, args, field, binding);
       (resolvers ??= Object.create(null))[route.coordinate] = bound;
     }
@@ -474,6 +475,7 @@ interface ArgumentLayout {
   readonly native: ResolverField['definition']['arguments'];
   readonly public: GraphQLField['args'];
   readonly scalar: readonly boolean[] | undefined;
+  readonly allScalar: boolean;
 }
 
 class ExecutionAdapter {
@@ -482,6 +484,7 @@ class ExecutionAdapter {
   private variables: VariableValues | undefined;
   preparedInputs: ValueMap | undefined;
   private argumentLayout: ArgumentLayout | undefined;
+  private argumentLayouts?: Map<ArgumentLayout['native'], ArgumentLayout>;
   private paths: PathScope | undefined;
   private tracked: Set<Promise<unknown>> | undefined;
   private helpers: GraphQLResolveInfoHelpers | undefined;
@@ -584,7 +587,7 @@ class ExecutionAdapter {
     return method.call(source, args, adapter.contextValue, adapter.info(field, route.parent, definition.type, undefined));
   }
 
-  resolveScalar(
+  resolveDirect(
     source: unknown, coerced: ValueMap, field: ResolverField, route: FieldRouting, definition: GraphQLField,
     hook: GraphQLFieldResolver<unknown, unknown>,
   ): unknown {
@@ -635,21 +638,22 @@ class ExecutionAdapter {
   ): Record<string, unknown> {
     const nativeArgs = field.definition.arguments;
     let layout = this.argumentLayout;
-    if (layout?.native !== nativeArgs || layout.public !== publicArgs) {
+    if (layout && layout.native !== nativeArgs) layout = this.argumentLayouts?.get(nativeArgs);
+    if (layout?.public !== publicArgs) {
       const ordered = nativeArgs.length === publicArgs.length &&
         nativeArgs.every((argument, index) => argument.name === publicArgs[index].name);
-      layout = this.argumentLayout = {
-        native: nativeArgs, public: publicArgs,
-        scalar: ordered ? publicArgs.map(argument => {
-          const type: unknown = Object.getOwnPropertyDescriptor(argument, 'type')?.value;
-          let nullable = type;
-          while (nullable instanceof GraphQLNonNull || nullable instanceof GraphQLList) {
-            nullable = Object.getOwnPropertyDescriptor(nullable, 'ofType')?.value;
-          }
-          return nullable instanceof GraphQLScalarType;
-        }) : undefined,
-      };
+      const scalar = ordered ? publicArgs.map(argument => {
+        let type: unknown = Object.getOwnPropertyDescriptor(argument, 'type')?.value;
+        while (type instanceof GraphQLNonNull || type instanceof GraphQLList) {
+          type = Object.getOwnPropertyDescriptor(type, 'ofType')?.value;
+        }
+        return type instanceof GraphQLScalarType;
+      }) : undefined;
+      layout = { native: nativeArgs, public: publicArgs, scalar, allScalar: !!scalar?.every(Boolean) };
+      if (!this.argumentLayout || this.argumentLayout.native === nativeArgs) this.argumentLayout = layout;
+      else (this.argumentLayouts ??= new Map()).set(nativeArgs, layout);
     }
+    if (layout.allScalar) return Object.assign(createValueMap(), coerced);
     if (layout.scalar) return this.writeArguments(publicArgs, coerced, layout.scalar);
     const args = Object.assign(createValueMap(), coerced);
     for (const argument of publicArgs) {

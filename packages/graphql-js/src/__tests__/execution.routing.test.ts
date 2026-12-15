@@ -16,3 +16,25 @@ test('keeps predicate order and later failures after a synchronous match', async
   b.isTypeOf = async () => { throw new Error('later predicate'); };
   expect((await execute(request)).errors?.[0]).toMatchObject({ message: 'later predicate', path: ['item'] });
 });
+
+test('keeps composite callback arguments fresh across alternating fields and aliases', () => {
+  const schema = buildSchema(`
+    type Query { rows: [Row] }
+    type Row { a(x: Int): Item b(y: Int): Item }
+    type Item { value: Int }
+  `);
+  const document = parse('{ rows { a { value } b(y: 2) { value } again: a(x: 3) { value } } }');
+  const fields = (schema.getType('Row') as GraphQLObjectType).getFields();
+  const calls = new Set();
+  fields.a.resolve = fields.b.resolve = (_, args, __, info) => {
+    expect(Object.getPrototypeOf(args)).toBeNull();
+    expect(info.path.typename).toBe('Row');
+    calls.add(args);
+    const value = args.x ?? args.y ?? 1;
+    Object.assign(args, { x: 99 });
+    return { value };
+  };
+  const row = { a: { value: 1 }, b: { value: 2 }, again: { value: 3 } };
+  expect(executeSync({ schema, document, rootValue: { rows: [{}, {}] } })).toEqual({ data: { rows: [row, row] } });
+  expect(calls.size).toBe(6);
+});
