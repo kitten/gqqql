@@ -1,5 +1,5 @@
 // @ref LLP 0008#design-notes
-import { Kind, type Argument, type Field, type Fragment, type FragmentSpread, type Selection, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
+import { EMPTY, Kind, type Argument, type Field, type Fragment, type FragmentSpread, type Selection, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
 import { isCompositeType, type CompositeType, type Schema } from '@gqqql/schema/internal';
 import { comparisonBudget } from './admission';
 import type { RuleContext } from './context';
@@ -147,7 +147,7 @@ function collectFields(
   if (scope.fields) return scope.fields;
   spend?.(1 + scope.selections);
   let shared: SpreadIndex | undefined;
-  if (!scope.direct) {
+  if (!scope.direct?.size) {
     shared = root;
     for (const spread of scope.spreads) {
       if (!('kind' in spread)) { shared = undefined; break; }
@@ -168,7 +168,7 @@ function collectFields(
   for (let index = 0; index < pending.length; index++) {
     const current = pending[index];
     if (index) spend?.(1 + current.selections);
-    for (const [name, fields] of directFields(current)) {
+    if (current.direct || current.leaves) for (const [name, fields] of directFields(current)) {
       addGroup(groups, name, fields);
     }
     for (const spread of current.spreads) {
@@ -460,7 +460,7 @@ function checkScopedFieldMerging(
     for (let index = 0; index < pending.length; index++) {
       const { site, binding } = pending[index];
       spend?.(1 + site.selections);
-      for (const [name, group] of directFields(site)) {
+      for (const [name, group] of site.direct ?? EMPTY) {
         if (Array.isArray(group)) {
           for (const occurrence of group) addGroup(fields, name, { occurrence, binding });
         } else addGroup(fields, name, { occurrence: group, binding });
@@ -538,7 +538,7 @@ function checkScopedFieldMerging(
           if (target) pending.add(target);
         } else pending.add(spread);
       }
-      for (const [name, group] of directFields(current)) {
+      for (const [name, group] of current.direct ?? EMPTY) {
         result.fields.add(name);
         for (const occurrence of Array.isArray(group) ? group : [group]) {
           if (occurrence.field.arguments.length) result.arguments.add(name);

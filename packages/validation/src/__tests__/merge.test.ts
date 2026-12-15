@@ -209,6 +209,22 @@ describe('Spec §5.3.2', () => {
     expect(issues.map(issue => issue.coordinate)).toEqual(['Box.name', 'Box.label']);
   });
 
+  it('shares spread-only scopes after visiting them through a parent', () => {
+    const document = parse(`
+      { box { ...A ...B } }
+      fragment A on Box { ...C }
+      fragment B on Box { ...C }
+      fragment C on Box { name name }
+    `);
+    const work: number[] = [];
+    let comparisons = 0;
+    validate(schema, document, {
+      rules: [specifiedRules.fieldSelectionMerging], compareFields: () => comparisons++, flattenFields: units => work.push(units),
+    });
+    expect(work).toEqual([3, 2, 2, 3, 2, 3, 2]);
+    expect(comparisons).toBe(3);
+  });
+
   it('reports flattened selections and scanned scope pairs to the work hook', () => {
     const document = parse(`
       { first: box { name ...A } second: box { ...A } first: box { label } }
