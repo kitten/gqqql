@@ -687,7 +687,13 @@ class ExecutionAdapter {
         // NOTE(@kitten): Native cancellation closes the source through return, even for throw.
         return {
           next: () => iterator.next(),
-          return: () => this.thrown && iterator.throw ? iterator.throw(this.thrown.cause) : iterator.return?.(),
+          return: async () => {
+            if (this.thrown && iterator.throw) {
+              const step = await iterator.throw(this.thrown.cause);
+              if (step.done) return step;
+            }
+            return iterator.return?.();
+          },
         };
       },
     };

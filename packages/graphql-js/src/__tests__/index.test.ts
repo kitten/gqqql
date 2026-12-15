@@ -1758,3 +1758,30 @@ test('propagates return failures only once a subscription has started', async ()
   await stream.next();
   await expect(stream.return()).rejects.toBe(error);
 });
+
+test('closes a subscription generator that catches a thrown error and yields again', async () => {
+  const reason = new Error('cancel');
+  const caught = vi.fn();
+  const closed = vi.fn();
+  async function* events() {
+    try {
+      yield { n: 1 };
+    } catch (cause) {
+      caught(cause);
+      yield { n: 2 };
+    } finally {
+      closed();
+      throw new Error('cleanup');
+    }
+  }
+  const source = events();
+  const close = vi.spyOn(source, 'return');
+  const stream = await subscription(source);
+  await stream.next();
+  await expect(stream.throw(reason)).rejects.toBe(reason);
+  expect(caught).toHaveBeenCalledWith(reason);
+  expect(closed).toHaveBeenCalledOnce();
+  expect((await stream.next()).done).toBe(true);
+  await stream.return();
+  expect(close).toHaveBeenCalledOnce();
+});

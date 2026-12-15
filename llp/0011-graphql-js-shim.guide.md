@@ -362,8 +362,9 @@ Cancel pending work promptly on return, throw, disposal or external abort.
 Follow LLP 0009’s subscription source failure rules for pending reads and
 at-most-once cleanup. Propagate cleanup failures on return or disposal
 once a pull has started. Forward a thrown cause to the source’s throw method
-when available, otherwise use return. Preserve the caller’s cause across
-cleanup failures and reject aborted pulls with the signal’s reason.
+when available. Call return once if throw is absent or yields another value.
+Preserve the caller’s cause across cleanup failures and reject aborted
+pulls with the signal’s reason.
 Retain pathless native setup errors for returned errors as for thrown
 source failures. Event field failures carry their response path.
 
