@@ -1,11 +1,12 @@
 import { Kind as NativeKind, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
 import { print as printNative } from '@gqqql/printer';
 import { scanNumber } from '@gqqql/query-parser/internal';
-import type { ASTNode, DefinitionNode, DocumentNode, OperationDefinitionNode, SelectionSetNode } from './ast';
-import { parsedDocument, toNativeNode, viewNativeNode } from './conversion';
+import type { ASTNode, DefinitionNode, DocumentNode, OperationDefinitionNode } from './ast';
+import { parsedDocument, toNativeNode, viewNativeNode, type NativeDocument } from './conversion';
 import { Kind } from './kinds';
 import { isPunctuatorTokenKind, Lexer } from './lexer';
 import { Source, Token } from './source';
+import { visitFragmentSpreads } from './spreads';
 import { languageSyntaxError, rethrowSyntaxError } from './syntax';
 import { TokenKind } from './tokenKind';
 
@@ -117,46 +118,70 @@ export function getOperationAST(
   return selected?.kind === NativeKind.Operation ? viewNativeNode(selected) as OperationDefinitionNode : selected ?? null;
 }
 
-const nativeSpread = NativeKind.FragmentSpread;
-
-function collectSpreads(set: SelectionSet | SelectionSetNode, spreads: string[]): void {
+function collectNativeSpreads(set: SelectionSet, spreads: string[]): void {
   for (const selection of set.selections) {
-    if (selection.kind === nativeSpread) spreads.push(selection.name);
-    else if (selection.kind === 'FragmentSpread') spreads.push(selection.name.value);
-    else if (selection.selectionSet) collectSpreads(selection.selectionSet, spreads);
+    if (selection.kind === NativeKind.FragmentSpread) spreads.push(selection.name);
+    else if (selection.selectionSet) collectNativeSpreads(selection.selectionSet, spreads);
   }
 }
 
-export function separateOperations(document: DocumentNode): Record<string, DocumentNode> {
-  const definitions = parsedDocument(document)?.definitions ?? document.definitions;
+function collectFragments(
+  spreads: readonly string[], fragmentSpreads: Map<string, readonly string[]>,
+): Set<string> {
+  const fragments = new Set(spreads);
+  for (const name of fragments) {
+    for (const nested of fragmentSpreads.get(name) ?? []) fragments.add(nested);
+  }
+  return fragments;
+}
+
+function separateNativeOperations(document: NativeDocument): Record<string, DocumentNode> {
   const fragmentSpreads = new Map<string, readonly string[]>();
-  const operations = new Map<NativeOperation | OperationDefinitionNode, readonly string[]>();
-  for (const node of definitions) {
-    if (node.kind !== NativeKind.Fragment && node.kind !== NativeKind.Operation &&
-        node.kind !== Kind.FRAGMENT_DEFINITION && node.kind !== Kind.OPERATION_DEFINITION) continue;
+  const operations = new Map<NativeOperation, readonly string[]>();
+  for (const node of document.definitions) {
+    if (node.kind !== NativeKind.Fragment && node.kind !== NativeKind.Operation) continue;
     const spreads: string[] = [];
-    collectSpreads(node.selectionSet, spreads);
+    collectNativeSpreads(node.selectionSet, spreads);
     if (node.kind === NativeKind.Fragment) fragmentSpreads.set(node.name, spreads);
-    else if (node.kind === Kind.FRAGMENT_DEFINITION) fragmentSpreads.set(node.name.value, spreads);
     else operations.set(node, spreads);
   }
 
   const separated: Record<string, DocumentNode> = Object.create(null);
   for (const [operation, spreads] of operations) {
-    const fragments = new Set(spreads);
-    for (const name of fragments) {
-      for (const nested of fragmentSpreads.get(name) ?? []) fragments.add(nested);
-    }
-    const included = [];
-    for (const node of definitions) {
-      if (node === operation || (node.kind === NativeKind.Fragment && fragments.has(node.name)) ||
-          (node.kind === Kind.FRAGMENT_DEFINITION && fragments.has(node.name.value))) {
-        included.push(node.kind === NativeKind.Operation || node.kind === NativeKind.Fragment
-          ? viewNativeNode(node) as DefinitionNode : node);
+    const fragments = collectFragments(spreads, fragmentSpreads);
+    const definitions: DefinitionNode[] = [];
+    for (const node of document.definitions) {
+      if (node === operation || (node.kind === NativeKind.Fragment && fragments.has(node.name))) {
+        definitions.push(viewNativeNode(node) as DefinitionNode);
       }
     }
-    const name = operation.kind === NativeKind.Operation ? operation.name : operation.name?.value;
-    separated[name ?? ''] = { kind: Kind.DOCUMENT, definitions: included };
+    separated[operation.name ?? ''] = { kind: Kind.DOCUMENT, definitions };
+  }
+  return separated;
+}
+
+export function separateOperations(document: DocumentNode): Record<string, DocumentNode> {
+  const native = parsedDocument(document);
+  if (native) return separateNativeOperations(native);
+  const fragmentSpreads = new Map<string, readonly string[]>();
+  const operations = new Map<OperationDefinitionNode, readonly string[]>();
+  for (const node of document.definitions) {
+    if (node.kind !== Kind.FRAGMENT_DEFINITION && node.kind !== Kind.OPERATION_DEFINITION) continue;
+    const spreads: string[] = [];
+    visitFragmentSpreads(node.selectionSet, spread => { spreads.push(spread.name.value); });
+    if (node.kind === Kind.FRAGMENT_DEFINITION) fragmentSpreads.set(node.name.value, spreads);
+    else operations.set(node, spreads);
+  }
+
+  const separated: Record<string, DocumentNode> = Object.create(null);
+  for (const [operation, spreads] of operations) {
+    const fragments = collectFragments(spreads, fragmentSpreads);
+    separated[operation.name?.value ?? ''] = {
+      kind: Kind.DOCUMENT,
+      definitions: document.definitions.filter(node =>
+        node === operation || (node.kind === Kind.FRAGMENT_DEFINITION && fragments.has(node.name.value)),
+      ),
+    };
   }
   return separated;
 }

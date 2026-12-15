@@ -358,3 +358,35 @@ it('separates shared subtrees in depth-first order and fails on a cyclic selecti
   expect(separateOperations(tree)[''].definitions[1]).toBe(tree.definitions[1]);
   expect(reads).toEqual(['shared', 'shared', 'other']);
 });
+
+it('preserves foreign definition and selection reads during operation separation', () => {
+  const counts = { definitions: 0, operationKind: 0, fieldKind: 0 };
+  const field = {
+    get kind() { counts.fieldKind++; return Kind.FIELD; },
+    name: { kind: Kind.NAME, value: 'x' },
+  };
+  const operation = {
+    get kind() { counts.operationKind++; return Kind.OPERATION_DEFINITION; },
+    operation: 'query' as const,
+    selectionSet: { kind: Kind.SELECTION_SET, selections: [field] },
+  };
+  const definitions = [operation];
+  const foreign = {
+    kind: Kind.DOCUMENT,
+    get definitions() { counts.definitions++; return definitions; },
+  };
+  expect(separateOperations(foreign)[''].definitions).toEqual([operation]);
+  expect(counts).toEqual({ definitions: 2, operationKind: 3, fieldKind: 1 });
+});
+
+it('finds a fragment beneath deeply nested foreign fields', () => {
+  const document = structuredClone(parse('{ ...F } fragment F on Query { x }'));
+  const operation = { ...getOperationAST(document)! };
+  const name = { kind: Kind.NAME, value: 'f' };
+  for (let i = 0; i < 2000; i++) {
+    const field = { kind: Kind.FIELD, name, selectionSet: operation.selectionSet };
+    operation.selectionSet = { kind: Kind.SELECTION_SET, selections: [field] };
+  }
+  const tree = { kind: Kind.DOCUMENT, definitions: [operation, document.definitions[1]] };
+  expect(separateOperations(tree)[''].definitions[1]).toBe(document.definitions[1]);
+});
