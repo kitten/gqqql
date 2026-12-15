@@ -295,16 +295,16 @@ export function createMerging(context: RuleContext) {
     },
     finish() {
       if (edges) checkScopedFieldMerging(context.schema, scopes, fragments, edges, context.report, charge, context.flattenFields);
-      else compareScopes(context.schema, scopes, nextId, fragments, context.report, charge, context.flattenFields);
+      else compareScopes(context.schema, scopes, fragments, context.report, charge, context.flattenFields);
     },
   };
 }
 
 function compareScopes(
-  schema: Schema, scopes: readonly Scope[], stride: number, fragments: ReadonlyMap<string, Scope>,
+  schema: Schema, scopes: readonly Scope[], fragments: ReadonlyMap<string, Scope>,
   report: RuleContext['report'], charge?: () => void, spend?: (work: number) => void,
 ) {
-  const pairs = new Map<number | string, Comparison>();
+  const compared: Map<Occurrence, Comparison>[] = [];
   const spreadIndex: SpreadIndex = {};
   const pending: { left: Scope; right: Scope; exclusive: boolean }[] = [];
 
@@ -314,17 +314,16 @@ function compareScopes(
     if (left.id > right.id) [left, right] = [right, left];
 
     const exclusive = inherited || mutuallyExclusive(left, right);
-    const index = left.id * stride + right.id;
-    const key = Number.isSafeInteger(index) ? index : left.id + ':' + right.id;
-    const previous = pairs.get(key);
+    const pairs = compared[left.id] ??= new Map();
+    const previous = pairs.get(right);
     // NOTE(@kitten): Mark the pair before visiting its children.
     if (previous === Comparison.Full || (previous === Comparison.ShapeOnly && exclusive)) return;
-    pairs.set(key, exclusive ? Comparison.ShapeOnly : Comparison.Full);
+    pairs.set(right, exclusive ? Comparison.ShapeOnly : Comparison.Full);
 
     const conflict = previous === undefined && !compatibleTypes(schema, left.type, right.type) ? shapeConflict :
       !exclusive && fieldConflict(left, right, spend);
     if (conflict) {
-      if (conflict === shapeConflict) pairs.set(key, Comparison.Full);
+      if (conflict === shapeConflict) pairs.set(right, Comparison.Full);
       reportConflict(report, name, conflict, left, right);
     } else if (left.children && right.children && left.children !== right.children) {
       pending.push({ left: left.children, right: right.children, exclusive });

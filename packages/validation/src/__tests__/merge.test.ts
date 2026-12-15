@@ -41,6 +41,14 @@ describe('Spec §5.3.2', () => {
     }
   });
 
+  it('compares each occurrence even when definitions reuse the same field nodes', () => {
+    const document = parse('{ x: echo x: pet }');
+    const repeated = { ...document, definitions: [document.definitions[0], document.definitions[0]] };
+    const errors = validate(schema, repeated, { rules: [specifiedRules.fieldSelectionMerging] });
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toEqual(errors[1]);
+  });
+
   it('keeps interleaved pairs distinct within one scope', () => {
     expect(conflicts('{ x: echo y: echo y: pet x: pet }').map(issue => issue.message)).toEqual([
       'Fields with response name "x" conflict because they have incompatible return types.',
