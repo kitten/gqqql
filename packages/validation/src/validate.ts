@@ -57,7 +57,7 @@ export interface ValidationOptions {
   /** @internal */
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
   /** @internal */
-  readonly onMergeLimit?: () => never;
+  readonly workLimitError?: (message: string) => ErrorRecord;
   /** @internal */
   readonly compareFields?: () => void;
   /** @internal */
@@ -166,12 +166,15 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   let limit: symbol | undefined;
   const diagnosticLimit = options?.documentLimits?.maxDiagnosticCodeUnits ?? nativeDiagnosticLimit;
   let remainingText = diagnosticLimit - aborted.length;
+  function workLimitError(): ErrorRecord {
+    return options?.workLimitError?.(aborted) ?? { message: aborted };
+  }
   function report(error: ErrorRecord, scalar = false) {
     if (active) pending?.delete(active);
     else if (!scalar) standardFailed = true;
     const issues = errors ??= [];
     remainingText -= error.message.length + (error.coordinate?.length ?? 0);
-    issues.push(remainingText < 0 ? { message: aborted } : error);
+    issues.push(remainingText < 0 ? workLimitError() : error);
     if (remainingText < 0 || issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
   }
   const internal: validate.Options | undefined = options;
@@ -242,7 +245,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
       }
       if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter(node, defaultVisitInfo);
       if (context.merging === true && node.kind === Kind.SelectionSet && (context.fragments.size || mayMergeFields(node))) {
-        context.merging = createMerging(context, options?.onMergeLimit);
+        context.merging = createMerging(context, workLimitError);
       }
       if (node.kind === Kind.SelectionSet || node.kind === Kind.Field ||
           node.kind === Kind.InlineFragment || node.kind === Kind.FragmentSpread) {

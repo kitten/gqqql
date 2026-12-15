@@ -348,6 +348,26 @@ test('rejects repeated expansion and merge overflows before publishing passes fo
   expect(rule).toHaveBeenCalledTimes(4);
 });
 
+test('codes fixed merge work exhaustion even without admission ceilings', async () => {
+  const query = '{ ' + 'one '.repeat(708) + '}';
+  const run = createRunner({ schema, security: { limits: unlimited } });
+  expect(await run.runOperation({ query }, host)).toMatchObject({
+    phase: 'validation', result: { errors: [{ message: 'Validation aborted.', extensions: { code: limitCode } }] },
+  });
+  expect(validate(schema, parse(query))).toEqual([{ message: 'Validation aborted.' }]);
+  expect(() => createRunner({ schema, trustedDocuments: new Map([['wide', query]]) }))
+    .toThrow('Invalid trusted document: Validation aborted.');
+});
+
+test('codes the text cutoff while retaining preceding validation errors', async () => {
+  const query = '{ ' + Array.from({ length: 400 }, (_, i) => 'missing' + i + 'x'.repeat(160)).join(' ') + ' }';
+  const run = createRunner({ schema, security: { limits: { ...unlimited, maxValidationErrors: Infinity } } });
+  const { phase, result } = await run.runOperation({ query }, host);
+  expect(phase).toBe('validation');
+  expect(result.errors?.[0].message).toContain('missing0');
+  expect(result.errors?.at(-1)).toEqual({ message: 'Validation aborted.', extensions: { code: limitCode } });
+});
+
 test('the validation error cap still applies to a document proved below other budgets', async () => {
   const run = createRunner({ schema, security: { limits: { maxValidationErrors: 2 } } });
   for (const [query, count] of [['{ missing }', 1], ['{ missing absent }', 2], ['{ missing absent nope }', 2]] as const) {

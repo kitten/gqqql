@@ -292,6 +292,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     maskErrors,
     validation: {
       maxErrors: limitPolicy.maxValidationErrors,
+      workLimitError: message => ({ message, extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }),
       documentLimits: trusted ? undefined : limitPolicy,
       admission: !trusted && inspectAdmission ? {
         limits: limitPolicy,

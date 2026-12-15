@@ -1,5 +1,6 @@
 // @ref LLP 0008#design-notes
 import { EMPTY, Kind, type Argument, type Field, type Fragment, type FragmentSpread, type ObjectField, type Selection, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
+import type { ErrorRecord } from '@gqqql/errors';
 import { isCompositeType, type CompositeType, type Schema } from '@gqqql/schema/internal';
 import { AdmissionRejection, comparisonBudget } from './admission';
 import type { RuleContext } from './context';
@@ -254,14 +255,11 @@ function compareGroups<T extends object>(
 
 const mergeWorkLimit = 500_000;
 
-export function createMerging(context: RuleContext, onMergeLimit?: () => never) {
+export function createMerging(context: RuleContext, workLimitError: () => ErrorRecord) {
   const compare = comparisonBudget(context.mergeComparisonLimit) ?? context.compareFields;
   let remaining = mergeWorkLimit;
   function reserve(work: number) {
-    if ((remaining -= work) < 0) {
-      onMergeLimit?.();
-      throw new AdmissionRejection({ message: 'Validation aborted.' });
-    }
+    if ((remaining -= work) < 0) throw new AdmissionRejection(workLimitError());
   }
   function charge() {
     compare?.();

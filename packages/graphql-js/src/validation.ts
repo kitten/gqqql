@@ -275,8 +275,8 @@ function isAbort(cause: unknown): cause is GraphQLError {
 }
 
 // @ref LLP 0011#field-merge-budget
-function onMergeLimit(): never {
-  throw Object.defineProperty(new GraphQLError('Validation aborted.'), aborted, { value: true });
+function workLimitError(message: string): never {
+  throw Object.defineProperty(new GraphQLError(message), aborted, { value: true });
 }
 
 // @ref LLP 0011#dispatch-for-specified-validation-rules
@@ -443,7 +443,7 @@ function runRules(
   const nativeOptions: NativeValidation.Options | undefined = document ? {
     rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
       ? groupedSpecifiedRules : native,
-    onMergeLimit, traversal, documentLimits,
+    workLimitError, traversal, documentLimits,
     maxErrors: max < Number.MAX_SAFE_INTEGER ? max + 1 : max,
     scalars,
     [inputPlan]: plan,

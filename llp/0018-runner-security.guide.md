@@ -30,9 +30,11 @@ the trusted manifest for first-party IDs. A trusted runner admits the matching
 registered source under its schema and profile at construction, with
 standard validation, configured admission callbacks and plannability checks as in
 LLP 0015. Manifest entries control which first-party operations can
-introspect. Trusted source skips open-text demand ceilings. Transport
-limits, explicit introspection denial, execution deadlines, input policies
-and masking still apply. Unknown IDs follow the existing rejection path.
+introspect. Trusted source skips open-text demand ceilings. Apply the
+native merge work and diagnostic text budgets during trusted registration.
+Reject an invalid entry at construction with its first validation error.
+Transport limits, explicit introspection denial, execution deadlines,
+input policies and masking still apply. Unknown IDs follow the existing rejection path.
 Resolve the introspection mode to `bounded` for open source and `manifest`
 for trusted admission. Accept `deny` for either. Reject `manifest` on an
 open runner and `bounded` on a trusted-only runner at construction.
@@ -156,8 +158,8 @@ counters where a bound cannot rule out a violation, including for
 fragment-bearing documents, bounds that exceed the
 parser's packed representation and documents without owned parser facts.
 Always enforce introspection denial, the incremental label ceiling, the
-field-merge comparison budget and the validation error cap independently
-of these bounds.
+field-merge comparison budget, the validation error cap and the fixed
+native merge work and diagnostic text budgets independently of these bounds.
 
 Count directives and selections that require exact checks during the
 standard validation walk, using its resolved fields and schema
@@ -256,7 +258,10 @@ comparisons skipped later by type overlap or cache checks in the comparison
 path. Share the comparison budget across the entire validation of
 a client document. Keep one error budget across native policy, standard
 and configured checks. Stop at the cap. Return the limit diagnostic
-for a work-limit rejection, within the same cap. Run missing callbacks
+for a work-limit rejection, within the same cap. Use `OPERATION_LIMIT_EXCEEDED`
+for both fixed native budgets, even when configurable ceilings are disabled.
+On merge work exhaustion return only the rejection. On text exhaustion
+retain earlier diagnostics and end with the rejection. Run missing callbacks
 alongside the standard checks, even on invalid documents. Keep their
 control flow independent of admission and preserve trusted registration. See Spec §5.3.2 and LLP 0008.
 
