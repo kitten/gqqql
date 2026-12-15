@@ -398,7 +398,7 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
   }
   if (role === 'interface' || role === 'union') {
     const resolveType = config.resolveType;
-    if (resolveType || role === 'union') addRegistry(registries ??= {}, 'abstractResolvers', r.name, resolveType);
+    if (resolveType) addRegistry(registries ??= {}, 'abstractResolvers', r.name, resolveType);
   }
   const native = createNativeType(kind, r.name, config.description, names, nativeFields ?? EMPTY, oneOf === true, fieldMap), dependencies = refs ? [...refs] : EMPTY;
   if (role === 'object' && !previous) return seal({ role, native, refs: dependencies, registries, literalDefaults,

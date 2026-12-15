@@ -27,6 +27,20 @@ it('assembles native property reads without registries or wrappers', () => {
   expect(execute({ ...bundle, document: parse('{ greeting count }') })).toEqual({ data: { greeting: 'hello', count: 7 } });
 });
 
+it('omits the abstract registry for a JavaScript union using implicit type names', () => {
+  const User = t.objectRef<{ id: string }>()('User');
+  const Search = t.unionRef<{ id: string }>()('Search');
+  const user = t.object(User, { fields: f => ({ id: f.id() }) });
+  const search = (t as any).union(Search, { types: [User] });
+  const query = t.object(t.objectRef<{}>()('Query'), { fields: f => ({
+    results: f.field({ type: [Search], resolve: () => [{ __typename: 'User', id: '1' }] }),
+  }) });
+  const bundle = t.schema({ query, types: [user, search] });
+  expect(bundle).not.toHaveProperty('abstractResolvers');
+  expect(execute({ ...bundle, document: parse('{ results { __typename } }') }))
+    .toEqual({ data: { results: [{ __typename: 'User' }] } });
+});
+
 it('retains exact callback identities, routes by arity and honors explicit overrides', () => {
   const Query = t.objectRef<{}>()('Query');
   const plain = (_: {}, _args: {}, ctx: { prefix: string }) => ctx.prefix;
