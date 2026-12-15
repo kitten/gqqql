@@ -176,7 +176,9 @@ scalar shorthands, or `f.batch({ type, args?, resolve })`. Batch callbacks recei
 callbacks receive `(parent, args, ctx, field: ResolverField)`.
 
 Fields without callbacks must agree structurally with the backing model and the
-native default resolver. Require an object/function parent before property checks;
+native default resolver. Resolverless ID properties accept strings and numbers,
+including list items. Keep coerced ID inputs as strings.
+Require an object/function parent before property checks;
 primitive/null roots can use explicit callbacks. Native callable properties must
 agree on this/model, arguments, context and result. Check callable property variants
 only as invoked methods, even when the function object itself satisfies an output
@@ -253,18 +255,20 @@ exclusivity. Native coercion remains authoritative for external values.
 ## Subscription fields without continuation calls
 
 ```ts
-f.subscription({
+f.subscription((_root, { id }, ctx) => ctx.events(id), {
   type: User,
   args: { id: t.arg({ type: t.id, nonNull: true }) },
-  subscribe: (_root, { id }, ctx) => ctx.events(id),
   resolve: event => event.user,
 })
 ```
 
-Put inline subscribe before resolve so contextual inference derives event E from
-the producer; a separately typed source function permits either order. Resolve is
-required and receives E, never the subscription root model. Source callbacks always
-receive rich metadata. Event resolve uses the ordinary arity/override rule.
+Pass the source callback first and the field options second. Infer the event
+from the source before checking `resolve`, including for inline async generators.
+The options supply the argument types for both callbacks. Register the original
+source callback directly. The optional `resolve` receives the event. When omitted,
+check the field name against the event model and use native default resolution
+without a wrapper. Source callbacks always receive rich metadata. Event resolve
+uses the ordinary arity/override rule.
 Subscription field builders expose no ordinary field or batch member. Preserve
 source and event args, context, cleanup, ordering and deadline behavior (LLP 0010).
 
@@ -397,9 +401,9 @@ const query = t.queryType(Query, { fields: f => ({
 }) });
 const Subscription = t.objectRef<{}>()('Subscription');
 const subscription = t.subscriptionType(Subscription, { fields: f => ({
-  userChanged: f.subscription({ type: User,
+  userChanged: f.subscription((_, { id }, ctx) => ctx.events(id), {
+    type: User,
     args: { id: t.arg({ type: t.id, nonNull: true }) },
-    subscribe: (_, { id }, ctx) => ctx.events(id),
     resolve: event => event.user,
   }),
 }) });

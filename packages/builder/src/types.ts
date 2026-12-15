@@ -433,14 +433,12 @@ export interface InputBuilder {
   readonly float: ScalarInput<FloatRef>;
   readonly boolean: ScalarInput<BooleanRef>;
 }
-type SubBase<M, C, T, A extends ArgMap, E, N extends boolean> = Base<T, A, N> & {
-  readonly subscribe: (
-    root: M,
-    args: Arguments<Args<A>>,
-    ctx: C,
-    field: ResolverField<Args<A>>,
-  ) => PromiseOrValue<AsyncIterable<E>>;
-};
+type SubscriptionSource<M, C, A extends ArgMap, E> = (
+  root: M,
+  args: Arguments<Args<A>>,
+  ctx: C,
+  field: ResolverField<Args<A>>,
+) => PromiseOrValue<AsyncIterable<E>>;
 export interface SubscriptionFieldBuilder<M, C, P extends boolean = false> {
   subscription<
     const T extends OutputTypeUse,
@@ -448,8 +446,18 @@ export interface SubscriptionFieldBuilder<M, C, P extends boolean = false> {
     E = unknown,
     const N extends boolean = false,
   >(
-    options: SubBase<M, C, T, A, E, N> & {
-      readonly resolve: Plain<NoInfer<E>, Args<A>, C, Apply<T, N>, P>;
+    subscribe: SubscriptionSource<M, C, A, E>,
+    options: Base<T, A, N> & DefaultOnly & CheckOuter<T, N>,
+  ): FieldDefinition<Apply<T, N>, A, 'subscriptionDefault', E, M, C, P>;
+  subscription<
+    const T extends OutputTypeUse,
+    const A extends ArgMap = {},
+    E = unknown,
+    const N extends boolean = false,
+  >(
+    subscribe: SubscriptionSource<M, C, A, E>,
+    options: Base<T, A, N> & {
+      readonly resolve: Plain<E, Args<A>, C, Apply<T, N>, P>;
       readonly plainResolver: true;
     } & CheckOuter<T, N>,
   ): FieldDefinition<Apply<T, N>, A, 'subscription', E, M, C, P>;
@@ -459,8 +467,9 @@ export interface SubscriptionFieldBuilder<M, C, P extends boolean = false> {
     E = unknown,
     const N extends boolean = false,
   >(
-    options: SubBase<M, C, T, A, E, N> & {
-      readonly resolve: Rich<NoInfer<E>, Args<A>, C, Apply<T, N>, P>;
+    subscribe: SubscriptionSource<M, C, A, E>,
+    options: Base<T, A, N> & {
+      readonly resolve: Rich<E, Args<A>, C, Apply<T, N>, P>;
       readonly plainResolver?: false;
     } & CheckOuter<T, N>,
   ): FieldDefinition<Apply<T, N>, A, 'subscription', E, M, C, P>;
@@ -470,8 +479,9 @@ export interface SubscriptionFieldBuilder<M, C, P extends boolean = false> {
     E = unknown,
     const N extends boolean = false,
   >(
-    options: SubBase<M, C, T, A, E, N> & {
-      readonly resolve: Plain<NoInfer<E>, Args<A>, C, Apply<T, N>, P>;
+    subscribe: SubscriptionSource<M, C, A, E>,
+    options: Base<T, A, N> & {
+      readonly resolve: Plain<E, Args<A>, C, Apply<T, N>, P>;
       readonly plainResolver: boolean;
     } & CheckOuter<T, N>,
   ): FieldDefinition<Apply<T, N>, A, 'subscription', E, M, C, P>;
@@ -513,6 +523,11 @@ type SubscriptionDefinition = AnyDefinition & DefinitionView<ObjectRef<string, a
 }>;
 type Ordinary = ObjectRef<string, any> | ObjectDefinition;
 type SubscriptionRoot = ObjectRef<string, any> | SubscriptionDefinition;
+type PropertyType<T> = T extends NonNullRef<infer U>
+  ? NonNullRef<PropertyType<U>>
+  : T extends readonly [infer U]
+    ? readonly [PropertyType<U>]
+    : T extends IDRef ? ScalarRef<'ID', string, string | number, string> : T;
 type DefaultPropertyVariantError<V, M, T, A, P extends boolean, C> = V extends Function
   ? V extends (
       this: M,
@@ -525,14 +540,18 @@ type DefaultPropertyVariantError<V, M, T, A, P extends boolean, C> = V extends F
   : V extends ResolveOutput<T, P, C>
     ? never
     : true;
+type PropertyError<M, T, A, K extends PropertyKey, P extends boolean, C> =
+  [M] extends [object]
+    ? K extends keyof M
+      ? DefaultPropertyVariantError<M[K], M, PropertyType<T>, A, P, C>
+      : true
+    : true;
 type DefaultPropertyError<M, Field, K extends PropertyKey, P extends boolean, C> =
   Field extends FieldDefinition<infer T, infer A, 'default'>
-    ? [M] extends [object]
-      ? K extends keyof M
-        ? DefaultPropertyVariantError<M[K], M, T, A, P, C>
-        : true
-      : true
-    : never;
+    ? PropertyError<M, T, A, K, P, C>
+    : Field extends FieldDefinition<infer T, infer A, 'subscriptionDefault', infer E>
+      ? PropertyError<E, T, A, K, P, C>
+      : never;
 type DefaultErrors<M, F, P extends boolean, C> = {
   [K in keyof F]: [DefaultPropertyError<M, F[K], K, P, C>] extends [never] ? never : K;
 }[keyof F];
@@ -1212,11 +1231,11 @@ export interface Builder<C, P extends boolean = false> {
     config: RawOptions & {
       readonly fields: (f: Readonly<SubscriptionFieldBuilder<Model<RefOf<R>>, C, P>>) => F;
       readonly description?: string;
-    },
-    ...check: CheckArgs<
+    } & NoInfer<
       Duplicate<R, F> &
         CheckContexts<R, C> &
-        CheckFields<F, 'subscription'> &
+        CheckFields<F, 'subscription' | 'subscriptionDefault'> &
+        CheckObject<R, F, P, C> &
         CheckFieldSources<R, F, C, P> &
         (RefOf<R> extends { readonly loader: unknown }
           ? Error<'Subscription roots cannot use loader-backed refs'>

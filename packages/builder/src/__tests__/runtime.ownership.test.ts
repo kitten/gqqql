@@ -183,8 +183,8 @@ it('rejects subscription definitions as ordinary output and union providers', ()
   const unsafe = t as any;
   const Query = t.objectRef<{}>()('Query');
   const Subscription = t.objectRef<{}>()('Subscription');
-  const subscription = t.subscription(Subscription, { fields: f => ({ value: f.subscription({
-    type: t.string, subscribe: async function* () { yield 'event'; }, resolve: event => event.toUpperCase(),
+  const subscription = t.subscription(Subscription, { fields: f => ({ value: f.subscription(async function* () { yield 'event'; }, {
+    type: t.string, resolve: event => event.toUpperCase(),
   }) }) });
   const query = t.object(Query, { fields: f => ({ nested: f.field({ type: Subscription, resolve: () => ({}) }) }) });
   expect(() => unsafe.schema({ query, subscription, types: [] })).toThrow('missing from schema({ types }): Subscription');
@@ -285,7 +285,7 @@ it('reads known inherited configuration getters once without copying unrelated p
     get description() { return read('field.description', 'Value'); }
     get deprecationReason() { return read('field.deprecationReason', 'Legacy'); }
     get resolve() { return read('field.resolve', resolve); }
-    get subscribe() { return read('field.subscribe', undefined); }
+    get subscribe() { throw new Error('Subscription sources are positional'); }
     get plainResolver() { return read('field.plainResolver', true); }
     get fieldPolicies() { return read('field.fieldPolicies', { costWeight: 2 }); }
     get args() { return read('field.args', args); }
@@ -300,7 +300,7 @@ it('reads known inherited configuration getters once without copying unrelated p
   expect(execute({ ...bundle, document: parse('{value}') })).toEqual({ data: { value: 3 } });
   expect(bundle.plainResolvers['Query.value']).toBe(resolve);
   expect(bundle.schema.types.get('Query').fields[0].description.value).toBe('Value');
-  expect(Object.values(reads)).toEqual(Array(14).fill(1));
+  expect(Object.values(reads)).toEqual(Array(13).fill(1));
   expect(Object.hasOwn(field, 'nonNull')).toBe(false);
   expect(Object.hasOwn(field, 'unrelated')).toBe(false);
   expect(Object.isFrozen(fieldOptions)).toBe(false);

@@ -367,7 +367,7 @@ it('deduplicates singleton bases through recall while preserving description and
 it('preserves same-role subscription recall and rejects role changes before field callbacks', () => {
   const unsafe = t as any, Ref = unsafe.objectRef()('RecalledSubscription');
   const ordinary = unsafe.object(Ref, { fields: (f: any) => ({ value: f.int() }) });
-  const field = (f: any) => f.subscription({ type: t.int, subscribe: async function* () { yield 1; }, resolve: (value: number) => value });
+  const field = (f: any) => f.subscription(async function* () { yield 1; }, { type: t.int, resolve: (value: number) => value });
   const base = unsafe.subscription(Ref, { fields: (f: any) => ({ first: field(f) }) });
   const recalled = unsafe.subscription(base, { fields: (f: any) => ({ second: field(f) }) });
   const query = unsafe.object(unsafe.objectRef()('Query'), { fields: (f: any) => ({ value: f.int() }) });

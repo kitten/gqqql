@@ -387,14 +387,15 @@ test('schema completeness retains backing kind, model, loader and root-role witn
 test('subscriptions infer producer event payloads into the resolve parent without chaining', () => {
   const Subscription = t.objectRef<{}>()('Subscription');
   const subscription = t.subscriptionType(Subscription, { fields: f => ({
-    event: f.subscription({ type: t.string, args: { id: t.arg({ type: t.id, nonNull: true }) },
-      subscribe: async function* (root, args, ctx, field) {
-        expectTypeOf(root).toEqualTypeOf<{}>();
-        expectTypeOf(args.id).toEqualTypeOf<string>();
-        expectTypeOf(ctx).toEqualTypeOf<Context>();
-        expectTypeOf(field.args.id).toEqualTypeOf<string>();
-        yield { message: ctx.prefix + args.id };
-      },
+    event: f.subscription(async function* (root, args, ctx, field) {
+      expectTypeOf(root).toEqualTypeOf<{}>();
+      expectTypeOf(args.id).toEqualTypeOf<string>();
+      expectTypeOf(ctx).toEqualTypeOf<Context>();
+      expectTypeOf(field.args.id).toEqualTypeOf<string>();
+      yield { message: ctx.prefix + args.id };
+    }, {
+      type: t.string,
+      args: { id: t.arg({ type: t.id, nonNull: true }) },
       resolve: (event, args, ctx, field) => {
         expectTypeOf(event).toEqualTypeOf<{ message: string }>();
         expectTypeOf(args.id).toEqualTypeOf<string>();
@@ -403,7 +404,7 @@ test('subscriptions infer producer event payloads into the resolve parent withou
         return event.message;
       },
     }),
-    plain: f.subscription({ type: t.int, plainResolver: true, subscribe: async function* () { yield { n: 1 }; }, resolve: event => event.n }),
+    plain: f.subscription(async function* () { yield { n: 1 }; }, { type: t.int, plainResolver: true, resolve: event => event.n }),
   }) });
   const query = t.queryType(Query, { fields: f => ({ ok: f.boolean({ resolve: () => true }) }) });
   t.schema({ query, subscription, types: [] });
@@ -412,11 +413,11 @@ test('subscriptions infer producer event payloads into the resolve parent withou
   // @ts-expect-error
   t.schema({ query, subscription: query, types: [] });
   // @ts-expect-error
-  t.subscription(Subscription, { fields: f => ({ x: f.subscription({ type: t.int, subscribe: async function* () { yield 1; } }) }) });
+  t.subscription(Subscription, { fields: f => ({ x: f.subscription(async function* () { yield 1; }, { type: t.int }) }) });
   // @ts-expect-error
   t.subscription(Subscription, { fields: f => ({ x: f.field({ type: t.int, resolve: () => 1 }) }) });
   // @ts-expect-error
-  t.subscription(Subscription, { fields: f => ({ x: f.subscription({ type: t.int, subscribe: async function* () { yield { n: 1 }; }, resolve: event => event.missing }) }) });
+  t.subscription(Subscription, { fields: f => ({ x: f.subscription(async function* () { yield { n: 1 }; }, { type: t.int, resolve: event => event.missing }) }) });
 });
 
 test('scalar hooks retain independent input, accepted result, serialized output and AST domains', () => {
@@ -955,9 +956,8 @@ test('enum coverage requires individual literal witnesses rather than unions', (
 
 test('subscription definitions are root-only providers and cannot be loader-backed', () => {
   const Subscription = t.objectRef<{}>()('RootOnlySubscription');
-  const subscription = t.subscription(Subscription, { fields: f => ({ event: f.subscription({
+  const subscription = t.subscription(Subscription, { fields: f => ({ event: f.subscription(async function* () { yield 'payload'; }, {
     type: t.string,
-    subscribe: async function* () { yield 'payload'; },
     resolve: event => {
       expectTypeOf(event).toEqualTypeOf<string>();
       return event.toUpperCase();
@@ -980,10 +980,9 @@ test('subscription definitions are root-only providers and cannot be loader-back
   const rows = t.loader({ batch: (keys: readonly string[]) => keys.map(id => ({ id })) });
   const LoadableRoot = t.objectRef('LoadableSubscription', rows);
   // @ts-expect-error
-  t.subscription(LoadableRoot, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'payload'; }, resolve: event => event }) }) });
-  const recalled = t.subscriptionType(subscription, { fields: f => ({ count: f.subscription({
+  t.subscription(LoadableRoot, { fields: f => ({ event: f.subscription(async function* () { yield 'payload'; }, { type: t.string, resolve: event => event }) }) });
+  const recalled = t.subscriptionType(subscription, { fields: f => ({ count: f.subscription(async function* () { yield { count: 2 }; }, {
     type: t.int,
-    subscribe: async function* () { yield { count: 2 }; },
     resolve: event => {
       expectTypeOf(event).toEqualTypeOf<{ count: number }>();
       return event.count;
@@ -991,23 +990,21 @@ test('subscription definitions are root-only providers and cannot be loader-back
   }) }) });
   t.schema({ query: safeQuery, subscription: recalled, types: [] });
   // @ts-expect-error
-  t.subscription(recalled, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'duplicate'; }, resolve: event => event }) }) });
+  t.subscription(recalled, { fields: f => ({ event: f.subscription(async function* () { yield 'duplicate'; }, { type: t.string, resolve: event => event }) }) });
   const ordinary = t.object(Subscription, { fields: f => ({ value: f.int({ resolve: () => 1 }) }) });
   // @ts-expect-error
-  t.subscription(ordinary, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'payload'; }, resolve: event => event }) }) });
+  t.subscription(ordinary, { fields: f => ({ event: f.subscription(async function* () { yield 'payload'; }, { type: t.string, resolve: event => event }) }) });
   const ServiceSubscription = t.objectRef<{ service: string }>()('ServiceSubscription');
-  const serviceSubscription = t.subscription(ServiceSubscription, { fields: f => ({ first: f.subscription({
+  const serviceSubscription = t.subscription(ServiceSubscription, { fields: f => ({ first: f.subscription(async function* (root) { yield root.service; }, {
     type: t.string,
-    subscribe: async function* (root) { yield root.service; },
     resolve: event => event,
   }) }) });
-  const serviceRecall = t.subscription(serviceSubscription, { fields: f => ({ second: f.subscription({
+  const serviceRecall = t.subscription(serviceSubscription, { fields: f => ({ second: f.subscription(async function* (root, _args, ctx) {
+    expectTypeOf(root).toEqualTypeOf<{ service: string }>();
+    expectTypeOf(ctx).toEqualTypeOf<Context>();
+    yield { value: root.service };
+  }, {
     type: t.string,
-    subscribe: async function* (root, _args, ctx) {
-      expectTypeOf(root).toEqualTypeOf<{ service: string }>();
-      expectTypeOf(ctx).toEqualTypeOf<Context>();
-      yield { value: root.service };
-    },
     resolve: event => {
       expectTypeOf(event).toEqualTypeOf<{ value: string }>();
       return event.value;
@@ -1253,8 +1250,8 @@ test('conditional roots require the model of every selected definition', () => {
   // @ts-expect-error
   t.schema({ query: empty, mutation: Math.random() > 0.5 ? mutation : emptyMutation, types: [] });
   t.schema({ query: empty, mutation: Math.random() > 0.5 ? mutation : emptyMutation, types: [], root: { service: 'ok' } });
-  const sub = t.subscription(t.objectRef<{ service: string }>()('ConditionalSubscription'), { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* (parent) { yield parent.service; }, resolve: event => event }) }) });
-  const emptySub = t.subscription(t.objectRef<{}>()('ConditionalEmptySubscription'), { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'ok'; }, resolve: event => event }) }) });
+  const sub = t.subscription(t.objectRef<{ service: string }>()('ConditionalSubscription'), { fields: f => ({ event: f.subscription(async function* (parent) { yield parent.service; }, { type: t.string, resolve: event => event }) }) });
+  const emptySub = t.subscription(t.objectRef<{}>()('ConditionalEmptySubscription'), { fields: f => ({ event: f.subscription(async function* () { yield 'ok'; }, { type: t.string, resolve: event => event }) }) });
   const subscription = Math.random() > 0.5 ? sub : emptySub;
   // @ts-expect-error
   t.schema({ query: empty, subscription, types: [] });
@@ -1331,13 +1328,48 @@ test('defaults satisfy every alternative rather than one compatible branch', () 
 test('independent fragments cannot assign one ref conflicting execution roles', () => {
   const Shared = t.objectRef<{}>()('ConflictingRole');
   const query = t.object(Shared, { fields: f => ({ value: f.string({ resolve: () => 'ok' }) }) });
-  const subscription = t.subscription(Shared, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'event'; }, resolve: event => event }) }) });
+  const subscription = t.subscription(Shared, { fields: f => ({ event: f.subscription(async function* () { yield 'event'; }, { type: t.string, resolve: event => event }) }) });
   // @ts-expect-error
   t.schema({ query, types: [subscription] });
   const objectAlias: ObjectRef<'ConflictingRole' | 'OtherObject', {}> = Shared;
   const subAlias: ObjectRef<'ConflictingRole' | 'OtherSubscription', {}> = Shared;
   const aliasedQuery = t.object(objectAlias, { fields: f => ({ value: f.string({ resolve: () => 'ok' }) }) });
-  const aliasedSubscription = t.subscription(subAlias, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'event'; }, resolve: event => event }) }) });
+  const aliasedSubscription = t.subscription(subAlias, { fields: f => ({ event: f.subscription(async function* () { yield 'event'; }, { type: t.string, resolve: event => event }) }) });
   // @ts-expect-error
   t.schema({ query: aliasedQuery, types: [aliasedSubscription] });
+});
+
+test('positional subscription producers infer the exact event before checking resolve', () => {
+  const Subscription = t.objectRef<{}>()('Subscription');
+  const events = async function* () { yield { message: 'ok' }; };
+  t.subscription(Subscription, { fields: f => ({
+    message: f.subscription(events, { type: t.string }),
+    projected: f.subscription(events, { type: t.string, resolve: event => event.message }),
+    direct: f.subscription(async function* () { yield { message: 'ok' }; }, {
+      type: t.string,
+      resolve: event => {
+        expectTypeOf(event).toEqualTypeOf<{ message: string }>();
+        return event.message;
+      },
+    }),
+    contextual: f.subscription(async function* (_, __, ctx) { yield { message: ctx.prefix }; }, {
+      resolve: event => {
+        expectTypeOf(event).toEqualTypeOf<{ message: string }>();
+        // @ts-expect-error
+        event.missing;
+        return event.message;
+      },
+      type: t.string,
+    }),
+  }) });
+  // @ts-expect-error
+  t.subscription(Subscription, { fields: f => ({ missing: f.subscription(events, { type: t.string }) }) });
+  // @ts-expect-error
+  t.subscription(Subscription, { fields: f => ({ message: f.subscription(events, { type: t.int }) }) });
+  // @ts-expect-error
+  t.subscription(Subscription, { fields: f => ({ bad: f.subscription(events, { type: t.string, resolve: (event: { text: string }) => event.text }) }) });
+  // @ts-expect-error
+  t.subscription(Subscription, { fields: f => ({ bad: f.subscription(async function* () { yield { message: 1 }; }, { type: t.string, resolve: event => event.message }) }) });
+  // @ts-expect-error
+  t.subscription(Subscription, { fields: f => ({ bad: f.subscription({ type: t.string, subscribe: events }) }) });
 });

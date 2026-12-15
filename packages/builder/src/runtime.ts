@@ -153,12 +153,16 @@ function makeInput(typeOverride: Ref | undefined, options: any = emptyOptions): 
 }
 const arg = makeInput.bind(null, undefined);
 
-function makeField(mode: string, profile: FeatureProfile, typeOverride: Ref | undefined, options: any = emptyOptions): Field {
+function makeField(
+  mode: string, profile: FeatureProfile, typeOverride: Ref | undefined, subscribe: unknown, options: any = emptyOptions,
+): Field {
+  if (mode === 'subscription' && typeof subscribe !== 'function')
+    throw new TypeError('Expected a source function as the first argument to f.subscription(subscribe, options)');
   if (!options) throw new TypeError('Field requires a type');
   if (ownerTag in options) throw new TypeError('Expected field configuration, not a finished builder value');
   const type = typeOverride ?? options.type;
   if (!type) throw new TypeError('Field requires a type');
-  const resolve = options.resolve, subscribe = options.subscribe, plainResolver = options.plainResolver;
+  const resolve = options.resolve, plainResolver = options.plainResolver;
   const result: any = { [fieldTag]: true, profile, mode, type, resolve, subscribe, plainResolver, fieldPolicies: options.fieldPolicies };
   compileUse(result, type, options.nonNull === true);
   const args = options.args;
@@ -188,14 +192,14 @@ function makeField(mode: string, profile: FeatureProfile, typeOverride: Ref | un
 }
 function fieldBuilder(mode: string, scalars: Record<string, Ref>, profile: FeatureProfile): any {
   const f: any = {
-    field: makeField.bind(null, mode, profile, undefined),
-    string: makeField.bind(null, mode, profile, scalars.string),
-    id: makeField.bind(null, mode, profile, scalars.id),
-    int: makeField.bind(null, mode, profile, scalars.int),
-    float: makeField.bind(null, mode, profile, scalars.float),
-    boolean: makeField.bind(null, mode, profile, scalars.boolean),
+    field: makeField.bind(null, mode, profile, undefined, undefined),
+    string: makeField.bind(null, mode, profile, scalars.string, undefined),
+    id: makeField.bind(null, mode, profile, scalars.id, undefined),
+    int: makeField.bind(null, mode, profile, scalars.int, undefined),
+    float: makeField.bind(null, mode, profile, scalars.float, undefined),
+    boolean: makeField.bind(null, mode, profile, scalars.boolean, undefined),
   };
-  if (mode === 'field') f.batch = makeField.bind(null, 'batch', profile, undefined);
+  if (mode === 'field') f.batch = makeField.bind(null, 'batch', profile, undefined, undefined);
   return f;
 }
 function inputBuilder(scalars: Record<string, Ref>): any {

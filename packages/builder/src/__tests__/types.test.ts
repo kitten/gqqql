@@ -154,11 +154,14 @@ it('types subscription event payloads and matches SDL event projection and sourc
     for (let index = 0; index < args.count; index++) yield { value: index + ctx.offset };
   };
   const subscription = t.subscriptionType(Subscription, { fields: f => ({
-    count: f.subscription({ type: t.int, args: { count: t.arg({ type: t.int, nonNull: true, default: 2 }) },
-      subscribe: source, resolve: event => event.value,
+    count: f.subscription(source, {
+      type: t.int,
+      args: { count: t.arg({ type: t.int, nonNull: true, default: 2 }) },
+      resolve: event => event.value,
     }),
   }) });
   const bundle = t.schema({ query, subscription, types: [] });
+  expect(bundle.subscribeResolvers?.['Subscription.count']).toBe(source);
   const schema = schemaFromSDL(parseSchema('type Query { ok: Boolean } type Subscription { count(count: Int! = 2): Int }'));
   expect(printSchema(bundle.schema)).toBe(printSchema(schema));
   const document = parse('subscription { count }');
@@ -224,10 +227,14 @@ it('creates a fresh object-loader cache for each subscription event using the sa
   const Query = t.objectRef<{}>()('Query');
   const Subscription = t.objectRef<{}>()('Subscription');
   const query = t.object(Query, { fields: f => ({ ok: f.boolean({ resolve: () => true }) }) });
-  const subscription = t.subscription(Subscription, { fields: f => ({ changed: f.subscription({ type: Row,
-    subscribe: async function* (_, __, ctx) { ctx.version = 1; yield { id: 'same' }; ctx.version = 2; yield { id: 'same' }; },
-    resolve: event => event.id,
-  }) }) });
+  const subscription = t.subscription(Subscription, { fields: f => ({
+    changed: f.subscription(async function* (_, __, ctx) {
+      ctx.version = 1;
+      yield { id: 'same' };
+      ctx.version = 2;
+      yield { id: 'same' };
+    }, { type: Row, resolve: event => event.id }),
+  }) });
   const bundle = t.schema({ query, subscription, types: [row] });
   const context = { version: 0, calls: 0 };
   const stream = await subscribe({ ...bundle, context, document: parse('subscription { changed { version } }') });
