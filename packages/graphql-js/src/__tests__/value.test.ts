@@ -1,7 +1,7 @@
 // @ref LLP 0011#variable-and-argument-adaptation
 import { expect, test } from 'vitest';
 import {
-  astFromValue, buildSchema, executeSync, GraphQLInputObjectType, GraphQLInt, GraphQLNonNull,
+  astFromValue, buildSchema, executeSync, GraphQLInputObjectType, GraphQLInt, GraphQLList, GraphQLNonNull,
   GraphQLScalarType, parse, parseValue, print, valueFromAST, type GraphQLEnumType,
 } from '../index';
 
@@ -117,6 +117,30 @@ test('reads literal fields by index without consulting their iterator', () => {
   }
   expect(literal('{x:2}', { get() { throw new Error('iterator unavailable'); } })).toEqual({ x: 2 });
   expect(literal('{x:1 x:2}', { value(this: unknown[]) { return this.slice().reverse().values(); } })).toEqual({ x: 2 });
+});
+
+test('reads a required list wrapper once in each conversion direction', () => {
+  const list = new GraphQLList(GraphQLInt);
+  const required = new GraphQLNonNull(list);
+  let reads = 0;
+  Object.defineProperty(required, 'ofType', { get() { reads++; return list; } });
+  expect(valueFromAST(parseValue('[1]'), required)).toEqual([1]);
+  expect(reads).toBe(1);
+  reads = 0;
+  expect(print(astFromValue([1], required)!)).toBe('[1]');
+  expect(reads).toBe(1);
+  expect(valueFromAST(parseValue('$v'), required, { v: null })).toBeUndefined();
+});
+
+test('reads a missing variable kind once for a list', () => {
+  const list = new GraphQLList(GraphQLInt);
+  const variable = structuredClone(parseValue('$v'));
+  let reads = 0;
+  Object.defineProperty(variable, 'kind', { get() { reads++; return 'Variable'; } });
+  expect(valueFromAST(variable, list)).toBeUndefined();
+  expect(reads).toBe(1);
+  expect(valueFromAST(parseValue('[$v]'), list)).toEqual([null]);
+  expect(valueFromAST(parseValue('[$v]'), new GraphQLList(new GraphQLNonNull(GraphQLInt)))).toBeUndefined();
 });
 
 test('uses only own input fields when reading and writing literals', () => {

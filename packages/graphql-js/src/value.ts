@@ -50,28 +50,29 @@ export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLIn
   if (!node) return undefined;
   const required = type instanceof GraphQLNonNull;
   const nullable = required ? type.ofType : type;
+  let result: unknown;
   if (!(nullable instanceof GraphQLList)) {
-    const value = namedValue(node, nullable, variables);
-    return required && value === null ? undefined : value;
-  }
-  return foldLists<ValueNode, GraphQLInputType, unknown>(node, type, (node, type, inList) => {
+    if (node.kind === 'Variable') result = own(variables, node.name.value);
+    else if (node.kind === 'NullValue') result = null;
+    else result = namedValue(node, nullable, variables);
+  } else result = foldLists<ValueNode, GraphQLInputType, unknown>(node, nullable, (node, type, inList) => {
     const required = type instanceof GraphQLNonNull;
     const nullable = required ? type.ofType : type;
     let value: unknown;
-    if (nullable instanceof GraphQLList) {
-      if (node.kind === 'Variable') value = own(variables, node.name.value);
-      else if (node.kind === 'NullValue') value = null;
-      else return { items: node.kind === 'ListValue' ? node.values : [node], context: nullable.ofType };
+    if (node.kind === 'Variable') {
+      value = own(variables, node.name.value);
+      if (value === undefined && inList && !required) value = null;
+    } else if (node.kind === 'NullValue') value = null;
+    else if (nullable instanceof GraphQLList) {
+      return { items: node.kind === 'ListValue' ? node.values : [node], context: nullable.ofType };
     } else value = namedValue(node, nullable, variables);
-    if (value === undefined && node.kind === 'Variable' && inList && !required) value = null;
     if (value === undefined || (required && value === null)) return;
     return { value };
   }, items => items);
+  return required && result === null ? undefined : result;
 }
 
 function namedValue(node: ValueNode, type: GraphQLNamedInputType, variables?: ObjMap | null): unknown {
-  if (node.kind === 'Variable') return own(variables, node.name.value);
-  if (node.kind === 'NullValue') return null;
   if (type instanceof GraphQLInputObjectType) {
     if (node.kind !== 'ObjectValue') return undefined;
     const supplied = new Map(node.fields.map(field => [field.name.value, field.value]));
@@ -378,7 +379,7 @@ export function astFromValue(value: unknown, type: GraphQLInputType): ValueNode 
   if (value === null) return required ? null : { kind: 'NullValue' };
   const nullable = required ? type.ofType : type;
   if (!(nullable instanceof GraphQLList)) return namedAST(value, nullable) ?? null;
-  return inputLiteral<ValueNode | null>(value, type, () => ({ kind: 'NullValue' }), null, namedAST, values =>
+  return inputLiteral<ValueNode | null>(value, nullable, () => ({ kind: 'NullValue' }), null, namedAST, values =>
     values.every(item => item !== null) ? { kind: 'ListValue', values } : null) ?? null;
 }
 
