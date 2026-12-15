@@ -1,5 +1,5 @@
 import { observeDocument } from '@gqqql/ast/internal';
-import { operationCost, preparedVariables, subscriptionEventDeadline, returnedErrors, type ExecutionIntegrationOptions } from './integration';
+import { operationCost, preparedVariables, subscriptionEventDeadline, returnedErrors, validatedDocument, type ExecutionIntegrationOptions } from './integration';
 import { Kind, type Operation } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import { schemaForUse, schemaProfile, type Field as SchemaField, type Schema } from '@gqqql/schema/internal';
@@ -91,7 +91,8 @@ function prepareOperation<Context>(
     ? field => coerceArguments(field, scopedVariables(operation, field, variables))
     : fieldInputs ? bindArgumentRecipes(fieldInputs, variables, coerceArguments) : coerceArguments);
   if (cost === undefined) return { operation, variables, coercion };
-  const prepared = prepareFieldPolicies(operation, variables, coercion, cost, deadline);
+  const prepared = prepareFieldPolicies(operation, variables, coercion, cost, deadline,
+    (request as ExecutionIntegrationOptions<Context>)[validatedDocument] === true);
   if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
   return 'message' in prepared ? requestError([prepared]) : { operation, variables, coercion: prepared };
 }

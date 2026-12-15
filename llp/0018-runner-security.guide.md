@@ -292,10 +292,25 @@ operation ceiling. Sum weights for selected work with list multiplicity
 from declared effective sizes. Where a safe finite multiplier cannot be
 inferred, require a declared bound or reject the costed operation.
 Conservatively bound unresolved type branches and conditional delivery.
-Check the operation deadline during policy traversal. Visit each ordered
-selection scope, fragment binding and concrete type combination once per
-request. Charge its subtree cost at each use with the incoming list
-multiplicity. Check input policies even when that multiplicity is zero.
+Check the operation deadline during policy traversal. Where cost is
+charged, visit each ordered merged selection scope, fragment binding and
+concrete type combination once per request. Charge its subtree cost at
+each use with the incoming list multiplicity. Check input policies even
+when that multiplicity is zero. Each charged field adds cost, so the
+charged walk does work in proportion to the ceiling.
+Validation merges only fields with equal names and effective arguments,
+so a validated selection set has the same input checks in every merged
+scope that reaches it. Where a validated walk charges no cost, without a
+finite ceiling or below a zero multiplicity, walk each merged set alone.
+Open each set, fragment binding and concrete type combination once. This
+keeps that walk linear in the selection sets and fragment bindings.
+Bindings from fragment arguments can still grow with spreads and depth.
+Admission limits bound them for untrusted documents. Trusted documents
+are fixed at registration. Do not reuse subtree costs from
+below a zero multiplicity. Walk a set first checked there once more when
+a charged path reaches it. The runner marks its requests as validated.
+Documents that the runner did not mark as validated keep ordered merged
+scopes.
 Resolve costs and applicable input policies before invoking any field
 resolver, including before the first mutation write. Include declared
 fields reached via fragments and incremental selections. Reuse those

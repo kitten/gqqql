@@ -6,7 +6,9 @@ import { type CoercionResult, type ValueMap } from '@gqqql/values';
 import { deadlinePassed, inputDeadlineExceeded, type DeadlineOptions, type operationDeadline } from './deadline';
 import type { Coercion } from './engine';
 import { RecipeScope } from './operation-recipe';
-import { collectFields, FragmentArgumentError, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import {
+  collectFields, FragmentArgumentError, rootFieldSchedule, scopedVariables, setScope, type FieldPlan, type OperationPlan, type SelectionScope,
+} from './plan';
 
 
 function inputIssue(message: string): ErrorRecord {
@@ -51,7 +53,7 @@ interface Visit {
 
 export function prepareFieldPolicies(
   operation: OperationPlan, variables: ValueMap, coercion: Coercion, ceiling: number,
-  deadline: DeadlineOptions[typeof operationDeadline],
+  deadline: DeadlineOptions[typeof operationDeadline], validated: boolean,
 ): Coercion | ErrorRecord {
   const policies = operation.schema.fieldPolicies;
   let applied: WeakMap<Field, WeakMap<SchemaField, WeakMap<ValueMap, AppliedField>>> | undefined;
@@ -104,6 +106,8 @@ export function prepareFieldPolicies(
   let cost = 0;
   const checked = new Map<SelectionScope, Map<ObjectType, number>>();
   const bindings = operation.bindings && { next: new Map<object, BindingIndex>() };
+  // NOTE(@kitten): A validated set has the same checks in every merged scope. Below a zero multiplicity mark it checked as -1.
+  const marks = validated && ceiling !== Infinity;
   const pending: Visit[] = [
     { scope: operation.root, concrete: operation.rootType, size: 1, multiplier: 1, totals: new Map() },
   ];
@@ -113,13 +117,14 @@ export function prepareFieldPolicies(
       const { scope, concrete, multiplier, parent, size, totals } = visit;
       // NOTE(@kitten): Cache the cost per item. Charge each path in full, including shared subtrees.
       const unit = visit.cost ?? totals.get(concrete);
-      if (unit !== undefined) {
-        if (visit.cost !== undefined) totals.set(concrete, unit);
-        else if (multiplier) {
-          cost += multiplier * unit;
-          if (cost > ceiling) return costIssue();
-        }
-        if (parent && size) parent.cost! += size * unit;
+      if (unit !== undefined && (unit !== -1 || !multiplier)) {
+        if (visit.cost === undefined) {
+          if (multiplier) {
+            cost += multiplier * unit;
+            if (cost > ceiling) return costIssue();
+          }
+        } else totals.set(concrete, marks && !multiplier ? -1 : unit);
+        if (parent && size && unit !== -1) parent.cost! += size * unit;
         pending.pop();
         continue;
       }
@@ -152,12 +157,17 @@ export function prepareFieldPolicies(
         }
         const { children, namedReturnType } = field;
         if (!children || !namedReturnType) continue;
-        let costs = bindings ? boundTotals(bindings, operation, children) : checked.get(children);
-        if (!costs) checked.set(children, costs = new Map());
         const types = namedReturnType.kind === Kind.ObjectType ? [namedReturnType] :
           operation.schema.possibleTypes.get(namedReturnType.name) ?? [];
-        for (const type of types) {
-          pending.push({ scope: children, concrete: type, parent: visit, size: page, multiplier: multiplier * page, totals: costs });
+        // NOTE(@kitten): Walk each merged set alone where no cost is charged. Each set, binding and type then opens once.
+        const split = validated && children.sets.length > 1 && (ceiling === Infinity || !(multiplier * page));
+        for (let index = 0; index < (split ? children.sets.length : 1); index++) {
+          const next = split ? setScope(operation, children, index) : children;
+          let costs = bindings ? boundTotals(bindings, operation, next) : checked.get(next);
+          if (!costs) checked.set(next, costs = new Map());
+          for (const type of types) {
+            pending.push({ scope: next, concrete: type, parent: visit, size: page, multiplier: multiplier * page, totals: costs });
+          }
         }
       }
     }
