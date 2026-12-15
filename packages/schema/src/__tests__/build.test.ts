@@ -636,7 +636,7 @@ it('checks names at every introspection import site before exposing schema recor
   ] as const) {
     expect(() => schemaFromIntrospection({ __schema: { ...data, ...change } })).toThrow(/name/i);
   }
-  for (const name of ['', '0a', 'x-y', 'é', 'a\n', 'a: Int', 1 as never]) {
+  for (const name of ['', '0a', 'x-y', 'é', 'a@', 'a[', 'a`', 'a{', 'a９', 'a\n', 'a: Int', 1 as never]) {
     const types = [{ ...query, fields: [{ name, type }] }];
     expect(() => schemaFromIntrospection({ __schema: { ...data, types } })).toThrow(/name/i);
   }
@@ -656,8 +656,17 @@ it('imports finite wrapper chains and detects cycles within each reference', () 
   expect(() => imported({ kind: 'LIST' })).toThrow(/missing the wrapped type/);
   const required = { kind: 'NON_NULL', ofType: { kind: 'SCALAR', name: 'Int' } };
   expect(() => imported({ kind: 'NON_NULL', ofType: required })).toThrow(/cannot wrap non-null/);
-  let type: IntrospectionTypeRef = required;
-  for (let i = 0; i < 12000; i++) type = { kind: 'LIST', ofType: type };
+  function lists(type: IntrospectionTypeRef, count: number) {
+    for (let i = 0; i < count; i++) type = { kind: 'LIST', ofType: type };
+    return type;
+  }
+  expect(() => imported(lists(cycle, 35))).toThrow(/cyclic.*ofType/i);
+  expect(() => imported(lists({ kind: 'NON_NULL', ofType: required }, 29))).toThrow(/cannot wrap non-null/);
+  for (const depth of [29, 30]) {
+    const mixed = lists({ kind: 'NON_NULL', ofType: lists(required, 1) }, depth);
+    expect(printSchema(imported(mixed))).toContain('a: ' + '['.repeat(depth) + '[Int!]!' + ']'.repeat(depth));
+  }
+  const type = lists(required, 12000);
   const text = '['.repeat(12000) + 'Int!' + ']'.repeat(12000);
   expect(printSchema(imported(type))).toBe('type Query {\n  a: ' + text + '\n  b: ' + text + '\n}');
 });

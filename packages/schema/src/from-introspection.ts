@@ -79,31 +79,39 @@ function deprecation(node: Deprecation): readonly MetadataDirective[] {
 }
 
 function checkedName(name: string): string {
-  if (typeof name !== 'string' || !/^[_A-Za-z][_0-9A-Za-z]*$/.test(name)) {
-    throw new TypeError('Invalid GraphQL name in introspection result.');
+  if (typeof name === 'string' && name.length) {
+    let i = 0;
+    for (; i < name.length; i++) {
+      const code = name.charCodeAt(i);
+      if (code === 95 || (((code | 32) - 97) >>> 0) < 26 || (i > 0 && code >= 48 && code <= 57)) continue;
+      break;
+    }
+    if (i === name.length) return name;
   }
-  return name;
+  throw new TypeError('Invalid GraphQL name in introspection result.');
 }
 
 function ref(node: IntrospectionTypeRef): TypeRef {
-  let seen: Set<IntrospectionTypeRef> | undefined;
-  let wrappers: string[] | undefined;
+  let slow = node, depth = 0, nonNull = 0;
+  let overflow: boolean[] | undefined;
   while (node.kind === 'NON_NULL' || node.kind === 'LIST') {
-    if (seen?.has(node)) throw new TypeError('Cyclic ofType reference in introspection result.');
-    (seen ??= new Set()).add(node);
-    (wrappers ??= []).push(node.kind);
+    if (depth >= 30) (overflow ??= []).push(node.kind === 'NON_NULL');
+    else if (node.kind === 'NON_NULL') nonNull |= 1 << depth;
+    depth++;
     const child = node.ofType;
     if (!child) throw new TypeError('Introspection result is missing the wrapped type.');
     node = child;
+    if (!(depth & 1)) slow = slow.ofType!;
+    if (node === slow) throw new TypeError('Cyclic ofType reference in introspection result.');
   }
   if (!node.name) throw new TypeError('Introspection result is missing a named type.');
   let type: TypeRef = { kind: Kind.NamedType, name: checkedName(node.name) };
-  while (wrappers?.length) {
-    if (wrappers.pop() === 'LIST') type = { kind: Kind.ListType, type };
-    else {
+  while (depth) {
+    depth--;
+    if (depth < 30 ? nonNull & (1 << depth) : overflow!.pop()) {
       if (type.kind === Kind.NonNullType) throw new TypeError('Non-null type cannot wrap non-null.');
       type = { kind: Kind.NonNullType, type };
-    }
+    } else type = { kind: Kind.ListType, type };
   }
   return type;
 }
