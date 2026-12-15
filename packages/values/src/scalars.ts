@@ -39,9 +39,12 @@ export function isConstant(value: Value): value is ConstValue {
 
 export function checkLiteral(name: string, scalar: InternalScalarHooks | undefined, literal: Value) {
   if (!scalar?.coerceLiteral || !isConstant(literal)) return;
-  return scalar.coerceConstant
-    ? hookResult(name, () => scalar.coerceConstant!(literal))
-    : scalarInput(name, scalar, literal, EMPTY_VALUES);
+  if (!scalar.coerceConstant) return scalarInput(name, scalar, literal, EMPTY_VALUES);
+  try {
+    return hookResult(name, scalar.coerceConstant(literal));
+  } catch (cause) {
+    return hookFailure(name, cause);
+  }
 }
 
 const isInt = (value: unknown): value is number =>
@@ -72,14 +75,12 @@ function integerID(value: unknown): string | undefined {
   }
 }
 
-function hookResult(name: string, coerce: () => unknown): CoercionResult {
-  try {
-    const value = coerce();
-    if (value !== undefined) return success(value);
-    return failure(`Scalar "${name}" rejected the value.`);
-  } catch (cause) {
-    return { ok: false, error: { message: `Scalar "${name}" rejected the value.`, cause } };
-  }
+function hookResult(name: string, value: unknown): CoercionResult {
+  return value === undefined ? failure(`Scalar "${name}" rejected the value.`) : success(value);
+}
+
+function hookFailure(name: string, cause: unknown): CoercionResult {
+  return { ok: false, error: { message: `Scalar "${name}" rejected the value.`, cause } };
 }
 
 export function isBuiltin(name: string): boolean {
@@ -124,9 +125,14 @@ export function scalarInput(
 ): CoercionResult {
   const literal = variables === undefined ? undefined : raw as Value;
   if (!isBuiltin(name)) {
-    if (literal && hooks?.coerceLiteral) return hookResult(name, () => hooks.coerceLiteral!(literal, variables!));
-    if (!literal && hooks?.coerceInput) return hookResult(name, () => hooks.coerceInput!(raw));
-    return failure(`Scalar "${name}" has no ${literal ? 'literal' : 'input'} coercion hook.`);
+    if (!hooks || !(literal ? hooks.coerceLiteral : hooks.coerceInput)) {
+      return failure(`Scalar "${name}" has no ${literal ? 'literal' : 'input'} coercion hook.`);
+    }
+    try {
+      return hookResult(name, literal ? hooks.coerceLiteral!(literal, variables!) : hooks.coerceInput!(raw));
+    } catch (cause) {
+      return hookFailure(name, cause);
+    }
   }
   const value = builtinInput(name, raw, literal);
   if (value !== undefined) return success(value);
@@ -192,9 +198,13 @@ export function scalarResult(name: string, hooks: ScalarHooks | undefined, raw: 
     }
     default:
       if (hooks?.coerceResult) {
-        const result = hookResult(name, () => hooks.coerceResult!(raw));
-        if (!result.ok || result.value !== null) return result;
-        break;
+        try {
+          const value = hooks.coerceResult(raw);
+          if (value !== null) return hookResult(name, value);
+          break;
+        } catch (cause) {
+          return hookFailure(name, cause);
+        }
       }
       return failure(`Scalar "${name}" has no result coercion hook.`);
   }

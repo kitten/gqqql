@@ -51,8 +51,8 @@ export const mutants = [
   {
     id: 'coerce-custom-output',
     file: 'packages/values/src/scalars.ts',
-    find: 'const result = hookResult(name, () => hooks.coerceResult!(raw));',
-    replace: 'const result = success(raw);',
+    find: 'const value = hooks.coerceResult(raw);',
+    replace: 'const value = raw;',
   },
   {
     id: 'collect-ignore-skip',
