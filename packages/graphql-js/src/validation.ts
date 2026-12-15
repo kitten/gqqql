@@ -3,7 +3,7 @@ import { Kind as NativeKind } from '@gqqql/ast';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
 import { inputPlan, type InputPlan } from '@gqqql/values/internal';
-import { configured, groupBuiltInRules, on, ruleCompletion } from '@gqqql/validation/internal';
+import { configured, groupBuiltInRules, on, ruleCompletion, type validate as NativeValidation } from '@gqqql/validation/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
@@ -440,7 +440,7 @@ function validateRules(
   const parsed = parsedDocument(documentAST);
   const completion = parsed && native.length ? {
     standard: false, rules: new WeakSet<NativeRule>(), checkedCustomLiteral: true, schemaIntrospection: true,
-  } : undefined;
+  } satisfies Required<NativeValidation.Completion> : undefined;
   const plan = options?.[inputPlan];
   const hooks = native.includes(nativeRules.valuesOfCorrectType) ? plan?.scalars ?? scalarHooks(schema) : undefined;
   const scalars = hooks?.size ? hooks : undefined;

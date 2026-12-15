@@ -193,8 +193,8 @@ A shim view cannot authorize a runner parse.
 Configured rules retain independent visitor ordering and control.
 When only the introspection depth visitor remains at the shim boundary,
 skip it if the completed native traversal of a parser-owned document
-found neither `__schema` nor `__type`. Preserve the usual visitation
-for mixed custom visitors and caller-constructed documents.
+found neither `__schema` nor `__type`. Run the visitor directly for a
+standalone depth check, mixed custom visitors or caller-constructed documents.
 Keep the mapping between shipped shim rule functions and their native
 adapters with the rule table.
 Keep errors deterministic within the configured budget.
@@ -320,7 +320,8 @@ adapter state, context, signals and paths local to the execution or delivery. Le
 unbound fields. Retain concrete composite path steps through inline and named fragments.
 Merge compatible steps by response key. Derive terminal keys and types
 from the resolver field. Record ancestors during dispatch only where
-abstract results or shared selections leave their types unresolved.
+abstract results, shared selections or incompatible steps under one
+response key leave their types unresolved.
 The language bridge keeps weak native-to-shim and shim-to-native associations,
 including fragment-argument views and variable lists, for public identity.
 The fragment-signature and variable-usage indexes belong to one validation
