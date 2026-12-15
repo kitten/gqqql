@@ -1941,6 +1941,30 @@ test.each([5, 6])('preserves the deadline after a warmed abstract list discrimin
   });
 });
 
+test.each([1, 2])('preserves the abstract column deadline after a sibling list fails at sample %i', async cutoff => {
+  const schema = buildTestSchema(`
+    type Query { boxes: [Box] } type Box { rows: [Item!] }
+    interface Item { n: Int } type A implements Item { n: Int }
+  `);
+  let samples: number | undefined;
+  vi.spyOn(performance, 'now').mockImplementation(() => samples !== undefined && ++samples >= cutoff ? 10 : 0);
+  const run = createRunner({
+    schema, root: { boxes: [{ rows: [{}, null] }, { rows: [{}] }] }, security: { deadlines: { queryMs: 10 } },
+    abstractResolvers: { Item: () => 'A' },
+    resolvers: { 'A.n': () => { samples = 0; return 3; } },
+  });
+  const response = await run(post('{ boxes { rows { n } } }'));
+  expect(response.status).toBe(294);
+  expect(await response.json()).toEqual({
+    data: { boxes: [{ rows: null }, { rows: [{ n: cutoff === 1 ? null : 3 }] }] },
+    errors: [
+      { ...masked, path: ['boxes', 0, 'rows', 1] },
+      cutoff === 1 ? { ...argumentTimeout, path: ['boxes', 1, 'rows', 0, 'n'] } : argumentTimeout,
+    ],
+  });
+  expect(samples).toBe(2);
+});
+
 test.each(['query', 'mutation'])('checks the deadline on both sides of rich Float coercion in a %s', async operation => {
   const schema = buildTestSchema('type Query { rows: [Row] } type Mutation { rows: [Row] } type Row { f: Float }');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);

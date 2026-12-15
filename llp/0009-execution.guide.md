@@ -242,9 +242,12 @@ failures. Validate abstract membership before dispatch. Keep grouping
 local to the execution and observe pending values on discarded branches.
 Group synchronous abstract array results by the concrete type returned
 by the request resolver or, in its absence, the implicit discriminator.
-Settle pending names independently. When a request resolver selects a
-member, validate membership before checking that member’s loader.
-Confine lookup and key classification failures to the resolved item.
+Settle pending names independently. Validate the request resolver’s
+choice before checking that member’s loader. Confine lookup and key
+classification failures to the resolved item. Preserve accepted rows
+in their wave even if a later item or iterator failure nulls the list.
+Keep group order and size across sibling lists and skip invalidated
+rows during dispatch.
 Observe the same list admission and item deadlines during grouping as
 during ordinary completion.
 

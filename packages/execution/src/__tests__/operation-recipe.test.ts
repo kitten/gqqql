@@ -855,6 +855,31 @@ test.each([false, true])('groups abstract rows without replay or reordered slots
   }
 });
 
+test.each(['null', 'throw'])('keeps first-seen abstract groups when a sibling list fails (%s)', async failure => {
+  const schema = buildTestSchema(`
+    type Query { boxes: [Box] } type Box { rows: [Item!] }
+    interface Item { n: Int } type A implements Item { n: Int } type B implements Item { n: Int }
+  `);
+  const a = {};
+  const first = [a, null];
+  if (failure === 'throw') first[Symbol.iterator] = function* (): Generator<typeof a, never> {
+    yield a;
+    throw new Error('iteration failed');
+  };
+  const seen: string[] = [];
+  const fail = (name: string) => () => { seen.push(name); throw new Error(name); };
+  const result = await execute({
+    schema, document: parse('{ boxes { rows { n } } }'), root: { boxes: [{ rows: first }, { rows: [{}, a] }] },
+    abstractResolvers: { Item: row => row === a ? 'A' : 'B' },
+    resolvers: { 'A.n': fail('A'), 'B.n': fail('B') },
+  });
+  expect(seen).toEqual(['A', 'B']);
+  expect(result.errors?.map(error => error.path)).toEqual([
+    failure === 'throw' ? ['boxes', 0, 'rows'] : ['boxes', 0, 'rows', 1],
+    ['boxes', 1, 'rows', 1, 'n'], ['boxes', 1, 'rows', 0, 'n'],
+  ]);
+});
+
 test('reports argument errors before inspecting prepared resolver registrations', async () => {
   const schema = buildTestSchema('type Query { row(n: Int! = 1): Row } type Row { id: Int }');
   const document = parse('query ($n: Int) { a: row(n: $n) { id } b: row(n: $n) { id } }');

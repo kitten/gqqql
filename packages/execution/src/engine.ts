@@ -788,12 +788,12 @@ export class Engine<Context> {
     return wave;
   }
 
-  protected enqueueRecords(scope: SelectionScope, type: ObjectType, target: Target | Target[]): void {
+  protected enqueueRecords(scope: SelectionScope, type: ObjectType, target: Target | Target[]): Target[] {
     const depth = (Array.isArray(target) ? target[0] : target).position.depth;
     const last = this.lastEnqueued;
     if (last && last.depth === depth && last.scope === scope && last.type === type) {
       appendRecords(last.records, target);
-      return;
+      return last.records;
     }
     if (depth < shallowQueueLimit) {
       const waves = this.waves ??= [];
@@ -805,11 +805,11 @@ export class Engine<Context> {
         if (depth < this.minDepth) this.minDepth = depth;
         if (depth > this.maxDepth) this.maxDepth = depth;
         this.lastEnqueued = entry;
-        return;
+        return entry.records;
       }
       const updated = this.insertIntoWave(wave, depth, scope, type, target);
       if (updated !== wave) waves[depth] = updated;
-      return;
+      return this.lastEnqueued!.records;
     }
     const queue = this.overflowQueue ??= new Map();
     const wave = queue.get(depth);
@@ -817,10 +817,11 @@ export class Engine<Context> {
       const entry = { depth, scope, type, records: recordsOf(target) };
       queue.set(depth, entry);
       this.lastEnqueued = entry;
-      return;
+      return entry.records;
     }
     const updated = this.insertIntoWave(wave, depth, scope, type, target);
     if (updated !== wave) queue.set(depth, updated);
+    return this.lastEnqueued!.records;
   }
 
   protected fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
@@ -1562,13 +1563,18 @@ export class Engine<Context> {
               quiet(entries);
               break;
             }
-            let group = groups!.get(name);
+            const group = groups!.get(name);
             const type = group?.type ?? this.abstractObject(child, field, object, name);
             if (type && this.acceptsAbstractValue(child, field, object, type, entry)) {
-              if (!group) groups!.set(name, group = { type, records: [] });
               const data: Data = { ...emptyResponse, __proto__: null };
               result[index] = data;
-              group.records.push({ position: child, source: entry, data });
+              const record = { position: child, source: entry, data };
+              if (group) group.records.push(record);
+              else {
+                // NOTE(@kitten): Explicit resolution commits the group even if a later item nulls the list.
+                const records = resolve && scope ? this.enqueueRecords(scope, type, record) : [record];
+                groups!.set(name, { type, records });
+              }
             }
           }
         } else {
@@ -1586,7 +1592,7 @@ export class Engine<Context> {
       }
     }
     result.length = size;
-    if (!scope || this.errors !== undefined && !isAlive(position)) return;
+    if (resolve || !scope || this.errors !== undefined && !isAlive(position)) return;
     if (typeof object === 'string') {
       for (const group of groups!.values()) this.enqueueRecords(scope, group.type, group.records);
     } else if (count) {
@@ -2178,25 +2184,25 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
   private ready: PreparedWave | undefined;
   private queued = false;
 
-  protected override enqueueRecords(scope: SelectionScope, type: ObjectType, target: Target | Target[]): void {
+  protected override enqueueRecords(scope: SelectionScope, type: ObjectType, target: Target | Target[]): Target[] {
     if (!this.queued) {
       const ready = this.ready;
       const depth = (Array.isArray(target) ? target[0] : target).position.depth;
       if (ready) {
         if (ready.depth === depth && ready.scope === scope && ready.type === type) {
           appendRecords(ready.records, target);
-          return;
+          return ready.records;
         }
       } else {
         const fields = scope instanceof RecipeScope ? scope.fields(type) : undefined;
         if (fields) {
           this.ready = { depth, scope, type, fields, records: recordsOf(target) };
-          return;
+          return this.ready.records;
         }
       }
       this.useQueue();
     }
-    super.enqueueRecords(scope, type, target);
+    return super.enqueueRecords(scope, type, target);
   }
 
   protected override drain(): ExecutionResult | undefined {
