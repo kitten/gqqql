@@ -52,10 +52,10 @@ function compile(
   if (leaf?.kind !== Kind.ScalarType) return;
   switch (leaf.name) {
     case 'Boolean': return { kind: OutputKind.Boolean, required };
+    case 'Float': return { kind: OutputKind.Float, required };
     case 'ID': return { kind: OutputKind.ID, required };
     case 'Int': return { kind: OutputKind.Int, required };
     case 'String': return { kind: OutputKind.String, required };
-    case 'Float': return { kind: OutputKind.Leaf, required, leaf };
   }
 }
 

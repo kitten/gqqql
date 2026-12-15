@@ -2,7 +2,7 @@ import { executeValidated, operationCost, operationDeadline } from '../internal'
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Operation } from '@gqqql/ast';
-import type { ScalarHooks } from '@gqqql/values';
+import * as values from '@gqqql/values';
 import { parse } from '@gqqql/query-parser';
 import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
@@ -78,18 +78,34 @@ test('retains timed sibling paths after warming a concrete type projection', () 
   } finally { clock.mockRestore(); }
 });
 
-test('binds alternating projected leaf types once per execution', async () => {
-  const schema = buildTestSchema('type Query { rows: [Row] } type Row { ratio: Float tag: Tag } enum Tag { A B }');
-  const document = parse('{ rows { ratio tag } }');
-  const root = { rows: [{ ratio: 0.5, tag: 'A' }, { ratio: 1, tag: 'B' }] };
-  const scalars = new Map<string, ScalarHooks>();
-  const get = vi.spyOn(scalars, 'get');
-  for (let i = 0; i < 2; i++) {
-    get.mockClear();
-    expect(await execute({ schema, document, root, scalars })).toEqual({ data: root });
-    expect(get.mock.calls.filter(([name]) => name === 'Float')).toHaveLength(1);
-  }
+test('binds alternating projected enums once per execution and coerces Float directly', async () => {
+  const schema = buildTestSchema(`
+    type Query { rows: [Row] } type Row { ratio: Float tag: Tag size: Size }
+    enum Tag { A B } enum Size { S L }
+  `);
+  const document = parse('{ rows { ratio tag size } }');
+  const root = { rows: [{ ratio: 0.5, tag: 'A', size: 'L' }, { ratio: 1, tag: 'B', size: 'S' }] };
+  const compile = vi.spyOn(values, 'compileLeafResultCoercion');
+  try {
+    for (let i = 0; i < 2; i++) {
+      compile.mockClear();
+      expect(await execute({ schema, document, root })).toEqual({ data: root });
+      expect(compile.mock.calls.map(([type]) => type.name)).toEqual(['Tag', 'Size']);
+    }
+  } finally { compile.mockRestore(); }
   expect(findOperationRecipe(document, schema, null)?.projection?.coordinates.has('Row.ratio')).toBe(true);
+});
+
+test('rejects invalid Float properties and list entries at their original paths', async () => {
+  const schema = buildTestSchema('type Query { row: Row } type Row { ratio: Float values: [Float] }');
+  const document = parse('{ row { ratio values } }');
+  const row = { ratio: 0.5, values: [0.25] };
+  for (let i = 0; i < 2; i++) expect(await execute({ schema, document, root: { row } })).toEqual({ data: { row } });
+  const result = await execute({ schema, document, root: { row: { ratio: Infinity, values: [1, '2', true, NaN] } } });
+  expect(result.data).toEqual({ row: { ratio: null, values: [1, null, null, null] } });
+  expect(result.errors?.map(error => error.path)).toEqual([
+    ['row', 'ratio'], ['row', 'values', 1], ['row', 'values', 2], ['row', 'values', 3],
+  ]);
 });
 
 test('keeps oversized projection instructions out of an otherwise eligible recipe', async () => {

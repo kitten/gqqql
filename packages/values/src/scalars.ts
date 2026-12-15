@@ -148,6 +148,11 @@ function canonicalStringResult(value: unknown): string {
   throw { message: invalidResult('String') };
 }
 
+function canonicalFloatResult(value: unknown): number {
+  if (isFloat(value)) return value;
+  throw { message: invalidResult('Float') };
+}
+
 function canonicalIntResult(value: unknown): number {
   if (isInt(value)) return value;
   throw { message: invalidResult('Int') };
@@ -160,7 +165,7 @@ function canonicalBooleanResult(value: unknown): boolean {
 
 /** @internal */
 export const builtinPropertyResultCoercers = {
-  canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult,
+  canonicalBooleanResult, canonicalFloatResult, canonicalIDResult, canonicalIntResult, canonicalStringResult,
 } as const;
 
 export function scalarResult(name: string, hooks: ScalarHooks | undefined, raw: unknown): CoercionResult {

@@ -22,7 +22,7 @@ import { RequestScope, resolverScope } from './request-scope';
 import { dispatchStep, RecipeScope, recipeResolverViews, type RecipeResolverViews } from './operation-recipe';
 import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fieldTimeout, operationDeadline, type DeadlineOptions } from './deadline';
 
-const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
+const { canonicalBooleanResult, canonicalFloatResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
 
 const pendingColumnThreshold = 64;
 const arrayIterator = Array.prototype[Symbol.iterator];
@@ -147,6 +147,7 @@ export interface Coercion {
 function primitive(type: Leaf) {
   if (type.kind === Kind.ScalarType) switch (type.name) {
     case 'Boolean': return canonicalBooleanResult;
+    case 'Float': return canonicalFloatResult;
     case 'ID': return canonicalIDResult;
     case 'Int': return canonicalIntResult;
     case 'String': return canonicalStringResult;
@@ -1198,6 +1199,8 @@ export class Engine<Context> {
     const timed = this.deadline !== undefined;
     const responseKey = field.responseKey;
     const required = !field.nullable;
+    const builtin = leaf && primitive(leaf);
+    let plan: LeafResultCoercionPlan | undefined;
     let pendingCount = 0;
     let column: PendingColumn | undefined;
     for (let index = prefetched?.[0] ?? 0; index < records.length; index++) {
@@ -1237,7 +1240,7 @@ export class Engine<Context> {
         if (timed) write(position, null);
         if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-          const output = this.coercion.leaf(leaf, value);
+          const output = builtin ? builtin(value) : coerceResult(plan ??= this.coercion.leafPlan(leaf), value);
           if (!timed || !this.fieldExpired(position)) write(position, output);
           continue;
         }

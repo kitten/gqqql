@@ -7,14 +7,14 @@ import { isFieldFailure, isLazy, pending } from './resolver-values';
 
 type Leaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>;
 
-export const enum OutputKind { List, Object, Boolean, ID, Int, String, Leaf, Typename }
+export const enum OutputKind { List, Object, Boolean, Float, ID, Int, String, Leaf, Typename }
 
 export type Output =
   | { readonly kind: OutputKind.Typename; readonly required: true; readonly value: string }
   | { readonly kind: OutputKind.List; readonly required: boolean; readonly item: Output }
   | { readonly kind: OutputKind.Object; readonly required: boolean; readonly fields: readonly Instruction[] }
   | { readonly kind: OutputKind.Leaf; readonly required: boolean; readonly leaf: Leaf }
-  | { readonly kind: OutputKind.Boolean | OutputKind.ID | OutputKind.Int | OutputKind.String; readonly required: boolean };
+  | { readonly kind: OutputKind.Boolean | OutputKind.Float | OutputKind.ID | OutputKind.Int | OutputKind.String; readonly required: boolean };
 
 export interface Instruction {
   readonly name: string;
@@ -22,7 +22,7 @@ export interface Instruction {
   readonly output: Output;
 }
 
-const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } =
+const { canonicalBooleanResult, canonicalFloatResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } =
   builtinPropertyResultCoercers;
 
 export const bail = Symbol('depth completion fallback');
@@ -113,6 +113,7 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
   if (typeof value === 'function') return bail;
   switch (kind) {
     case OutputKind.Boolean: return canonicalBooleanResult(value);
+    case OutputKind.Float: return canonicalFloatResult(value);
     case OutputKind.ID: return canonicalIDResult(value);
     case OutputKind.Int: return canonicalIntResult(value);
     case OutputKind.String: return canonicalStringResult(value);
@@ -144,6 +145,7 @@ function store(
       break;
     }
     case OutputKind.Boolean: data[key] = canonicalBooleanResult(value); break;
+    case OutputKind.Float: data[key] = canonicalFloatResult(value); break;
     case OutputKind.ID: data[key] = canonicalIDResult(value); break;
     case OutputKind.Int: data[key] = canonicalIntResult(value); break;
     case OutputKind.Leaf:
