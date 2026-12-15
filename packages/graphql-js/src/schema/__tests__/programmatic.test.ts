@@ -6,7 +6,7 @@ import {
   finishBuilderSchema, ownerExtensions, schemaValidationRequired, selectDirectives,
 } from '@gqqql/schema/internal';
 import { parse, type ConstDirectiveNode } from '../../language';
-import { buildSchema, extendSchema, GraphQLDirective, GraphQLFloat, GraphQLObjectType, GraphQLList, type GraphQLOutputType, GraphQLScalarType, GraphQLSchema, toNativeSchema, wrapSchema } from '../index';
+import { buildSchema, extendSchema, GraphQLDirective, GraphQLEnumType, GraphQLInterfaceType, GraphQLFloat, GraphQLObjectType, GraphQLList, type GraphQLOutputType, GraphQLScalarType, GraphQLSchema, toNativeSchema, wrapSchema } from '../index';
 
 type Site = { readonly directives?: readonly ConstDirectiveNode[] };
 function groups(owner: { astNode?: Site | null; extensionASTNodes: readonly Site[] }) {
@@ -147,4 +147,23 @@ test('collects deeply linked programmatic types and wrapper references in declar
   const schema = new GraphQLSchema({ query: child as GraphQLObjectType });
   expect(Object.keys(schema.getTypeMap()).slice(0, 3)).toEqual(['T6999', 'T6998', 'T6997']);
   expect(toNativeSchema(schema).types.has('T0')).toBe(true);
+});
+
+test('visits interfaces before evaluating object fields and reports the first duplicate', () => {
+  const face = new GraphQLInterfaceType({ name: 'Node', fields: {} });
+  const query = new GraphQLObjectType({
+    name: 'Query', interfaces: [face],
+    fields: () => { throw new Error('fields evaluated too soon'); },
+  });
+  const duplicate = new GraphQLScalarType({ name: 'Node' });
+  expect(() => new GraphQLSchema({ query, types: [duplicate] }).getTypeMap()).toThrow('Schema contains multiple types named "Node".');
+});
+
+test('serializes the first matching live enum member', () => {
+  const type = new GraphQLEnumType({ name: 'E', values: { A: { value: NaN }, B: { value: -0 }, C: { value: 0 } } });
+  expect(type.serialize(NaN)).toBe('A');
+  expect(type.serialize(0)).toBe('B');
+  type.getValue('A')!.value = 0;
+  expect(type.serialize(-0)).toBe('A');
+  expect(() => type.serialize(NaN)).toThrow('Invalid output value for enum E.');
 });

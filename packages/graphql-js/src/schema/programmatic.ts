@@ -8,67 +8,85 @@ import { toNativeNode, type ConstDirectiveNode } from '../language/index';
 import type { GraphQLSchema } from './schema';
 import {
   getNamedType, isEnumType, isInputObjectType, isInterfaceType, isListType,
-  isNonNullType, isObjectType, isScalarType, isUnionType,
-  type GraphQLArgument, type GraphQLDirective, type GraphQLField, type GraphQLNamedType, type GraphQLType,
+  isObjectType, isScalarType, isUnionType, isWrappingType,
+  type GraphQLArgument, type GraphQLDirective, type GraphQLField, type GraphQLInterfaceType,
+  type GraphQLNamedType, type GraphQLObjectType, type GraphQLType,
 } from './types';
 import { specifiedDirectives, standardDirectives } from './builtins';
 import { literalValue } from './values';
+
+class PendingFields {
+  constructor(readonly owner: GraphQLObjectType | GraphQLInterfaceType) {}
+}
 
 export function collectTypes(
   explicit: readonly GraphQLNamedType[], roots: readonly (GraphQLNamedType | null | undefined)[], directives: readonly GraphQLDirective[],
 ): GraphQLNamedType[] {
   const seen = new Map<string, GraphQLNamedType>();
-  function* children(named: GraphQLNamedType): IterableIterator<GraphQLType> {
-    if (isObjectType(named) || isInterfaceType(named)) {
-      yield* named.getInterfaces();
-      for (const field of Object.values(named.getFields())) {
-        yield field.type;
-        for (const argument of field.args) yield argument.type;
+  const stack: (GraphQLType | PendingFields)[] = [];
+  function pushFields(fields: Record<string, GraphQLField>) {
+    const values = Object.values(fields);
+    for (let i = values.length - 1; i >= 0; i--) {
+      const field = values[i];
+      for (let j = field.args.length - 1; j >= 0; j--) stack.push(field.args[j].type);
+      stack.push(field.type);
+    }
+  }
+  function collect(type: GraphQLType) {
+    stack.push(type);
+    while (stack.length) {
+      const edge = stack.pop()!;
+      if (edge instanceof PendingFields) {
+        pushFields(edge.owner.getFields());
+        continue;
       }
-    } else if (isUnionType(named)) {
-      yield* named.getTypes();
-    } else if (isInputObjectType(named)) {
-      for (const field of Object.values(named.getFields())) yield field.type;
+      const named = getNamedType(edge);
+      const previous = seen.get(named.name);
+      if (previous === named) continue;
+      if (previous) throw new TypeError(`Schema contains multiple types named "${named.name}".`);
+      seen.set(named.name, named);
+      if (isObjectType(named) || isInterfaceType(named)) {
+        const interfaces = named.getInterfaces();
+        if (!interfaces.length) pushFields(named.getFields());
+        else {
+          // NOTE(@kitten): Finish interfaces before evaluating the fields thunk.
+          stack.push(new PendingFields(named));
+          for (let i = interfaces.length - 1; i >= 0; i--) stack.push(interfaces[i]);
+        }
+      } else if (isUnionType(named)) {
+        const types = named.getTypes();
+        for (let i = types.length - 1; i >= 0; i--) stack.push(types[i]);
+      } else if (isInputObjectType(named)) {
+        const fields = Object.values(named.getFields());
+        for (let i = fields.length - 1; i >= 0; i--) stack.push(fields[i].type);
+      }
     }
   }
-  function* start() {
-    yield* explicit;
-    for (const root of roots) if (root) yield root;
-    for (const directive of directives) for (const argument of directive.args) yield argument.type;
-  }
-  const stack: Iterator<GraphQLType>[] = [start()];
-  while (stack.length) {
-    const edge = stack[stack.length - 1].next();
-    if (edge.done) {
-      stack.pop();
-      continue;
-    }
-    const named = getNamedType(edge.value);
-    const previous = seen.get(named.name);
-    if (previous === named) continue;
-    if (previous) throw new TypeError(`Schema contains multiple types named "${named.name}".`);
-    seen.set(named.name, named);
-    stack.push(children(named));
-  }
+  for (const type of explicit) collect(type);
+  for (const root of roots) if (root) collect(root);
+  for (const directive of directives) for (const argument of directive.args) collect(argument.type);
   return [...seen.values()];
 }
 
+function wrap(list: boolean, type: TypeRef): TypeRef {
+  if (list) return { kind: Kind.ListType, type };
+  if (type.kind === Kind.NonNullType) throw new TypeError('A non-null type cannot wrap a non-null type.');
+  return { kind: Kind.NonNullType, type };
+}
+
 export function typeRef(type: GraphQLType): TypeRef {
-  if (!isListType(type) && !isNonNullType(type)) return { kind: Kind.NamedType, name: type.name };
-  const wrappers: boolean[] = [];
-  while (isListType(type) || isNonNullType(type)) {
-    wrappers.push(isListType(type));
-    type = type.ofType;
+  if (!isWrappingType(type)) return { kind: Kind.NamedType, name: type.name };
+  const inner = type.ofType;
+  if (!isWrappingType(inner)) return wrap(isListType(type), { kind: Kind.NamedType, name: inner.name });
+  let item = inner.ofType;
+  let wrappers: boolean[] | undefined;
+  while (isWrappingType(item)) {
+    (wrappers ??= []).push(isListType(item));
+    item = item.ofType;
   }
-  let ref: TypeRef = { kind: Kind.NamedType, name: type.name };
-  while (wrappers.length) {
-    if (wrappers.pop()) ref = { kind: Kind.ListType, type: ref };
-    else {
-      if (ref.kind === Kind.NonNullType) throw new TypeError('A non-null type cannot wrap a non-null type.');
-      ref = { kind: Kind.NonNullType, type: ref };
-    }
-  }
-  return ref;
+  let ref: TypeRef = { kind: Kind.NamedType, name: item.name };
+  while (wrappers?.length) ref = wrap(wrappers.pop()!, ref);
+  return wrap(isListType(type), wrap(isListType(inner), ref));
 }
 
 function description(value?: string | null): StringValue | null {
