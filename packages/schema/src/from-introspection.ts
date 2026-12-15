@@ -86,15 +86,26 @@ function checkedName(name: string): string {
 }
 
 function ref(node: IntrospectionTypeRef): TypeRef {
-  if (node.kind === 'NON_NULL' || node.kind === 'LIST') {
-    if (!node.ofType) throw new TypeError('Introspection result is missing the wrapped type.');
-    const type = ref(node.ofType);
-    if (node.kind === 'LIST') return { kind: Kind.ListType, type };
-    if (type.kind === Kind.NonNullType) throw new TypeError('Non-null type cannot wrap non-null.');
-    return { kind: Kind.NonNullType, type };
+  let seen: Set<IntrospectionTypeRef> | undefined;
+  let wrappers: string[] | undefined;
+  while (node.kind === 'NON_NULL' || node.kind === 'LIST') {
+    if (seen?.has(node)) throw new TypeError('Cyclic ofType reference in introspection result.');
+    (seen ??= new Set()).add(node);
+    (wrappers ??= []).push(node.kind);
+    const child = node.ofType;
+    if (!child) throw new TypeError('Introspection result is missing the wrapped type.');
+    node = child;
   }
   if (!node.name) throw new TypeError('Introspection result is missing a named type.');
-  return { kind: Kind.NamedType, name: checkedName(node.name) };
+  let type: TypeRef = { kind: Kind.NamedType, name: checkedName(node.name) };
+  while (wrappers?.length) {
+    if (wrappers.pop() === 'LIST') type = { kind: Kind.ListType, type };
+    else {
+      if (type.kind === Kind.NonNullType) throw new TypeError('Non-null type cannot wrap non-null.');
+      type = { kind: Kind.NonNullType, type };
+    }
+  }
+  return type;
 }
 
 function mapped<T, U>(items: readonly T[] | null | undefined, project: (item: T) => U): readonly U[] {

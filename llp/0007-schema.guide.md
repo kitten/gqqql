@@ -319,6 +319,8 @@ and named lookup omit unreferenced built-in scalars. Reconstruction from
 introspection carries fields, roots, wrapped types, defaults, and the
 built-in metadata the response exposes. Check each imported name against the
 GraphQL Name production before placing it in a schema record or lookup.
+Import finite `ofType` chains iteratively regardless of depth. Detect cycles
+by object identity within each chain so separate references may share a tail.
 
 The [seeded introspection suite](../bench/differential/__tests__/introspection.test.ts)
 executes the full introspection query on both SDL and source-free native

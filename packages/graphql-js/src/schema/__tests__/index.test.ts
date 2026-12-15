@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  buildSchema, fromNativeNode, introspectionFromSchema, Kind, print, printSchema, toNativeNode, validateSchema, type TypeNode,
+  buildClientSchema, buildSchema, fromNativeNode, introspectionFromSchema, Kind, print, printSchema, toNativeNode, validateSchema, type TypeNode,
 } from '../../index';
 
 const depth = 12000;
@@ -24,6 +24,7 @@ test('materializes every wrapper in introspection order', () => {
   }
   expect(count).toBe(depth);
   expect(type.ofType?.name).toBe('Int');
+  expect(printSchema(buildClientSchema(result))).toContain(wrapped);
 });
 
 test('compares deep interface argument and return types', () => {

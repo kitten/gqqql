@@ -10,7 +10,7 @@ import { bindNativeField, createNativeFieldTemplate, createNativeType, createNat
 import {
   createSchemaPointer, extendSchema, introspectSchema, introspectType, printSchema, resolveCoordinate,
   rootType, schemaFromConfig, schemaFromIntrospection, schemaFromSDL, typesOverlap, typeRef,
-  type IntrospectionObject, type IntrospectionValue, type SchemaConfig, validateSchema,
+  type IntrospectionObject, type IntrospectionTypeRef, type IntrospectionValue, type SchemaConfig, validateSchema,
 } from '../index';
 
 it('retains validation and profile variants only on owned schemas', () => {
@@ -640,4 +640,24 @@ it('checks names at every introspection import site before exposing schema recor
     const types = [{ ...query, fields: [{ name, type }] }];
     expect(() => schemaFromIntrospection({ __schema: { ...data, types } })).toThrow(/name/i);
   }
+});
+
+it('imports finite wrapper chains and detects cycles within each reference', () => {
+  function imported(type: IntrospectionTypeRef) {
+    const fields = [{ name: 'a', type }, { name: 'b', type }];
+    const query = { kind: 'OBJECT', name: 'Query', fields } as const;
+    return schemaFromIntrospection({ __schema: { queryType: query, types: [query], directives: [] } });
+  }
+  const cycle: { kind: string; ofType?: IntrospectionTypeRef } = { kind: 'LIST' };
+  cycle.ofType = cycle;
+  expect(() => imported(cycle)).toThrow(/cyclic.*ofType/i);
+  cycle.ofType = { kind: 'NON_NULL', ofType: cycle };
+  expect(() => imported({ kind: 'LIST', ofType: cycle })).toThrow(/cyclic.*ofType/i);
+  expect(() => imported({ kind: 'LIST' })).toThrow(/missing the wrapped type/);
+  const required = { kind: 'NON_NULL', ofType: { kind: 'SCALAR', name: 'Int' } };
+  expect(() => imported({ kind: 'NON_NULL', ofType: required })).toThrow(/cannot wrap non-null/);
+  let type: IntrospectionTypeRef = required;
+  for (let i = 0; i < 12000; i++) type = { kind: 'LIST', ofType: type };
+  const text = '['.repeat(12000) + 'Int!' + ']'.repeat(12000);
+  expect(printSchema(imported(type))).toBe('type Query {\n  a: ' + text + '\n  b: ' + text + '\n}');
 });
