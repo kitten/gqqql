@@ -96,12 +96,12 @@ function prepareOperation<Context>(
   return 'message' in prepared ? requestError([prepared]) : { operation, variables, coercion: prepared };
 }
 
-function prepare<Context>(request: ExecutionRequest<Context>) {
+function prepare<Context>(request: ExecutionRequest<Context>, selected?: Operation) {
   const inputs = inputsFor(request);
   const checked = checkRequest(request, inputs);
   if (typeof checked !== 'boolean') return checked;
   const { schema, document, operationName } = request;
-  return prepareOperation(request, planOperation(schema, document, getOperation(document, operationName)), inputs);
+  return prepareOperation(request, planOperation(schema, document, selected ?? getOperation(document, operationName)), inputs);
 }
 
 function noArguments() { return emptyArguments; }
@@ -161,11 +161,6 @@ function executeTemplate<Context>(
     new Scheduler(operation, request, variables, coercion, (request as DeadlineOptions)[operationDeadline]).run(request.root);
 }
 
-function executeInline<Context>(request: ExecutionRequest<Context>, selected?: Operation): PromiseOrValue<GraphQLResult> {
-  const bound = selected ? { ...request, operationName: selected.name } : request;
-  return deliver(bound.validate === undefined ? { ...bound, validate: false } : bound, true);
-}
-
 function executeOperation<Context>(
   request: ExecutionRequest<Context>, selected?: Operation, reuse = false,
 ): PromiseOrValue<GraphQLResult> {
@@ -173,7 +168,9 @@ function executeOperation<Context>(
   const selector = (selected ? selected.name : request.operationName) ?? null;
   const prior = reuse ? findOperationRecipe(document, schema, selector, selected) : undefined;
   try {
-    if (!prior && schemaProfile(schema)?.incrementalDelivery) return executeInline(request, selected);
+    if (!prior && schemaProfile(schema)?.incrementalDelivery) {
+      return deliver(request.validate === undefined ? { ...request, validate: false } : request, true, selected);
+    }
     const inputs = inputsFor(request);
     const checked = selected || (prior && !request.validate) ? true : checkRequest(request, inputs);
     if (typeof checked !== 'boolean') return checked;
@@ -222,15 +219,15 @@ export function executeIncrementally<Context>(
   return deliver(withGraph(request), options?.inline === true);
 }
 
-function deliver<Context>(request: ExecutionRequest<Context>, inline: true): PromiseOrValue<GraphQLResult>;
+function deliver<Context>(request: ExecutionRequest<Context>, inline: true, selected?: Operation): PromiseOrValue<GraphQLResult>;
 function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean): PromiseOrValue<IncrementalExecutionResult>;
-function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean): PromiseOrValue<IncrementalExecutionResult> {
+function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean, selected?: Operation): PromiseOrValue<IncrementalExecutionResult> {
   const validation = typeof request.validate === 'object' ? request.validate : undefined;
   try {
     const profile = schemaProfile(request.schema);
     if (!profile?.incrementalDelivery) throw requestProblem('Incremental delivery is disabled.');
     const options = { ...request, validate: request.validate === false ? false : validation ?? true };
-    const prepared = prepare(options);
+    const prepared = prepare(options, selected);
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;
     if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');

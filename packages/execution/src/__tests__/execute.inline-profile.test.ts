@@ -1,8 +1,9 @@
+import { Kind } from '@gqqql/ast';
 import { expect, it, vi } from 'vitest';
 import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
-import { createLoader, execute, executeIncrementally, plan, subscribe } from '../index';
+import { createLoader, execute, executeIncrementally, subscribe } from '../index';
 import { executeValidated } from '../internal';
 
 const ordinary = buildTestSchema(`
@@ -113,9 +114,14 @@ it('keeps enabled-profile async completion on warm and mismatched schema recipe 
   }
 });
 
-it('preserves a preselected named operation when inline completion is selected internally', async () => {
-  const document = parse('query First { viewer { id } } query Second { values }');
-  const selected = plan(enabled, document, 'Second').operation;
+it.each([
+  'query First { viewer { id } } query Second { values }',
+  'query Same { viewer { id } } query Same { values }',
+  'query First { viewer { id } } { values }',
+])('preserves operation identity for internal inline completion of %s', async source => {
+  const document = parse(source);
+  const selected = document.definitions[1];
+  if (selected.kind !== Kind.Operation) throw new Error('Expected operation');
   for (const reuse of [false, true, true, true]) {
     expect(await executeValidated({ schema: enabled, document, root: { values } }, reuse, selected))
       .toEqual({ data: { values: [1, 2] } });
