@@ -45,10 +45,19 @@ export function valueFromASTUntyped(node: ValueNode, variables?: ObjMap | null):
 }
 
 export function typeFromAST(schema: GraphQLSchema, node: TypeNode): GraphQLType | undefined {
-  if (node.kind === 'NamedType') return schema.getType(node.name.value);
-  const child = typeFromAST(schema, node.type);
-  if (!child) return undefined;
-  return node.kind === 'ListType' ? new GraphQLList(child) : child instanceof GraphQLNonNull ? undefined : new GraphQLNonNull(child);
+  let wrappers: TypeNode['kind'][] | undefined;
+  while (node.kind !== 'NamedType') {
+    (wrappers ??= []).push(node.kind);
+    node = node.type;
+  }
+  let type: GraphQLType | undefined = schema.getType(node.name.value);
+  if (!type) return;
+  while (wrappers?.length) {
+    if (wrappers.pop() === 'ListType') type = new GraphQLList(type);
+    else if (type instanceof GraphQLNonNull) return;
+    else type = new GraphQLNonNull(type);
+  }
+  return type;
 }
 
 export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLInputType, variables?: ObjMap | null): unknown {

@@ -14,8 +14,9 @@ explicit rule replacement. Native runner security ceilings and masking
 do not apply to the shim (LLP 0018). Enforce the structural stack guard
 (LLP 0006) on counted, mixed and custom-lexer input too. Report nesting
 at the opener as a syntax error and preserve earlier token errors.
-Convert wrapped type ASTs and stringify schema types iteratively, including
-types built by callers outside the parser.
+Visit, convert, resolve and stringify wrapped types iteratively, including
+types built by callers outside the parser. Preserve visitor paths, edits and
+early exits while unwinding the traversal.
 
 - It covers the exports and execution contracts used by the target
   consumers. Use full end-to-end requests against the workspace-built shim as the

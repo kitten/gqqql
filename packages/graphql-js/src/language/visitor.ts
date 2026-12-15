@@ -52,71 +52,88 @@ export function visit<R>(root: ASTNode, visitor: ASTReducer<R>, visitorKeys?: AS
 export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisitorKeyMap = QueryDocumentKeys): unknown {
   const path: Key[] = [];
   const ancestors: Parent[] = [];
+  type Frame = {
+    source: Parent;
+    key?: Key;
+    index: number;
+    fields?: readonly string[];
+    record?: Record<string, unknown>;
+    items?: unknown[];
+    child?: Parent;
+  };
+  const stack: Frame[] = [];
   let stopped = false;
-  return walk(root);
+  let result: unknown;
 
-  function walk(value: ASTNode | readonly ASTNode[], key?: Key, parent?: Parent): unknown {
+  function enter(source: Parent, key?: Key, parent?: Parent) {
     if (key !== undefined) path.push(key);
-    try {
-      if (!isNode(value)) {
-        if (!Array.isArray(value)) throw new TypeError('Invalid AST child at ' + key);
-        return walkArray(value, parent);
+    if (isNode(source)) {
+      const enter = getEnterLeaveForKind(visitor, source.kind).enter;
+      const entered = enter?.call(visitor, source, key, parent, path, ancestors);
+      if (entered === BREAK) stopped = true;
+      if (stopped || entered === false) return source;
+      if (entered !== undefined) {
+        if (!isNode(entered)) return entered;
+        source = entered;
       }
-      const enter = getEnterLeaveForKind(visitor, value.kind).enter;
-      const entered = enter?.call(visitor, value, key, parent, path, ancestors);
-      if (entered === BREAK) {
-        stopped = true;
-        return value;
-      }
-      if (entered === false) return value;
-      if (entered !== undefined && !isNode(entered)) return entered;
-      const node = entered === undefined ? value : entered;
-      const edited = walkChildren(node, parent);
-      if (stopped) return edited;
-      const leave = getEnterLeaveForKind(visitor, node.kind).leave;
-      const left = leave?.call(visitor, edited, key, parent, path, ancestors);
-      if (left === BREAK) stopped = true;
-      return left === undefined || left === false || left === BREAK ? edited : left;
-    } finally {
-      if (key !== undefined) path.pop();
+      stack.push({ source, key, index: 0, fields: visitorKeys[source.kind] ?? [] });
+    } else {
+      if (!Array.isArray(source)) throw new TypeError('Invalid AST child at ' + key);
+      stack.push({ source, key, index: 0 });
     }
+    if (parent) ancestors.push(parent);
   }
 
-  function walkArray(nodes: readonly ASTNode[], parent?: Parent): readonly unknown[] {
-    let changed: unknown[] | undefined;
-    if (parent) ancestors.push(parent);
-    try {
-      for (let index = 0; index < nodes.length; index++) {
-        const item = nodes[index];
-        const updated = stopped ? item : walk(item, index, nodes);
-        if (updated !== item && !changed) changed = nodes.slice(0, index);
-        if (updated !== null) changed?.push(updated);
-        if (stopped && !changed) return nodes;
+  try {
+    result = enter(root);
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      const { source, fields, key } = frame;
+      const length = fields ? fields.length : (source as readonly ASTNode[]).length;
+      if (!stopped && frame.index < length) {
+        const childKey = fields ? fields[frame.index++] : frame.index++;
+        const child = (source as unknown as Record<Key, Parent>)[childKey];
+        if (fields && child == null) continue;
+        frame.child = child;
+        result = enter(child, childKey, source);
+        if (result === undefined) continue;
+      } else {
+        stack.pop();
+        const parent = stack[stack.length - 1]?.source;
+        if (parent) ancestors.pop();
+        if (fields) {
+          const node = source as ASTNode;
+          const edited = (frame.record ?? node) as ASTNode;
+          result = edited;
+          if (!stopped) {
+            const leave = getEnterLeaveForKind(visitor, node.kind).leave;
+            const left = leave?.call(visitor, edited, key, parent, path, ancestors);
+            if (left === BREAK) stopped = true;
+            else if (left !== undefined && left !== false) result = left;
+          }
+        } else {
+          const nodes = source as readonly ASTNode[];
+          if (frame.items && stopped) {
+            for (let i = frame.index; i < nodes.length; i++) frame.items.push(nodes[i]);
+          }
+          result = frame.items ?? nodes;
+        }
+        if (!parent) break;
       }
-      return changed ?? nodes;
-    } finally {
-      if (parent) ancestors.pop();
-    }
-  }
 
-  function walkChildren(node: ASTNode, parent?: Parent): ASTNode {
-    const fields = visitorKeys[node.kind] as readonly string[] | undefined;
-    if (!fields) return node;
-    if (parent) ancestors.push(parent);
-    try {
-      let changed: Record<string, unknown> | undefined;
-      const record = node as unknown as Record<string, unknown>;
-      for (const field of fields) {
-        const child = record[field];
-        if (child == null) continue;
-        const updated = walk(child as ASTNode | readonly ASTNode[], field, node);
-        if (updated !== child) (changed ??= { ...node })[field] = updated;
-        if (stopped) break;
+      const container = stack[stack.length - 1];
+      const childKey = path.pop()!;
+      const original = container.child;
+      if (typeof childKey === 'number') {
+        if (result !== original) container.items ??= (container.source as readonly ASTNode[]).slice(0, childKey);
+        if (result !== null) container.items?.push(result);
+      } else if (result !== original) {
+        (container.record ??= { ...container.source })[childKey] = result;
       }
-      return changed ? (changed as unknown as ASTNode) : node;
-    } finally {
-      if (parent) ancestors.pop();
     }
+    return result;
+  } finally {
+    path.length = ancestors.length = 0;
   }
 }
 

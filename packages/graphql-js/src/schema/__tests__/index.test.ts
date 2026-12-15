@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  buildClientSchema, buildSchema, fromNativeNode, introspectionFromSchema, Kind, print, printSchema, toNativeNode, validateSchema, type TypeNode,
+  typeFromAST, visit, buildClientSchema, buildSchema, fromNativeNode, introspectionFromSchema, Kind, print, printSchema, toNativeNode, validateSchema, type TypeNode,
 } from '../../index';
 
 const depth = 12000;
@@ -38,4 +38,13 @@ test('prints a caller-built list type without recursive conversion', () => {
   const text = '['.repeat(depth) + 'Int' + ']'.repeat(depth);
   expect(print(type)).toBe(text);
   expect(print(fromNativeNode(toNativeNode(type)))).toBe(text);
+});
+
+test('resolves and visits type ASTs from callers', () => {
+  const schema = buildSchema(source);
+  let root: TypeNode = { kind: Kind.NAMED_TYPE, name: { kind: Kind.NAME, value: 'Int' } };
+  for (let i = 0; i < depth; i++) root = { kind: Kind.LIST_TYPE, type: root };
+  expect(String(typeFromAST(schema, root))).toBe(print(root));
+  const edited = visit(root, { Name(node) { return { ...node, value: 'Missing' }; } });
+  expect(typeFromAST(schema, edited)).toBeUndefined();
 });
