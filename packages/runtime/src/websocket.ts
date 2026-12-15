@@ -116,10 +116,14 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
 
       function failed(cause: unknown) {
         if (operation.cancelled) return;
-        abort(operation);
-        if (cause === inputDeadlineExceeded) return terminal('error', [deadlineError]);
-        const result = { errors: [formatError({ message: 'Unable to execute the GraphQL operation.', cause })] };
-        terminal('error', (security.maskErrors ? maskResult(result) : result).errors);
+        try {
+          abort(operation);
+          if (cause === inputDeadlineExceeded) return terminal('error', [deadlineError]);
+          const result = { errors: [formatError({ message: 'Unable to execute the GraphQL operation.', cause })] };
+          terminal('error', (security.maskErrors ? maskResult(result) : result).errors);
+        } catch {
+          sendFailed();
+        }
       }
 
       async function drain(delivery: AsyncIterator<GraphQLResult | IncrementalPayload>) {

@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
-import { createWebSocketRunner, graphqlTransportWs, type WebSocketOptions } from '../websocket';
+import { createWebSocketRunner, graphqlTransportWs, markSafeError, type WebSocketOptions } from '../websocket';
 
 const schema = buildTestSchema(`
   type Query { greeting: String! values: [Int!]! }
@@ -332,6 +332,23 @@ test('validates a cached document separately for incremental queries and subscri
       type: 'error', id: 'watch', payload: [{ message: expect.stringContaining('stream') }],
     });
   });
+});
+
+test('closes with 1011 when a source failure cannot be encoded', async () => {
+  const failure = markSafeError({ message: 'Failed', extensions: { value: 1n } });
+  const closed = deferredPromise<number>();
+  const connection = createWebSocketRunner({
+    schema,
+    subscribeResolvers: {
+      'Subscription.number': async function* () {
+        yield { number: 1 };
+        throw failure;
+      },
+    },
+  })({ protocol: graphqlTransportWs, send() {}, close(code) { closed.resolve(code); } });
+  await connection.receive('{"type":"connection_init"}');
+  await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query: 'subscription { number }' } }));
+  expect(await closed.promise).toBe(1011);
 });
 
 test('cancels a synchronous result before publication and during a pending write without completing its replacement', async () => {
