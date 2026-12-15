@@ -224,11 +224,10 @@ that exceeds the limit still reports its own error.
 
 ### Field merge budget
 
-`OverlappingFieldsCanBeMergedRule` spends one budget of 500,000 work
-units for each `validate` call, shared across the document, and a fresh
-one for each direct rule invocation. A field-pair comparison costs two
-units and is charged before a memo can skip it. One unit is charged for
-each scope and each of its selections when collecting fields, including
+`OverlappingFieldsCanBeMergedRule` uses the native document-wide work
+budget for each `validate` call and a fresh budget for each direct rule
+invocation. Charge field-pair comparisons before a memo can skip them.
+Charge each scope and each of its selections when collecting fields, including
 spreads checked for reuse. Charge each response name scanned across a
 pair of child scopes. Reserve argument slots, object members and list
 items before comparing them. Index reordered members on the first mismatch.

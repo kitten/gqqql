@@ -1,5 +1,7 @@
+import { resolveFeatures } from '@gqqql/ast';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL } from '@gqqql/schema/internal';
+import { profileSchemaFromSDL, schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';
 import type { AdmissionPolicy } from '../admission';
@@ -80,4 +82,23 @@ test('only reads the variable ceiling for outstanding standard validation', () =
   expect(validate(schema, document, options)).toEqual([]);
   expect(completion.rules.has(rule)).toBe(true);
   expect(reads).toBe(1);
+});
+
+test('bounds shared fragment expansion independently of the comparison ceiling', () => {
+  const operations = Array.from({ length: 512 }, (_, i) =>
+    `query Q${i} { ...F${i} } fragment F${i} on Query { ...Tail }`);
+  const fields = Array.from({ length: 1024 }, (_, i) => `f${i}: value`);
+  const document = parse(operations.join(' ') + ' fragment Tail on Query { ' + fields.join(' ') + ' }');
+  const base = policy();
+  const aborted = [{ message: 'Validation aborted.' }];
+  for (const admission of [undefined, base, { ...base, limits: { ...base.limits, maxFieldMergeComparisons: 1 } }]) {
+    expect(validate(schema, document, { admission })).toEqual(aborted);
+  }
+  expect(validate(schema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toEqual(aborted);
+
+  const scoped = profileSchemaFromSDL(parseSchema('type Query { value(n: Int): Int }'),
+    resolveFeatures({ fragmentArguments: true }));
+  const withArguments = parseWithFragmentArguments(operations.join(' ').replaceAll('...Tail', '...Tail(n: 1)') +
+    ' fragment Tail($n: Int) on Query { value(n: $n) ' + fields.join(' ') + ' }');
+  expect(validate(scoped, withArguments, { admission: base })).toEqual(aborted);
 });

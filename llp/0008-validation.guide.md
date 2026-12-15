@@ -133,19 +133,13 @@ extra policy can set `validationRules` on `createRunner` (LLP 0016).
 Pass the same resolved limits to bounded parsing and standard validation
 for client-authored source (LLP 0018). Check labels and variable types
 even when no field admission analysis is needed.
-Field merging accepts two optional integration hooks. One is called
-before each field-pair comparison. The other reserves work before
-expansion, scope scans and fragment binding analysis. Use the authored
-selection count on each scope to charge fields and spread edges together.
-Reserve each reachable adjacency list before iterating it, including
-edges to previously visited fragments. Either hook stops
-validation by throwing. Bound standalone field merging across the whole
-document using the same work accounting as the shim (LLP 0011). Reserve
-work before retaining flattened scopes or comparison pairs. Return only
-`Validation aborted.` on exhaustion and publish no completion proof.
-The runner supplies its comparison ceiling in place of the comparison hook
-and supplies no work hook, so runner admission counts comparisons only.
-The shim supplies both hooks (LLP 0011).
+Use the same document-wide merge work budget for standalone validation,
+the runner and the shim (LLP 0011). Charge comparisons before memoization.
+Reserve expansion, scope scans and fragment binding analysis before
+retaining results. Charge each scope's authored selections, including
+edges to previously visited fragments. The runner's comparison ceiling
+applies independently. On work exhaustion return only `Validation aborted.`
+and publish no completion proof.
 Native default traversal
 respects the schema's feature profile. The shim adapts rule hooks and result
 shapes at its boundary (LLP 0011).

@@ -275,14 +275,8 @@ function isAbort(cause: unknown): cause is GraphQLError {
 }
 
 // @ref LLP 0011#field-merge-budget
-function mergeBudget() {
-  let remaining = 500_000;
-  function spend(work: number): void {
-    if ((remaining -= work) < 0) {
-      throw Object.defineProperty(new GraphQLError('Validation aborted.'), aborted, { value: true });
-    }
-  }
-  return { compareFields: () => spend(2), flattenFields: spend };
+function onMergeLimit(): never {
+  throw Object.defineProperty(new GraphQLError('Validation aborted.'), aborted, { value: true });
 }
 
 const adapters = new Map<ValidationRule, NativeRule>();
@@ -429,15 +423,12 @@ function runRules(
 ): readonly GraphQLError[] {
   const passed = max > 0 ? known : undefined;
   const native: NativeRule[] = [];
-  let merging = false;
   const custom: ValidationRule[] = [];
   for (const rule of rules) {
     if (known?.has(rule)) continue;
     const implementation = adapters.get(rule);
-    if (implementation) {
-      if (implementation === nativeRules.fieldSelectionMerging) merging = true;
-      native.push(implementation);
-    } else custom.push(rule);
+    if (implementation) native.push(implementation);
+    else custom.push(rule);
   }
   if (!native.length && !custom.length) return [];
   const parsed = parsedDocument(documentAST);
@@ -449,7 +440,7 @@ function runRules(
   const nativeOptions: NativeValidation.Options | undefined = document ? {
     rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
       ? groupedSpecifiedRules : native,
-    ...merging && mergeBudget(),
+    onMergeLimit,
     traversal,
     maxErrors: max < Number.MAX_SAFE_INTEGER ? max + 1 : max,
     scalars,
