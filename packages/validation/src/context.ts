@@ -54,10 +54,6 @@ export interface RuleContext {
   /** @internal */
   readonly checkScalarLiteral?: (name: string, literal: Value) => void;
   /** @internal */
-  readonly compareFields?: () => void;
-  /** @internal */
-  readonly flattenFields?: (work: number) => void;
-  /** @internal */
   readonly mergeComparisonLimit?: number;
   /** @internal */
   readonly incrementalLabelLimit?: number;
@@ -209,8 +205,6 @@ export function createContext(
     frame: frames[0],
     parent: undefined,
     checkScalarLiteral: checkScalarLiteral && ((name, literal) => checkScalarLiteral(name, literal, frames, depth)),
-    compareFields: options?.compareFields,
-    flattenFields: options?.flattenFields,
     mergeComparisonLimit: admissionPolicy?.limits.maxFieldMergeComparisons,
     incrementalLabelLimit: limits?.maxIncrementalLabelCodeUnits,
     report,

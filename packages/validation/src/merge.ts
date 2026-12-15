@@ -256,18 +256,14 @@ function compareGroups<T extends object>(
 const mergeWorkLimit = 500_000;
 
 export function createMerging(context: RuleContext, workLimitError: () => ErrorRecord) {
-  const compare = comparisonBudget(context.mergeComparisonLimit) ?? context.compareFields;
+  const compare = comparisonBudget(context.mergeComparisonLimit);
   let remaining = mergeWorkLimit;
-  function reserve(work: number) {
+  function spend(work: number) {
     if ((remaining -= work) < 0) throw new AdmissionRejection(workLimitError());
   }
   function charge() {
     compare?.();
-    reserve(2);
-  }
-  function spend(work: number) {
-    reserve(work);
-    context.flattenFields?.(work);
+    spend(2);
   }
   const edges = context.fragmentArguments ? new Map<string, Set<string>>() : undefined;
   const fragments = new Map<string, Scope>();

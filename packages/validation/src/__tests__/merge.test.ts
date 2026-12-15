@@ -3,6 +3,7 @@ import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema/internal
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
 import { specifiedRules, validate } from '../index';
+import { policy } from './policy';
 
 const schema = schemaFromSDL(parseSchema(`
   type Query { pet: Pet box: Box echo(filter: Filter, nums: [Int!], text: String): String }
@@ -18,6 +19,14 @@ const schema = schemaFromSDL(parseSchema(`
 
 function conflicts(source: string, against = schema) {
   return validate(against, parse(source), { rules: [specifiedRules.fieldSelectionMerging] });
+}
+
+function checkComparisons(document: ReturnType<typeof parse>, count: number, rules = [specifiedRules.fieldSelectionMerging]) {
+  const run = (limit: number) => validate(schema, document, { rules, admission: policy(Infinity, limit) });
+  expect(run(count - 1)).toEqual([{
+    message: 'GraphQL document exceeds maxFieldMergeComparisons.', extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+  }]);
+  return run(count);
 }
 
 describe('Spec §5.3.2', () => {
@@ -61,13 +70,9 @@ describe('Spec §5.3.2', () => {
       '{ box { ' + leaves + ' } box { x: label } }',
       '{ box { x: label ...Fields } } fragment Fields on Box { ' + leaves + ' }',
     ]) {
-      let pairs = 0;
-      const issues = validate(schema, parse(source), {
-        rules: [specifiedRules.fieldSelectionMerging], compareFields: () => pairs++,
-      });
+      const issues = checkComparisons(parse(source), source.includes('...') ? 1 : 2);
       expect(issues).toHaveLength(1);
       expect(issues[0].message).toContain('Fields with response name "x" conflict');
-      expect(pairs).toBe(source.includes('...') ? 1 : 2);
     }
   });
 
@@ -182,11 +187,7 @@ describe('Spec §5.3.2', () => {
       fragment B on Box { child { ...C } }
       fragment C on Box { name }
     `);
-    const events: string[] = [];
-    expect(validate(schema, document, {
-      rules: [specifiedRules.fieldSelectionMerging], compareFields: () => events.push('comparison'),
-    })).toEqual([]);
-    expect(events).toEqual(['comparison', 'comparison', 'comparison']);
+    expect(checkComparisons(document, 3)).toEqual([]);
   });
 
   it('charges and reports independently for each configured merge check', () => {
@@ -196,9 +197,7 @@ describe('Spec §5.3.2', () => {
       fragment B on Box { name: label }
     `);
     const rule = specifiedRules.fieldSelectionMerging;
-    let comparisons = 0;
-    const errors = validate(schema, document, { rules: [rule, rule], compareFields: () => comparisons++ });
-    expect(comparisons).toBe(2);
+    const errors = checkComparisons(document, 2, [rule, rule]);
     expect(errors).toHaveLength(2);
     expect(errors[0]).toEqual(errors[1]);
   });
@@ -209,11 +208,7 @@ describe('Spec §5.3.2', () => {
       second: box { name }
       third: box { child { y: label y: count } }
     }`);
-    let comparisons = 0;
-    const issues = validate(schema, doc, {
-      rules: [specifiedRules.fieldSelectionMerging], compareFields: () => comparisons++,
-    });
-    expect(comparisons).toBe(3);
+    const issues = checkComparisons(doc, 3);
     expect(issues.map(issue => issue.coordinate)).toEqual(['Box.name', 'Box.label']);
   });
 
@@ -224,27 +219,15 @@ describe('Spec §5.3.2', () => {
       fragment B on Box { ...C }
       fragment C on Box { name name }
     `);
-    const work: number[] = [];
-    let comparisons = 0;
-    validate(schema, document, {
-      rules: [specifiedRules.fieldSelectionMerging], compareFields: () => comparisons++, flattenFields: units => work.push(units),
-    });
-    expect(work).toEqual([3, 2, 2, 3, 2, 3, 2]);
-    expect(comparisons).toBe(3);
+    expect(checkComparisons(document, 3)).toEqual([]);
   });
 
-  it('reports flattened selections and scanned scope pairs to the work hook', () => {
+  it('charges comparisons across flattened selections and paired scopes', () => {
     const document = parse(`
       { first: box { name ...A } second: box { ...A } first: box { label } }
       fragment A on Box { name name count }
     `);
-    const work: number[] = [];
-    let comparisons = 0;
-    validate(schema, document, {
-      rules: [specifiedRules.fieldSelectionMerging], compareFields: () => comparisons++, flattenFields: units => work.push(units),
-    });
-    expect(work).toEqual([3, 4, 2, 2, 4]);
-    expect(comparisons).toBe(6);
+    expect(checkComparisons(document, 6)).toEqual([]);
   });
 
   it('reports one conflict across multiple paths, even with cyclic or missing spreads', () => {

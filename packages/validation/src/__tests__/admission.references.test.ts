@@ -4,22 +4,12 @@ import { parse } from '@gqqql/query-parser';
 import { profileSchemaFromSDL, schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';
-import type { AdmissionPolicy } from '../admission';
+import { policy } from './policy';
 import { createContext } from '../context';
 import { ruleCompletion } from '../integration';
 import { specifiedRules, validate, type ValidationRule } from '../index';
 
 const schema = schemaFromSDL(parseSchema('type Query { value(n: Int): Int }'));
-function policy(maxExpandedSelections = Infinity): AdmissionPolicy {
-  const depth = { maxDepth: Infinity, maxListDepth: Infinity, maxSelfReferences: Infinity };
-  return {
-    limits: { maxAliasesPerOperation: Infinity, maxDirectivesPerDocument: Infinity,
-      maxDirectivesPerLocation: Infinity, maxQueryRootKeys: Infinity, maxMutationRootKeys: Infinity,
-      maxExpandedSelections, maxFieldMergeComparisons: Infinity },
-    denyIntrospection: false, proofDepth: depth, maxListWidth: 0,
-    safeTokens: 0, safeNesting: 0, safeRootTokens: 0, scopes: new Map(),
-  };
-}
 
 test('admission shares ordered spread facts without changing bounded reference diagnostics', () => {
   for (const source of [
@@ -89,9 +79,8 @@ test('bounds shared fragment expansion independently of the comparison ceiling',
     `query Q${i} { ...F${i} } fragment F${i} on Query { ...Tail }`);
   const fields = Array.from({ length: 1024 }, (_, i) => `f${i}: value`);
   const document = parse(operations.join(' ') + ' fragment Tail on Query { ' + fields.join(' ') + ' }');
-  const base = policy();
   const aborted = [{ message: 'Validation aborted.' }];
-  for (const admission of [undefined, base, { ...base, limits: { ...base.limits, maxFieldMergeComparisons: 1 } }]) {
+  for (const admission of [undefined, policy(), policy(Infinity, 1)]) {
     expect(validate(schema, document, { admission })).toEqual(aborted);
   }
   expect(validate(schema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toEqual(aborted);

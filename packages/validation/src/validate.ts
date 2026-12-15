@@ -59,10 +59,6 @@ export interface ValidationOptions {
   /** @internal */
   readonly workLimitError?: (message: string) => ErrorRecord;
   /** @internal */
-  readonly compareFields?: () => void;
-  /** @internal */
-  readonly flattenFields?: (work: number) => void;
-  /** @internal */
   readonly admission?: AdmissionPolicy;
   /** @internal */
   readonly documentLimits?: {
