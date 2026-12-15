@@ -7,7 +7,9 @@ import { operationDeadline } from '../deadline';
 
 const schema = buildTestSchema('type Query { left: Node right: Node } type Node { value: Int required: Int! child: Node }');
 
-it.each([false, true])('contains inspection errors during lazy abstract resolution (async batch: %s)', async deferred => {
+it.each([
+  [false, false], [false, true], [true, false], [true, true],
+])('contains inspection errors during lazy abstract resolution (async batch: %s, async resolver: %s)', async (deferred, rejected) => {
   const schema = buildTestSchema('type Query { item: Item sibling: Int } interface Item { id: Int } type Row implements Item { id: Int }');
   const loader = createLoader({ batch: () => deferred ? Promise.resolve([{}]) : [{}] });
   const cause = Object.defineProperty(new Error('resolution failed'), 'extensions', {
@@ -15,7 +17,10 @@ it.each([false, true])('contains inspection errors during lazy abstract resoluti
   });
   expect(await execute({
     schema, document: parse('{ item { id } sibling }'), root: { item: loader.load(1), sibling: 2 },
-    abstractResolvers: { Item: () => { throw cause; } },
+    abstractResolvers: { Item: () => {
+      if (rejected) return Promise.reject(cause);
+      throw cause;
+    } },
   })).toEqual({
     data: { item: null, sibling: 2 },
     errors: [{ message: 'extensions failed', path: ['item'], extensions: { coordinate: 'Query.item' } }],

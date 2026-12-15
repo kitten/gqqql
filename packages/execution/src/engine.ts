@@ -1539,7 +1539,7 @@ export class Engine<Context> {
       this.completeAbstract(position, value, field, abstractName, name);
     }, cause => {
       if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-      this.fail(position, field, cause);
+      this.complete(field.definition.type, position, fieldFailure(cause), field, EMPTY_VALUES);
     });
   }
 
@@ -1775,7 +1775,7 @@ export class Engine<Context> {
     const fail = (cause: unknown) => {
       const expired = this.deadline !== undefined && this.listExpired(position);
       cursor.close();
-      if (!expired) this.fail(position, field, cause);
+      if (!expired) this.complete(field.definition.type, position, fieldFailure(cause), field, args, fieldValue);
     };
     const read = (): PromiseOrValue<void> => {
       while (isAlive(position) && result.length < limit && !cursor.done) {

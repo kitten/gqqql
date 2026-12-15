@@ -57,6 +57,25 @@ it('subscription events complete async-only lists independently under the enable
   expect(closed).toHaveBeenCalledOnce();
 });
 
+it.each([false, true])('contains inspection errors from iterator pulls (rejected: %s)', async rejected => {
+  const schema = withIncrementalDirectives(buildTestSchema('type Query { items: [Int] sibling: Int }'));
+  const cause = { get message(): never { throw new Error('message failed'); } };
+  const closed = vi.fn(() => ({ done: true, value: undefined }));
+  const items = {
+    [Symbol.asyncIterator]() { return this; },
+    next() {
+      if (rejected) return Promise.reject(cause);
+      throw cause;
+    },
+    return: closed,
+  };
+  expect(await execute({ schema, document: parse('{ items sibling }'), root: { items, sibling: 2 } })).toEqual({
+    data: { items: null, sibling: 2 },
+    errors: [{ message: 'message failed', path: ['items'], extensions: { coordinate: 'Query.items' } }],
+  });
+  expect(closed).toHaveBeenCalledOnce();
+});
+
 it('keeps async list failures in their event and closes the failed iterator once', async () => {
   const closed = vi.fn();
   async function* broken() {
