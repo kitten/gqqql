@@ -1,5 +1,13 @@
 // @ref LLP 0019#builder-composition-and-native-bundle
-import { EMPTY, Kind, type FeatureSettings, type InputValueDefinition, type OperationKind } from '@gqqql/ast';
+import {
+  EMPTY,
+  Kind,
+  type EnumValueDefinition,
+  type StringValue,
+  type FeatureSettings,
+  type InputValueDefinition,
+  type OperationKind,
+} from '@gqqql/ast';
 import { resolveFeatures, type FeatureProfile } from '@gqqql/ast/internal';
 import { createLoader } from '@gqqql/execution';
 import {
@@ -44,6 +52,7 @@ type InputField = NativeInputTemplate & {
   readonly type: Use;
   readonly [typeLeafTag]: Ref;
   readonly literal?: true;
+  readonly deprecationReason?: string;
 };
 type Field = NativeFieldTemplate & {
   readonly [ownerTag]: unknown;
@@ -139,12 +148,31 @@ function nonNull(type: Use): Use {
   return seal(wrapper);
 }
 
+function text(value: string, block: boolean): StringValue {
+  if (typeof value !== 'string') throw new TypeError('Expected a string for schema metadata');
+  return { kind: Kind.String, value, block };
+}
+function directive(name: 'deprecated' | 'specifiedBy', value: string): InputValueDefinition['directives'] {
+  return [{ kind: Kind.Directive, name, arguments: [{
+    kind: Kind.Argument, name: name === 'deprecated' ? 'reason' : 'url', value: text(value, false),
+  }] }];
+}
+function bindInput(name: string, input: InputField, owner?: string): InputValueDefinition {
+  if (input.deprecationReason === undefined) return bindNativeInput(name, input);
+  if (input.nativeType.kind === Kind.NonNullType && input.nativeDefaultValue === null)
+    throw new TypeError((owner ? owner + '.' + name : 'Argument ' + name) + ': required inputs cannot be deprecated');
+  return { kind: Kind.InputValueDefinition, name, type: input.nativeType,
+    description: input.nativeDescription, defaultValue: input.nativeDefaultValue,
+    directives: directive('deprecated', input.deprecationReason) };
+}
 function makeInput(typeOverride: Ref | undefined, options: any = emptyOptions): InputField {
   if (!options) throw new TypeError('Input field requires a type');
   if (ownerTag in options) throw new TypeError('Expected input configuration, not a finished builder value');
   const type = typeOverride ?? options.type;
   if (!type) throw new TypeError('Input field requires a type');
   const result: any = { [inputTag]: true, type };
+  const reason = options.deprecationReason;
+  if (reason !== undefined) result.deprecationReason = reason;
   const literal = options.defaultLiteral;
   if (literal !== undefined) result.literal = true;
   compileUse(result, type, options.nonNull === true);
@@ -182,8 +210,8 @@ function makeField(
       checkName(name);
       const input = args[name] as InputField;
       if (!input || input[inputTag] !== true || input[ownerTag] !== input)
-        throw new TypeError('Expected an original input field');
-      const native = bindNativeInput(name, input);
+        throw new TypeError('Expected an original input field for argument ' + name);
+      const native = bindInput(name, input);
       (nativeArguments ??= []).push(native);
       (argumentMap ??= new Map()).set(name, native);
       const leaf = input[typeLeafTag];
@@ -329,6 +357,28 @@ function checkRecalledFields(name: string, fragments: readonly Fragment[]): void
     }
   }
 }
+function nativeEnum(typeName: string, entries: unknown, description?: string): NamedType {
+  if (!Array.isArray(entries) || !entries.length) throw new TypeError('Invalid enum ' + typeName + ': expected a non-empty values tuple');
+  const values: EnumValueDefinition[] = [];
+  const valueMap = new Map<string, EnumValueDefinition>();
+  for (const entry of entries) {
+    const name = typeof entry === 'string' ? entry : entry?.name;
+    checkName(name);
+    if (name === 'true' || name === 'false' || name === 'null' || valueMap.has(name))
+      throw new TypeError('Invalid enum value ' + name + ' on ' + typeName);
+    if (typeof entry !== 'string' && entry.value !== undefined)
+      throw new TypeError('Mapped enum values are unsupported: ' + typeName + '.' + name);
+    const description = typeof entry === 'string' ? undefined : entry.description;
+    const reason = typeof entry === 'string' ? undefined : entry.deprecationReason;
+    const value: EnumValueDefinition = { kind: Kind.EnumValueDefinition, name,
+      description: description === undefined ? null : text(description, true),
+      directives: reason === undefined ? EMPTY : directive('deprecated', reason) };
+    values.push(value);
+    valueMap.set(name, value);
+  }
+  return { kind: Kind.EnumType, name: typeName, extension: false, values, valueMap,
+    description: description === undefined ? null : text(description, true), directives: EMPTY };
+}
 function defineType(tools: BuilderTools, role: string, reference: Ref | Definition, config: any): Definition {
   if (ownerTag in config) throw new TypeError('Expected type configuration, not a finished builder value');
   const { profile, scalars } = tools;
@@ -355,16 +405,6 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
     }
     if (refs) names = Array.from(refs, value => value.name);
   }
-  if (role === 'enum') {
-    names = config.values ?? EMPTY;
-    if (!names.length) throw new TypeError('Invalid enum ' + r.name);
-    const seen = new Set<string>();
-    for (const name of names) {
-      checkName(name);
-      if (name === 'true' || name === 'false' || name === 'null' || seen.has(name)) throw new TypeError('Invalid enum value ' + name);
-      seen.add(name);
-    }
-  }
   const kind = role === 'input' ? Kind.InputObjectType : role === 'interface' ? Kind.InterfaceType : role === 'union' ? Kind.UnionType : role === 'enum' ? Kind.EnumType : role === 'scalar' ? Kind.ScalarType : Kind.ObjectType;
   const oneOf = config.oneOf;
   if (role === 'input' && oneOf !== undefined && typeof oneOf !== 'boolean') throw new TypeError('Conflicting OneOf definitions');
@@ -380,12 +420,12 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
     checkName(name);
     const field = raw[name];
     if (role === 'input') {
-      if (!field || field[inputTag] !== true || field[ownerTag] !== field) throw new TypeError('Expected an original input field');
+      if (!field || field[inputTag] !== true || field[ownerTag] !== field) throw new TypeError('Expected an original input field for ' + r.name + '.' + name);
       const leaf = field[typeLeafTag];
       if (needsDefinition(leaf)) (refs ??= new Set()).add(leaf);
-      const native = bindNativeInput(name, field);
+      const native = bindInput(name, field, r.name);
       if (oneOf === true && (native.type.kind === Kind.NonNullType || native.defaultValue !== null))
-        throw new TypeError('OneOf fields must be nullable without defaults');
+        throw new TypeError('OneOf fields must be nullable without defaults: ' + r.name + '.' + name);
       nativeFields!.push(native);
       fieldMap!.set(name, native);
       if (field.literal) (literalDefaults ??= []).push(native);
@@ -413,7 +453,13 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
     const resolveType = config.resolveType;
     if (resolveType) addRegistry(registries ??= {}, 'abstractResolvers', r.name, resolveType);
   }
-  const native = createNativeType(kind, r.name, config.description, names, nativeFields ?? EMPTY, oneOf === true, fieldMap), dependencies = refs ? [...refs] : EMPTY;
+  const url = role === 'scalar' ? config.specifiedByURL : undefined;
+  const description = config.description;
+  const native: NamedType = role === 'enum' ? nativeEnum(r.name, config.values, description) : url === undefined
+    ? createNativeType(kind, r.name, description, names, nativeFields ?? EMPTY, oneOf === true, fieldMap)
+    : { kind: Kind.ScalarType, name: r.name, extension: false, directives: directive('specifiedBy', url),
+        description: description === undefined ? null : text(description, true) };
+  const dependencies = refs ? [...refs] : EMPTY;
   if (role === 'object' && !previous) return seal({ role, native, refs: dependencies, registries, literalDefaults,
     [definitionTag]: true as const, ref: r, profile });
   const fragment: Fragment = { role, native, refs: dependencies, literalDefaults, registries,
@@ -435,10 +481,8 @@ export function createBuilder<C = unknown>(options?: {
     readonly incrementalDelivery?: false;
   };
 }): Readonly<Builder<C, false>>;
-export function createBuilder<C = unknown>(options: {
-  readonly features: FeatureSettings;
-}): Readonly<Builder<C, boolean>>;
-export function createBuilder(options: BuilderOptions = {}): Readonly<Builder<unknown, boolean>> {
+export function createBuilder<C = unknown>(options: BuilderOptions): Readonly<Builder<C, boolean>>;
+export function createBuilder(options: BuilderOptions = {}): Readonly<Builder<unknown, boolean> | Builder<unknown, true> | Builder<unknown, false>> {
   const profile = resolveFeatures(options.features);
   const existing = builders.get(profile);
   if (existing) return existing;

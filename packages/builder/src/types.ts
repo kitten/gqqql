@@ -373,8 +373,10 @@ type InputOptions<T, N extends boolean> = RawOptions & {
   readonly type: T;
   readonly nonNull?: N;
   readonly description?: string;
+  readonly deprecationReason?: string;
 };
-type NoDefault = {
+type NoDefault<T> = {
+  readonly deprecationReason?: [Extract<T, NonNullRef>] extends [never] ? string : never;
   readonly default?: never;
   readonly defaultLiteral?: never;
 };
@@ -384,7 +386,7 @@ type LiteralDefault<T, N extends boolean> =
     : Exclude<ConstValue, { readonly kind: typeof Kind.Null }>;
 interface InputField {
   <const T extends InputTypeUse, const N extends boolean = false>(
-    options: InputOptions<T, N> & NoDefault & CheckOuter<T, N>,
+    options: InputOptions<T, N> & NoDefault<Apply<T, N>> & CheckOuter<T, N>,
   ): InputDefinition<Apply<T, N>, false>;
   <const T extends InputTypeUse, const N extends boolean = false, const D = unknown>(
     options: InputOptions<T, N> & {
@@ -407,7 +409,7 @@ interface InputField {
 }
 interface ScalarInput<R> {
   <const N extends boolean = false>(
-    options?: Omit<InputOptions<R, N>, 'type'> & NoDefault & CheckOuter<R, N>,
+    options?: Omit<InputOptions<R, N>, 'type'> & NoDefault<Apply<R, N>> & CheckOuter<R, N>,
   ): InputDefinition<Apply<R, N>, false>;
   <const N extends boolean = false>(
     options: Omit<InputOptions<R, N>, 'type'> & {
@@ -865,13 +867,13 @@ type InputError<R, F> = R extends unknown ? F extends unknown
   : never : never;
 type CheckInput<R, F> = 0 extends 1 & F ? unknown
   : [InputError<R, F>] extends [never] ? unknown : InputError<R, F>;
-type OneOfShape<F> = {
-  [K in keyof F]: {
-    [J in K]: NonNullable<ArgValue<F[J]>>;
+export type OneOf<T> = {
+  [K in keyof T]-?: {
+    readonly [J in K]-?: NonNullable<T[J]>;
   } & {
-    [J in Exclude<keyof F, K>]?: never;
+    readonly [J in Exclude<keyof T, K>]?: never;
   };
-}[keyof F];
+}[keyof T];
 type BadOneOf<F> = {
   [K in keyof F]: F[K] extends InputDefinition<infer T, infer D>
     ? T extends NonNullRef
@@ -906,7 +908,7 @@ type OneOfError<R, F> = R extends unknown ? F extends unknown
   ? [InputMapError<F>] extends [never]
     ? [BadOneOf<F>] extends [never]
       ? [OneOfVariantError<DeclaredInput<R>, F>] extends [never]
-        ? Equal<DeclaredInput<R>, OneOfShape<F>> extends true
+        ? Equal<DeclaredInput<R>, OneOf<InputShape<F>>> extends true
           ? never
           : Error<'OneOf input must be an exclusive union'>
         : Error<'OneOf input must be an exclusive union'>
@@ -916,6 +918,14 @@ type OneOfError<R, F> = R extends unknown ? F extends unknown
 type CheckOneOf<R, F> = 0 extends 1 & F ? unknown
   : [OneOfError<R, F>] extends [never] ? unknown : OneOfError<R, F>;
 type EnumNames<R> = RefOf<R> extends EnumRef<string, infer V> ? V : never;
+type EnumValue<N extends string = string> = N | {
+  readonly name: N;
+  readonly description?: string;
+  readonly deprecationReason?: string;
+  readonly value?: never;
+};
+type EnumName<V> = V extends { readonly name: infer N extends string } ? N : V;
+type EnumNamesOf<V extends readonly EnumValue[]> = { [K in keyof V]: EnumName<V[K]> };
 type EnumError<R, V extends readonly string[]> = V extends unknown
   ? V extends readonly [] ? Error<'Enums must define at least one value'>
     : Exclude<EnumNames<R>, V[number]> extends never
@@ -1168,16 +1178,16 @@ export interface Builder<C, P extends boolean = false> {
     }
   >;
   readonly unionType: Builder<C, P>['union'];
-  enum<const R extends Like<'enum'>, const V extends readonly EnumNames<R>[]>(
+  enum<const R extends RefOfKind<'enum'>, const V extends readonly EnumValue<EnumNames<R>>[]>(
     ref: R,
     config: RawOptions & {
       readonly values: V;
       readonly description?: string;
-    } & EnumCheck<R, V>,
+    } & EnumCheck<R, EnumNamesOf<V>>,
   ): Definition<
     RefOf<R>,
     never,
-    V,
+    EnumNamesOf<V>,
     {
       readonly role: 'enum';
     }
@@ -1214,14 +1224,15 @@ export interface Builder<C, P extends boolean = false> {
     }
   >;
   readonly inputType: Builder<C, P>['input'];
-  scalar<const R extends Like<'scalar'>>(
+  scalar<const R extends RefOfKind<'scalar'>>(
     ref: R,
     config: RawOptions & {
-      readonly coerceInput: (raw: unknown) => InputOf<RefOf<R>>;
-      readonly coerceLiteral: (literal: Value, variables: ValueMap) => InputOf<RefOf<R>>;
-      readonly coerceResult: (
+      readonly coerceInput?: (raw: unknown) => InputOf<RefOf<R>> | undefined;
+      readonly coerceLiteral?: (literal: Value, variables: ValueMap) => InputOf<RefOf<R>> | undefined;
+      readonly coerceResult?: (
         value: ResultOf<RefOf<R>>,
-      ) => RefOf<R>[typeof refDomains]['serialized'];
+      ) => RefOf<R>[typeof refDomains]['serialized'] | undefined;
+      readonly specifiedByURL?: string;
       readonly description?: string;
     },
   ): Definition<
