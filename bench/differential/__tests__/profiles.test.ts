@@ -4,6 +4,7 @@ import * as shim from '@gqqql/graphql-js';
 import type { IncrementalPayload } from '@gqqql/execution';
 import { createGraphQL } from '@gqqql/runtime';
 import * as stock from 'graphql';
+import * as legacy from 'graphql16';
 import { test } from 'vitest';
 
 import {
@@ -23,6 +24,52 @@ const fragmentSchema = fragments.schemaFromSDL(sdl);
 const stagedSchema = incremental.schemaFromSDL(sdl);
 const compat = shim.buildSchema(sdl);
 const stagedCompat = shim.wrapSchema(stagedSchema);
+
+test('checks incremental directives on bound and unbound shim schemas against native and both references', () => {
+  const sdl = `
+    type Query { value: Int values: [Int] }
+    type Mutation { values: [Int] }
+    type Subscription { values: [Int] event: Event }
+    type Event { values: [Int] }
+  `;
+  const declared = `
+    directive @defer(if: Boolean! = true, label: String) on INLINE_FRAGMENT | FRAGMENT_SPREAD
+    directive @stream(if: Boolean! = true, label: String) on FIELD
+    ${sdl}
+  `;
+  const native = incremental.schemaFromSDL(sdl);
+  const schemas = [shim.buildSchema(declared), shim.wrapSchema(native)];
+  const current = stock.buildSchema(declared);
+  const previous = legacy.buildSchema(declared);
+  for (const [source, currentCount, previousCount = 0] of [
+    ['{ value @stream }', 1],
+    ['mutation { ... @defer { values } }', 1],
+    ['mutation { values @stream(if: false) }', 1],
+    ['subscription { ...F @defer } fragment F on Subscription { values }', 2],
+    ['subscription { values @stream }', 2],
+    ['subscription { event { ... @defer { values } } }', 1],
+    ['subscription { event { values @stream } }', 1],
+    ['query Q($label: String) { values @stream(label: $label) }', 1],
+    ['{ values @stream(label: "same") ... @defer(label: "same") { value } }', 1],
+    ['{ values @stream(label: 1) }', 2, 1],
+    ['{ ... @defer(label: 1) { value } }', 2, 1],
+    ['subscription { event { values @stream(if: null) } }', 2, 1],
+    ['subscription { event { ... @defer(if: 1) { values } } }', 2, 1],
+  ] as const) {
+    const expected = incremental.validate(native, incremental.parse(source));
+    assert.equal(expected.length, 1, source);
+    assert.equal(legacy.validate(previous, legacy.parse(source)).length, previousCount, source);
+    assert.equal(stock.validate(current, stock.parse(source)).length, currentCount, source);
+    const document = shim.parse(source);
+    for (const schema of schemas) {
+      assert.deepEqual(shim.validate(schema, document, [shim.FieldsOnCorrectTypeRule]), [], source);
+      const issues = shim.validate(schema, document);
+      assert.deepEqual(issues.map(error => error.message), expected.map(error => error.message), source);
+      assert.equal(issues[0].extensions.coordinate, expected[0].coordinate, source);
+      assert.equal(shim.validate(schema, document, [...shim.specifiedRules]).length, 1, source);
+    }
+  }
+});
 
 test.each(profileSeeds)('fragment arguments with seed %i', async seed => {
   const { source, invalid, merges, requests } = fragmentFixture(seed);
