@@ -178,7 +178,10 @@ need to preserve their identities.
   Apollo uses `separateOperations` for operation reporting and
   `isTypeDefinitionNode` to identify SDL type definitions.
   The shim's `validate` appends a truncation error when an additional
-  validation issue would exceed `maxErrors`.
+  validation issue would exceed `maxErrors`. Bound generated names and
+  scalar excerpts at reporting time. Preserve GraphQL.js error counts
+  even when the combined text exceeds the native budget (LLP 0008).
+  Keep explicit host errors intact.
 
 
 ### Dispatch for specified validation rules

@@ -279,6 +279,8 @@ function onMergeLimit(): never {
   throw Object.defineProperty(new GraphQLError('Validation aborted.'), aborted, { value: true });
 }
 
+// @ref LLP 0011#dispatch-for-specified-validation-rules
+const documentLimits = { maxDiagnosticCodeUnits: Infinity };
 const adapters = new Map<ValidationRule, NativeRule>();
 function rule(name: string, implementation: NativeRule): ValidationRule {
   const wrapper: ValidationRule = context => ({
@@ -440,8 +442,7 @@ function runRules(
   const nativeOptions: NativeValidation.Options | undefined = document ? {
     rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
       ? groupedSpecifiedRules : native,
-    onMergeLimit,
-    traversal,
+    onMergeLimit, traversal, documentLimits,
     maxErrors: max < Number.MAX_SAFE_INTEGER ? max + 1 : max,
     scalars,
     [inputPlan]: plan,

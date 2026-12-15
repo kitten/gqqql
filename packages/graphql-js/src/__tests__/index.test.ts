@@ -1805,3 +1805,16 @@ test('preserves a bound feature profile when sorting a schema', async () => {
     schema: sorted, document: parse('{ ... @defer { value } }'),
   })).toMatchObject({ errors: [{ message: 'Incremental delivery is disabled.' }] });
 });
+
+test('preserves maxErrors across a large set of independent field diagnostics', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const fields = Array.from({ length: 1200 }, (_, i) => 'retiredSupplierIdentifierNumber' + i);
+  const document = parse('{ ' + fields.join(' ') + ' }');
+  for (const maxErrors of [fields.length - 1, fields.length, Infinity]) {
+    const errors = validate(schema, document, [FieldsOnCorrectTypeRule], { maxErrors });
+    expect(errors).toHaveLength(fields.length);
+    expect(errors.at(-1)?.message).toBe(maxErrors < fields.length
+      ? 'Too many validation errors, error limit reached. Validation aborted.'
+      : 'Field ' + fields.at(-1) + ' is not defined on Query.');
+  }
+});
