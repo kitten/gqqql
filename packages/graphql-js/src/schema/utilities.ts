@@ -1,4 +1,5 @@
 import { Kind, type TypeSystemDefinition } from '@gqqql/ast';
+import { sharedArray } from '@gqqql/ast/internal';
 import { profileSchemaFromSDL, schemaDefinition, schemaDocumentDefinitions, schemaProfile, selectDirectives } from '@gqqql/schema/internal';
 import { toNativeSchema, wrapExtendedSchema, type GraphQLSchema } from './schema';
 import type { IntrospectionOptions } from './index';
@@ -23,7 +24,7 @@ function sortDefinition(node: TypeSystemDefinition): TypeSystemDefinition {
     case Kind.EnumType: return { ...node, values: [...node.values].sort(byName) };
     case Kind.UnionType: return { ...node, members: [...node.members].sort(compare) };
     case Kind.DirectiveDefinition:
-      return { ...node, locations: [...node.locations].sort(compare), arguments: [...node.arguments].sort(byName) };
+      return { ...node, locations: sharedArray([...node.locations].sort(compare)), arguments: [...node.arguments].sort(byName) };
     default: return node;
   }
 }

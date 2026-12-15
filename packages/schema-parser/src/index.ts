@@ -1,5 +1,5 @@
 // @ref LLP 0007#sdl-parsing
-import { maxParserNesting, namedValue } from '@gqqql/ast/internal';
+import { maxParserNesting, namedValue, sharedArray } from '@gqqql/ast/internal';
 import {
   EMPTY, Kind,
   type EnumValueDefinition, type FieldDefinition,
@@ -282,7 +282,7 @@ function readSchemaDefinition(
       do { locations.push(readDirectiveLocation()); } while (eat(Punctuator.Pipe));
       return {
         kind: Kind.DirectiveDefinition, name: directive, description, extension,
-        arguments: args, directives, repeatable, locations,
+        arguments: args, directives, repeatable, locations: sharedArray(locations),
       };
     }
     default:

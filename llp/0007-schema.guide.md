@@ -61,6 +61,9 @@ schema definitions. It cannot retain a query's variable type nodes
   shallow-frozen containers. Callers must leave inputs, records and indexes
   unchanged. Build fresh indexes where the graph changes. Share finalized
   private built-ins and finalize extended or redeclared entries separately.
+  In development, freeze directive location arrays when the parser or
+  built-in constructor finishes them. Introspection shares these arrays.
+  Leave borrowed location arrays untouched.
   Decided: there is no resolver middleware or mutation hook. Wrapping
   resolvers is possible only through the shim's graphql-js objects (LLP 0011).
 - Default schema validation retains its result only on owned graphs. Filtered

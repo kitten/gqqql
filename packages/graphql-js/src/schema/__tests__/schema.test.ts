@@ -481,3 +481,32 @@ test('keeps literal defaults lazy after a config round trip and extension', () =
   expect(arg.defaultValue).toBe('coerced');
   expect(coerce).toHaveBeenCalledTimes(1);
 });
+
+test.each(['production', 'development'])('guards only owned directive locations shared with introspection (%s)', async mode => {
+  vi.stubEnv('NODE_ENV', mode);
+  vi.resetModules();
+  const gql = await import('../../index').finally(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  const source = 'directive @tag on FIELD type Query { hello: String }';
+  const schema = gql.buildSchema(source);
+  const locations = (graph: GraphQLSchema, name: string) =>
+    gql.introspectionFromSchema(graph).__schema.directives.find(node => node.name === name)!.locations;
+  const skip = locations(schema, 'skip');
+  expect(skip).toBe(locations(gql.buildSchema(source), 'skip'));
+  const converted = gql.buildASTSchema(structuredClone(gql.parse(source)));
+  const tag = locations(schema, 'tag');
+  expect(tag).toBe(locations(schema, 'tag'));
+  for (const list of [skip, tag, locations(converted, 'tag'), locations(gql.lexicographicSortSchema(schema), 'tag')]) {
+    expect(Object.isFrozen(list)).toBe(mode === 'development');
+    if (mode === 'development') expect(Reflect.set(list, 0, 'QUERY')).toBe(false);
+  }
+  const provided = ['FIELD'] as const;
+  const custom = new gql.GraphQLSchema({
+    query: schema.getQueryType(),
+    directives: [new gql.GraphQLDirective({ name: 'custom', locations: provided })],
+  });
+  expect(locations(custom, 'custom')).toBe(provided);
+  expect(Object.isFrozen(provided)).toBe(false);
+});

@@ -3,6 +3,7 @@ import {
   EMPTY, Kind, type ConstValue, type DirectiveDefinition, type EnumType, type FieldDefinition,
   type InputValueDefinition, type ObjectType, type ScalarType, type StringValue, type TypeRef,
 } from '@gqqql/ast';
+import { sharedArray } from '@gqqql/ast/internal';
 import { parseType } from '@gqqql/query-parser';
 
 export const scalarNames: ReadonlySet<string> = new Set(['Int', 'Float', 'String', 'Boolean', 'ID']);
@@ -39,7 +40,7 @@ function enumeration(name: string, names: readonly string[]): EnumType {
 function directive(name: string, locations: readonly string[], args: readonly InputValueDefinition[] = EMPTY): DirectiveDefinition {
   return {
     kind: Kind.DirectiveDefinition, name, description: null, extension: false,
-    directives: EMPTY, repeatable: false, locations, arguments: args,
+    directives: EMPTY, repeatable: false, locations: sharedArray(locations), arguments: args,
   };
 }
 
