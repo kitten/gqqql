@@ -43,7 +43,8 @@ draft as `HTTP §N.N`.
   status. The runner passes it after confirming the initial payload has
   data (LLP 0016).
 - Cancellation: stopping the stream calls `return()` on source iterators and
-  aborts pending work.
+  aborts pending work. Let Fetch reader cancellation settle without waiting
+  for a source to finish asynchronous cleanup.
 
 Import `IncrementalPayload`, `InitialIncrementalPayload` and
 `SubsequentIncrementalPayload` from `@gqqql/execution`. Its initial

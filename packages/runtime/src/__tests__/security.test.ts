@@ -1390,6 +1390,39 @@ test('sends completed deferred fields with a null and path for the late field', 
   expect((await reader.read()).done).toBe(true);
 });
 
+test('Fetch cancellation aborts a blocked subscription without waiting for generator cleanup', async () => {
+  const pulling = deferredPromise<AbortSignal>();
+  const cleanup = deferredPromise<void>();
+  const closed = deferredPromise<void>();
+  const run = createRunner({
+    schema,
+    subscribeResolvers: { 'Subscription.one': async function* (_root, _args, _context, field) {
+      try {
+        yield { one: 1 };
+        pulling.resolve(field.signal);
+        await new Promise<void>(resolve => field.signal.addEventListener('abort', () => resolve(), { once: true }));
+      } finally {
+        await cleanup.promise;
+        closed.resolve();
+      }
+    } },
+  });
+  const request = post('subscription { one }', 'text/event-stream');
+  const reader = (await run(request)).body!.getReader();
+  await reader.read();
+  const pending = reader.read();
+  const signal = await pulling.promise;
+  try {
+    await reader.cancel();
+    expect(signal.aborted).toBe(true);
+    expect(request.signal.aborted).toBe(false);
+    expect((await pending).done).toBe(true);
+  } finally {
+    cleanup.resolve();
+  }
+  await closed.promise;
+});
+
 test('canceling a timed incremental reply still aborts its active resolver', async () => {
   const { withIncrementalDirectives } = await import('@gqqql/schema');
   const started = deferredPromise<void>();

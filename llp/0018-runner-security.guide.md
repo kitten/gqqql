@@ -316,7 +316,9 @@ boundaries.
 No payload or patch restarts that deadline. Start a 15,000 ms event
 deadline when a subscription source yields an event for execution. Carry
 it through that event's incremental work. The caller signal covers source
-startup and idle time between events. Use event-local signals where events
+startup and idle time between events. Abort the source resolver's signal
+on unsubscribe before requesting iterator cleanup, even with a pending
+pull. Leave the caller's signal untouched. Use event-local signals where events
 overlap. Keep backpressure and cancellation through iterator cleanup.
 On timeout abort in-flight work, suppress its late results, finish the
 affected operation or subscription once and clear timers. Cancellation of a

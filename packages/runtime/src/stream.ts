@@ -50,8 +50,9 @@ export function streamBody(
         }
       }
     },
-    async cancel() {
-      if (stop()) await iterator.return?.();
+    cancel() {
+      // NOTE(@kitten): An async generator can queue return behind a blocked pull.
+      if (stop()) void iterator.return?.().catch(() => undefined);
     },
   }, { highWaterMark: 0 });
 }
