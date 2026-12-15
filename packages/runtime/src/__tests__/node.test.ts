@@ -426,6 +426,54 @@ async function http2Client(handler: RequestListener) {
   return client;
 }
 
+test('preserves request and execution error envelopes on HTTP/1 and HTTP/2', async () => {
+  const schema = buildTestSchema('scalar Key type Query { a(k: Key, n: Int): Int fail: Int required: Int! }');
+  const fail = () => { throw new Error('private'); };
+  const open = createNodeHandler(createRunner({
+    schema, root: { a: 1, fail, required: fail }, scalars: new Map([['Key', { coerceInput: fail }]]),
+  }));
+  const trusted = createNodeHandler(createRunner({ schema, trustedDocuments: new Map([['read', '{a}']]) }));
+  const handle: RequestListener = (req, res) => (req.url === '/trusted' ? trusted : open)(req, res);
+  const base = await listen(handle);
+  const client = await http2Client(handle);
+  const extensions = { code: 'INTERNAL_SERVER_ERROR' };
+  const masked = { message: 'Internal server error.', extensions };
+  try {
+    for (const [request, status, result] of [
+      [{ query: '{' }, 400, { errors: [{ message: 'Expected a name.', locations: [{ line: 1, column: 2 }] }] }],
+      [{ query: '{missing}' }, 422, { errors: [{
+        message: 'Field missing is not defined on Query.', extensions: { coordinate: 'Query' },
+      }] }],
+      [{ documentId: 'missing' }, 422, { errors: [{ message: 'Unknown documentId.' }] }],
+      [{ query: '{a fail}' }, 294, { data: { a: 1, fail: null }, errors: [{ ...masked, path: ['fail'] }] }],
+      [{ query: '{required}' }, 294, { data: null, errors: [{ ...masked, path: ['required'] }] }],
+      [{ query: 'query($n:Int){a(n:$n)}', variables: { n: 'no' } }, 422, { errors: [{
+        message: 'Expected an input value of type "Int".', extensions: { inputPath: ['n'] },
+      }] }],
+      [{ query: 'query($k:Key){a(k:$k)}', variables: { k: 'no' } }, 422, {
+        errors: [{ message: 'Invalid GraphQL input.', extensions }],
+      }],
+    ] as const) {
+      const path = 'documentId' in request ? '/trusted' : '/';
+      const body = JSON.stringify(request);
+      const headers = { accept: json, 'content-type': 'application/json', 'content-length': body.length };
+      const response = await read(base + path, { method: 'POST', headers }, body);
+      expect(response.status).toBe(status);
+      expect(JSON.parse(response.body.toString())).toEqual(result);
+      const stream = client.request({ ...headers, ':method': 'POST', ':path': path });
+      stream.end(body);
+      const [fields] = await once(stream, 'response');
+      expect(fields[':status']).toBe(status);
+      expect(fields['content-type']).toBe(response.headers['content-type']);
+      let text = '';
+      for await (const chunk of stream) text += chunk;
+      expect(text).toBe(response.body.toString());
+    }
+  } finally {
+    client.destroy();
+  }
+});
+
 test('aborts an idle subscription on HTTP/2 reset while the session stays open', async () => {
   const pulling = deferredPromise<AbortSignal>();
   const closed = vi.fn();
