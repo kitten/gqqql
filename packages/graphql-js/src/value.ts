@@ -77,10 +77,7 @@ function namedValue(node: ValueNode, type: GraphQLNamedInputType, variables?: Ob
     const supplied = createValueMap() as Record<string, ValueNode>;
     for (const entry of node.fields) supplied[entry.name.value] = entry.value;
     const value = createValueMap();
-    const fields = type.getFields();
-    for (const key in fields) {
-      if (!Object.hasOwn(fields, key)) continue;
-      const field = fields[key];
+    for (const field of Object.values(type.getFields())) {
       const entry = supplied[field.name];
       const missing = !entry || (entry.kind === 'Variable' && own(variables, entry.name.value) === undefined);
       if (missing) {
@@ -377,8 +374,9 @@ export function getDirectiveValues(
 }
 
 export function astFromValue(value: unknown, type: GraphQLInputType): ValueNode | null {
+  if (value === undefined) return null;
   const required = type instanceof GraphQLNonNull;
-  if (value == null) return value === null && !required ? { kind: 'NullValue' } : null;
+  if (value === null) return required ? null : { kind: 'NullValue' };
   const nullable = required ? type.ofType : type;
   if (!(nullable instanceof GraphQLList)) return namedAST(value, nullable) ?? null;
   return inputLiteral<ValueNode | null>(value, type, () => ({ kind: 'NullValue' }), null, namedAST, values =>
@@ -389,13 +387,8 @@ function namedAST(value: unknown, type: GraphQLNamedInputType): ValueNode | unde
   if (type instanceof GraphQLInputObjectType) {
     if (typeof value !== 'object') return;
     const fields = [];
-    const definitions = type.getFields();
-    for (const key in definitions) {
-      if (!Object.hasOwn(definitions, key)) continue;
-      const field = definitions[key];
-      const raw = own(value as ObjMap, field.name);
-      if (raw === undefined) continue;
-      const item = astFromValue(raw, field.type);
+    for (const field of Object.values(type.getFields())) {
+      const item = astFromValue(own(value as ObjMap, field.name), field.type);
       if (item) fields.push({ kind: 'ObjectField' as const, name: { kind: 'Name' as const, value: field.name }, value: item });
     }
     return { kind: 'ObjectValue', fields };

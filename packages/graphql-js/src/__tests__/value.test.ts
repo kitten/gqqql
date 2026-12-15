@@ -115,3 +115,23 @@ test('uses only own input fields when reading and writing literals', () => {
   expect(valueFromAST(parseValue('{ x: 2 }'), child)).toEqual({ x: 2 });
   expect(print(astFromValue({ x: 2, p: 6 }, child)!)).toBe('{x: 2}');
 });
+
+test('reads all own input field definitions upfront and evaluates omitted field types in astFromValue', () => {
+  const boom = new GraphQLScalarType({ name: 'Boom', serialize() { throw new Error('earlier serialize'); } });
+  const type = new GraphQLInputObjectType({
+    name: 'Strict',
+    fields: { x: { type: new GraphQLNonNull(boom) }, p: { type: GraphQLInt } },
+  });
+  Object.defineProperty(type.getFields(), 'p', {
+    enumerable: true,
+    get() { throw new Error('later field definition'); },
+  });
+  expect(() => valueFromAST(parseValue('{}'), type)).toThrow('later field definition');
+  expect(() => astFromValue({ x: 1 }, type)).toThrow('later field definition');
+
+  const omitted = new GraphQLInputObjectType({ name: 'Omitted', fields: { p: { type: GraphQLInt } } });
+  Object.defineProperty(omitted.getFields().p, 'type', {
+    get() { throw new Error('omitted field type'); },
+  });
+  expect(() => astFromValue({}, omitted)).toThrow('omitted field type');
+});
