@@ -413,6 +413,11 @@ export function scopedVariables(operation: OperationPlan, field: FieldPlan, fall
   return operation.bindings?.fields.get(field) ?? fallback;
 }
 
+export function setScope(operation: OperationPlan, scope: SelectionScope, index: number): SelectionScope {
+  return operation.bindings ? boundScope(operation.bindings, [entriesFor(operation.bindings, scope)[index]], scope.coordinate)
+    : scopeFor(operation.scopes, [scope.sets[index]]);
+}
+
 function entriesFor(bindings: FragmentBindings, scope: SelectionScope): readonly ScopedSet[] {
   return bindings.scopes.get(scope) ?? scope.sets.map(set => ({ set, variables: bindings.variables }));
 }
