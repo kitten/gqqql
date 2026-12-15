@@ -132,6 +132,7 @@ test.each(['directiveReferencesItselfIndirectly', 'directiveExtensionReferencesP
       'directive @D' + i + (i ? ' @D' + (i - 1) : '') + ' on DIRECTIVE_DEFINITION ' +
       'directive @E' + i + ' on DIRECTIVE_DEFINITION extend directive @E' + i + ' @D' + (size - 1));
     const schema = schemaFromSDL(parseSchemaExtension('type Query { a: Int } ' + definitions.join(' ')));
+    // NOTE(@kitten): Proxies on directives miss repeated walks over cached edges.
     const get = Map.prototype.get;
     let visits = 0;
     Map.prototype.get = function (value) {
