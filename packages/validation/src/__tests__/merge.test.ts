@@ -277,3 +277,13 @@ describe('Spec §5.3.2', () => {
     expect(conflicts(`{ box { ${nested('x: name')} } box { ${nested('x: count')} } }`)).toHaveLength(1);
   });
 });
+
+it('bounds standalone merge expansion across independent scopes sharing a fragment', () => {
+  const operations = Array.from({ length: 512 }, (_, i) =>
+    `query Q${i} { ...F${i} } fragment F${i} on Query { ...Tail }`);
+  const fields = Array.from({ length: 1024 }, (_, i) => `f${i}: echo`);
+  const document = parse(operations.join(' ') + ' fragment Tail on Query { ' + fields.join(' ') + ' }');
+  for (const rules of [undefined, [specifiedRules.fieldSelectionMerging]]) {
+    expect(validate(schema, document, { rules })).toEqual([{ message: 'Validation aborted.' }]);
+  }
+});

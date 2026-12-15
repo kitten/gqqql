@@ -45,6 +45,9 @@ The signatures below omit internal integration hooks. All exports come from `@gq
 
 Returns validation errors in traversal/rule order. With no options it runs the standard schema-profile-aware rules. An explicit `rules` list replaces the defaults; `[]` or `maxErrors: 0` returns no errors.
 
+Standalone field merging bounds expansion and comparison work across the
+document. Exhausting this budget returns a single `Validation aborted.` error.
+
 - `document`: parsed native executable/combined document.
 
 ### `InputPosition`

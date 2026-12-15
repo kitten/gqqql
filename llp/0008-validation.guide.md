@@ -134,8 +134,11 @@ expansion, scope scans and fragment binding analysis. Use the authored
 selection count on each scope to charge fields and spread edges together.
 Reserve each reachable adjacency list before iterating it, including
 edges to previously visited fragments. Either hook stops
-validation by throwing. Without a hook the check makes no call. The
-runner supplies its comparison ceiling in place of the comparison hook
+validation by throwing. Bound standalone field merging across the whole
+document using the same work accounting as the shim (LLP 0011). Reserve
+work before retaining flattened scopes or comparison pairs. Return only
+`Validation aborted.` on exhaustion and publish no completion proof.
+The runner supplies its comparison ceiling in place of the comparison hook
 and supplies no work hook, so runner admission counts comparisons only.
 The shim supplies both hooks (LLP 0011).
 Native default traversal

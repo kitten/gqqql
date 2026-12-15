@@ -1,7 +1,7 @@
 // @ref LLP 0008#design-notes
 import { EMPTY, Kind, type Argument, type Field, type Fragment, type FragmentSpread, type ObjectField, type Selection, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
 import { isCompositeType, type CompositeType, type Schema } from '@gqqql/schema/internal';
-import { comparisonBudget } from './admission';
+import { AdmissionRejection, comparisonBudget } from './admission';
 import type { RuleContext } from './context';
 
 type Group<T = Occurrence> = T | T[];
@@ -253,7 +253,16 @@ function compareGroups<T extends object>(
 }
 
 export function createMerging(context: RuleContext) {
-  const charge = comparisonBudget(context.mergeComparisonLimit) ?? context.compareFields;
+  let charge = comparisonBudget(context.mergeComparisonLimit) ?? context.compareFields;
+  let spend = context.flattenFields;
+  if (context.mergeComparisonLimit === undefined && !spend) {
+    let remaining = 500_000;
+    const reserve = (work: number) => {
+      if ((remaining -= work) < 0) throw new AdmissionRejection({ message: 'Validation aborted.' });
+    };
+    spend = reserve;
+    charge ??= () => reserve(2);
+  }
   const edges = context.fragmentArguments ? new Map<string, Set<string>>() : undefined;
   const fragments = new Map<string, Scope>();
   const scopes: Scope[] = [];
@@ -308,8 +317,8 @@ export function createMerging(context: RuleContext) {
       active = active?.enclosing;
     },
     finish() {
-      if (edges) checkScopedFieldMerging(context.schema, scopes, fragments, edges, context.report, charge, context.flattenFields);
-      else compareScopes(context.schema, scopes, fragments, context.report, charge, context.flattenFields);
+      if (edges) checkScopedFieldMerging(context.schema, scopes, fragments, edges, context.report, charge, spend);
+      else compareScopes(context.schema, scopes, fragments, context.report, charge, spend);
     },
   };
 }
