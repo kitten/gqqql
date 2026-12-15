@@ -3,7 +3,7 @@ import { EMPTY, Kind, type InputValueDefinition, type TypeRef, type TypeSystemDe
 import { directiveLocations, scalarNames } from './builtins';
 import { inputType, outputType, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
 import { declarations, definitionFacts, extensions, isImplicit, standardTypes } from './definitions';
-import { directiveArgumentsFit, directiveReachability, siteCoordinate, visitDirectives } from './validation-directives';
+import { directiveArgumentsFit, directiveCycles, siteCoordinate, visitDirectives } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
 type Report = (message: string, coordinate?: string) => void;
@@ -235,20 +235,57 @@ const typeChecks = {
       if (node.kind === Kind.ObjectType) duplicateNames(node.interfaces, name => unique('Duplicate implemented interface ' + name + '.', node.name));
     }
   }),
+  implTransitive(schema, report, batch) {
+    // NOTE(@kitten): In a valid hierarchy each parent has fewer ancestors.
+    const owners = batch.implementers.filter(type => type.interfaces.length);
+    owners.sort((a, b) => a.interfaces.length - b.interfaces.length);
+    const proven = new Set<Interface>();
+    const failures = new Map<Implementer, Map<string, string[]>>();
+    for (const type of owners) {
+      const names = new Set(type.interfaces);
+      const parents: Interface[] = [];
+      for (const name of names) {
+        const target = schema.types.get(name);
+        if (target?.kind === Kind.InterfaceType && target !== type && target.interfaces.length) parents.push(target);
+      }
+      parents.sort((a, b) => b.interfaces.length - a.interfaces.length);
+      const covered = new Set<string>();
+      let complete = true;
+      for (const parent of parents) {
+        if (covered.has(parent.name)) continue;
+        const checked = proven.has(parent);
+        if (!checked) complete = false;
+        for (const name of parent.interfaces) {
+          if (name === parent.name) continue;
+          if (name === type.name || !names.has(name)) {
+            let missing = failures.get(type);
+            if (!missing) failures.set(type, missing = new Map());
+            let requirements = missing.get(parent.name);
+            if (!requirements) missing.set(parent.name, requirements = []);
+            requirements.push(name);
+            complete = false;
+          }
+        }
+        if (checked && !failures.get(type)?.has(parent.name)) {
+          for (const name of parent.interfaces) covered.add(name);
+        }
+      }
+      if (complete && type.kind === Kind.InterfaceType) proven.add(type);
+    }
+    if (failures.size) for (const type of batch.implementers) {
+      const missing = failures.get(type);
+      if (!missing) continue;
+      for (const parent of new Set(type.interfaces)) for (const name of missing.get(parent) ?? EMPTY) {
+        report('Implementing ' + parent + ' also requires implementing ' + name + '.', type.name);
+      }
+    }
+  },
   ...family([
-    'implTransitive', 'implFieldProvided', 'implArgProvided', 'implArgInvariant', 'implExtraArgOptional', 'implFieldCovariant', 'implDeprecation',
+    'implFieldProvided', 'implArgProvided', 'implArgInvariant', 'implExtraArgOptional', 'implFieldCovariant', 'implDeprecation',
   ], (schema, report, batch) => {
-    const checkFields = report.implFieldProvided || report.implArgProvided || report.implArgInvariant ||
-      report.implExtraArgOptional || report.implFieldCovariant || report.implDeprecation;
     for (const type of batch.implementers) for (const implemented of type.interfaces.length > 1 ? new Set(type.interfaces) : type.interfaces) {
       const target = schema.types.get(implemented);
       if (target?.kind !== Kind.InterfaceType || target === type) continue;
-      if (report.implTransitive) for (const name of target.interfaces) {
-        if (name !== target.name && (name === type.name || !type.interfaces.includes(name))) {
-          report.implTransitive('Implementing ' + target.name + ' also requires implementing ' + name + '.', type.name);
-        }
-      }
-      if (!checkFields) continue;
       for (const expected of target.fieldMap.values()) {
         const field = type.fieldMap.get(expected.name);
         if (!field) {
@@ -360,19 +397,19 @@ const checks = {
     }
   },
   directiveReferencesItselfIndirectly(schema, report, batch) {
-    const reaches = directiveReachability(schema, batch.declarations);
+    const cyclic = directiveCycles(schema, batch.declarations);
     for (const node of batch.declarations) {
       if (node.kind !== Kind.DirectiveDefinition) continue;
-      if (reaches(node.name, node.name, true)) report('The directive definition references itself indirectly.', '@' + node.name);
+      if (cyclic(node.name)) report('The directive definition references itself indirectly.', '@' + node.name);
     }
   },
   directiveExtensionReferencesPrevious(schema, report, batch) {
-    const reaches = directiveReachability(schema);
+    const cyclic = directiveCycles(schema);
     for (let i = batch.declarations.length; i < batch.sites.length; i++) {
       const node = batch.sites[i];
       if (node.kind !== Kind.DirectiveDefinition) continue;
       for (const use of node.directives) {
-        if (use.name !== node.name && reaches(use.name, node.name, false)) {
+        if (use.name !== node.name && cyclic(node.name, use.name)) {
           report('The extension indirectly references the directive it extends.', '@' + node.name);
         }
       }

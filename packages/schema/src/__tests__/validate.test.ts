@@ -104,3 +104,61 @@ test('checks authored OneOf constraints on an unproved replacement input record'
   expect(validateSchema(copy, ['oneOfFieldNullable']).map(error => error.code)).toEqual(['oneOfFieldNullable']);
   expect(validateSchema(copy).map(error => error.code)).toEqual(['oneOfFieldNullable', 'oneOfFieldNoDefault']);
 });
+
+test('checks dense interface inheritance without rescanning ancestor lists', () => {
+  const names = Array.from({ length: 64 }, (_, i) => 'I' + i);
+  const interfaces = names.map((name, i) =>
+    'interface ' + name + (i ? ' implements ' + names.slice(0, i).join('&') : '') + ' { a: Int }');
+  const document = parseSchemaExtension('type Query implements ' + names.join('&') + ' { a: Int } ' + interfaces.join(' '));
+  let reads = 0;
+  const definitions = document.definitions.map(node => {
+    if (node.kind !== Kind.InterfaceType && node.kind !== Kind.ObjectType) return node;
+    const interfaces = new Proxy(node.interfaces, { get(target, key) {
+      if (typeof key === 'string' && key !== 'length') reads++;
+      return Reflect.get(target, key);
+    } });
+    return { ...node, interfaces };
+  });
+  const schema = schemaFromSDL({ ...document, definitions });
+  reads = 0;
+  expect(validateSchema(schema, ['implTransitive'])).toEqual([]);
+  expect(reads).toBeLessThan(names.length ** 2 * 6);
+});
+
+test.each(['directiveReferencesItselfIndirectly', 'directiveExtensionReferencesPrevious'] as const)(
+  'bounds graph visits for %s on shared directive chains', rule => {
+    const size = 128;
+    const definitions = Array.from({ length: size }, (_, i) =>
+      'directive @D' + i + (i ? ' @D' + (i - 1) : '') + ' on DIRECTIVE_DEFINITION ' +
+      'directive @E' + i + ' on DIRECTIVE_DEFINITION extend directive @E' + i + ' @D' + (size - 1));
+    const schema = schemaFromSDL(parseSchemaExtension('type Query { a: Int } ' + definitions.join(' ')));
+    const get = Map.prototype.get;
+    let visits = 0;
+    Map.prototype.get = function (value) {
+      if (value?.kind === Kind.DirectiveDefinition) visits++;
+      return get.call(this, value);
+    };
+    try {
+      expect(validateSchema(schema, [rule])).toEqual([]);
+    } finally {
+      Map.prototype.get = get;
+    }
+    expect(visits).toBeGreaterThan(0);
+    expect(visits).toBeLessThan(size * 10);
+  },
+);
+
+test('reports all missing ancestors in owner and implements order', () => {
+  const schema = schemaFromSDL(parseSchemaExtension(`
+    type Query implements B & C { a: Int }
+    interface C implements A & B { a: Int }
+    interface B implements A { a: Int }
+    interface A { a: Int }
+    type Other implements B { a: Int }
+  `));
+  expect(validateSchema(schema, ['implTransitive']).map(issue => [issue.coordinate, issue.message])).toEqual([
+    ['Query', 'Implementing B also requires implementing A.'],
+    ['Query', 'Implementing C also requires implementing A.'],
+    ['Other', 'Implementing B also requires implementing A.'],
+  ]);
+});

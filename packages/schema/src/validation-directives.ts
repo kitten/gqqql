@@ -92,7 +92,7 @@ function* referencedTypes(node: Definition): Iterable<string> {
   }
 }
 
-export function directiveReachability(schema: Schema, declarations?: readonly TypeSystemDefinition[]) {
+export function directiveCycles(schema: Schema, declarations?: readonly TypeSystemDefinition[]) {
   let definitions: ReadonlyMap<string, DirectiveDefinition> = schema.directives;
   if (declarations) {
     const declared = new Map<string, DirectiveDefinition>();
@@ -106,10 +106,7 @@ export function directiveReachability(schema: Schema, declarations?: readonly Ty
       if (schema.directives.has(name) && !definitions.has(name)) declared.set(name, node);
     }
   }
-  const adjacency = new Map<Definition, readonly Definition[]>();
   function references(node: Definition): readonly Definition[] {
-    const cached = adjacency.get(node);
-    if (cached) return cached;
     const edges: Definition[] = [];
     visitDirectives(node, uses => {
       for (const use of uses) {
@@ -122,26 +119,57 @@ export function directiveReachability(schema: Schema, declarations?: readonly Ty
       const type = schema.types.get(name);
       if (type) edges.push(type);
     }
-    adjacency.set(node, edges);
     return edges;
   }
 
-  return (from: string, to: string, excludeDirect: boolean): boolean => {
-    const source = definitions.get(from);
-    const target = definitions.get(to);
-    if (!source || !target) return false;
-    const queue = references(source).filter(node => !excludeDirect || node !== target);
-    const seen = new Set<Definition>(queue);
-    for (let i = 0; i < queue.length; i++) {
-      const node = queue[i];
-      if (node === target) return true;
-      for (const edge of references(node)) {
-        if (!seen.has(edge)) {
-          seen.add(edge);
-          queue.push(edge);
-        }
+  // NOTE(@kitten): An extension already supplies the forward edge.
+  type Vertex = { index: number; low: number; component?: number };
+  type Frame = { vertex: Vertex; edges: readonly Definition[]; next: number };
+  const vertices = new Map<Definition, Vertex>();
+  const active: Vertex[] = [];
+  const stack: Frame[] = [];
+
+  function enter(node: Definition) {
+    const vertex: Vertex = { index: vertices.size, low: vertices.size };
+    vertices.set(node, vertex);
+    active.push(vertex);
+    stack.push({ vertex, edges: references(node), next: 0 });
+  }
+
+  function component(node: Definition) {
+    if (!vertices.has(node)) enter(node);
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      const vertex = frame.vertex;
+      if (frame.next < frame.edges.length) {
+        const edge = frame.edges[frame.next++];
+        const child = vertices.get(edge);
+        if (!child) enter(edge);
+        else if (child.component === undefined) vertex.low = Math.min(vertex.low, child.index);
+        continue;
+      }
+      stack.pop();
+      if (vertex.low === vertex.index) {
+        const id = active[active.length - 1] === vertex ? -1 : vertex.index;
+        let member: Vertex;
+        do {
+          member = active.pop()!;
+          member.component = id;
+        } while (member !== vertex);
+      } else {
+        const parent = stack[stack.length - 1].vertex;
+        parent.low = Math.min(parent.low, vertex.low);
       }
     }
-    return false;
+    return vertices.get(node)!.component!;
+  }
+
+  return (name: string, applied?: string): boolean => {
+    const node = definitions.get(name);
+    if (!node) return false;
+    const id = component(node);
+    if (id === -1 || applied === undefined) return id !== -1;
+    const target = definitions.get(applied);
+    return !!target && vertices.get(target)?.component === id;
   };
 }

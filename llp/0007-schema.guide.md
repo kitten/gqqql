@@ -277,6 +277,9 @@ record. On structural inputs an authored `@oneOf` still applies even if a
 replacement record omits the derived flag or sets it to false. Construct
 coordinates only for reported failures. Walk omitted default dependencies
 on an explicit stack. A chain of short definitions can be arbitrarily deep.
+Check transitive implementation against indexed membership. Reuse a parent's
+verified ancestry only after checking that the owner lists all of it. Retain
+declaration order when reporting missing interfaces.
 
 Reserve definitions for the entire batch before applying extensions. Group
 clauses by owner and append to one private draft per owner in clause order.
@@ -289,6 +292,9 @@ previous definition (Spec §3.3.2, §3.5.6, §3.6.3, §3.7.1, §3.8.1, §3.9.1,
 final type relationships from the effective graph. Check directive definition
 cycles against original directives and extended types. Check directive
 extension cycles against extended directives and types (Spec §3.13 and §3.13.6).
+Compute strongly connected components iteratively within each graph. Keep
+direct self-use separate from indirect cycles. An extension closes a cycle
+when its owner and the applied directive belong to the same component.
 Profile enforcement uses the same directive
 sites, checking a directive definition's name first and nested applications
 before their owners. Schema validation checks owners before their children.
