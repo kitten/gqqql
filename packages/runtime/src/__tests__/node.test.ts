@@ -92,7 +92,7 @@ test('accepts absolute request targets and rejects credentials before a native P
     await once(response, 'end');
     return response.statusCode;
   }
-  for (const host of ['example.test:65536', '999.999.999.999', 'bad%host', '[::']) {
+  for (const host of ['example.test:65536', '999.999.999.999', '0x100000000', 'bad%host', '[::']) {
     expect(await post('/graphql', host)).toBe(400);
     expect(await post(base + '/graphql', host)).toBe(400);
   }
@@ -249,6 +249,23 @@ async function read(url: string, options?: Parameters<typeof send>[1], body?: st
   const { date, connection, 'keep-alive': keepAlive, ...headers } = response.headers;
   return { status: response.statusCode, statusText: response.statusMessage, headers, body: Buffer.concat(chunks) };
 }
+
+test('decodes native GET targets with the same query boundaries as Fetch', async () => {
+  const run = createRunner({ schema, root });
+  const direct = createNodeHandler(run);
+  const wrapped = createNodeHandler(request => run(request));
+  const base = await listen((incoming, outgoing) => {
+    const target = decodeURIComponent(incoming.url!.slice(1));
+    Object.assign(incoming, { originalUrl: target });
+    return (incoming.headers.direct ? direct : wrapped)(incoming, outgoing);
+  });
+  const headers = { 'GraphQL-Require-Preflight': '1' };
+  for (const target of ['/??query=%7Bgreeting%7D', '/#?query=x', '/?query={greeting}#&variables=bad',
+    '/?qu\tery={greeting}', '/?query=%7Bgreeting%7D&operationName= ']) {
+    const url = base + '/' + encodeURIComponent(target);
+    expect(await read(url, { headers: { ...headers, direct: '1' } })).toEqual(await read(url, { headers }));
+  }
+});
 
 test('uses configured fallbacks for missing field and subscription resolvers on Fetch and Node', async () => {
   const fallbackSubscribeResolver = vi.fn(async function* () { yield { greeting: 'event' }; });

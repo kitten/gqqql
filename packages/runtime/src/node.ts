@@ -140,7 +140,7 @@ class NodeRunnerRequest {
   }
 
   get url(): string | URL {
-    return this.origin === undefined ? this.target : new URL(this.origin).origin + this.target;
+    return this.origin === undefined ? this.target : this.origin + this.target;
   }
 
   readBody(maxBytes: number) {
@@ -152,6 +152,14 @@ class NodeRunnerRequest {
   checkBody(maxBytes: number) {
     return checkNodeBody(this.incoming, this.bodyBytes, this.framedBody, maxBytes);
   }
+}
+
+// NOTE(@kitten): Leave numeric endings, IDNA labels and potentially out-of-range ports to URL.
+const simpleHost = /^(?:[a-z0-9-]+\.)*[a-z][a-z0-9-]*(?::[0-9]{1,4})?$/i;
+
+function targetBytes(target: string): number {
+  for (let i = 0; i < target.length; i++) if (target.charCodeAt(i) > 127) return Buffer.byteLength(target);
+  return target.length;
 }
 
 const methodToken = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
@@ -260,7 +268,7 @@ async function writeStream(
       close(error);
       outgoing.destroy();
     }
-    // NOTE(@kitten): A corked write can flush without drain. Earlier callbacks must not release a later write.
+    // NOTE(@kitten): Count pending writes because a corked queue can flush without drain.
     if (--pending === 0 || error) drain();
   };
   const abort = () => {
@@ -320,11 +328,12 @@ export function createNodeHandler(
       const originForm = rawTarget === '*' || rawTarget.startsWith('/');
       const headers = incoming.headers;
       const protocol = 'encrypted' in incoming.socket && incoming.socket.encrypted ? 'https://' : 'http://';
-      const origin = protocol + (headers[':authority'] ?? headers.host ?? 'localhost');
-      const lazyOrigin = direct && method === 'POST' && originForm ? origin : undefined;
-      let target = rawTarget === '*' ? '/*' : rawTarget;
-      if (originForm && lazyOrigin === undefined) target = new URL(origin).origin + target;
-      else if (!URL.canParse(origin)) throw new TypeError('Invalid Host.');
+      const host = headers[':authority'] ?? headers.host ?? 'localhost';
+      const origin = protocol + host;
+      const target = rawTarget === '*' ? '/*' : rawTarget;
+      const prefix = !originForm ? undefined :
+        typeof host === 'string' && simpleHost.test(host) && !/xn--/i.test(host) ? origin : new URL(origin).origin;
+      if (!originForm && !URL.canParse(origin)) throw new TypeError('Invalid Host.');
       const bodyBytes = Number(headers['content-length']);
       const declaredBody = bodyBytes > 0 || Boolean(headers['transfer-encoding']);
       const framedBody = http2 ? !http2.stream.endAfterHeaders : declaredBody;
@@ -342,8 +351,8 @@ export function createNodeHandler(
         if (typeof url !== 'string' && (url.username || url.password)) throw new TypeError('Credentials in request URL.');
         method = nativeMethod(method, hasBody);
         errorStatus = 500;
-        const native = new NodeRunnerRequest(incoming, method, signal, bodyBytes, framedBody, url, lazyOrigin,
-          Buffer.byteLength(rawTarget));
+        const native = new NodeRunnerRequest(incoming, method, signal, bodyBytes, framedBody, url,
+          prefix, targetBytes(rawTarget));
         response = await direct.run(native, nodeReply, async () => {
           const consumed = hasBody && method === 'POST';
           const request = fetchRequest(incoming, native.url, method, signal, hasBody, consumed);
@@ -351,7 +360,7 @@ export function createNodeHandler(
           return request;
         });
       } else {
-        const request = fetchRequest(incoming, target, method, signal, hasBody);
+        const request = fetchRequest(incoming, prefix === undefined ? target : prefix + target, method, signal, hasBody);
         errorStatus = 500;
         const result = await handle(request);
         const fetchBody = result.body;
