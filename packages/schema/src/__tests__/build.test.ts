@@ -451,6 +451,16 @@ it('reconstructs schema metadata from introspection results and distinguishes nu
   expect(printSchema(schemaFromSDL(schema.source))).toBe(printSchema(schema));
 });
 
+it.each([
+  ['costWieght', { costWeight: 1, costWieght: 2 }],
+  ['pagination.maxsize', { pagination: { sizeArgument: 'n', maxsize: 2 } }],
+  ['bulkIds.maxIDs', { bulkIds: { argument: 'ids', maxIDs: 2 } }],
+] as const)('rejects unknown field policy option %s', (key, policy) => {
+  const input = parseSchema('type Query { items(n: Int, ids: [ID]): [Int] }');
+  expect(() => schemaFromSDL(input, { fieldPolicies: { 'Query.items': policy } }))
+    .toThrow('Unknown field-policy option: Query.items.' + key);
+});
+
 const policySDL = 'interface A { x:Int } interface B { x:Int } type Item implements A { x:Int } type Query { item:Item }';
 const policyDeclarations = { 'A.x': { costWeight: 1 }, 'B.x': { costWeight: 2 } } as const;
 

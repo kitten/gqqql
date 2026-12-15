@@ -18,6 +18,12 @@ export function setFieldPolicies(schema: Schema, input: Policies, previous?: Sch
   Object.defineProperty(schema, 'fieldPolicies', { value, enumerable: true });
 }
 
+function checkKeys(value: object, path: string, allowed: readonly string[]): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) throw new TypeError('Unknown field-policy option: ' + path + '.' + key + '.');
+  }
+}
+
 function checkLimit(value: number | undefined, coordinate: string, name: string): void {
   if (value === undefined) return;
   if (value !== Infinity && (!Number.isSafeInteger(value) || value <= 0)) {
@@ -32,7 +38,9 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
     const type = types.get(parent);
     const field = type && (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) && type.fieldMap.get(name);
     if (!field || extra !== undefined) throw new TypeError('Unknown field-policy coordinate: ' + coordinate + '.');
+    checkKeys(value, coordinate, ['pagination', 'bulkIds', 'costWeight']);
     if (value.pagination !== undefined) {
+      checkKeys(value.pagination, coordinate + '.pagination', ['sizeArgument', 'defaultSize', 'maxSize']);
       const { sizeArgument } = value.pagination;
       const definition = field.argumentMap.get(sizeArgument);
       const arg = definition?.type.kind === Kind.NonNullType ? definition.type.type : definition?.type;
@@ -43,6 +51,7 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
       checkLimit(value.pagination.maxSize, coordinate, 'maxSize');
     }
     if (value.bulkIds !== undefined) {
+      checkKeys(value.bulkIds, coordinate + '.bulkIds', ['argument', 'maxIds']);
       const { argument } = value.bulkIds;
       const definition = field.argumentMap.get(argument);
       const arg = definition?.type.kind === Kind.NonNullType ? definition.type.type : definition?.type;

@@ -262,7 +262,7 @@ Select the operation and start its applicable operation deadline before
 input preparation. Coerce variables and apply request-dependent input
 policy with request-local state. Declare pagination and bulk-ID policies
 against schema field coordinates at schema construction. Check declaration
-coordinates, argument types and bounds once. A page declaration names the
+coordinates, option keys, argument types and bounds once. A page declaration names the
 integer size argument. Keep explicit declarations separate from inherited effective
 policies. Recompute inheritance on extension and on profile import of a
 replacement map or type graph. Share a verified effective map when the same
