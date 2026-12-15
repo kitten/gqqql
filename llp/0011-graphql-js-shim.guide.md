@@ -276,9 +276,9 @@ traversal map before the callback so the next alias sees live enum values.
 Rebuild just the changed branches with null-prototype input records.
 Share compatible lists and objects, including in `info.variableValues`.
 Pass opaque scalar values through without inspecting them.
-Report invalid variable types before looking up inputs. For a null or undefined
-input map, return a `GraphQLError` wrapping the lookup’s `TypeError` on the
-first valid definition, even with a default. Empty definitions need no lookup.
+For a null or undefined input map, report invalid variable types in order
+until the first valid definition. At that lookup, return a `GraphQLError`
+wrapping the `TypeError`, even with a default. Empty definitions need no lookup.
 Keep public enum projections separate from the native variable values still
 in use by execution.
 For parser-owned variable lists, read type syntax from native definitions
