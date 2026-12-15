@@ -101,11 +101,13 @@ export function visitAll(
         if (child === null) continue;
         const list = isList(child) ? child : undefined;
         if (list && !list.length) continue;
-        const frame = stack[depth++] ??= { node, key, list, index: 0 };
-        frame.node = node;
-        frame.key = key;
-        frame.list = list;
-        frame.index = 0;
+        const frame = stack[depth++];
+        if (frame) {
+          frame.node = node;
+          frame.key = key;
+          frame.list = list;
+          frame.index = 0;
+        } else stack.push({ node, key, list, index: 0 });
         node = list ? list[0] : child as Node;
         continue descend;
       }
