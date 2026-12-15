@@ -175,9 +175,11 @@ function executeOperation<Context>(
     if (typeof checked !== 'boolean') return checked;
     if (prior) {
       const loaders = request.objectLoaders;
-      const cursor = prior.cursor && !(loaders && prior.root.fields(prior.rootType)?.some(field =>
-        hasObjectLoader(loaders, field.namedReturnType)));
-      return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, prior.fieldInputs, cursor);
+      const recipe: typeof prior & { cursorTarget?: FieldPlan['namedReturnType'] } = prior;
+      const cursor = recipe.cursor && (!loaders || !hasObjectLoader(loaders,
+        recipe.cursorTarget ??= recipe.root.fields(recipe.rootType)?.find(field =>
+          field.namedReturnType?.kind === Kind.ObjectType)?.namedReturnType));
+      return executeTemplate(request, useOperationRecipe(schema, document, recipe), inputs, recipe.fieldInputs, cursor);
     }
     const template = planOperation(schema, document, selected ?? getOperation(document, selector), !!selected, prior === undefined);
     if (prior === undefined) return executeTemplate(request, template, inputs);

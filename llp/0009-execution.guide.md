@@ -89,7 +89,7 @@ the ordinary collector and executor without plan-specific dispatch
 checks. Both routes use the same field completion.
 
 Retain only fixed projection instructions, fixed-inclusion field groups by selection scope and concrete
-type, their scope index, schema field metadata, a fixed-root scheduler flag,
+type, their scope index, schema field metadata, cursor eligibility and its concrete root target,
 and one readonly descriptor per prepared field. Bind callbacks from the
 current request's resolver registries once for each grouped field dispatch,
 before walking its parents. Do not retain functions supplied by a request or assume that
