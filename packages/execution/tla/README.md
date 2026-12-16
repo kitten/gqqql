@@ -121,32 +121,40 @@ beyond two events. [Cancel](#cancellation) covers iterator cleanup.
 
 ## Incremental delivery
 
-[IncrementalSchedule](IncrementalSchedule.tla) starts one stage per request
-for a payload. An initial or deferred stage resolves a group. A stream
-stage resolves at most one item or ends the source. A nullable item can
-produce a null and an error. If a whole unit fails, the error travels on
-its `completed` notice. The unpublished patch disappears and earlier data
-stays intact.
+[IncrementalSchedule](IncrementalSchedule.tla) models batched, coalesced,
+concurrent, and dynamically inlined staged execution. Initial delivery waits
+for demand before starting subsequent work. Once subsequent delivery starts,
+multiple queued stages can run and settle concurrently (including between
+pulls), stream stages can buffer contiguous items and combine final items with
+completion in one payload, and publication can emit either a single ready unit
+or coalesce all ready units into one payload. A nullable item can produce a
+null and an error. If a whole unit fails, its error travels on `completed`,
+unpublished fields for that unit disappear, and earlier data stays intact.
 
 The mixed case has two sibling deferred fragments, a nested fragment and
 two streams, one under the initial result and one under a deferred fragment.
 Each stream has at most one additional non-null item. A failed parent can
 suppress both nested units, while a failed nullable list suppresses only
 its own stream. The model checks that child work enters the queue with
-its announcement and only for a live parent. Independent units can finish
-in either order.
+its announcement and only for a live parent, that streamed items are never
+duplicated, and that independent units can run concurrently and coalesce or
+finish in either order.
 
 The pinned comparison kit has no incremental delivery protocol.
 [IncrementalDefer](IncrementalDefer.tla) and
 [IncrementalStream](IncrementalStream.tla) apply the upstream safety and
 temporal properties directly to observations from this scheduler. The
-defer case honours every directive. The stream cases allow one initial
-and up to two additional items, both item nullabilities, cancellation,
-source cleanup, early exhaustion, initial null propagation and later errors.
+defer case explores both honored and dynamically inlined fragments (including
+inlined non-null root failures), concurrent sibling execution, and coalesced
+payloads. The stream cases allow one initial and up to two additional items,
+multi-item batched patches, combined final-item and completion payloads, both
+item nullabilities, cancellation, source cleanup, early exhaustion, initial
+null propagation and later errors.
 
-The upstream `Stream` model permits speculative pulls and batched deliveries,
-so the comparison checks observable properties without requiring identical
-steps. Eventual completion assumes a client that keeps reading and stages
-that settle. The models omit hung sources, cancellation in the mixed case,
-resolver calls within a stage, early execution, inlining and transport
-encoding. See [incremental delivery](../../../llp/0010-incremental-delivery.guide.md).
+The upstream `Stream` and `Defer` models permit speculative pulls, batched
+deliveries, concurrent execution and dynamic inlining, so the comparison
+checks observable properties without requiring identical steps. Eventual
+completion assumes a client that keeps reading and stages that settle. The
+models omit hung sources, cancellation in the mixed case, resolver calls
+within a stage and transport encoding. See
+[incremental delivery](../../../llp/0010-incremental-delivery.guide.md).

@@ -1,24 +1,25 @@
 ---- MODULE Incremental ----
 EXTENDS IncrementalSchedule
 
-OnlyDemandStartsWork == active = "" \/ demand
+OnlyDemandStartsWork == active = {} \/ demand \/ started
 LiveParents ==
   \A i \in DOMAIN wire : \A u \in wire[i].pending :
     \E j \in 1..i : Slot(wire[j].patch, Field(Parent(u))) = "value"
 
-OneItemPerStage == \A p \in DOMAIN wire : Len(wire[p].items) <= 1
+UniqueStreamItems ==
+  \A i, j \in DOMAIN wire :
+    \A a \in DOMAIN wire[i].items, b \in DOMAIN wire[j].items :
+      (i = j /\ a = b) \/ wire[i].items[a] # wire[j].items[b]
 
 TerminalFailures ==
   \A u \in Units :
-    \A i \in DOMAIN settled[u] :
-      LET stages == SelectSeq(wire, LAMBDA p : p.unit = u)
-          result == settled[u][i]
-      IN i <= Len(stages) /\ Boundary(u, result) =>
-           /\ stages[i].completed = {u}
-           /\ stages[i].completedError = ErrorPathAt(u, result, i)
-           /\ stages[i].error = ""
-           /\ DOMAIN stages[i].patch = {} /\ stages[i].items = <<>>
-           /\ stages[i].pending = {}
+    \A i \in 1..published[u] :
+      Boundary(u, settled[u][i]) =>
+        \E j \in DOMAIN wire :
+          /\ u \in wire[j].completed
+          /\ wire[j].completedErrorByUnit[u] = ErrorPathAt(u, settled[u][i], i)
+          /\ (u \notin Streams => DOMAIN wire[j].byUnit[u] = {})
+          /\ \A v \in wire[j].pending : Owner(v) # u
 
 TracksPending ==
   \A i \in DOMAIN wire :

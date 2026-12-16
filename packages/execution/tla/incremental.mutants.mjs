@@ -2,32 +2,33 @@ export default [
   {
     name: 'start queued work before the consumer requests the next payload',
     property: 'OnlyDemandStartsWork',
-    find: '~cancelled /\\ active = "" /\\ demand /\\ u \\in queue',
-    replace: '~cancelled /\\ active = "" /\\ u \\in queue',
+    find: '/\\ (demand \\/ (Scenario # "mixed" /\\ started /\\ Initial \\notin queue))',
+    replace: '',
   },
   {
     name: 'announce initial children even when their parents were nulled',
     property: 'LiveParents',
-    find: 'Owner(v) = u /\\ ParentLive(v, merged)',
-    replace: 'Owner(v) = u /\\ (u = Initial \\/ ParentLive(v, merged))',
+    find: 'IsHonored(v) /\\ Owner(v) \\in batch /\\ ParentLive(v, merged)',
+    replace: 'IsHonored(v) /\\ Owner(v) \\in batch /\\ (Owner(v) = Initial \\/ ParentLive(v, merged))',
   },
   {
     name: 'announce a nested stream under a null details list',
     property: 'LiveParents',
-    find: 'Owner(v) = u /\\ ParentLive(v, merged)',
-    replace: 'Owner(v) = u /\\ (result = "bioError" \\/ ParentLive(v, merged))',
+    find: 'IsHonored(v) /\\ Owner(v) \\in batch /\\ ParentLive(v, merged)',
+    replace:
+      'IsHonored(v) /\\ Owner(v) \\in batch /\\ ((v = "Details" /\\ NextIndex("Profile") > 0 /\\ settled["Profile"][1] = "bioError") \\/ ParentLive(v, merged))',
   },
   {
     name: 'duplicate the streamed item in a payload',
-    property: 'OneItemPerStage',
-    find: 'items |-> items',
-    replace: 'items |-> items \\o items',
+    property: 'UniqueStreamItems',
+    find: 'items |-> items,',
+    replace: 'items |-> items \\o items,',
   },
   {
     name: 'omit errors from a failed incremental completion',
     property: 'TerminalFailures',
-    find: 'completedError |-> completedError',
-    replace: 'completedError |-> ""',
+    find: 'completedErrorByUnit |-> compErrByUnit',
+    replace: 'completedErrorByUnit |-> [u \\in batch |-> ""]',
   },
   {
     name: 'emit hasNext false while independent work is still queued',
@@ -39,7 +40,8 @@ export default [
     name: 'null the published parent when an incremental unit fails',
     property: 'PreservesPublishedData',
     find: "data' = merged",
-    replace: 'data\' = IF Boundary(u, result) THEN (Field(Parent(u)) :> "null") @@ merged ELSE merged',
+    replace:
+      'data\' = IF \\E u \\in batch : UnitCompletedError(u) # "" THEN (Field("me") :> "null") @@ merged ELSE merged',
   },
   {
     name: 'skip return on abandoned stream iterators',
