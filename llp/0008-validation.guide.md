@@ -78,8 +78,11 @@ unused definitions directly and skip reachability. Resolve each operation's
 variable definitions and reachable usages once for the selected checks.
 Group repeated uses within each fragment by variable name, input type,
 default presence and OneOf requirement. Preserve first-use order for
-undefined names. Replay incompatible positions in authored order for
-diagnostics. Retain only the latest shared root’s ordered fragment groups
+undefined names. Link each occurrence to the next use in its group.
+For each compatibility rule, merge only the failing groups by authored
+position. Keep duplicate failures and their original coordinates. Stop
+at the rule's remaining error cap without scanning compatible repeats.
+Retain only the latest shared root’s ordered fragment groups
 so forwarding fragments do not duplicate a shared tail.
 Keep fragment-local bindings separate. Bound pending diagnostics by the
 error cap and format them only at their reporting hook.

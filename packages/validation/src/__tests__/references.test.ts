@@ -1,0 +1,63 @@
+import { parse } from '@gqqql/query-parser';
+import { schemaFromSDL } from '@gqqql/schema/internal';
+import { parseSchema } from '@gqqql/schema-parser';
+import { expect, test } from 'vitest';
+import {
+  singletonListVariableUsages,
+  specifiedRules,
+  strictVariableUsages,
+  validate,
+} from '../index';
+
+const schema = schemaFromSDL(parseSchema('type Query { f(l: [Int], n: Int! = 1): Int }'));
+
+test('one incompatible use does not replay compatible positions for every operation', () => {
+  const operations = Array.from({ length: 64 }, (_, i) => `query Q${i}($v:Int,$w:Boolean){...A}`);
+  const document = parse(
+    operations.join(' ') + ' fragment A on Query { f(l: [' + '$v '.repeat(1024) + '$w]) }',
+  );
+  let reads = 0;
+  for (const definition of document.definitions) {
+    for (const variable of definition.variables) {
+      const type = variable.type;
+      Object.defineProperty(variable, 'type', { get: () => (reads++, type) });
+    }
+  }
+
+  const error = {
+    message: 'Variable $w is not compatible with its input position.',
+    coordinate: 'Query.f(l:)',
+  };
+  expect(validate(schema, document)).toEqual(operations.map(() => error));
+  expect(reads).toBeLessThan(operations.length * 20);
+  expect(validate(schema, document, { maxErrors: 20 })).toEqual(
+    operations.slice(0, 20).map(() => error),
+  );
+});
+
+test('merges interleaved failures with independent prefixes for each compatibility rule', () => {
+  const operations = [
+    'query A($a: Boolean, $b: Boolean, $c: Boolean, $d: Int) { ...F }',
+    'query B($a: Int, $b: Boolean, $c: Int, $d: Int) { ...F }',
+  ];
+  const fragment = `fragment F on Query {
+    f(l: [$a $b $c $a $c $b $a], n: $d)
+    other: f(l: $d, n: $d)
+    last: f(l: [$b $c $a $b $c])
+  }`;
+  const rules = [
+    strictVariableUsages,
+    singletonListVariableUsages,
+    specifiedRules.allVariableUsagesAreAllowed,
+  ];
+  const document = parse(operations.join(' ') + fragment);
+  const expected = rules.flatMap(rule =>
+    operations.flatMap(operation =>
+      validate(schema, parse(operation + fragment), { rules: [rule] }),
+    ),
+  );
+  expect(validate(schema, document, { rules })).toEqual(expected);
+  for (let maxErrors = 1; maxErrors <= expected.length; maxErrors++) {
+    expect(validate(schema, document, { rules, maxErrors })).toEqual(expected.slice(0, maxErrors));
+  }
+});

@@ -31,9 +31,10 @@ type AdmittedSpreads = ReadonlyMap<ExecutableDefinition, { readonly spreads: str
 interface References {
   readonly spreads: string[];
   readonly usages: Usage[];
-  constraints?: readonly Usage[];
+  constraints?: readonly number[];
 }
 interface Usage {
+  next?: number;
   readonly name: string;
   readonly position: InputPosition | undefined;
   readonly local?: VariableDefinition;
@@ -42,21 +43,22 @@ interface Usage {
 
 type Analyzed = RuleContext & { references?: ReturnType<typeof references> };
 
-function constraints(usages: readonly Usage[]): readonly Usage[] {
-  const seen = new Map<TypeRef | undefined, Map<string, number>>();
-  const distinct: Usage[] = [];
-  for (const usage of usages) {
-    const { name, position } = usage;
+function constraints(usages: readonly Usage[]): readonly number[] {
+  const last = new Map<TypeRef | undefined, Map<string, number>>();
+  const distinct: number[] = [];
+  for (let i = 0; i < usages.length; i++) {
+    const { name, position } = usages[i];
     const type = position?.type;
-    let names = seen.get(type);
-    if (!names) seen.set(type, (names = new Map()));
-    const state = 1 << (Number(!!position?.oneOf) * 2 + Number(position?.defaultValue != null));
-    const previous = names.get(name) ?? 0;
-    if (previous & state) continue;
-    names.set(name, previous | state);
-    distinct.push(usage);
+    let names = last.get(type);
+    if (!names) last.set(type, (names = new Map()));
+    const state = Number(!!position?.oneOf) * 2 + Number(position?.defaultValue != null);
+    const key = state + name;
+    const previous = names.get(key);
+    if (previous === undefined) distinct.push(i);
+    else usages[previous].next = i;
+    names.set(key, i);
   }
-  return distinct.length === usages.length ? usages : distinct;
+  return distinct;
 }
 
 function references(context: RuleContext) {
@@ -360,6 +362,32 @@ interface Failure {
   fragment?: string;
 }
 
+// NOTE(@kitten): Sorted first occurrences already form a min-heap.
+function appendFailures(
+  usages: readonly Usage[],
+  heap: number[],
+  failures: Failure[],
+  limit: number,
+) {
+  while (heap.length && failures.length < limit) {
+    const usage = usages[heap[0]];
+    failures.push(usage);
+    const next = usage.next ?? heap.pop()!;
+    if (!heap.length) break;
+
+    let i = 0;
+    while (2 * i + 1 < heap.length) {
+      let child = 2 * i + 1;
+      if (child + 1 < heap.length && heap[child + 1] < heap[child]) child++;
+      if (next <= heap[child]) break;
+      heap[i] = heap[child];
+      i = child;
+    }
+
+    heap[i] = next;
+  }
+}
+
 function checkVariables(
   context: RuleContext,
   graph: ReturnType<typeof references>,
@@ -395,9 +423,12 @@ function checkVariables(
     for (const variable of variables) defined.set(variable.name, variable);
     const used = new Set<string>();
     graph.usages(definition, entry => {
-      let usages = entry.constraints ?? entry.usages;
-      for (let i = 0; i < usages.length && leading.length < limit; i++) {
-        const usage = usages[i];
+      const { usages, constraints } = entry;
+      const count = constraints?.length ?? usages.length;
+      let pending: Partial<Record<Compatibility, number[]>> | undefined;
+      for (let i = 0; i < count && leading.length < limit; i++) {
+        const index = constraints ? constraints[i] : i;
+        const usage = usages[index];
         const { name, position, local } = usage;
         const variable = local ?? defined.get(name);
         if (!local) {
@@ -410,14 +441,19 @@ function checkVariables(
           for (const mode of modes) {
             const failures = checks[mode]!;
             if (failures.length >= limit || allowed(variable, position, mode)) continue;
-            if (usages !== entry.usages) {
-              // NOTE(@kitten): Replay incompatible positions in authored order, including duplicates.
-              usages = entry.usages;
-              i = -1;
-              break;
+            if (count === usages.length) failures.push(usage);
+            else {
+              const heap = ((pending ??= {})[mode] ??= []);
+              if (failures.length + heap.length < limit) heap.push(index);
             }
-            failures.push(usage);
           }
+        }
+      }
+
+      if (pending) {
+        for (const mode of modes) {
+          const heap = pending[mode];
+          if (heap) appendFailures(usages, heap, checks[mode]!, limit);
         }
       }
       return leading.length < limit;
