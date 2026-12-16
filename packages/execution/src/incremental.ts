@@ -1830,7 +1830,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
       return { done: false, value: this.completeFieldErrorLimit() };
     }
 
-    const settled = this.settled!;
+    let settled = this.settled!;
     while (this.settledHead < settled.length) {
       const start = this.settledHead;
       const chunkEnd = Math.min(settled.length, start + maxPayloadEntries);
@@ -1939,6 +1939,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
         settled.length = 0;
         this.settledHead = 0;
         this.hasSettledInvalidation = false;
+      } else if (this.settledHead >= maxPayloadEntries && this.settledHead * 2 >= settled.length) {
+        settled = this.settled = settled.slice(this.settledHead);
+        this.settledHead = 0;
       }
 
       if (timedOut) {
