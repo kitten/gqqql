@@ -87,7 +87,6 @@ policy checks take at most three literal keys and security groups at most
 five extra keys. [Bound fixtures](../verification/__tests__/scan-bounds.test.mjs)
 verify those inventories and their caller contracts.
 
-
 Apply LLP 0000's lazy-work principle and the governing package contracts:
 
 - Compute syntax locations, response paths and resolver metadata on demand.

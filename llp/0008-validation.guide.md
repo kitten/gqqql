@@ -127,12 +127,6 @@ ever comparing a binding.
 ## Validation API
 
 Use native indexed membership for subscription root fragment conditions.
-In built-in structure and reference visitors, pass direct document names
-and type conditions through `documentName` before message interpolation.
-Keep lookup keys, coordinates, schema names and caller diagnostics intact.
-The lint check follows the registration and report bindings in those two
-modules. Tests cover the truncation boundary and shim error counts.
-
 
 `validate(schema, document, options?)` returns native error records. The
 public options accept `maxErrors`, `scalars` and mutually exclusive rule lists.
@@ -145,9 +139,10 @@ Pass the same resolved limits to bounded parsing and standard validation
 for client-authored source (LLP 0018). Check labels and variable types
 even when no field admission analysis is needed.
 
-Shorten long document names when inserting them into generated messages.
-Preserve schema names, coordinates and custom rule messages. Apply the
-same name and scalar excerpts in the shim, where GraphQL.js may show the
+Shorten long document names in generated messages. In built-in structure
+and reference visitors, use `documentName` for names and type conditions.
+Preserve lookup keys, schema names, coordinates and custom rule messages.
+Apply the same name and scalar excerpts in the shim, where GraphQL.js may show the
 full name or embedded message. Keep explicitly thrown GraphQL errors
 intact in the shim. Count all native messages and coordinates, including
 custom rules and scalar rejections, against the text budget independently

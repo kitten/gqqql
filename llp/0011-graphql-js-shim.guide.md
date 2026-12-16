@@ -353,7 +353,6 @@ dispatch. Bound repeated scans to small lists and release temporary wide
 membership sets on return. When importing programmatic directives, index
 the first declaration per name only if there are extension nodes.
 
-
 Treat every document as readonly after handoff. Convert a foreign document
 per call. Retain conversions, routes, checks and
 [operation recipes](0009-execution.guide.md#operation-recipes) only for

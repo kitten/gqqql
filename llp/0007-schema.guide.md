@@ -278,7 +278,6 @@ Collect reserved scalar coordinates from build diagnostics at most once per
 validation pass, on demand. Preserve declaration order and the original
 build issue when both checks would report the same coordinate.
 
-
 `validateSchema(schema)` returns the shared empty result for type-checked builder
 schemas. For untyped inputs, it returns a readonly array of coordinate-based
 `SchemaError` records. A weak cache keyed by owned schema identity holds

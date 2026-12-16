@@ -101,7 +101,6 @@ documents and prime recipe admission outside that window. Measure parsing
 and cached reuse separately. The timeout suite uses the same staged inputs
 for empty, disjoint and overlapping invalidations and ordinary completion.
 
-
 [Direct scoreboard](../bench/scoreboard-direct.mjs) fresh rows charge parsing,
 validation and execution for new text; JIT rows also charge compilation. Hot
 rows reuse parsed/validated documents; native hot execution may reuse eligible
