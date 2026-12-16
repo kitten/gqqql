@@ -341,11 +341,19 @@ and retain only schema types, schema names and positions in its possible
 type lists. Combine boundaries for the current selection within the request.
 Stop indexing the scope as soon as every object has its own group.
 Collect fields together for adjacent objects that agree on field presence,
-named return types, list nesting, policy identity and fragment applicability.
-Keep concrete argument checks separate for pagination and bulk IDs.
+return-type compatibility, list nesting, effective policy, fragment applicability
+and—when a pagination or bulk-ID policy applies—concrete argument definitions
+(argument names, types and default values). Group adjacent concrete object
+return types narrowed from an abstract field within a bounded per-schema
+derived-group cache (reusing identical possible-type lists such as
+self-narrowing), and evaluate narrowed child scopes through the same grouping
+and memoization rules while keeping separate totals whenever an implementation
+narrows an abstract return type to a concrete object, overrides a child policy
+or distinguishes a fragment condition. Deduplicate walk-local argument checks
+by field node, argument signature, policy signature and variable binding so
+equivalent concrete definitions across separated groups are checked once.
 Finish the first object in traversal order before charging the rest of
-its group. Preserve deadline checks and input error order. Keep separate
-totals when an implementation narrows a field's return type. Check the
+its group. Preserve deadline checks and input error order. Check the
 deadline when indexing a new field or condition and on each newly opened
 concrete scope. Charge the sum at every use with its own list multiplicity.
 When the schema declares field policies, omit traversal only with an
@@ -365,7 +373,12 @@ finite ceiling or below a zero multiplicity, walk each merged set alone.
 Open each set, fragment binding and concrete type combination once.
 Apply the same reuse rule to abstract return types when no cost is charged.
 Share operation variables and equivalent fragment inputs within the
-request (LLP 0017). Charge every path even when it shares a binding.
+request (LLP 0017). For validated fragment-argument operations, restrict
+policy-walk fragment coercion and binding deduplication to the fixed-point
+subset of fragment variables relevant to inclusion directives, pagination or
+bulk-ID field arguments, custom-scalar scopes and fallible spread coercions;
+retain full binding checks on unvalidated documents. Charge every path even
+when it shares a binding.
 Check the deadline throughout traversal, including for trusted
 documents. Do not reuse subtree costs from
 below a zero multiplicity. Walk a set first checked there once more when
@@ -374,19 +387,20 @@ Documents that the runner did not mark as validated keep ordered merged
 scopes.
 Resolve costs and applicable input policies before invoking any field
 resolver, including before the first mutation write. Include declared
-fields reached via fragments and incremental selections. Reuse request-local
-coerced policy arguments at execution when their binding stays live. Release
-temporary fragment-binding preparation caches when the policy walk finishes,
-including on error or deadline expiry, and replace the request's fragment-binding
+fields reached via fragments and incremental selections. Keep nested policy
+traversal walk-local so it does not populate `operation.scopes` or retain
+walk-only `applied` records, traversal maps or fragment-binding preparation
+caches once the walk finishes, including on error or deadline expiry, across
+pagination and bulk-ID policies alike. Replace the request's fragment-binding
 `WeakMap`s with fresh maps holding only collected root fields so in-flight
 operations and open subscriptions do not retain bindings or grown ephemeron
-tables from unexecuted spread paths (LLP 0017). For fragment-argument
-operations, retain only collected root entries from the policy `WeakMap`
-(omitting it when empty) and re-apply declared policies on demand without
-writing deeper bindings back into it when execution or subscription delivery
-reaches deeper fragment scopes. Leave subscription root collection separate
-from `coercion.rootFields` (LLP 0009). Keep schema-owned declarations separate
-from AST proofs. See LLP 0007, LLP 0009 and LLP 0010.
+tables from unexecuted spread paths (LLP 0017). Return a lightweight coercion
+wrapper that retains only prepared results for collected query or mutation
+`coercion.rootFields` (omitted when empty and always absent for subscriptions)
+and re-applies declared policies on demand during execution or subscription
+delivery without caching deeper fields. Leave subscription root collection
+separate from `coercion.rootFields` (LLP 0009). Keep schema-owned declarations
+separate from AST proofs. See LLP 0007, LLP 0009 and LLP 0010.
 
 ### Execution and delivery
 

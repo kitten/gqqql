@@ -89,10 +89,10 @@
               "emptyFragments": "@ref LLP 0005#reuse-and-retention"
             },
             "packages/execution/src/field-policies.ts": {
-              "groupsBySchema": "@ref LLP 0018#before-execution",
-              "policyGroups/types": "@ref LLP 0018#before-execution",
-              "policyGroups/fields": "@ref LLP 0018#before-execution",
-              "policyGroups/conditions": "@ref LLP 0018#before-execution"
+              "cacheBySchema": "@ref LLP 0018#before-execution",
+              "schemaCache/byType": "@ref LLP 0018#before-execution",
+              "schemaCache/bySignature": "@ref LLP 0018#before-execution",
+              "schemaCache/argKeys": "@ref LLP 0018#before-execution"
             },
             "packages/execution/src/request-field.ts": {
               "shapesBySchema": "@ref LLP 0005#reuse-and-retention",

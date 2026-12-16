@@ -17,7 +17,8 @@ Use the same graph for validation, planning, variable and argument coercion
 and all deliveries.
 The native runner passes opt-in schema field policies into input
 preparation. Standalone `execute` leaves pagination and bulk-ID policies
-to the runner. Reuse the request's applied arguments in execution. Runner
+to the runner. Reuse prepared policy arguments for collected root fields and
+apply declared policies on demand for deeper fields during execution (LLP 0018). Runner
 deadlines default to `Infinity` (disabled across `createRunner`, HTTP, decoded
 `runOperation` and WebSocket, including subscription events; LLP 0018). When a
 finite deadline is configured, observe it at depth-wave, serial-mutation,
@@ -152,8 +153,9 @@ child schedules for projection only for directive-free, known fields with
 distinct response keys. Reuse the field array on breadth fallback and
 materialise selection wrappers only for public scope inspection.
 When the input-policy walk collects the ordinary query or mutation root,
-reuse that group within the same request and bindings. Leave prepared
-roots on their own dispatch path. Charge every selected
+reuse that group within the same request and bindings. Keep nested policy
+traversal walk-local without populating `operation.scopes` or retaining nested
+field plans. Leave prepared roots on their own dispatch path. Charge every selected
 occurrence under LLP 0018 before dispatch. Leave strict subscription collection
 and incremental partitioning separate and release speculative abstract groups.
 

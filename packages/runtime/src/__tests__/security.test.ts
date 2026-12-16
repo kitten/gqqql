@@ -1829,7 +1829,7 @@ test.each([false, true])(
       ? '{ entry { ...F(ids: [1]) } } fragment F($ids: [ID]) on Entry { next { next { count(ids: $ids) } } }'
       : '{ entry { next { next { count(ids: [1]) } } } }';
     expect((await run.runOperation({ query }, host)).phase).toBe('execution');
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(1);
     if (!fragmentArguments) {
       const lower = api.createRunner({ schema, security: { limits: { maxOperationCost: 14 } } });
       expect(await lower.runOperation({ query }, host)).toMatchObject({

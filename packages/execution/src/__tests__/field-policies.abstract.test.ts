@@ -9,8 +9,10 @@ import { InputPlan } from '@gqqql/values/internal';
 import { expect, test, vi } from 'vitest';
 import { ExecutionDeadline, inputDeadlineExceeded } from '../deadline';
 import { createCoercion } from '../engine';
+import { execute, executeIncrementally, subscribe } from '../execute';
 import { prepareFieldPolicies } from '../field-policies';
-import { bindFragmentArguments, plan } from '../plan';
+import { operationCost, validatedDocument, type ExecutionIntegrationOptions } from '../integration';
+import { bindFragmentArguments, collectFields, plan } from '../plan';
 
 // @ref LLP 0018#before-execution
 function nodeSchema(count: number, fragmentArguments = false) {
@@ -140,8 +142,19 @@ test('checks the deadline before indexing a new field and before charging each p
   await expect(walk(2)).rejects.toBe(inputDeadlineExceeded);
 });
 
-test('checks concrete policy arguments in order before charging equivalent siblings', () => {
-  const schema = nodeSchema(4);
+test('checks differing concrete policy defaults in order before charging equivalent siblings', () => {
+  const schema = profileSchemaFromSDL(
+    parseSchema(`
+      type Query { node: Node }
+      interface Node { child: Node leaf: Int list(n: Int): [Node] }
+      type T0 implements Node { child: Node leaf: Int list(n: Int = 0): [Node] }
+      type T1 implements Node { child: Node leaf: Int list(n: Int = 0): [Node] }
+      type T2 implements Node { child: Node leaf: Int list(n: Int = -1): [Node] }
+      type T3 implements Node { child: Node leaf: Int list(n: Int = 0): [Node] }
+    `),
+    resolveFeatures({}),
+    { 'Node.list': { pagination: { sizeArgument: 'n' } } },
+  );
   const calls: string[] = [];
   const coercion = createCoercion(undefined, field => {
     calls.push(field.parentType.name);
@@ -154,6 +167,432 @@ test('checks concrete policy arguments in order before charging equivalent sibli
     },
   );
   expect(calls).toEqual(['T3', 'T2']);
+});
+
+test('groups equivalent pagination and bulkIds implementers and deduplicates argument checks across separated groups', () => {
+  const schema = profileSchemaFromSDL(
+    parseSchema(
+      [
+        'type Query { node: Node }',
+        'interface Node { leaf: Int list(n: Int): [Int] bulk(ids: [ID]): Int }',
+        ...Array.from(
+          { length: 16 },
+          (_, i) =>
+            `type T${i} implements Node { leaf: Int list(n: Int): [Int] bulk(ids: [ID]): Int }`,
+        ),
+      ].join('\n'),
+    ),
+    resolveFeatures({}),
+    {
+      'Node.list': { pagination: { sizeArgument: 'n', maxSize: 10 } },
+      'Node.bulk': { bulkIds: { argument: 'ids', maxIds: 3 } },
+    },
+  );
+  let calls = 0;
+  const coercion = createCoercion(undefined, () => {
+    calls++;
+    return { ok: true, value: { n: 5, ids: ['1', '2'] } };
+  });
+  const operation = plan(
+    schema,
+    parse('{ node { ... on T5 { extra: leaf } list(n: 5) bulk(ids: ["1", "2"]) } }'),
+  );
+  expect(
+    prepareFieldPolicies(operation, EMPTY_VALUES, coercion, Infinity, undefined, true),
+  ).toHaveProperty('arguments');
+  expect(calls).toBe(2);
+});
+
+test('separates distinct per-type policy overrides and argument signatures even with separate policy objects', async () => {
+  const policies: Record<string, NonNullable<typeof schema.fieldPolicies>[string]> = {};
+  const impls: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    const arg = i === 4 ? 'first: Int = 50' : 'first: Int = 5';
+    impls.push(`type T${i} implements Node { items(${arg}): [Int] }`);
+    policies[`T${i}.items`] =
+      i === 2
+        ? { pagination: { sizeArgument: 'first', maxSize: 3 } }
+        : { pagination: { sizeArgument: 'first', maxSize: 10 } };
+  }
+  const schema = profileSchemaFromSDL(
+    parseSchema(
+      [
+        'type Query { nodes: [Node] }',
+        'interface Node { items(first: Int): [Int] }',
+        ...impls,
+      ].join('\n'),
+    ),
+    resolveFeatures({}),
+    policies,
+  );
+  const seen: Record<string, number> = {};
+  const result = await execute({
+    schema,
+    document: parse('{ nodes { __typename items } }'),
+    root: {
+      nodes: [
+        { __typename: 'T0' },
+        { __typename: 'T2' },
+        { __typename: 'T4' },
+        { __typename: 'T7' },
+      ],
+    },
+    resolvers: Object.fromEntries(
+      Array.from({ length: 8 }, (_, i) => [
+        `T${i}.items`,
+        (_parent: unknown, args: Record<string, unknown>) => {
+          seen[`T${i}`] = args.first as number;
+          return [args.first];
+        },
+      ]),
+    ),
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  expect(result).toEqual({
+    data: {
+      nodes: [
+        { __typename: 'T0', items: [5] },
+        { __typename: 'T2', items: [3] },
+        { __typename: 'T4', items: [10] },
+        { __typename: 'T7', items: [5] },
+      ],
+    },
+  });
+  expect(seen).toEqual({ T0: 5, T2: 3, T4: 10, T7: 5 });
+});
+
+test('groups narrowed concrete return types while preserving exact costs, child overrides, partial slices, zero multiplicity and cycle bounds', async () => {
+  const impls = Array.from(
+    { length: 6 },
+    (_, i) =>
+      `type T${i} implements Node { self: T${i} edge: E${i} list(n: Int): [T${i}] leaf: Int }
+       type E${i} implements Edge { target: T${i} leaf: Int }`,
+  );
+  const schema = profileSchemaFromSDL(
+    parseSchema(
+      [
+        'type Query { node: Node }',
+        'interface Node { self: Node edge: Edge list(n: Int): [Node] leaf: Int }',
+        'interface Edge { target: Node leaf: Int }',
+        ...impls,
+      ].join('\n'),
+    ),
+    resolveFeatures({}),
+    {
+      'Node.list': { pagination: { sizeArgument: 'n' } },
+      'T2.leaf': { costWeight: 10 },
+      'E4.leaf': { costWeight: 7 },
+    },
+  );
+
+  const selfQuery = '{ node { self { leaf } } }';
+  expect(
+    await execute({
+      schema,
+      document: parse(selfQuery),
+      root: { node: null },
+      [operationCost]: 22,
+      [validatedDocument]: true,
+    } as ExecutionIntegrationOptions),
+  ).toEqual({ data: { node: null } });
+  expect(
+    await execute({
+      schema,
+      document: parse(selfQuery),
+      root: { node: null },
+      [operationCost]: 21,
+      [validatedDocument]: true,
+    } as ExecutionIntegrationOptions),
+  ).toMatchObject({ errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }] });
+
+  const edgeQuery = '{ node { edge { leaf target { leaf } } } }';
+  expect(
+    await execute({
+      schema,
+      document: parse(edgeQuery),
+      root: { node: null },
+      [operationCost]: 40,
+      [validatedDocument]: true,
+    } as ExecutionIntegrationOptions),
+  ).toEqual({ data: { node: null } });
+  expect(
+    await execute({
+      schema,
+      document: parse(edgeQuery),
+      root: { node: null },
+      [operationCost]: 39,
+      [validatedDocument]: true,
+    } as ExecutionIntegrationOptions),
+  ).toMatchObject({ errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }] });
+
+  const listQuery = '{ node { z: list(n: 0) { leaf } p: list(n: 2) { leaf } } }';
+  expect(
+    await execute({
+      schema,
+      document: parse(listQuery),
+      root: { node: null },
+      [operationCost]: 49,
+      [validatedDocument]: true,
+    } as ExecutionIntegrationOptions),
+  ).toEqual({ data: { node: null } });
+  expect(
+    await execute({
+      schema,
+      document: parse(listQuery),
+      root: { node: null },
+      [operationCost]: 48,
+      [validatedDocument]: true,
+    } as ExecutionIntegrationOptions),
+  ).toMatchObject({ errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }] });
+
+  const partialQuery = '{ node { ... on T1 { extra: leaf } self { leaf } } }';
+  expect(
+    await execute({
+      schema,
+      document: parse(partialQuery),
+      root: { node: null },
+      [operationCost]: 23,
+      [validatedDocument]: true,
+    } as ExecutionIntegrationOptions),
+  ).toEqual({ data: { node: null } });
+  expect(
+    await execute({
+      schema,
+      document: parse(partialQuery),
+      root: { node: null },
+      [operationCost]: 22,
+      [validatedDocument]: true,
+    } as ExecutionIntegrationOptions),
+  ).toMatchObject({ errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }] });
+
+  const cyclic = parse('{ node { ...F } } fragment F on Node { self { ...F } }');
+  expect(
+    await execute({
+      schema,
+      document: cyclic,
+      root: { node: null },
+      validate: false,
+      [operationCost]: Infinity,
+    } as ExecutionIntegrationOptions),
+  ).toEqual({ data: { node: null } });
+  expect(
+    await execute({
+      schema,
+      document: cyclic,
+      root: { node: null },
+      validate: false,
+      [operationCost]: 1000,
+    } as ExecutionIntegrationOptions),
+  ).toMatchObject({ errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }] });
+});
+
+test('drops walk-only applied state and does not populate operation.scopes on subscriptions or bulkIds-only policies', async () => {
+  const schema = profileSchemaFromSDL(
+    parseSchema(`
+      type Query { node: Node }
+      type Mutation { save(first: Int): Node }
+      type Subscription { node: Node }
+      interface Node { items(first: Int): [Int] bulk(ids: [ID]): Int }
+      type T0 implements Node { items(first: Int): [Int] bulk(ids: [ID]): Int }
+      type T1 implements Node { items(first: Int): [Int] bulk(ids: [ID]): Int }
+    `),
+    resolveFeatures({ incrementalDelivery: true }),
+    {
+      'Mutation.save': { pagination: { sizeArgument: 'first', maxSize: 4 } },
+      'Node.items': { pagination: { sizeArgument: 'first', maxSize: 5 } },
+      'Node.bulk': { bulkIds: { argument: 'ids', maxIds: 2 } },
+    },
+  );
+
+  const subDoc = parse('subscription { node { items(first: 20) bulk(ids: ["a", "b"]) } }');
+  const operation = plan(schema, subDoc);
+  const origSet = WeakMap.prototype.set;
+  let scopeWrites = 0;
+  const spy = vi.spyOn(WeakMap.prototype, 'set').mockImplementation(function (
+    this: WeakMap<WeakKey, unknown>,
+    key,
+    value,
+  ) {
+    if (this === operation.scopes.rest) scopeWrites++;
+    return origSet.call(this, key, value);
+  });
+  const coercion = createCoercion(undefined, field => ({
+    ok: true,
+    value: field.name === 'items' ? { first: 20 } : { ids: ['a', 'b'] },
+  }));
+  let wrapped: ReturnType<typeof prepareFieldPolicies>;
+  try {
+    wrapped = prepareFieldPolicies(operation, EMPTY_VALUES, coercion, Infinity, undefined, true);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(scopeWrites).toBe(0);
+  expect('arguments' in wrapped).toBe(true);
+  if (!('arguments' in wrapped)) return;
+
+  const rootFields = collectFields(
+    operation,
+    operation.root,
+    operation.rootType,
+    EMPTY_VALUES,
+    true,
+  );
+  const nodeFields = collectFields(
+    operation,
+    rootFields[0].children!,
+    schema.possibleTypes.get('Node')![0],
+    EMPTY_VALUES,
+  );
+  const itemsField = nodeFields.find(field => field.name === 'items')!;
+  let execWeakMapWrites = 0;
+  const execSpy = vi.spyOn(WeakMap.prototype, 'set').mockImplementation(function (
+    this: WeakMap<WeakKey, unknown>,
+    key,
+    value,
+  ) {
+    execWeakMapWrites++;
+    return origSet.call(this, key, value);
+  });
+  let itemsApplied: ReturnType<typeof wrapped.arguments>;
+  try {
+    itemsApplied = wrapped.arguments(itemsField);
+  } finally {
+    execSpy.mockRestore();
+  }
+  expect(itemsApplied).toEqual({ ok: true, value: { first: 5 } });
+  expect(execWeakMapWrites).toBe(0);
+
+  const seen: unknown[] = [];
+  const sub = await subscribe({
+    schema,
+    document: subDoc,
+    fallbackSubscribeResolver: async function* () {
+      yield { node: { __typename: 'T0' } };
+      yield { node: { __typename: 'T1' } };
+    },
+    resolvers: {
+      'T0.items': (_p, args) => {
+        seen.push(['T0', args.first]);
+        return [args.first];
+      },
+      'T1.items': (_p, args) => {
+        seen.push(['T1', args.first]);
+        return [args.first];
+      },
+      'T0.bulk': (_p, args) => (args.ids as string[]).length,
+      'T1.bulk': (_p, args) => (args.ids as string[]).length,
+    },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  if (!('next' in sub)) throw new Error(JSON.stringify(sub));
+  expect((await sub.next()).value).toEqual({ data: { node: { items: [5], bulk: 2 } } });
+  expect((await sub.next()).value).toEqual({ data: { node: { items: [5], bulk: 2 } } });
+  expect((await sub.next()).done).toBe(true);
+  expect(seen).toEqual([
+    ['T0', 5],
+    ['T1', 5],
+  ]);
+
+  const mutationResult = await execute({
+    schema,
+    document: parse('mutation { save(first: 99) { items(first: 99) } }'),
+    resolvers: {
+      'Mutation.save': (_p, args) => ({ __typename: 'T0', saved: args.first }),
+      'T0.items': (p, args) => [(p as { saved: number }).saved, args.first],
+    },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  expect(mutationResult).toEqual({ data: { save: { items: [4, 5] } } });
+
+  const deferStream = await executeIncrementally({
+    schema,
+    document: parse('{ node { ... @defer(label: "d") { items(first: 99) } } }'),
+    root: { node: { __typename: 'T1' } },
+    resolvers: { 'T1.items': (_p, args) => [args.first] },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  if (!('next' in deferStream)) throw new Error(JSON.stringify(deferStream));
+  const payloads: unknown[] = [];
+  for await (const payload of deferStream) payloads.push(payload);
+  expect(payloads[1]).toMatchObject({ incremental: [{ data: { items: [5] } }] });
+});
+
+test('enforces narrowed child input-policy overrides and isolates requests with varying variables', async () => {
+  const impls = Array.from(
+    { length: 6 },
+    (_, i) =>
+      `type T${i} implements Node { self: T${i} items(first: Int): [Int] bulk(ids: [ID]): Int }`,
+  );
+  const schema = profileSchemaFromSDL(
+    parseSchema(
+      [
+        'type Query { node: Node }',
+        'interface Node { self: Node items(first: Int): [Int] bulk(ids: [ID]): Int }',
+        ...impls,
+      ].join('\n'),
+    ),
+    resolveFeatures({}),
+    {
+      'Node.items': { pagination: { sizeArgument: 'first', maxSize: 10 } },
+      'T3.items': { pagination: { sizeArgument: 'first', maxSize: 4 } },
+      'T4.bulk': { bulkIds: { argument: 'ids', maxIds: 1 } },
+    },
+  );
+  const doc = parse(
+    'query($n: Int, $ids: [ID]) { node { self { items(first: $n) bulk(ids: $ids) } } }',
+  );
+
+  const first = await execute({
+    schema,
+    document: doc,
+    variables: { n: 8, ids: ['a'] },
+    root: { node: { __typename: 'T3', self: { __typename: 'T3' } } },
+    resolvers: {
+      'T3.items': (_p, args) => [args.first],
+      'T3.bulk': (_p, args) => (args.ids as string[]).length,
+    },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  expect(first).toEqual({ data: { node: { self: { items: [4], bulk: 1 } } } });
+
+  const rejected = await execute({
+    schema,
+    document: doc,
+    variables: { n: 8, ids: ['a', 'b'] },
+    root: { node: { __typename: 'T0', self: { __typename: 'T0' } } },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  expect(rejected).toMatchObject({ errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] });
+
+  const neg = await execute({
+    schema,
+    document: doc,
+    variables: { n: -1, ids: ['a'] },
+    root: { node: { __typename: 'T0', self: { __typename: 'T0' } } },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  expect(neg).toMatchObject({ errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] });
+
+  const ok = await execute({
+    schema,
+    document: doc,
+    variables: { n: 8, ids: ['a'] },
+    root: { node: { __typename: 'T0', self: { __typename: 'T0' } } },
+    resolvers: {
+      'T0.items': (_p, args) => [args.first],
+      'T0.bulk': (_p, args) => (args.ids as string[]).length,
+    },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  expect(ok).toEqual({ data: { node: { self: { items: [8], bulk: 1 } } } });
 });
 
 test('stops indexing once combined conditions separate all objects', () => {

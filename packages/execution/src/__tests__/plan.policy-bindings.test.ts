@@ -81,15 +81,15 @@ function prepare(
 }
 
 it.each(['query', 'mutation', 'subscription'] as const)(
-  'shares equal bindings during %s preparation and releases preparation caches afterward',
+  'shares equal policy-relevant bindings during %s preparation and releases preparation caches afterward',
   kind => {
     const { operation, coercion, result, scopes, initialScopes, initialFields } = prepare(`
       ${kind} { node { ...A(n: 1) } }
       fragment A($n: Int) on Node { a { ...B(n: $n) } b { ...B(n: $n) } }
       fragment B($n: Int) on Node { a { ...C(n: $n) } b { ...C(n: $n) } }
-      fragment C($n: Int) on Node { echo(n: $n) }
+      fragment C($n: Int) on Node { list(n: $n) { echo(n: $n) } }
     `);
-    expect(result).toBe(coercion);
+    expect(result).toHaveProperty('arguments');
     expect(scopes).toHaveBeenCalledTimes(3);
     expect(operation.bindings!.prepared).toBeUndefined();
     expect(operation.bindings!.shared).toBeUndefined();
@@ -104,7 +104,7 @@ it.each(['query', 'mutation', 'subscription'] as const)(
   },
 );
 
-it('releases preparation caches for distinct tuples and re-binds lazily on later collection', async () => {
+it('skips binding policy-irrelevant fragment variables during validated preparation while preserving execution', async () => {
   const source = `
     { node { ...A(a: 0, b: 0) } }
     fragment A($a: Int, $b: Int) on Node {
@@ -121,9 +121,13 @@ it('releases preparation caches for distinct tuples and re-binds lazily on later
   `;
   const { operation, variables, coercion, result, scopes } = prepare(source);
   expect(result).toBe(coercion);
-  expect(scopes).toHaveBeenCalledTimes(7);
+  expect(scopes).toHaveBeenCalledTimes(0);
   expect(operation.bindings!.prepared).toBeUndefined();
   expect(operation.bindings!.shared).toBeUndefined();
+
+  const unvalidated = prepare(source, { validated: false });
+  expect(unvalidated.result).toBe(unvalidated.coercion);
+  expect(unvalidated.scopes).toHaveBeenCalledTimes(7);
 
   const rootFields = coercion.rootFields!;
   const childFields = collectFields(
@@ -158,8 +162,29 @@ it('releases preparation caches for distinct tuples and re-binds lazily on later
   });
 });
 
-it('shares repeated tuples across intervening values and distinguishes null from omission', () => {
-  const { operation, coercion, result, scopes } = prepare(`
+it('projects policy-walk bindings to only policy-relevant variables in mixed fragments', () => {
+  const { operation, result, scopes } = prepare(`
+    { node { ...A(n: 1, extra: 0) } }
+    fragment A($n: Int, $extra: Int) on Node {
+      a { ...B(n: $n, extra: 1) }
+      b { ...B(n: $n, extra: 2) }
+    }
+    fragment B($n: Int, $extra: Int) on Node {
+      a { ...C(n: $n, extra: 10) }
+      b { ...C(n: $n, extra: 20) }
+    }
+    fragment C($n: Int, $extra: Int) on Node {
+      list(n: $n) { echo(n: $extra) }
+    }
+  `);
+  expect(result).toHaveProperty('arguments');
+  expect(scopes).toHaveBeenCalledTimes(3);
+  expect(operation.bindings!.prepared).toBeUndefined();
+  expect(operation.bindings!.shared).toBeUndefined();
+});
+
+it('shares repeated policy-relevant tuples across intervening values and distinguishes null from omission', () => {
+  const { operation, result, scopes } = prepare(`
     {
       a: node { ...B(n: 1) }
       b: node { ...B(n: 2, m: null) }
@@ -167,9 +192,9 @@ it('shares repeated tuples across intervening values and distinguishes null from
       d: node { ...B(n: 1) }
       e: node { ...B(n: 2, m: null) }
     }
-    fragment B($n: Int, $m: Int) on Node { echo(n: $n) other: echo(n: $m) }
+    fragment B($n: Int, $m: Int) on Node { list(n: $n) { echo } other: list(n: $m) { echo } }
   `);
-  expect(result).toBe(coercion);
+  expect(result).toHaveProperty('arguments');
   expect(scopes).toHaveBeenCalledTimes(3);
   expect(scopes.mock.calls.map(([, , locals]) => [locals.n, locals.m])).toEqual([
     [2, null],
@@ -180,14 +205,14 @@ it('shares repeated tuples across intervening values and distinguishes null from
   expect(operation.bindings!.shared).toBeUndefined();
 });
 
-it('distinguishes signed zero during preparation and execution', async () => {
+it('distinguishes signed zero during policy preparation and execution', async () => {
   const source = `
     {
       a: node { ...B(n: -0) }
       b: node { ...B(n: 0) }
       c: node { ...B(n: 1) }
     }
-    fragment B($n: Int) on Node { echo(n: $n) }
+    fragment B($n: Int) on Node { list(n: $n) { echo(n: $n) } echo(n: $n) }
   `;
   const { operation, scopes } = prepare(source);
   expect(scopes).toHaveBeenCalledTimes(3);
@@ -203,6 +228,7 @@ it('distinguishes signed zero during preparation and execution', async () => {
     document: parse(source),
     root: { node: {} },
     resolvers: {
+      'Node.list': () => [],
       'Node.echo': (_parent, args) => {
         seen.push(args.n);
         return args.n;
@@ -225,7 +251,7 @@ it('releases caches for separately allocated objects and lists and executes them
     }
     fragment B($box: Box, $xs: [Int]) on Node { boxed(box: $box, xs: $xs) }
   `;
-  const { operation, scopes } = prepare(source, { variables: { x: 1 } });
+  const { operation, scopes } = prepare(source, { variables: { x: 1 }, validated: false });
   expect(scopes).toHaveBeenCalledTimes(2);
   expect(operation.bindings!.prepared).toBeUndefined();
   expect(operation.bindings!.shared).toBeUndefined();
@@ -256,22 +282,23 @@ it('shares equal scopes during preparation even with custom scalar hooks and rel
     }
     fragment A($n: Int) on Node { a { ...B(n: $n) } b { ...B(n: $n) } }
     fragment B($n: Int) on Node { a { ...C(n: $n) } b { ...C(n: $n) } }
-    fragment C($n: Int) on Node { token(value: { n: $n, op: $op }) }
+    fragment C($n: Int) on Node { list(n: $n) { token(value: { n: $n, op: $op }) } token(value: { n: $n, op: $op }) }
   `;
   const coerceLiteral = vi.fn((_literal: unknown, variables: Arguments) =>
     JSON.stringify(variables),
   );
   const scalars = new Map([['Token', { coerceLiteral }]]);
-  const { operation, result, coercion, scopes } = prepare(source, {
+  const { operation, result, scopes } = prepare(source, {
     variables: { op: 9 },
     inputs: new InputPlan(scalars),
   });
-  expect(result).toBe(coercion);
+  expect(result).toHaveProperty('arguments');
   expect(scopes).toHaveBeenCalledTimes(3);
   expect(operation.bindings!.prepared).toBeUndefined();
   expect(operation.bindings!.shared).toBeUndefined();
 
   const node: Record<string, unknown> = {
+    list: () => [],
     token: (args: { value: string }) => args.value,
   };
   node.a = node;
@@ -288,8 +315,8 @@ it('shares equal scopes during preparation even with custom scalar hooks and rel
   expect(response).toEqual({
     data: {
       node: {
-        a: { a: { token: expected }, b: { token: expected } },
-        b: { a: { token: expected }, b: { token: expected } },
+        a: { a: { list: [], token: expected }, b: { list: [], token: expected } },
+        b: { a: { list: [], token: expected }, b: { list: [], token: expected } },
       },
     },
   });
@@ -428,13 +455,12 @@ it('excludes nested scopes and fields from replacement WeakMaps while preserving
       node { b { list(n: $n) { echo(n: $n) } } }
     }
   `;
-  const { operation, coercion, initialScopes, initialFields, seenFields } = prepare(source);
+  const { operation, coercion, initialFields, seenFields } = prepare(source);
   expect(seenFields).toHaveLength(2);
   for (const nested of seenFields) {
     expect(initialFields.has(nested)).toBe(true);
-    expect(initialScopes.has(nested.children!)).toBe(true);
+    expect(nested.children).toBeUndefined();
     expect(operation.bindings!.fields.has(nested)).toBe(false);
-    expect(operation.bindings!.scopes.has(nested.children!)).toBe(false);
   }
   expect(coercion.rootFields).toHaveLength(1);
   expect(operation.bindings!.scopes.has(coercion.rootFields![0].children!)).toBe(true);
