@@ -80,21 +80,30 @@ test('projects concrete type names without reading source discriminators', async
 test('retains timed sibling paths after warming a concrete type projection', () => {
   const document = parse('{ row { kind: __typename one } }');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const readOne = vi.fn(() => 1);
   try {
     const root = {
-      row: {
-        get one() {
-          clock.mockReturnValue(10);
-          return 1;
-        },
+      get row() {
+        clock.mockReturnValue(10);
+        return {
+          get one() {
+            return readOne();
+          },
+        };
       },
     };
     for (let i = 0; i < 2; i++) execute({ schema, document, root });
+    expect(findOperationRecipe(document, schema, null)?.projection).toBeDefined();
+    readOne.mockClear();
     clock.mockReturnValue(0);
     expect(execute({ schema, document, root, ...{ [operationDeadline]: 10 } })).toMatchObject({
-      data: { row: { kind: 'Row', one: null } },
-      errors: [{ path: ['row', 'one'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+      data: { row: null },
+      errors: [
+        { path: ['row', 'kind'], extensions: { code: 'OPERATION_TIMEOUT' } },
+        { path: ['row', 'one'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      ],
     });
+    expect(readOne).not.toHaveBeenCalled();
   } finally {
     clock.mockRestore();
   }
@@ -606,9 +615,14 @@ test('keeps completed fields when a deadline expires inside a prepared group', a
       operation: document.definitions[0],
     });
     expire = true;
-    expect(await execute(request)).toMatchObject({
-      data: { row: { first: 1, second: null } },
-      errors: [{ path: ['row', 'second'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    expect(await execute(request)).toEqual({
+      data: { row: { first: 1, second: 2 } },
+      errors: [
+        {
+          message: 'The GraphQL operation deadline was exceeded.',
+          extensions: { code: 'OPERATION_TIMEOUT' },
+        },
+      ],
     });
   } finally {
     clock.mockRestore();
@@ -1418,7 +1432,7 @@ test('reports argument errors before inspecting prepared resolver registrations'
 });
 
 test.each(['query', 'mutation'])(
-  'stops a timed %s inside a column and preserves completed siblings',
+  'reports a timed %s after a leaf column completes and cuts off later mutation roots',
   operation => {
     const schema = buildTestSchema(`
     type Query { rows: [Row] other: Row }
@@ -1441,23 +1455,24 @@ test.each(['query', 'mutation'])(
       });
       const result = execute({ ...request, plainResolvers: { 'Row.value': value } });
       const other = operation === 'query' ? { value: 4 } : null;
-      const paths = [
-        ['rows', 1, 'value'],
-        ['rows', 2, 'value'],
-      ];
-      if (!other) paths.push(['other']);
-      expect(result).toMatchObject({
-        data: { rows: [{ value: 1 }, { value: null }, { value: null }], other },
-        errors: paths.map(path => ({ path, extensions: { code: 'OPERATION_TIMEOUT' } })),
+      expect(result).toEqual({
+        data: { rows: [{ value: 1 }, { value: 2 }, { value: 3 }], other },
+        errors: [
+          {
+            message: 'The GraphQL operation deadline was exceeded.',
+            ...(other ? {} : { path: ['other'] }),
+            extensions: { code: 'OPERATION_TIMEOUT' },
+          },
+        ],
       });
-      expect(value.mock.calls.map(([row]) => row)).toEqual(other ? [4, 1, 2] : [1, 2]);
+      expect(value.mock.calls.map(([row]) => row)).toEqual(other ? [4, 1, 2, 3] : [1, 2, 3]);
     } finally {
       clock.mockRestore();
     }
   },
 );
 
-test('reports a timed out abstract item when reading its type throws at the deadline', () => {
+test('reports the field error and publication timeout when reading an abstract type throws at the deadline', () => {
   const schema = buildTestSchema(
     'type Query { rows: [Node] } interface Node { id: Int } type Row implements Node { id: Int }',
   );
@@ -1472,11 +1487,15 @@ test('reports a timed out abstract item when reading its type throws at the dead
         },
       },
     ];
-    expect(
-      execute({ schema, document, root: { rows }, ...{ [operationDeadline]: 10 } }),
-    ).toMatchObject({
+    expect(execute({ schema, document, root: { rows }, ...{ [operationDeadline]: 10 } })).toEqual({
       data: { rows: [null] },
-      errors: [{ path: ['rows', 0], extensions: { code: 'OPERATION_TIMEOUT' } }],
+      errors: [
+        { message: 'late', path: ['rows', 0], extensions: { coordinate: 'Query.rows' } },
+        {
+          message: 'The GraphQL operation deadline was exceeded.',
+          extensions: { code: 'OPERATION_TIMEOUT' },
+        },
+      ],
     });
   } finally {
     clock.mockRestore();
@@ -1484,7 +1503,7 @@ test('reports a timed out abstract item when reading its type throws at the dead
 });
 
 test.each(['object', 'null', 'throw', 'coerce', 'coerceThrow'])(
-  'times out a warm prepared step during %s',
+  'reports deadline expiry on a warm prepared step during %s',
   phase => {
     const schema = buildTestSchema(
       'scalar Token type Query { row: Row } type Row { one: Int next: Row token: Token }',
@@ -1529,17 +1548,38 @@ test.each(['object', 'null', 'throw', 'coerce', 'coerceThrow'])(
       for (let i = 0; i < 3; i++) expect(execute(request)).not.toHaveProperty('errors');
       expect(findOperationRecipe(document, schema, null)?.cursorTarget?.name).toBe('Row');
       late = true;
-      const key = object ? 'next' : 'token';
-      expect(execute(request)).toEqual({
-        data: { row: { one: 1, [key]: null } },
-        errors: [
-          {
-            message: 'The GraphQL operation deadline was exceeded.',
-            path: ['row', key],
-            extensions: { code: 'OPERATION_TIMEOUT' },
-          },
-        ],
-      });
+      const timeoutError = {
+        message: 'The GraphQL operation deadline was exceeded.',
+        extensions: { code: 'OPERATION_TIMEOUT' },
+      };
+      const expected =
+        phase === 'object'
+          ? {
+              data: { row: { one: 1, next: { one: null } } },
+              errors: [{ ...timeoutError, path: ['row', 'next', 'one'] }],
+            }
+          : phase === 'coerce'
+            ? {
+                data: { row: { one: 1, token: 'ok' } },
+                errors: [timeoutError],
+              }
+            : phase === 'null'
+              ? {
+                  data: { row: { one: 1, token: null } },
+                  errors: [timeoutError],
+                }
+              : {
+                  data: { row: { one: 1, token: null } },
+                  errors: [
+                    {
+                      message: phase === 'throw' ? 'late' : 'Scalar "Token" rejected the value.',
+                      path: ['row', 'token'],
+                      extensions: { coordinate: 'Row.token' },
+                    },
+                    timeoutError,
+                  ],
+                };
+      expect(execute(request)).toEqual(expected);
     } finally {
       clock.mockRestore();
     }
@@ -1586,12 +1626,23 @@ for (const cursor of [true, false]) {
         );
         late = true;
         const result = await execute(request);
+        const timeoutError = {
+          message: 'The GraphQL operation deadline was exceeded.',
+          extensions: { code: 'OPERATION_TIMEOUT' },
+        };
         expect(result).toMatchObject({
-          data: { row: { token: null, one: null } },
-          errors: [
-            { path: ['row', 'token'], extensions: { code: 'OPERATION_TIMEOUT' } },
-            { path: ['row', 'one'], extensions: { code: 'OPERATION_TIMEOUT' } },
-          ],
+          data: { row: { token: outcome === 'return' ? 'ok' : null, one: 1 } },
+          errors:
+            outcome === 'return'
+              ? [timeoutError]
+              : [
+                  {
+                    message: 'Scalar "Token" rejected the value.',
+                    path: ['row', 'token'],
+                    extensions: { coordinate: 'Row.token' },
+                  },
+                  timeoutError,
+                ],
         });
         expect(Object.keys(result.data!.row as object)).toEqual(['token', 'one']);
       } finally {
@@ -1602,7 +1653,7 @@ for (const cursor of [true, false]) {
 }
 
 for (const scheduler of ['ordinary', 'cursor', 'column']) {
-  const name = `matches b8cc255 ordinary dispatch appending the timed-out %s key at finalization (${scheduler})`;
+  const name = `matches ordinary dispatch on late %s completion (${scheduler})`;
   test.each(['plain', 'getter', 'null', 'object', 'coercion'])(name, async kind => {
     const column = scheduler === 'column';
     const schema = buildTestSchema(
@@ -1641,29 +1692,32 @@ for (const scheduler of ['ordinary', 'cursor', 'column']) {
         for (let i = 0; i < 3; i++) expect(execute(request)).not.toHaveProperty('errors');
       late = true;
       const result = await execute(request);
+      const lateValue = kind === 'object' ? { one: null } : kind === 'null' ? null : 2;
       expect(result).toEqual({
-        data: { row: { late: null, one: null }, ...(column && { spare: null }) },
-        errors: ['late', 'one'].map(key => ({
-          message: 'The GraphQL operation deadline was exceeded.',
-          path: ['row', key],
-          extensions: { code: 'OPERATION_TIMEOUT' },
-        })),
+        data: { row: { late: lateValue, one: 1 }, ...(column && { spare: null }) },
+        errors: [
+          {
+            message: 'The GraphQL operation deadline was exceeded.',
+            ...(kind === 'object' ? { path: ['row', 'late', 'one'] } : {}),
+            extensions: { code: 'OPERATION_TIMEOUT' },
+          },
+        ],
       });
-      expect(Object.keys(result.data!.row as object)).toEqual(['one', 'late']);
+      expect(Object.keys(result.data!.row as object)).toEqual(['late', 'one']);
     } finally {
       clock.mockRestore();
     }
   });
 }
 
-test('reports the item deadline at a trailing null leaf', () => {
+test('reports the publication deadline at a trailing null leaf', () => {
   const schema = buildTestSchema('type Query { values: [Int] }');
   const document = parse('{ values }');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const values = [1, null];
   Object.defineProperty(values, 1, {
     get() {
-      clock.mockReturnValueOnce(0).mockReturnValue(10);
+      clock.mockReturnValue(10);
       return null;
     },
   });
@@ -1674,7 +1728,6 @@ test('reports the item deadline at a trailing null leaf', () => {
       errors: [
         {
           message: 'The GraphQL operation deadline was exceeded.',
-          path: ['values', 1],
           extensions: { code: 'OPERATION_TIMEOUT' },
         },
       ],
@@ -1684,7 +1737,7 @@ test('reports the item deadline at a trailing null leaf', () => {
   }
 });
 
-test('times out each unfinished aliased __typename at its own list position', async () => {
+test('times out each aliased __typename at its own list position on depth cutoff', async () => {
   const schema = buildTestSchema('type Query { rows: [Row] } type Row { id: Int }');
   const document = parse('{ rows { kind: __typename } }');
   const rows = [{}, {}, {}];
@@ -1696,24 +1749,48 @@ test('times out each unfinished aliased __typename at its own list position', as
       tick = 0;
       expect(await execute(request)).not.toHaveProperty('errors');
     }
-    const cuts = new Set<number>();
-    for (let end = tick; end > 0; end--) {
-      tick = 0;
-      request[operationDeadline] = end;
-      const result = await execute(request);
-      if (result.errors?.[0]?.path?.[2] !== 'kind') continue;
-      const first = Number(result.errors[0].path[1]);
-      cuts.add(first);
-      expect(result).toEqual({
-        data: { rows: rows.map((_, i) => (i < first ? { kind: 'Row' } : null)) },
-        errors: rows.slice(first).map((_, i) => ({
+    tick = 0;
+    request[operationDeadline] = 4;
+    expect(await execute(request)).toEqual({
+      data: { rows: [{ kind: 'Row' }, { kind: 'Row' }, { kind: 'Row' }] },
+    });
+    expect(tick).toBe(3);
+
+    tick = 0;
+    request[operationDeadline] = 1;
+    expect(await execute(request)).toEqual({
+      data: { rows: null },
+      errors: [
+        {
           message: 'The GraphQL operation deadline was exceeded.',
-          path: ['rows', first + i, 'kind'],
+          path: ['rows'],
           extensions: { code: 'OPERATION_TIMEOUT' },
-        })),
-      });
-    }
-    expect(cuts).toEqual(new Set([0, 1, 2]));
+        },
+      ],
+    });
+
+    tick = 0;
+    request[operationDeadline] = 2;
+    expect(await execute(request)).toEqual({
+      data: { rows: [null, null, null] },
+      errors: rows.map((_, i) => ({
+        message: 'The GraphQL operation deadline was exceeded.',
+        path: ['rows', i, 'kind'],
+        extensions: { code: 'OPERATION_TIMEOUT' },
+      })),
+    });
+
+    tick = 0;
+    request[operationDeadline] = 3;
+    expect(await execute(request)).toEqual({
+      data: { rows: [{ kind: 'Row' }, { kind: 'Row' }, { kind: 'Row' }] },
+      errors: [
+        {
+          message: 'The GraphQL operation deadline was exceeded.',
+          extensions: { code: 'OPERATION_TIMEOUT' },
+        },
+      ],
+    });
   } finally {
     clock.mockRestore();
   }

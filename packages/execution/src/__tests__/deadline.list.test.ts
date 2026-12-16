@@ -4,7 +4,7 @@ import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, it, vi } from 'vitest';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { createLoader, execute } from '../index';
-import { operationDeadline } from '../deadline';
+import { iterableDeadlineStride, operationDeadline } from '../deadline';
 
 const wrappers = ['[T]', '[T!]', '[T]!', '[T!]!'] as const;
 const forms = [
@@ -27,14 +27,21 @@ for (const [kind, source] of forms) {
     let now = 0;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
     const value = vi.fn((parent: unknown) => (parent as { value: number }).value);
+    const closed = vi.fn();
+    const extra = vi.fn();
     const input =
       source === 'array'
         ? [row, row]
         : {
             *[Symbol.iterator]() {
-              yield row;
-              now = 101;
-              yield row;
+              try {
+                for (let i = 0; i < iterableDeadlineStride - 1; i++) yield row;
+                now = 101;
+                yield row;
+                extra();
+              } finally {
+                closed();
+              }
             },
           };
     if (Array.isArray(input))
@@ -53,10 +60,22 @@ for (const [kind, source] of forms) {
         plainResolvers: { 'Node.value': value },
       });
       expect(result).not.toHaveProperty('then');
-      expect(result).toMatchObject({
-        data: wrapper.endsWith('!') ? null : { nodes: null },
-        errors: [{ path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } }],
-      });
+      if (source === 'array') {
+        expect(result).toMatchObject({
+          data: { nodes: [{ value: null }, { value: null }] },
+          errors: [0, 1].map(index => ({
+            path: ['nodes', index, 'value'],
+            extensions: { code: 'OPERATION_TIMEOUT' },
+          })),
+        });
+      } else {
+        expect(result).toMatchObject({
+          data: wrapper.endsWith('!') ? null : { nodes: null },
+          errors: [{ path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+        });
+        expect(extra).not.toHaveBeenCalled();
+        expect(closed).toHaveBeenCalledTimes(1);
+      }
       expect(value).not.toHaveBeenCalled();
     } finally {
       clock.mockRestore();
@@ -81,11 +100,7 @@ it.each([0, 1])('stops abstract dispatch when the iterator aborts before row %i'
       seen.push('closed');
     }
   };
-  let samples = 0;
-  const clock = vi.spyOn(performance, 'now').mockImplementation(() => {
-    if (controller.signal.aborted) samples++;
-    return 0;
-  });
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   try {
     const result = execute({
       schema,
@@ -102,7 +117,6 @@ it.each([0, 1])('stops abstract dispatch when the iterator aborts before row %i'
     });
     expect(result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
     expect(seen).toEqual(at === 0 ? ['closed'] : ['resolve', 'closed']);
-    expect(samples).toBe(2);
   } finally {
     clock.mockRestore();
   }
@@ -123,15 +137,22 @@ for (const configured of [false, true]) {
         const batch = vi.fn((keys: readonly unknown[]) => keys.map(() => row));
         const loader = createLoader({ batch });
         const value = vi.fn((parent: unknown) => (parent as { value: number }).value);
+        const closed = vi.fn();
+        const extra = vi.fn();
         let now = 0;
         const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-        const input = [entryMode === 'pending' ? first.promise : loader.load('first'), row];
-        Object.defineProperty(input, 1, {
-          get: () => {
+        const input: unknown[] = [];
+        input[Symbol.iterator] = function* (): Generator<unknown, undefined> {
+          try {
+            yield entryMode === 'pending' ? first.promise : loader.load('first');
+            for (let i = 1; i < iterableDeadlineStride - 1; i++) yield row;
             now = 101;
-            return entryMode === 'pending' ? second.promise : loader.load('second');
-          },
-        });
+            yield entryMode === 'pending' ? second.promise : loader.load('second');
+            extra();
+          } finally {
+            closed();
+          }
+        };
         try {
           const result = execute({
             schema,
@@ -151,6 +172,8 @@ for (const configured of [false, true]) {
           });
           expect(batch).not.toHaveBeenCalled();
           expect(value).not.toHaveBeenCalled();
+          expect(extra).not.toHaveBeenCalled();
+          expect(closed).toHaveBeenCalledTimes(1);
           first.resolve(row);
           second.resolve(row);
           outside.resolve(1);
@@ -190,12 +213,17 @@ it.each(wrappers)(
       });
       expect(result).not.toHaveProperty('then');
       expect(result).toMatchObject({
-        data: wrapper.endsWith('!') ? null : { outside: null, nodes: null },
+        data:
+          wrapper === '[T!]!'
+            ? null
+            : wrapper === '[T!]'
+              ? { outside: null, nodes: null }
+              : { outside: null, nodes: [null, { value: null }, { value: null }] },
         errors: [
           { path: ['outside'], extensions: { code: 'OPERATION_TIMEOUT' } },
           { path: ['nodes', 0], extensions: { code: 'OPERATION_TIMEOUT' } },
-          { path: ['nodes', 1], extensions: { code: 'OPERATION_TIMEOUT' } },
-          { path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } },
+          { path: ['nodes', 1, 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
+          { path: ['nodes', 2, 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
         ],
       });
       expect(value).not.toHaveBeenCalled();
@@ -215,13 +243,13 @@ it.each([false, true])(
     const second = deferredPromise<typeof row>();
     let now = 0;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-    const input = [first.promise, second.promise];
-    Object.defineProperty(input, 1, {
-      get: () => {
-        now = 101;
-        return second.promise;
-      },
-    });
+    const input: unknown[] = [];
+    input[Symbol.iterator] = function* (): Generator<unknown, undefined> {
+      yield first.promise;
+      for (let i = 1; i < iterableDeadlineStride - 1; i++) yield row;
+      now = 101;
+      yield second.promise;
+    };
     const loader = createLoader({ batch: (keys: readonly unknown[]) => keys.map(() => row) });
     try {
       const result = execute({
@@ -232,7 +260,10 @@ it.each([false, true])(
         plainResolvers: { 'Node.value': () => 1 },
         ...(configured ? { objectLoaders: { Node: { loader, isKey: () => false } } } : {}),
       });
-      expect(result).toMatchObject({ data: { nodes: null }, errors: [{ path: ['nodes'] }] });
+      expect(result).toMatchObject({
+        data: { nodes: null },
+        errors: [{ path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+      });
       first.reject(new Error('late admitted row'));
       second.reject(new Error('late cutoff row'));
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -367,33 +398,42 @@ for (const mode of ['sync', 'async'] as const) {
   });
 }
 
-it('checks the next callback deadline after null propagation cancels a sibling', () => {
-  const schema = buildTestSchema('type Query { rows: [Row] } type Row { wait: Int value: Int! }');
+it('checks the next depth deadline after null propagation cancels a sibling', () => {
+  const schema = buildTestSchema(
+    'type Query { rows: [Row] } type Row { wait: Int value: Int! child: Child } type Child { leaf: Int }',
+  );
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const value = vi.fn(() => {
-    throw new Error('failed');
-  });
+  const leaf = vi.fn(() => 99);
   try {
     const result = execute({
       schema,
-      document: parse('{ rows { wait value } }'),
-      root: { rows: [1, 2] },
+      document: parse('{ rows { wait value child { leaf } } }'),
+      root: {
+        rows: [
+          { id: 1, child: {} },
+          { id: 2, child: {} },
+        ],
+      },
       ...{ [operationDeadline]: 10 },
       resolvers: {
         'Row.wait': (parent, _args, _context, field) => {
-          if (parent === 2) return 2;
+          if ((parent as { id: number }).id === 2) return 2;
           field.signal.addEventListener('abort', () => clock.mockReturnValue(10));
           return new Promise<never>(() => {});
         },
-        'Row.value': value,
+        'Row.value': parent => {
+          if ((parent as { id: number }).id === 1) throw new Error('failed');
+          return 1;
+        },
+        'Child.leaf': leaf,
       },
     });
-    expect(value).toHaveBeenCalledOnce();
+    expect(leaf).not.toHaveBeenCalled();
     expect(result).toMatchObject({
-      data: { rows: [null, null] },
+      data: { rows: [null, { wait: 2, value: 1, child: { leaf: null } }] },
       errors: [
         { path: ['rows', 0, 'value'] },
-        { path: ['rows', 1, 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
+        { path: ['rows', 1, 'child', 'leaf'], extensions: { code: 'OPERATION_TIMEOUT' } },
       ],
     });
   } finally {
@@ -405,12 +445,13 @@ it.each([false, true])('expires the list during leaf coercion (custom iterator=%
   const schema = buildTestSchema('scalar Value type Query { values: [Value] }');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const close = vi.fn();
+  const extra = vi.fn();
   const values = [1, 2];
   if (custom)
     values[Symbol.iterator] = function* (): Generator<number, undefined> {
       try {
-        yield 1;
-        yield 2;
+        for (let i = 0; i < iterableDeadlineStride; i++) yield i + 1;
+        extra();
       } finally {
         close();
       }
@@ -420,20 +461,29 @@ it.each([false, true])('expires the list during leaf coercion (custom iterator=%
     return 1;
   });
   try {
-    expect(
-      execute({
-        schema,
-        document: parse('{ values }'),
-        root: { values },
-        scalars: new Map([['Value', { coerceResult }]]),
-        ...{ [operationDeadline]: 10 },
-      }),
-    ).toMatchObject({
-      data: { values: null },
-      errors: [{ path: ['values'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    const result = execute({
+      schema,
+      document: parse('{ values }'),
+      root: { values },
+      scalars: new Map([['Value', { coerceResult }]]),
+      ...{ [operationDeadline]: 10 },
     });
-    expect(coerceResult).toHaveBeenCalledTimes(1);
-    expect(close).toHaveBeenCalledTimes(custom ? 1 : 0);
+    if (custom) {
+      expect(result).toMatchObject({
+        data: { values: null },
+        errors: [{ path: ['values'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+      });
+      expect(coerceResult).toHaveBeenCalledTimes(iterableDeadlineStride - 1);
+      expect(extra).not.toHaveBeenCalled();
+      expect(close).toHaveBeenCalledTimes(1);
+    } else {
+      expect(result).toMatchObject({
+        data: { values: [1, 1] },
+        errors: [{ extensions: { code: 'OPERATION_TIMEOUT' } }],
+      });
+      expect(coerceResult).toHaveBeenCalledTimes(2);
+      expect(close).toHaveBeenCalledTimes(0);
+    }
   } finally {
     clock.mockRestore();
   }
@@ -444,18 +494,11 @@ it.each(['before-args', 'after-args'] as const)(
   phase => {
     const schema = buildTestSchema(`scalar Tick
     type Query { rows: [Row] }
-    type Row { first: Int! second(arg: Tick): Int }`);
-    const document = parse(
-      phase === 'before-args'
-        ? '{ rows { first second } }'
-        : '{ rows { first second(arg: "go") } }',
-    );
+    type Row { child: Child first: Int! }
+    type Child { second(arg: Tick): Int }`);
+    const document = parse('{ rows { child { second(arg: "go") } first } }');
     let now = 0;
-    let expireIn = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => {
-      if (expireIn && --expireIn === 0) now = 10;
-      return now;
-    });
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
     const second = vi.fn(() => 99);
     const coerceLiteral = vi.fn(() => {
       if (phase === 'after-args') now = 10;
@@ -465,24 +508,29 @@ it.each(['before-args', 'after-args'] as const)(
       const result = execute({
         schema,
         document,
-        root: { rows: [{ id: 1 }, { id: 2 }] },
+        root: {
+          rows: [
+            { id: 1, child: {} },
+            { id: 2, child: {} },
+          ],
+        },
         ...{ [operationDeadline]: 10 },
         scalars: new Map([['Tick', { coerceLiteral }]]),
         plainResolvers: {
           'Row.first': (parent: unknown) => {
             if ((parent as { id: number }).id === 1) throw new Error('row 0 failed');
-            if (phase === 'before-args') expireIn = 2;
+            if (phase === 'before-args') now = 10;
             return 2;
           },
-          'Row.second': second,
+          'Child.second': second,
         },
       });
       expect(result).not.toHaveProperty('then');
       expect(result).toMatchObject({
-        data: { rows: [null, { first: 2, second: null }] },
+        data: { rows: [null, { child: { second: null }, first: 2 }] },
         errors: [
           { message: 'row 0 failed', path: ['rows', 0, 'first'] },
-          { path: ['rows', 1, 'second'], extensions: { code: 'OPERATION_TIMEOUT' } },
+          { path: ['rows', 1, 'child', 'second'], extensions: { code: 'OPERATION_TIMEOUT' } },
         ],
       });
       expect('errors' in result && result.errors).toHaveLength(2);
@@ -500,13 +548,13 @@ it('skips rows nulled by a child list timeout before a sibling batch field', () 
   );
   let now = 0;
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-  const expiringItems = [{ value: 1 }, { value: 2 }];
-  Object.defineProperty(expiringItems, 1, {
-    get: () => {
+  const expiringItems = {
+    *[Symbol.iterator]() {
+      for (let i = 0; i < iterableDeadlineStride - 1; i++) yield { value: 1 };
       now = 10;
-      return { value: 2 };
+      yield { value: 2 };
     },
-  });
+  };
   const second = vi.fn(() => 99);
   try {
     const result = execute({

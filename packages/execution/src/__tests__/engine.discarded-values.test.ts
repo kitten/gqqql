@@ -11,6 +11,7 @@ import {
   type IncrementalExecutionResult,
   type IncrementalPayload,
 } from '../index';
+import { iterableDeadlineStride } from '../deadline';
 import { ExecutionDeadline, operationDeadline } from '../internal';
 
 const schema = withIncrementalDirectives(
@@ -176,7 +177,10 @@ it('quiets the entries of a list that resolves or returns after the deadline', a
               },
             },
           }),
-        ).toMatchObject(timeout);
+        ).toMatchObject({
+          data: { numbers: [null, 2] },
+          errors: [{ path: ['numbers', 0], extensions: { code: 'OPERATION_TIMEOUT' } }],
+        });
       }),
     ).toEqual([]);
 
@@ -206,7 +210,10 @@ it('quiets the entries of a list that resolves or returns after the deadline', a
             return 1;
           },
         });
-        expect(await execute({ ...timed(), root: { numbers } })).toMatchObject(timeout);
+        expect(await execute({ ...timed(), root: { numbers } })).toMatchObject({
+          data: { numbers: [1, null] },
+          errors: [{ path: ['numbers', 1], extensions: { code: 'OPERATION_TIMEOUT' } }],
+        });
       }),
     ).toEqual([]);
 
@@ -231,8 +238,8 @@ it('quiets the entries of a list that resolves or returns after the deadline', a
             ]),
           }),
         ).toMatchObject({
-          data: { ticks: null },
-          errors: [{ path: ['ticks'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+          data: { ticks: [1, null] },
+          errors: [{ path: ['ticks', 1], extensions: { code: 'OPERATION_TIMEOUT' } }],
         });
       }),
     ).toEqual([]);
@@ -573,6 +580,7 @@ it('observes a generator item pulled at expiry and closes without advancing', as
   const extra = vi.fn();
   function* numbers() {
     try {
+      for (let i = 0; i < iterableDeadlineStride - 1; i++) yield i;
       clock.mockReturnValue(10);
       yield late();
       extra();

@@ -458,61 +458,61 @@ it('observes per-key rejections returned by a late outer batch after execution f
   expect(cancelled).toMatchObject({ data: null });
 });
 
-it('checks deadline expiry before starting each projection', () => {
+it('cuts off the next depth wave when a loader projection exhausts the deadline', () => {
   let now = 0;
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-  const loader = createLoader({ batch: (keys: readonly string[]) => keys.map(() => 1) });
-  const second = vi.fn((value: number) => value);
+  const loader = createLoader({
+    batch: (keys: readonly string[]) => keys.map(() => ({ value: 1 })),
+  });
+  const value = vi.fn((parent: unknown) => (parent as { value: number }).value);
   try {
     const request = {
       schema,
-      document: parse('{ left { value } right { value } }'),
+      document: parse('{ left { child { value } } right { child { value } } }'),
       root: { left: {}, right: {} },
       [operationDeadline]: 100,
       plainResolvers: {
-        'Node.value': (parent: unknown) =>
-          loader.load(
-            'same',
-            parent === request.root.left
-              ? value => {
-                  now = 101;
-                  return value;
-                }
-              : second,
-          ),
+        'Node.child': (parent: unknown) =>
+          loader.load('same', resolved => {
+            if (parent === request.root.left) now = 101;
+            return resolved;
+          }),
+        'Node.value': value,
       },
     };
     expect(execute(request)).toMatchObject({
+      data: { left: { child: { value: null } }, right: { child: { value: null } } },
       errors: [
-        { path: ['left', 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
-        { path: ['right', 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
+        { path: ['left', 'child', 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
+        { path: ['right', 'child', 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
       ],
     });
-    expect(second).not.toHaveBeenCalled();
+    expect(value).not.toHaveBeenCalled();
   } finally {
     clock.mockRestore();
   }
 });
 
-it('stops reading synchronous rows when an async batch crosses the deadline', async () => {
+it('stops reading synchronous rows when an async batch settles after the deadline', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const first = vi.fn(() => 1);
   const later = vi.fn(() => 2);
   const rows = [1, 2];
-  Object.defineProperty(rows, 0, {
-    get() {
-      clock.mockReturnValue(100);
-      return 1;
-    },
-  });
+  Object.defineProperty(rows, 0, { get: first });
   Object.defineProperty(rows, 1, { get: later });
-  const loader = createLoader({ batch: async () => rows });
+  const pendingBatch = deferredPromise<number[]>();
+  const loader = createLoader({ batch: () => pendingBatch.promise });
   try {
-    const result = await execute({
+    const execution = execute({
       schema,
       document: parse('{ left { value } right { value } }'),
       ...{ [operationDeadline]: 100 },
       root: { left: { value: loader.load('a') }, right: { value: loader.load('b') } },
     });
+    clock.mockReturnValue(100);
+    pendingBatch.resolve(rows);
+    const result = await execution;
+    expect(first).not.toHaveBeenCalled();
     expect(later).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       data: { left: { value: null }, right: { value: null } },
@@ -557,7 +557,7 @@ it('removes synchronous batch positions in linear work', () => {
   }
 });
 
-it('stops normalization and backend dispatch when a cache key exhausts the deadline', () => {
+it('stops backend dispatch when cache key normalization exhausts the deadline', () => {
   let now = 0;
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
   const batch = vi.fn((keys: readonly string[]) => keys.map(() => 1));
@@ -575,7 +575,7 @@ it('stops normalization and backend dispatch when a cache key exhausts the deadl
       ...{ [operationDeadline]: 100 },
       plainResolvers: { 'Node.value': parent => loader.load((parent as { id: string }).id) },
     });
-    expect(normalize.mock.calls).toEqual([['early'], ['burn']]);
+    expect(normalize.mock.calls).toEqual([['early'], ['burn'], ['later']]);
     expect(batch).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       errors: [
@@ -604,9 +604,11 @@ it('keeps queued timeouts in loader order before the wave detaches', () => {
         a: first.load('a'),
         b: second.load('b'),
         c: first.load('c'),
-        get d() {
+      },
+      batchResolvers: {
+        'Query.d': () => {
           clock.mockReturnValue(10);
-          return 1;
+          return [1];
         },
       },
     });
@@ -665,7 +667,7 @@ it('orders detached flush timeouts by destination across interleaved loader sour
 });
 
 it.each(['[Node]', '[Node!]', '[Node]!', '[Node!]!'])(
-  'keeps list admission timeout ownership with unrelated object loaders for %s',
+  'keeps list timeout ownership with unrelated object loaders for %s',
   listType => {
     const local = buildTestSchema(
       `type Query { nodes: ${listType} } type Node { value: Int } type User { id: ID }`,
@@ -698,10 +700,20 @@ it.each(['[Node]', '[Node!]', '[Node]!', '[Node!]!'])(
       for (const explicit of [false, true]) {
         const ordinary = run(false, explicit);
         expect(run(true, explicit)).toEqual(ordinary);
-        expect(ordinary).toMatchObject({
-          data: listType.endsWith('!') ? null : { nodes: null },
-          errors: [{ path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } }],
-        });
+        expect(ordinary).toMatchObject(
+          explicit
+            ? {
+                data: { nodes: [{ value: null }, { value: null }, { value: null }] },
+                errors: [0, 1, 2].map(index => ({
+                  path: ['nodes', index, 'value'],
+                  extensions: { code: 'OPERATION_TIMEOUT' },
+                })),
+              }
+            : {
+                data: listType.endsWith('!') ? null : { nodes: null },
+                errors: [{ path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+              },
+        );
       }
       expect(batch).not.toHaveBeenCalled();
       expect(value).not.toHaveBeenCalled();

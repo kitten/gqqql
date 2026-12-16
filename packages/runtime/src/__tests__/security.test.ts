@@ -2128,7 +2128,7 @@ test('does not count selections under an unresolved field as root keys', async (
   ).toContain('Field nope is not defined on Query.');
 });
 
-test('preserves synchronous siblings at the cutoff and never invokes later resolvers', async () => {
+test('cuts off deeper synchronous resolvers at depth boundaries and reports leaf expiry at publication', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const unseen = vi.fn(() => 3);
   const run = createRunner({
@@ -2136,25 +2136,37 @@ test('preserves synchronous siblings at the cutoff and never invokes later resol
     security: { deadlines: { queryMs: 10 } },
     plainResolvers: {
       'Query.one': () => 1,
+      'Query.child': () => {
+        vi.advanceTimersByTime(10);
+        return {};
+      },
+      'Item.value': unseen,
       'Query.two': () => {
         vi.advanceTimersByTime(10);
         return 2;
       },
-      'Query.three': unseen,
+      'Query.three': () => 3,
     },
   });
-  const query = '{ completed: one late: two untouched: three }';
-  expect(await run.runOperation({ query }, host)).toMatchObject({
+  expect(
+    await run.runOperation({ query: '{ completed: one child { value } }' }, host),
+  ).toMatchObject({
     phase: 'execution',
     result: {
-      data: { completed: 1, late: null, untouched: null },
-      errors: [
-        { ...timeout, path: ['late'] },
-        { ...timeout, path: ['untouched'] },
-      ],
+      data: { completed: 1, child: { value: null } },
+      errors: [{ ...timeout, path: ['child', 'value'] }],
     },
   });
   expect(unseen).not.toHaveBeenCalled();
+  expect(
+    await run.runOperation({ query: '{ completed: one late: two sibling: three }' }, host),
+  ).toMatchObject({
+    phase: 'execution',
+    result: {
+      data: { completed: 1, late: 2, sibling: 3 },
+      errors: [timeout],
+    },
+  });
 });
 
 test('keeps completed nested fields and reports all still-pending paths exactly once', async () => {
@@ -2361,8 +2373,8 @@ test('publishes a late synchronous scalar as a timeout in its deferred payload',
       incremental: [
         {
           id: '0',
-          data: { child: { value: null } },
-          errors: [{ ...argumentTimeout, path: ['child', 'value'] }],
+          data: { child: { value: 1 } },
+          errors: [argumentTimeout],
         },
       ],
       completed: [{ id: '0' }],
@@ -2435,7 +2447,7 @@ test('classifies shared argument binding at field dispatch as execution', async 
   resolve.mockClear();
   let insideField = 0;
   clock.mockImplementation(() => {
-    if (new Error().stack?.includes('Engine.resolveField') && ++insideField === 2) return 10;
+    if (new Error().stack?.includes('Engine.resolveField') && ++insideField === 1) return 10;
     return 0;
   });
   expect(await run.runOperation(params, host)).toEqual({
@@ -3098,7 +3110,7 @@ test('an unresolved root starts its own admission path after a resolved sibling'
   expect(result.errors?.[0].message).toContain('missing');
 });
 
-test.each([5, 6])(
+test.each([1, 2])(
   'preserves the deadline after a warmed abstract list discriminator at sample %i',
   async cutoff => {
     const schema = buildTestSchema(`
@@ -3124,15 +3136,15 @@ test.each([5, 6])(
     });
     const query = '{ box { rows { n } } }';
     for (let i = 0; i < 5; i++) expect((await run(post(query))).status).toBe(200);
-    expect(samples).toBe(6);
+    expect(samples).toBe(2);
     samples = undefined;
     limit = cutoff;
     const response = await run(post(query));
     expect(response.status).toBe(294);
     expect(await response.json()).toEqual({
-      data: { box: { rows: [{ n: cutoff === 5 ? null : 3 }] } },
+      data: { box: { rows: [{ n: cutoff === 1 ? null : 3 }] } },
       errors: [
-        cutoff === 5 ? { ...argumentTimeout, path: ['box', 'rows', 0, 'n'] } : argumentTimeout,
+        cutoff === 1 ? { ...argumentTimeout, path: ['box', 'rows', 0, 'n'] } : argumentTimeout,
       ],
     });
   },
@@ -3153,13 +3165,13 @@ test.each([1, 2])(
       schema,
       root: { boxes: [{ rows: [{}, null] }, { rows: [{}] }] },
       security: { deadlines: { queryMs: 10 } },
-      abstractResolvers: { Item: () => 'A' },
-      resolvers: {
-        'A.n': () => {
+      abstractResolvers: {
+        Item: () => {
           samples = 0;
-          return 3;
+          return 'A';
         },
       },
+      resolvers: { 'A.n': () => 3 },
     });
     const response = await run(post('{ boxes { rows { n } } }'));
     expect(response.status).toBe(294);
@@ -3170,12 +3182,12 @@ test.each([1, 2])(
         cutoff === 1 ? { ...argumentTimeout, path: ['boxes', 1, 'rows', 0, 'n'] } : argumentTimeout,
       ],
     });
-    expect(samples).toBe(2);
+    expect(samples).toBe(cutoff);
   },
 );
 
 test.each(['query', 'mutation'])(
-  'checks the deadline on both sides of rich Float coercion in a %s',
+  'checks the deadline at publication after rich Float coercion in a %s',
   async operation => {
     const schema = buildTestSchema(
       'type Query { rows: [Row] } type Mutation { rows: [Row] } type Row { f: Float }',
@@ -3187,7 +3199,7 @@ test.each(['query', 'mutation'])(
       security: { deadlines: { queryMs: 10, mutationMs: 10 } },
       resolvers: {
         'Row.f': () => {
-          clock.mockReturnValueOnce(0).mockReturnValue(10);
+          clock.mockReturnValue(10);
           return 1;
         },
       },
@@ -3197,11 +3209,11 @@ test.each(['query', 'mutation'])(
     expect(await response.json()).toEqual({
       data: {
         rows: [
-          { kind: 'Row', f: null },
-          { kind: 'Row', f: null },
+          { kind: 'Row', f: 1 },
+          { kind: 'Row', f: 1 },
         ],
       },
-      errors: [0, 1].map(index => ({ ...argumentTimeout, path: ['rows', index, 'f'] })),
+      errors: [argumentTimeout],
     });
   },
 );
@@ -3224,12 +3236,12 @@ test.each([
   const unrelated = schemaFromSDL(source, {
     fieldPolicies: { 'Query.other': { pagination: { sizeArgument: 'n' } } },
   });
-  for (const [query, data, path] of [
-    ['{ one }', { one: null }, ['one']],
-    ['mutation { one }', { one: null }, ['one']],
-    ['{ row { value } }', { row: { value: null } }, ['row', 'value']],
-    ['{ list { value } }', { list: [{ value: null }] }, ['list', 0, 'value']],
-    ['{ item { value } }', { item: { value: null } }, ['item', 'value']],
+  for (const [query, data] of [
+    ['{ one }', { one: 1 }],
+    ['mutation { one }', { one: 1 }],
+    ['{ row { value } }', { row: { value: 1 } }],
+    ['{ list { value } }', { list: [{ value: 1 }] }],
+    ['{ item { value } }', { item: { value: 1 } }],
   ] as const) {
     let late = false;
     const resolve = () => {
@@ -3275,7 +3287,7 @@ test.each([
     late = true;
     await connection.receive(subscribe);
     expect(frames).toEqual([
-      { type: 'next', id: '1', payload: { data, errors: [{ ...argumentTimeout, path }] } },
+      { type: 'next', id: '1', payload: { data, errors: [argumentTimeout] } },
       { type: 'complete', id: '1' },
     ]);
     connection.closed();
@@ -3288,7 +3300,7 @@ test.each([
         }),
       );
       expect(response.status).toBe(294);
-      expect(await response.json()).toEqual({ data, errors: [{ ...argumentTimeout, path }] });
+      expect(await response.json()).toEqual({ data, errors: [argumentTimeout] });
     }
   }
 });
@@ -3556,7 +3568,7 @@ test('expires a warm inline async list and closes its pending read exactly once'
   expect(closed).toHaveBeenCalledOnce();
 });
 
-test('keeps the completed sibling and list item path on incremental-profile property expiry', async () => {
+test('reports publication timeout on warm incremental-profile property expiry', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   let expire = false;
   const root = {
@@ -3581,8 +3593,8 @@ test('keeps the completed sibling and list item path on incremental-profile prop
   const response = await run(post(query));
   expect(response.status).toBe(294);
   expect(await response.json()).toEqual({
-    data: { list: [{ value: 1 }, { value: null }] },
-    errors: [{ ...argumentTimeout, path: ['list', 1, 'value'] }],
+    data: { list: [{ value: 1 }, { value: 2 }] },
+    errors: [argumentTimeout],
   });
 });
 
@@ -3594,7 +3606,7 @@ test('reports expiry after completing a warm incremental-profile scalar root', a
     security: { deadlines: { queryMs: 10 } },
     plainResolvers: {
       'Query.one': () => {
-        if (expire) clock.mockReturnValueOnce(0).mockReturnValue(10);
+        if (expire) clock.mockReturnValue(10);
         return 1;
       },
     },

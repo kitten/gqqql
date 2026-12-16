@@ -47,7 +47,7 @@ function post(query: string, accept = 'application/json', signal?: AbortSignal) 
 }
 
 test.each(['row', 'rows'])(
-  'checks %s before dispatch, after completion and at publication on recipe hits',
+  'checks %s at depth boundaries and publication on recipe hits',
   async field => {
     const time = clock();
     const value = vi.fn(() => 1);
@@ -59,33 +59,39 @@ test.each(['row', 'rows'])(
     });
     const query = '{ ' + field + ' { value } }';
     const list = field === 'rows';
-    const end = list ? 11 : 10;
     const path = list ? ['rows', 0, 'value'] : ['row', 'value'];
     for (let i = 0; i < 6; i++) await run.runOperation({ query }, host);
-    for (const cutoff of [end - 3, end - 1, end]) {
+    for (const cutoff of [2, 3, 4]) {
       const request = post(query);
       value.mockClear();
       time.start(cutoff);
       const response = await run(request);
       expect(time.stop()).toBe(cutoff);
-      expect(value).toHaveBeenCalledTimes(cutoff === end - 3 ? 0 : 1);
+      expect(value).toHaveBeenCalledTimes(cutoff === 4 ? 1 : 0);
       expect(response.status).toBe(294);
-      const row = { value: cutoff === end ? 1 : null };
-      expect(await response.json()).toEqual({
-        data: { [field]: list ? [row] : row },
-        errors: [cutoff === end ? timeout : { ...timeout, path }],
-      });
+      if (cutoff === 2) {
+        expect(await response.json()).toEqual({
+          data: { [field]: null },
+          errors: [{ ...timeout, path: [field] }],
+        });
+      } else {
+        const row = { value: cutoff === 4 ? 1 : null };
+        expect(await response.json()).toEqual({
+          data: { [field]: list ? [row] : row },
+          errors: [cutoff === 4 ? timeout : { ...timeout, path }],
+        });
+      }
     }
   },
 );
 
 test.each([
-  ['SSE', 7],
-  ['SSE', 9],
-  ['SSE', 10],
-  ['inline', 7],
-  ['inline', 9],
-  ['inline', 10],
+  ['SSE', 3],
+  ['SSE', 4],
+  ['SSE', 5],
+  ['inline', 3],
+  ['inline', 4],
+  ['inline', 5],
 ] as const)(
   'reuses a plain-schema recipe across transports after %s warmup at sample %i',
   async (warmup, cutoff) => {
@@ -108,16 +114,16 @@ test.each([
     value.mockClear();
     time.start(cutoff);
     const response = await run(request);
-    expect(time.stop()).toBe(Math.min(cutoff, 9));
-    expect(value).toHaveBeenCalledOnce();
-    expect(response.status).toBe(warmSSE && cutoff < 10 ? 294 : 200);
+    expect(time.stop()).toBe(Math.min(cutoff, 4));
+    expect(value).toHaveBeenCalledTimes(cutoff === 3 ? 0 : 1);
+    expect(response.status).toBe(warmSSE && cutoff < 5 ? 294 : 200);
     const result = warmSSE
       ? await response.json()
       : JSON.parse((await response.text()).split('\n')[1].slice(6));
     expect(result).toEqual({
-      data: { row: { value: cutoff === 7 ? null : 1 } },
-      ...(cutoff < 10 && {
-        errors: [cutoff === 7 ? { ...timeout, path: ['row', 'value'] } : timeout],
+      data: { row: { value: cutoff === 3 ? null : 1 } },
+      ...(cutoff < 5 && {
+        errors: [cutoff === 3 ? { ...timeout, path: ['row', 'value'] } : timeout],
       }),
     });
   },
@@ -155,7 +161,7 @@ test.each(['text/event-stream', 'multipart/mixed', 'application/json'])(
         body: await response.text(),
       };
     }
-    const end = accept === 'application/json' ? 13 : 15;
+    const end = accept === 'application/json' ? 7 : 9;
     for (let cutoff = 2; cutoff <= end + 1; cutoff++) {
       const cold = await sample(createRunner(settings), cutoff);
       const warm = await sample(run, cutoff);
@@ -180,9 +186,9 @@ test('staged responses check every collection scope after inline recipe reuse', 
   const query = '{ row { value } }';
   for (let i = 0; i < 6; i++) await run.runOperation({ query }, host);
   const request = post(query, 'text/event-stream');
-  time.start(11);
+  time.start(5);
   const response = await run(request);
-  expect(time.stop()).toBe(11);
+  expect(time.stop()).toBe(5);
   expect(response.status).toBe(200);
   expect(JSON.parse((await response.text()).split('\n')[1].slice(6))).toEqual({
     data: { row: { value: null } },
@@ -198,16 +204,16 @@ test.each([plain, schema])(
     const run = createRunner({ schema: active, security, plainResolvers: { 'Query.one': one } });
     const input = { query: '{ one }' };
     for (let i = 0; i < 6; i++) await run.runOperation(input, host);
-    for (const cutoff of [2, 3, 4, 5]) {
+    for (const cutoff of [2, 3, 4]) {
       one.mockClear();
       time.start(cutoff);
       const { result } = await run.runOperation(input, host);
       const incremental = active === schema;
-      expect(time.stop()).toBe(incremental && cutoff > 2 ? 4 : 2);
+      expect(time.stop()).toBe(incremental && cutoff > 2 ? 3 : 2);
       expect(one).toHaveBeenCalledTimes(incremental && cutoff === 2 ? 0 : 1);
-      if (cutoff <= (incremental ? 3 : 2)) {
+      if (cutoff === 2) {
         expect(result).toEqual({ data: { one: null }, errors: [fieldTimeout] });
-      } else if (incremental && cutoff === 4) {
+      } else if (incremental && cutoff === 3) {
         expect(result).toEqual({ data: { one: 1 }, errors: [timeout] });
       } else {
         expect(result).toEqual({ data: { one: 1 } });
@@ -216,7 +222,7 @@ test.each([plain, schema])(
   },
 );
 
-test('checks the deadline before subscribing to a returned thenable', async () => {
+test('discards a returned thenable when the deadline expires before settlement', async () => {
   const time = clock();
   const then = vi.fn((resolve: (value: number) => void) => resolve(1));
   const run = createRunner({
@@ -231,13 +237,13 @@ test('checks the deadline before subscribing to a returned thenable', async () =
   });
   const { result } = await run.runOperation({ query: '{ one }' }, host);
   expect(time.stop()).toBe(1);
-  expect(then).not.toHaveBeenCalled();
+  expect(then).toHaveBeenCalledOnce();
   expect(result).toEqual({ data: { one: null }, errors: [fieldTimeout] });
 });
 
 test('checks a resolved promise before and after publishing its scalar', async () => {
   const time = clock();
-  for (const cutoff of [6, 7]) {
+  for (const cutoff of [2, 3]) {
     const run = createRunner({
       schema,
       security,
@@ -251,7 +257,7 @@ test('checks a resolved promise before and after publishing its scalar', async (
     const { result } = await run.runOperation({ query: '{ one }' }, host);
     expect(time.stop()).toBe(cutoff);
     expect(result).toEqual(
-      cutoff === 6
+      cutoff === 2
         ? { data: { one: null }, errors: [fieldTimeout] }
         : { data: { one: 1 }, errors: [timeout] },
     );
@@ -262,13 +268,13 @@ test('settles a synchronously nulled stream before dispatching its sibling', asy
   const time = clock();
   const vs = {
     *[Symbol.iterator]() {
-      time.start(5);
+      time.start(1);
       yield null;
     },
   };
   const run = createRunner({ schema, security, root: { vs, one: 1 } });
   const response = await run(post('{ vs @stream(initialCount: 1) one }', 'text/event-stream'));
-  expect(time.stop()).toBe(6);
+  expect(time.stop()).toBe(1);
   expect(response.status).toBe(200);
   expect(JSON.parse((await response.text()).split('\n')[1].slice(6))).toEqual({
     data: { vs: null, one: null },
@@ -304,21 +310,26 @@ test.each([0, 6])(
       schema,
       security,
       resolvers: {
-        'Query.one': () => {
+        'Query.row': () => {
           if (expire) time.start(1);
-          return 1;
+          return {};
         },
+        'Row.value': () => 1,
         'Query.vs': () => (expire ? vs : [1]),
       },
     });
-    const input = { query: '{ vs one }' };
+    const input = { query: '{ vs row { value } }' };
     for (let i = 0; i < warm; i++) await run.runOperation(input, host);
     expire = true;
     const { result } = await run.runOperation(input, { ...host, signal: controller.signal });
     time.stop();
     expect(result).toEqual({
       data: null,
-      errors: [{ ...timeout, path: ['vs'] }, fieldTimeout, { message: 'Execution was aborted.' }],
+      errors: [
+        { ...timeout, path: ['vs'] },
+        { ...timeout, path: ['row', 'value'] },
+        { message: 'Execution was aborted.' },
+      ],
     });
   },
 );
@@ -327,14 +338,14 @@ test.each([
   ['return', 0, 3, 408],
   ['return', 1, 3, 408],
   ['return', 2, 4, 294],
-  ['return', 3, 6, 200],
+  ['return', 3, 5, 200],
   ['throw', 0, 3, 408],
   ['throw', 1, 3, 408],
   ['throw', 2, 3, 422],
   ['resolve', 2, 3, 408],
   ['resolve', 3, 3, 408],
   ['resolve', 4, 4, 294],
-  ['resolve', 5, 6, 200],
+  ['resolve', 5, 5, 200],
   ['reject', 2, 3, 408],
   ['reject', 3, 3, 408],
   ['reject', 4, 3, 422],
@@ -365,7 +376,7 @@ test.each([
       const request = post('mutation { one }', 'application/json', controller.signal);
       time.mockClear().mockReturnValue(0);
       const response = await run(request);
-      expect(time).toHaveBeenCalledTimes(samples);
+      expect(time).toHaveBeenCalledTimes(delay === 0 && !abort ? 2 : samples);
       const status = abort && expiryStatus === 408 ? 500 : expiryStatus;
       expect(response.status).toBe(status);
       expect(one).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
@@ -407,13 +418,13 @@ test.each(['plainResolvers', 'resolvers'] as const)(
     const pending = run(request);
     await vi.advanceTimersByTimeAsync(10);
     const response = await pending;
-    expect(time).toHaveBeenCalledTimes(7);
+    expect(time).toHaveBeenCalledTimes(registry === 'plainResolvers' ? 6 : 5);
     expect(response.status).toBe(294);
     expect(await response.json()).toEqual({ data: { one: null }, errors: [fieldTimeout] });
   },
 );
 
-test.each([10, 11])(
+test.each([7, 8])(
   'preserves pending Fetch completion after synchronous context at sample %i',
   async cutoff => {
     const time = clock();
@@ -426,11 +437,11 @@ test.each([10, 11])(
     const request = post('{ one }');
     time.start(cutoff);
     const response = await run(request);
-    expect(time.stop()).toBe(10);
-    expect(response.status).toBe(cutoff === 10 ? 294 : 200);
+    expect(time.stop()).toBe(7);
+    expect(response.status).toBe(cutoff === 7 ? 294 : 200);
     expect(await response.json()).toEqual({
       data: { one: 1 },
-      ...(cutoff === 10 && { errors: [timeout] }),
+      ...(cutoff === 7 && { errors: [timeout] }),
     });
   },
 );
@@ -474,7 +485,7 @@ test.each(['abort', 'expire', 'throw'])(
     const request = post('{ one }', 'application/json', controller.signal);
     time.mockClear();
     const response = await run(request);
-    expect(time).toHaveBeenCalledTimes(4);
+    expect(time).toHaveBeenCalledTimes(mode === 'abort' ? 5 : mode === 'expire' ? 4 : 3);
     expect(coerceResult).toHaveBeenCalledOnce();
     expect(response.status).toBe(294);
     expect(await response.json()).toEqual(

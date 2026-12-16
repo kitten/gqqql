@@ -2534,8 +2534,8 @@ it.each([undefined, 10])(
         budget === undefined
           ? { data: { item: { id: 'second' } } }
           : {
-              data: { item: null },
-              errors: [{ path: ['item', 'id'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+              data: { item: { id: 'second' } },
+              errors: [{ extensions: { code: 'OPERATION_TIMEOUT' } }],
             },
       );
       expect((await stream.next()).done).toBe(true);
