@@ -81,14 +81,15 @@ unused definitions directly and skip reachability. Resolve each operation's
 variable definitions and reachable usages once for the selected checks.
 Check operation uses before following spreads. Group repeated uses within
 each fragment by binding, input type, default presence and OneOf requirement.
-Merge groups for matching ordered spread roots. Keep links between fragments
-local to the closure and preserve first-use order for undefined names.
-For each compatibility rule, merge only the failing groups by authored
-position. Keep duplicate failures and their original coordinates. Stop
+Merge groups by each operation’s ordered unique defined spread roots. Keep links
+between fragments local to the closure and preserve first-use order for
+undefined names. For each compatibility rule, merge only the failing groups by
+authored position. Keep duplicate failures and their original coordinates. Stop
 at the rule's remaining error cap without scanning compatible repeats.
-Retain only the latest closure’s groups so forwarding fragments do not
-duplicate a shared tail. Bound pending diagnostics by the error cap and
-format them only at their reporting hook.
+Cache merged closure groups in a bounded least-recently-used map keyed by root
+signature so alternating operations reuse closures while distinct forwarding
+fragments stay within bounded memory. Bound pending diagnostics by the error cap
+and format them only at their reporting hook.
 Leave fragment-name uniqueness, unused-fragment and fragment-cycle rules
 out of the standard fragment-free schedule. Keep checks for unknown
 spread targets and inline-fragment conditions in that schedule.

@@ -77,16 +77,30 @@ function constraints(usages: readonly Usage[]) {
   return groups.distinct;
 }
 
-function sameRoots(left: readonly string[], right: readonly string[]): boolean {
-  if (left.length !== right.length) return false;
-  for (let i = 0; i < left.length; i++) {
-    if (left[i] !== right[i]) return false;
-  }
-  return true;
+const maxClosureEntries = 256;
+const minClosureRuns = 16_384;
+const maxClosureRuns = 262_144;
+
+interface CachedClosure {
+  readonly runs: readonly UsageRun[];
+  readonly cost: number;
 }
 
 function references(context: RuleContext) {
-  let shared: { roots: readonly string[]; runs: readonly UsageRun[] } | undefined;
+  let cached: Map<Fragment | string, CachedClosure> | undefined;
+  let cachedCost = 0;
+  let lastKey: Fragment | string | undefined;
+  let lastRuns: readonly UsageRun[] | undefined;
+  let fragmentIds: Map<Fragment, number> | undefined;
+  let nextFragmentId = 0;
+  function fragmentId(fragment: Fragment): number {
+    let id = fragmentIds?.get(fragment);
+    if (id === undefined) {
+      id = nextFragmentId++;
+      (fragmentIds ??= new Map()).set(fragment, id);
+    }
+    return id;
+  }
   function add(definition: ExecutableDefinition): References {
     let found = graph.facts?.get(definition);
     if (!found) {
@@ -114,7 +128,53 @@ function references(context: RuleContext) {
 
     const roots = entry.spreads;
     if (graph.operationOnly || !roots.length) return;
-    if (shared && sameRoots(roots, shared.roots)) return shared.runs;
+
+    let key: Fragment | string | undefined;
+    let singleRoot: Fragment | undefined;
+    let uniqueRoots: Fragment[] | undefined;
+    if (graph.shareFragmentClosures) {
+      let seenRoots: Set<Fragment> | undefined;
+      for (let i = 0; i < roots.length; i++) {
+        const fragment = context.fragments.get(roots[i]);
+        if (!fragment) continue;
+        if (!singleRoot) singleRoot = fragment;
+        else if (fragment !== singleRoot) {
+          if (!uniqueRoots) uniqueRoots = [singleRoot, fragment];
+          else if (!seenRoots) {
+            if (uniqueRoots[1] === fragment) continue;
+            if (uniqueRoots.length >= 8) {
+              seenRoots = new Set(uniqueRoots);
+              if (seenRoots.has(fragment)) continue;
+              seenRoots.add(fragment);
+              uniqueRoots.push(fragment);
+            } else if (!uniqueRoots.includes(fragment)) uniqueRoots.push(fragment);
+          } else if (!seenRoots.has(fragment)) {
+            seenRoots.add(fragment);
+            uniqueRoots.push(fragment);
+          }
+        }
+      }
+
+      if (!singleRoot) return;
+      if (!uniqueRoots) key = singleRoot;
+      else {
+        let signature = String(fragmentId(uniqueRoots[0]));
+        for (let i = 1; i < uniqueRoots.length; i++) signature += ',' + fragmentId(uniqueRoots[i]);
+        key = signature;
+      }
+      if (key === lastKey) return lastRuns;
+
+      const hit = cached?.get(key);
+      if (hit) {
+        if (cached!.size > 1) {
+          cached!.delete(key);
+          cached!.set(key, hit);
+        }
+        lastKey = key;
+        lastRuns = hit.runs;
+        return hit.runs;
+      }
+    }
 
     const groups =
       graph.shareFragmentClosures &&
@@ -122,6 +182,7 @@ function references(context: RuleContext) {
         previous.next = current;
       });
     let offset = 0;
+    let runCount = 0;
     const seen = new Set<Fragment>();
     const pending: Fragment[] = [];
     function enqueue(spreads: readonly string[]) {
@@ -130,7 +191,10 @@ function references(context: RuleContext) {
         if (fragment) pending.push(fragment);
       }
     }
-    enqueue(roots);
+    if (uniqueRoots) {
+      for (let i = uniqueRoots.length - 1; i >= 0; i--) pending.push(uniqueRoots[i]);
+    } else if (singleRoot) pending.push(singleRoot);
+    else enqueue(roots);
     while (pending.length) {
       const fragment = pending.pop()!;
       if (seen.has(fragment)) continue;
@@ -151,12 +215,27 @@ function references(context: RuleContext) {
         groups.add(usages[first], { usages, offset, first });
       }
 
+      runCount += count;
+
       offset += usages.length;
     }
 
-    if (groups) {
-      shared = { roots, runs: groups.distinct };
-      return shared.runs;
+    if (groups && key !== undefined) {
+      const runs = groups.distinct;
+      const cost = runCount + (uniqueRoots ? uniqueRoots.length : 1);
+      const budget = Math.max(minClosureRuns, Math.min(graph.fragmentUsages * 8, maxClosureRuns));
+      const store = (cached ??= new Map());
+      while (store.size > 0 && (store.size >= maxClosureEntries || cachedCost + cost > budget)) {
+        const oldest = store.entries().next().value!;
+        store.delete(oldest[0]);
+        cachedCost -= oldest[1].cost;
+      }
+
+      store.set(key, { runs, cost });
+      cachedCost += cost;
+      lastKey = key;
+      lastRuns = runs;
+      return runs;
     }
   }
   const graph = {
@@ -166,6 +245,7 @@ function references(context: RuleContext) {
     facts: undefined as Map<ExecutableDefinition, References> | undefined,
     admitted: undefined as AdmittedSpreads | undefined,
     hasUsages: false,
+    fragmentUsages: 0,
     shareFragmentClosures: false,
     operationOnly: false,
     variables: {} as Partial<Record<VariableCheck, Failure[]>>,
@@ -201,6 +281,7 @@ export function recordReferences(
         const name = node.name;
         const position = context.frame.input;
         graph.hasUsages = true;
+        if (definition.kind === Kind.Fragment) graph.fragmentUsages++;
         graph.add(definition).usages.push(
           context.fragmentArguments
             ? {

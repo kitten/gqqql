@@ -102,3 +102,196 @@ test('preserves property order and method receivers with the explicit default re
     if (fieldResolver) expect(calls).toEqual(['a1', 'a2', 'b1', 'b2']);
   }
 });
+
+test('expands concrete abstract-type routing lazily per concrete type hit', () => {
+  const typeCount = 200;
+  const types = Array.from(
+    { length: typeCount },
+    (_, i) => `type T${i} implements Node { id: Int }`,
+  );
+  const schema = buildSchema(`
+    type Query { node: Node }
+    interface Node { id: Int }
+    ${types.join('\n')}
+  `);
+  const aliases = Array.from({ length: 32 }, (_, i) => `a${i}: id`).join(' ');
+  const document = parse(`{ node { ${aliases} } }`);
+
+  let unreachedReads = 0;
+  const probe = {
+    get() {
+      unreachedReads++;
+      return undefined;
+    },
+  };
+  for (let i = 2; i < typeCount; i++) {
+    const type = schema.getType(`T${i}`) as GraphQLObjectType;
+    Object.defineProperty(type, 'getFields', probe);
+  }
+  const t0 = schema.getType('T0') as GraphQLObjectType;
+  const t1 = schema.getType('T1') as GraphQLObjectType;
+  t0.getFields().id.resolve = () => 10;
+  t1.getFields().id.resolve = () => 20;
+
+  for (let run = 0; run < 2; run++) {
+    const result = executeSync({ schema, document, rootValue: { node: { __typename: 'T0' } } });
+    expect(result.errors).toBeUndefined();
+    expect((result.data as { node: Record<string, number> }).node.a0).toBe(10);
+    expect((result.data as { node: Record<string, number> }).node.a31).toBe(10);
+    expect(unreachedReads).toBe(0);
+  }
+
+  const secondType = executeSync({ schema, document, rootValue: { node: { __typename: 'T1' } } });
+  expect(secondType.errors).toBeUndefined();
+  expect((secondType.data as { node: Record<string, number> }).node.a0).toBe(20);
+  expect(unreachedReads).toBe(0);
+});
+
+test('lazily routes nested abstract types, merged selections, dynamic paths and overlapping executions', async () => {
+  const schema = buildSchema(`
+    type Query { direct: Shared node: Outer }
+    interface Outer { shared: Shared inner: Inner }
+    interface Inner { label: String }
+    type T0 implements Outer { shared: Shared inner: Inner }
+    type T1 implements Outer { shared: Shared inner: Inner }
+    type I0 implements Inner { label: String }
+    type Shared { child: Leaf }
+    type Leaf { id: Int }
+  `);
+  const document = parse(`{
+    direct { child { id } }
+    node {
+      shared { child { id } }
+      ... on T0 { inner { label } }
+      ... on T1 { inner { label } }
+    }
+    node {
+      ... on T0 { extra: inner { label } }
+    }
+  }`);
+  const leafPaths: Array<string | undefined> = [];
+  (schema.getType('Leaf') as GraphQLObjectType).getFields().id.resolve = (
+    source: { id: number },
+    _args,
+    _ctx,
+    info,
+  ) => {
+    leafPaths.push(info.path.prev?.typename);
+    return source.id;
+  };
+  (schema.getType('I0') as GraphQLObjectType).getFields().label.resolve = async (
+    source: { label: string },
+    _args,
+    _ctx,
+    info,
+  ) => `${info.parentType.name}:${source.label}`;
+
+  const rootValue = {
+    direct: { child: { id: 1 } },
+    node: Promise.resolve({
+      __typename: 'T0',
+      shared: { child: { id: 2 } },
+      inner: { __typename: 'I0', label: 'ok' },
+    }),
+  };
+
+  const [first, second] = await Promise.all([
+    execute({ schema, document, rootValue }),
+    execute({
+      schema,
+      document,
+      rootValue: {
+        direct: { child: { id: 3 } },
+        node: Promise.resolve({
+          __typename: 'T1',
+          shared: { child: { id: 4 } },
+          inner: { __typename: 'I0', label: 'custom' },
+        }),
+      },
+      fieldResolver(source, _args, _ctx, info) {
+        if (info.fieldName === 'label') return `fallback:${source.label}`;
+        return defaultFieldResolver(source, _args, _ctx, info);
+      },
+    }),
+  ]);
+
+  expect(first).toEqual({
+    data: {
+      direct: { child: { id: 1 } },
+      node: { shared: { child: { id: 2 } }, inner: { label: 'I0:ok' }, extra: { label: 'I0:ok' } },
+    },
+  });
+  expect(second).toEqual({
+    data: {
+      direct: { child: { id: 3 } },
+      node: { shared: { child: { id: 4 } }, inner: { label: 'I0:custom' } },
+    },
+  });
+  expect(leafPaths).toEqual(['Shared', 'Shared', 'Shared', 'Shared']);
+});
+
+test('rolls back lazy concrete routing after a transient getFields or hook-read throw', () => {
+  const schema = buildSchema(`
+    type Query { nodes: [Node] }
+    interface Node { secret: String }
+    type T0 implements Node { secret: String }
+    type T1 implements Node { secret: String }
+  `);
+  const document = parse('{ nodes { secret } }');
+
+  const t0 = schema.getType('T0') as GraphQLObjectType;
+  const originalGetFields = t0.getFields.bind(t0);
+  let fieldAttempts = 0;
+  t0.getFields = () => {
+    if (fieldAttempts++ === 0) throw new Error('transient getFields failure');
+    const fields = originalGetFields();
+    fields.secret.resolve = () => 'resolved-by-T0';
+    return fields;
+  };
+
+  const t1 = schema.getType('T1') as GraphQLObjectType;
+  let resolveReads = 0;
+  Object.defineProperty(t1.getFields().secret, 'resolve', {
+    configurable: true,
+    get() {
+      if (resolveReads++ === 0) throw new Error('transient resolve getter failure');
+      return () => 'resolved-by-T1';
+    },
+  });
+
+  const first = executeSync({
+    schema,
+    document,
+    rootValue: {
+      nodes: [
+        { __typename: 'T0', secret: 'leaked-0' },
+        { __typename: 'T0', secret: 'leaked-1' },
+        { __typename: 'T1', secret: 'leaked-2' },
+        { __typename: 'T1', secret: 'leaked-3' },
+      ],
+    },
+  });
+  expect(first.data).toEqual({
+    nodes: [null, { secret: 'resolved-by-T0' }, null, { secret: 'resolved-by-T1' }],
+  });
+  expect(first.errors?.map(error => [error.message, error.path])).toEqual([
+    ['transient getFields failure', ['nodes', 0]],
+    ['transient resolve getter failure', ['nodes', 2]],
+  ]);
+
+  const second = executeSync({
+    schema,
+    document,
+    rootValue: {
+      nodes: [
+        { __typename: 'T0', secret: 'leaked-0' },
+        { __typename: 'T1', secret: 'leaked-1' },
+      ],
+    },
+  });
+  expect(second).toEqual({
+    data: {
+      nodes: [{ secret: 'resolved-by-T0' }, { secret: 'resolved-by-T1' }],
+    },
+  });
+});

@@ -45,10 +45,20 @@ it('compacts ignored tokens without merging lexical tokens or altering string va
 });
 
 it('keeps escaped strings, comments and lexical diagnostics intact during compaction', () => {
-  expect(stripIgnoredCharacters('a_1 # 🌍\r\n "a\\"b" -2.3e+4 ...X .')).toBe(
-    'a_1 "a\\"b" -2.3e+4 ...X.',
+  expect(stripIgnoredCharacters('a_1 # 🌍\r\n "a\\"b" -2.3e+4 ...X')).toBe(
+    'a_1 "a\\"b" -2.3e+4 ...X',
   );
-  for (const text of ['# bad\ud800', '"bad\\uDEAD"', '"unterminated', '01', '?']) {
+  for (const text of [
+    '# bad\ud800',
+    '"bad\\uDEAD"',
+    '"unterminated',
+    '01',
+    '?',
+    '.',
+    '..',
+    '.5',
+    '1..5',
+  ]) {
     const input = new Source('query Q {\n ' + text);
     const lexer = new Lexer(input);
     try {

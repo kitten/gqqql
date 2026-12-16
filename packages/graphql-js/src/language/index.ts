@@ -55,7 +55,9 @@ function nameStart(code: number): boolean {
 
 const punctuatorCodes = new Uint8Array(128);
 for (const kind of Object.values(TokenKind)) {
-  if (kind.length === 1 && isPunctuatorTokenKind(kind)) punctuatorCodes[kind.charCodeAt(0)] = 1;
+  if (kind.length === 1 && kind !== TokenKind.DOT && isPunctuatorTokenKind(kind)) {
+    punctuatorCodes[kind.charCodeAt(0)] = 1;
+  }
 }
 
 /** Compacts GraphQL source by removing comments and redundant separators. */
@@ -86,11 +88,14 @@ export function stripIgnoredCharacters(source: string | Source): string {
     }
     const name = nameStart(code);
     if (!name && punctuatorCodes[code]) {
-      if (code === 46 && body.startsWith('...', start)) {
-        if (previousIsValue) compact += ' ';
-        i += 2;
-      }
       compact += body.slice(start, i);
+      previousIsValue = false;
+      continue;
+    }
+    if (code === 46 && body.startsWith('...', start)) {
+      if (previousIsValue) compact += ' ';
+      i += 2;
+      compact += '...';
       previousIsValue = false;
       continue;
     }

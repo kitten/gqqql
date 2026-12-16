@@ -18,10 +18,10 @@ export interface LexerInterface {
   lookahead(): Token;
 }
 
-const punctuators = new Set<string>('!$&().:=@[]{|}');
+const punctuators = new Set<string>('!$&():=@[]{|}');
 /** Tests whether a token kind represents GraphQL punctuation. */
 export function isPunctuatorTokenKind(kind: TokenKind): boolean {
-  return kind === TokenKind.SPREAD || punctuators.has(kind);
+  return kind === TokenKind.DOT || kind === TokenKind.SPREAD || punctuators.has(kind);
 }
 
 /** Creates a token using source offsets and the lexer's current line. */

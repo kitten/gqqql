@@ -383,12 +383,15 @@ routing provides a runner admission proof.
 Store structural routing with the schema and document. Retain only selectors
 that identify a real operation. Share the reachable coordinates across
 execution modes and select the ordinary or incremental schema separately.
-Follow reachable fragments and expand abstract results by possible concrete
-parent type. Bound repeated traversal by selection set and concrete parent.
-Leave directive outcomes, runtime types and variables to execution.
+Follow reachable fragments and expand abstract results lazily as execution
+resolves each concrete parent type, caching expanded selection sets per
+concrete parent on the operation route. Bound repeated traversal by selection
+set and concrete parent. Leave directive outcomes, runtime types and variables
+to execution.
 
 Read current field records and installed resolve, subscribe, type and object
-hooks at execution entry. Snapshot each possible object's `isTypeOf`,
+hooks at execution entry for already-routed types, and on first resolution of a
+newly expanded concrete type. Snapshot each possible object's `isTypeOf`,
 including its absence. Check the resolved object before completing its
 fields, even when the same predicate participated in resolution.
 Only the default type resolver may use `__typename` to resolve a type

@@ -360,9 +360,12 @@ interface PathRecipe {
 interface OperationRouting {
   readonly operation?: NativeOperation;
   readonly paths?: PathRecipe;
-  readonly dynamic?: ReadonlySet<FieldRouting>;
-  readonly abstract?: ReadonlySet<GraphQLAbstractType>;
-  readonly fields: readonly FieldRouting[];
+  dynamic?: Set<FieldRouting>;
+  dynamicRoutes?: FieldRouting[];
+  abstract?: Set<GraphQLAbstractType>;
+  readonly fields: FieldRouting[];
+  fieldIndex?: Map<FieldRouting, number>;
+  visited?: Map<SelectionSet, Map<NativeObject, PathRecipe | undefined>>;
   bindings?: ResolverBindings;
 }
 
@@ -375,14 +378,12 @@ interface BoundField {
 }
 
 interface ResolverBindings {
-  readonly fields: readonly BoundField[];
+  readonly fields: BoundField[];
+  dynamicCount: number;
   readonly subscriptionType: GraphQLObjectType | undefined;
-  readonly resolvers?: Record<
-    string,
-    FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter>
-  >;
-  readonly directResolvers?: Record<string, DirectColumnBinder<ExecutionAdapter>>;
-  readonly subscribeResolvers?: Record<
+  resolvers?: Record<string, FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter>>;
+  directResolvers?: Record<string, DirectColumnBinder<ExecutionAdapter>>;
+  subscribeResolvers?: Record<
     string,
     FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter>
   >;
@@ -438,44 +439,39 @@ function fieldRouting(
   return route;
 }
 
-// @ref LLP 0011#resolver-routing-by-coordinate
-function operationRouting(
+interface VisitedChange {
+  readonly set: SelectionSet;
+  readonly parent: NativeObject;
+  readonly existed: boolean;
+  readonly previous: PathRecipe | undefined;
+}
+
+function expandRouting(
   schema: GraphQLSchema,
   native: Schema,
   document: NativeDocument,
   routes: SchemaRouting,
   owner: DocumentRouting,
-  name: string | null,
-): OperationRouting {
-  let operation: NativeOperation;
-  try {
-    operation = getOperation(document, name);
-  } catch (error) {
-    if (!isRequestProblem(error)) throw error;
-    return { fields: [] };
-  }
-  const root = rootType(native, operation.operation);
-  if (!root) return { fields: [] };
-
-  const fields = new Set<FieldRouting>();
-  let abstract: Set<GraphQLAbstractType> | undefined;
-  let visited: Map<SelectionSet, Map<NativeObject, PathRecipe | undefined>> | undefined;
-  let dynamic: Set<FieldRouting> | undefined;
-  const paths: PathRecipe = { typename: root.name };
-  const work: { parent: NativeObject; set: SelectionSet; path?: PathRecipe }[] = [
-    { parent: root, set: operation.selectionSet, path: paths },
-  ];
+  plan: OperationRouting,
+  work: { parent: NativeObject; set: SelectionSet; path?: PathRecipe }[],
+  journal?: VisitedChange[],
+): void {
+  const fieldIndex = (plan.fieldIndex ??= new Map());
 
   function expand(parent: NativeObject, set: SelectionSet, path?: PathRecipe) {
-    const expanded = (visited ??= new Map());
+    const expanded = (plan.visited ??= new Map());
     let types = expanded.get(set);
+    let existed = false;
+    let previous: PathRecipe | undefined;
     if (!types) expanded.set(set, (types = new Map()));
     else if (types.has(parent)) {
       // NOTE(@kitten): Revisit a shared fragment at most once to route its descendants dynamically.
-      const previous = types.get(parent);
+      existed = true;
+      previous = types.get(parent);
       if (!previous || previous === path) return;
       path = undefined;
     }
+    journal?.push({ set, parent, existed, previous });
     types.set(parent, path);
     work.push({ parent, set, path });
   }
@@ -508,16 +504,20 @@ function operationRouting(
       if (!field) continue;
 
       const route = fieldRouting(schema, routes, parent.name + '.' + node.name);
-      fields.add(route);
-      if (!path && route.composite) (dynamic ??= new Set()).add(route);
+      if (!fieldIndex.has(route)) {
+        fieldIndex.set(route, plan.fields.length);
+        plan.fields.push(route);
+      }
+      if (!path && route.composite) {
+        const dynamic = (plan.dynamic ??= new Set());
+        if (!dynamic.has(route)) {
+          dynamic.add(route);
+          (plan.dynamicRoutes ??= []).push(route);
+        }
+      }
       const type = native.types.get(unwrapType(field.type));
       if (type?.kind === Kind.InterfaceType || type?.kind === Kind.UnionType) {
-        (abstract ??= new Set()).add(schema.getType(type.name) as GraphQLAbstractType);
-        if (node.selectionSet) {
-          for (const possible of native.possibleTypes.get(type.name) ?? []) {
-            expand(possible, node.selectionSet);
-          }
-        }
+        (plan.abstract ??= new Set()).add(schema.getType(type.name) as GraphQLAbstractType);
       } else if (type?.kind === Kind.ObjectType && node.selectionSet) {
         if (!path) {
           expand(type, node.selectionSet);
@@ -533,10 +533,61 @@ function operationRouting(
       }
     }
   }
+}
 
-  const plan = { operation, paths, dynamic, fields: [...fields], abstract };
+// @ref LLP 0011#resolver-routing-by-coordinate
+function operationRouting(
+  schema: GraphQLSchema,
+  native: Schema,
+  document: NativeDocument,
+  routes: SchemaRouting,
+  owner: DocumentRouting,
+  name: string | null,
+): OperationRouting {
+  let operation: NativeOperation;
+  try {
+    operation = getOperation(document, name);
+  } catch (error) {
+    if (!isRequestProblem(error)) throw error;
+    return { fields: [] };
+  }
+  const root = rootType(native, operation.operation);
+  if (!root) return { fields: [] };
+
+  const paths: PathRecipe = { typename: root.name };
+  const plan: OperationRouting = { operation, paths, fields: [] };
+  expandRouting(schema, native, document, routes, owner, plan, [
+    { parent: root, set: operation.selectionSet, path: paths },
+  ]);
+  if (!plan.abstract) {
+    plan.fieldIndex = undefined;
+    plan.visited = undefined;
+    plan.dynamicRoutes = undefined;
+  }
   owner.operations.set(name, plan);
   return plan;
+}
+
+function bindField(
+  binding: BoundField,
+  dynamic: boolean,
+  resolvers: ResolverBindings['resolvers'],
+  directResolvers: ResolverBindings['directResolvers'],
+): void {
+  const { route, definition } = binding;
+  const adapt = binding.check || route.enumOutput || dynamic;
+  if (binding.hook || adapt) {
+    const hook = binding.hook;
+    const isDirect = hook && hook !== defaultFieldResolver && !adapt;
+    resolvers![route.coordinate] = isDirect
+      ? (source, args, resolve, field) =>
+          resolve.resolveDirect(source, args, field, route, definition, hook)
+      : (source, args, resolve, field) => resolve.resolve(source, args, field, binding);
+    if (isDirect && definition.args.length === 0) {
+      directResolvers![route.coordinate] = (resolve, accessor) =>
+        resolve.bindDirectBatch(accessor, route, definition, hook);
+    } else if (directResolvers) delete directResolvers[route.coordinate];
+  }
 }
 
 function bindResolvers(
@@ -548,9 +599,12 @@ function bindResolvers(
   const reusable =
     (!fallback || fallback === defaultFieldResolver) &&
     (!subscribeFallback || subscribeFallback === defaultFieldResolver);
+  const dynamicCount = plan.dynamic?.size ?? 0;
   const prior = reusable ? plan.bindings : undefined;
   let fields: BoundField[] | undefined =
-    prior && prior.subscriptionType === subscriptionType ? undefined : [];
+    prior && prior.subscriptionType === subscriptionType && prior.dynamicCount === dynamicCount
+      ? undefined
+      : [];
   for (let i = 0; i < plan.fields.length; i++) {
     const route = plan.fields[i];
     const definition = route.fields[route.name];
@@ -575,27 +629,34 @@ function bindResolvers(
 
   if (!fields) return prior!;
 
-  let resolvers: ResolverBindings['resolvers'];
-  let directResolvers: ResolverBindings['directResolvers'];
-  let subscribeResolvers: ResolverBindings['subscribeResolvers'];
-  for (const binding of fields) {
-    const { route, definition } = binding;
-    const adapt = binding.check || route.enumOutput || plan.dynamic?.has(route);
-    if (binding.hook || adapt) {
-      const hook = binding.hook;
-      const isDirect = hook && hook !== defaultFieldResolver && !adapt;
-      const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = isDirect
-        ? (source, args, resolve, field) =>
-            resolve.resolveDirect(source, args, field, route, definition, hook)
-        : (source, args, resolve, field) => resolve.resolve(source, args, field, binding);
-      (resolvers ??= Object.create(null))[route.coordinate] = bound;
-      if (isDirect && definition.args.length === 0) {
-        const boundDirect: DirectColumnBinder<ExecutionAdapter> = (resolve, accessor) =>
-          resolve.bindDirectBatch(accessor, route, definition, hook);
-        (directResolvers ??= Object.create(null))[route.coordinate] = boundDirect;
+  let needsResolvers = !!plan.abstract;
+  let needsDirect = !!plan.abstract;
+  if (!needsResolvers) {
+    for (const binding of fields) {
+      const { route, definition } = binding;
+      const adapt = binding.check || route.enumOutput || plan.dynamic?.has(route);
+      if (binding.hook || adapt) {
+        needsResolvers = true;
+        if (
+          binding.hook &&
+          binding.hook !== defaultFieldResolver &&
+          !adapt &&
+          definition.args.length === 0
+        ) {
+          needsDirect = true;
+          break;
+        }
       }
     }
-    if (route.parent === subscriptionType) {
+  }
+  const resolvers: ResolverBindings['resolvers'] = needsResolvers ? Object.create(null) : undefined;
+  const directResolvers: ResolverBindings['directResolvers'] = needsDirect
+    ? Object.create(null)
+    : undefined;
+  let subscribeResolvers: ResolverBindings['subscribeResolvers'];
+  for (const binding of fields) {
+    bindField(binding, !!plan.dynamic?.has(binding.route), resolvers, directResolvers);
+    if (binding.route.parent === subscriptionType) {
       const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = (
         source,
         args,
@@ -605,11 +666,18 @@ function bindResolvers(
         map(resolve.resolve(source, args, field, binding, true), value =>
           resolve.subscriptionSource(value),
         );
-      (subscribeResolvers ??= Object.create(null))[route.coordinate] = bound;
+      (subscribeResolvers ??= Object.create(null))[binding.route.coordinate] = bound;
     }
   }
 
-  const bindings = { fields, subscriptionType, resolvers, directResolvers, subscribeResolvers };
+  const bindings: ResolverBindings = {
+    fields,
+    dynamicCount,
+    subscriptionType,
+    resolvers,
+    directResolvers,
+    subscribeResolvers,
+  };
   if (reusable) plan.bindings = bindings;
   return bindings;
 }
@@ -1295,11 +1363,9 @@ function adapt(
   const nativeDocument = parsed ?? toNativeDocument(document);
   const native = toNativeSchema(schema);
   const routes = routing(schema);
-  let owner = parsed && routes.authored.get(parsed);
-  if (!owner) {
-    owner = { operations: new Map() };
-    if (parsed) routes.authored.set(parsed, owner);
-  }
+  const existing = parsed && routes.authored.get(parsed);
+  const owner: DocumentRouting = existing ?? { operations: new Map() };
+  if (!existing && parsed) routes.authored.set(parsed, owner);
   const nativeSchema =
     mode === 'incremental'
       ? (owner.incremental ??= compatibilitySchema(native, nativeDocument, true))
@@ -1327,17 +1393,130 @@ function adapt(
     : undefined;
   const plan = args[inputPlan];
   const scalars = plan?.scalars ?? scalarHooks(schema);
-  const { resolvers, directResolvers, subscribeResolvers } = bindResolvers(
-    planned,
-    mode === 'subscribe' ? schema.getSubscriptionType() : undefined,
-    args.fieldResolver,
-    mode === 'subscribe' ? args.subscribeFieldResolver : undefined,
-  );
+  const subscriptionType = mode === 'subscribe' ? schema.getSubscriptionType() : undefined;
+  const fallback = args.fieldResolver;
+  const subscribeFallback = mode === 'subscribe' ? args.subscribeFieldResolver : undefined;
+  const bindings = bindResolvers(planned, subscriptionType, fallback, subscribeFallback);
+  const { resolvers, directResolvers, subscribeResolvers } = bindings;
   const abstractResolvers:
     | Record<string, NonNullable<ExecutionRequest<ExecutionAdapter>['abstractResolvers']>[string]>
     | undefined = planned.abstract ? Object.create(null) : undefined;
   if (abstractResolvers) {
-    for (const type of planned.abstract!) {
+    let registeredAbstract = 0;
+
+    function ensureConcrete(abstractName: string, concreteName: string, field: ResolverField) {
+      const concrete = native.types.get(concreteName);
+      if (
+        concrete?.kind !== Kind.ObjectType ||
+        !hasPossibleType(native.possibleTypes.get(abstractName), concrete)
+      ) {
+        return;
+      }
+
+      const parent: NativeObject = concrete;
+      const visited = (planned.visited ??= new Map());
+      let work: { parent: NativeObject; set: SelectionSet }[] | undefined;
+      let journal: VisitedChange[] | undefined;
+      function seed(set: SelectionSet | null | undefined) {
+        if (!set) return;
+        const types = visited.get(set);
+        const existed = !!types?.has(parent);
+        const previous = existed ? types!.get(parent) : undefined;
+        if (!existed || previous) {
+          (journal ??= []).push({ set, parent, existed, previous });
+          if (!types) visited.set(set, new Map([[parent, undefined]]));
+          else types.set(parent, undefined);
+          (work ??= []).push({ parent, set });
+        }
+      }
+      const nodes = field.mergedNodes;
+      if (nodes) {
+        for (const node of nodes) seed(node.selectionSet);
+      } else seed(field.node.selectionSet);
+      if (work) {
+        const priorFields = planned.fields.length;
+        const priorDynamic = planned.dynamicRoutes?.length ?? 0;
+        const priorAbstract = planned.abstract!.size;
+        try {
+          expandRouting(schema, native, nativeDocument, routes, owner, planned, work, journal);
+        } catch (error) {
+          for (let i = journal!.length - 1; i >= 0; i--) {
+            const entry = journal![i];
+            const types = visited.get(entry.set);
+            if (!types) continue;
+            if (entry.existed) types.set(entry.parent, entry.previous);
+            else {
+              types.delete(entry.parent);
+              if (!types.size) visited.delete(entry.set);
+            }
+          }
+
+          for (let i = planned.fields.length - 1; i >= priorFields; i--) {
+            planned.fieldIndex?.delete(planned.fields[i]);
+          }
+
+          planned.fields.length = priorFields;
+          if (planned.dynamicRoutes) {
+            for (let i = planned.dynamicRoutes.length - 1; i >= priorDynamic; i--) {
+              planned.dynamic?.delete(planned.dynamicRoutes[i]);
+            }
+            planned.dynamicRoutes.length = priorDynamic;
+          }
+          if (planned.abstract!.size > priorAbstract) {
+            let index = 0;
+            for (const entry of planned.abstract!) {
+              if (index++ >= priorAbstract) planned.abstract!.delete(entry);
+            }
+          }
+          throw error;
+        }
+      }
+
+      const boundCount = bindings.fields.length;
+      let added: BoundField[] | undefined;
+      if (boundCount < planned.fields.length) {
+        added = [];
+        for (let i = boundCount; i < planned.fields.length; i++) {
+          const route = planned.fields[i];
+          const definition = route.fields[route.name];
+          added.push({
+            route,
+            definition,
+            hook: definition.resolve ?? fallback,
+            check: route.object?.isTypeOf,
+            subscribe:
+              route.parent === subscriptionType
+                ? (definition.subscribe ?? subscribeFallback)
+                : undefined,
+          });
+        }
+      }
+      const dynamicRoutes = planned.dynamicRoutes;
+      if (dynamicRoutes && bindings.dynamicCount < dynamicRoutes.length) {
+        const fieldIndex = planned.fieldIndex!;
+        for (let i = bindings.dynamicCount; i < dynamicRoutes.length; i++) {
+          const index = fieldIndex.get(dynamicRoutes[i])!;
+          if (index < boundCount) {
+            bindField(bindings.fields[index], true, resolvers, directResolvers);
+          }
+        }
+        bindings.dynamicCount = dynamicRoutes.length;
+      }
+      if (added) {
+        for (const binding of added) {
+          bindings.fields.push(binding);
+          bindField(binding, !!planned.dynamic?.has(binding.route), resolvers, directResolvers);
+        }
+      }
+      if (registeredAbstract < planned.abstract!.size) {
+        for (const next of planned.abstract!) {
+          if (!Object.hasOwn(abstractResolvers!, next.name)) register(next);
+        }
+      }
+    }
+
+    let register: (type: GraphQLAbstractType) => void;
+    register = type => {
       const hook = type.resolveType ?? args.typeResolver ?? defaultTypeResolver;
       const useDefault = hook === defaultTypeResolver;
       const possible = schema.getPossibleTypes(type);
@@ -1348,6 +1527,18 @@ function adapt(
       }
 
       const resolveType = useDefault ? resolveByPredicate(possible, checks) : hook;
+      let lastSet: SelectionSet | undefined;
+      let lastName: string | undefined;
+      function ready(name: string, field: ResolverField): string {
+        const set = field.mergedNodes ? undefined : field.node.selectionSet;
+        if (set && set === lastSet && name === lastName) return name;
+        ensureConcrete(type.name, name, field);
+        if (set) {
+          lastSet = set;
+          lastName = name;
+        }
+        return name;
+      }
       function complete(
         value: unknown,
         field: ResolverField,
@@ -1360,11 +1551,14 @@ function adapt(
             : name;
         }
         const check = checks?.[name];
-        if (!check) return name;
-        return checkedObject(
-          name,
-          name,
-          check(value, contextValue, info ?? adapter.abstractInfo(field)),
+        if (!check) return ready(name, field);
+        return map(
+          checkedObject(
+            name,
+            name,
+            check(value, contextValue, info ?? adapter.abstractInfo(field)),
+          ),
+          resolved => ready(resolved, field),
         );
       }
       abstractResolvers[type.name] = (value, _resolve, field) => {
@@ -1374,9 +1568,13 @@ function adapt(
           info = adapter.abstractInfo(field);
           name = resolveType(value, contextValue, info, type);
         }
-        return checks ? complete(value, field, info, name) : name;
+        if (!checks && typeof name === 'string') return ready(name, field);
+        return complete(value, field, info, name);
       };
-    }
+      registeredAbstract++;
+    };
+
+    for (const type of planned.abstract!) register(type);
   }
 
   return {
