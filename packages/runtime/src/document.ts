@@ -2,6 +2,7 @@
 import { EMPTY, type Document } from '@gqqql/ast';
 import { sharedArray } from '@gqqql/ast/internal';
 import type { ErrorRecord } from '@gqqql/errors';
+import { prepareTrustedQuery } from '@gqqql/execution/internal';
 import type { Schema } from '@gqqql/schema/internal';
 import { specifiedRules, type ValidationRule } from '@gqqql/validation';
 import {
@@ -29,6 +30,7 @@ function freezeTree(root: Document): void {
   }
 }
 
+const maxDocuments = 256;
 const maxBytes = 8 * 1024 * 1024;
 function sourceBytes(source: string) {
   let bytes = source.length;
@@ -70,14 +72,11 @@ export class CachedDocument extends Parsed {
     if (development) freezeTree(document);
   }
 
-  static createParseFIFO(
-    parse: (source: string) => Document,
-    policy: ResolvedSecurity,
-  ): (source: string) => Document {
+  static createParseFIFO(parse: (source: string) => Document, policy: ResolvedSecurity) {
     const documents = new Map<string, CachedDocument>();
     let oldest: MapIterator<CachedDocument> | undefined;
     let retained = 0;
-    return source => {
+    function read(source: string): Document {
       const cached = documents.get(source);
       if (cached) return cached;
 
@@ -86,7 +85,7 @@ export class CachedDocument extends Parsed {
       if (bytes > maxBytes) return document;
 
       const entry = new CachedDocument(document, source, policy, bytes);
-      while (documents.size === 256 || retained + bytes > maxBytes) {
+      while (documents.size === maxDocuments || retained + bytes > maxBytes) {
         const evicted = (oldest ??= documents.values()).next().value!;
         retained -= evicted.#bytes;
         documents.delete(evicted.#source);
@@ -95,7 +94,18 @@ export class CachedDocument extends Parsed {
       documents.set(source, entry);
       retained += bytes;
       return entry;
+    }
+
+    read.prepare = (source: string, document: Document, schema: Schema) => {
+      if (documents.size === maxDocuments || documents.has(source)) return;
+
+      const bytes = sourceBytes(source);
+      if (retained + bytes > maxBytes || !prepareTrustedQuery(schema, document)) return;
+
+      documents.set(source, new CachedDocument(document, source, policy, bytes));
+      retained += bytes;
     };
+    return read;
   }
 
   static provenDocument(document: Document, source: string, policy: ResolvedSecurity) {

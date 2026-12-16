@@ -28,12 +28,19 @@ ordinary profile even when queries and mutations enable incremental delivery.
 The profile-bound parser and full validation establish plannability for every
 operation before admission. They enforce the grammar, unambiguous operation
 selection and existence of each root using the same root lookup as execution.
-Build field plans only on execution. Never replay registration callbacks when
-serving an ID, including after a FIFO eviction. Release registration ASTs
-and literal coercions after admission. The
-runner can parse admitted source through its own bounded FIFO. A caller
-parse cache cannot supply the AST for an admitted source. Create a fresh
-runner with the registrations after replacing the schema.
+Never replay registration callbacks when serving an ID, including after
+a FIFO eviction. Release literal coercions after admission. A caller parse
+cache cannot supply the AST for an admitted source. Create a fresh runner
+with the registrations after replacing the schema.
+
+By default, release registration ASTs and plan on demand. With
+`prepareTrustedQueries: true`, try to prepare each validated single-query
+document in registration order. Skip delivery directives, fragment arguments,
+additional rules and disabled caching. Keep successful recipes on their
+parser roots in the runner FIFO (LLP 0009, LLP 0016). Charge each distinct
+source once. Skip entries that would require eviction during startup.
+Requests can evict prepared entries normally and plan them again on demand.
+Preparation never runs resolvers or changes the digest readiness gate.
 
 IDs are case sensitive. A `sha256:` identifier must contain the lower-case
 hexadecimal SHA-256 of the exact UTF-8 source. Every transport awaits all

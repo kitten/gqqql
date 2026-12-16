@@ -1,4 +1,4 @@
-export { executeValidated, subscribeWithEventSchema } from './execute';
+export { executeValidated, prepareTrustedQuery, subscribeWithEventSchema } from './execute';
 export { normalizeIncrementalOptions } from './incremental';
 export {
   ExecutionDeadline,

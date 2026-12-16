@@ -395,6 +395,24 @@ export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<I
 /** Options for incremental execution. */
 export type IncrementalExecutionOptions = IncrementalDeliveryOptions;
 
+export function prepareTrustedQuery(schema: Schema, document: ValidationDocument): boolean {
+  let query: Operation | undefined;
+  for (const definition of document.definitions) {
+    if (definition.kind !== Kind.Operation) continue;
+    if (query || definition.operation !== 'query') return false;
+    query = definition;
+  }
+
+  if (!query || requiresIncrementalDelivery(document)) return false;
+
+  const template = planOperation(schema, document, query, true);
+  const compiled = buildOperationRecipe(template, collectFields, appliesTo);
+  if (!compiled) return false;
+
+  const asyncLists = schemaProfile(schema)?.incrementalDelivery === true;
+  return !!rememberOperationRecipe(template, query.name, asyncLists, compiled);
+}
+
 export function executeValidated<Context>(
   request: ExecutionRequest<Context>,
   reuse: boolean,

@@ -95,3 +95,22 @@ await preflight('trusted bundle', async () => (await createRunner(trusted).runOp
   documentId: 'bundle', operationName: 'Q255',
 }, host)).result, { data: { echo: 255 } }, true);
 bench('register 256 operations in one document', () => { createRunner(trusted); }, matrixOptions);
+
+const trustedDocuments = new Map<string, string>();
+for (let i = 0; i < 8; i++) {
+  trustedDocuments.set(String(i), 'query Q' + i + '($n: Int!) { echo(n: $n) }');
+}
+const requests = Array.from(trustedDocuments.keys(), documentId => ({ documentId, variables: { n: 7 } }));
+for (const prepareTrustedQueries of [false, true]) {
+  const settings = { ...options, trustedDocuments, prepareTrustedQueries };
+  const label = prepareTrustedQueries ? 'prepared' : 'on demand';
+  const firstPass = async () => {
+    const runner = createRunner(settings);
+    const results = [];
+    for (const request of requests) results.push((await runner.runOperation(request, host)).result);
+    return results;
+  };
+  await preflight(label, firstPass, requests.map(() => ({ data: { echo: 7 } })), true);
+  bench('register 8 trusted queries, ' + label, () => { createRunner(settings); }, matrixOptions);
+  bench('register and run 8 trusted queries once, ' + label, async () => { await firstPass(); }, matrixOptions);
+}

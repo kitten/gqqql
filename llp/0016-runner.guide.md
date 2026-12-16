@@ -17,7 +17,8 @@
   Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
   schema, `context` factory, `parseCache`, `onPhase`,
-  `trustedDocuments`, `additionalRules`, `validateSchema`, `formatResult`, `security` and
+  `trustedDocuments`, `prepareTrustedQueries`, `additionalRules`, `validateSchema`,
+  `formatResult`, `security` and
   execution options, including native objectLoaders. Forward the same loader
   sources/classifiers through Fetch, decoded execution and WebSocket requests;
   introduce no field wrappers or runner-owned loader caches (LLP 0019).

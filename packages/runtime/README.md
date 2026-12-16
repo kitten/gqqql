@@ -98,6 +98,16 @@ Keys include the feature settings and exact source. Each cached document
 belongs to one runner. A mismatch in source or runner identity triggers a
 fresh parse. Trusted registries ignore custom caches.
 
+Set `prepareTrustedQueries: true` to plan frequently used queries at startup.
+The runner prepares single-query documents in `trustedDocuments` order
+while they fit in the cache. Put your busiest queries first. Requests can
+evict them normally. Each request still supplies its own variables and
+context and runs the resolvers.
+
+Documents with fragment arguments, `@defer` or `@stream` and queries that
+exceed the plan budget run on demand. Setting `parseCache: false` or
+supplying additional validation rules disables preparation.
+
 ### Request limits and trust
 
 Standalone calls such as `graphql.execute(request)` bypass the runner’s
@@ -270,6 +280,7 @@ It reads custom scalars from a `Map` that stays fixed for the runner's lifetime.
   supply context for formatting an early GraphQL error.
 - `trustedDocuments` maps IDs to query text. The runner checks the documents
   at startup. For `sha256:` IDs it verifies the digest of the exact UTF-8 source.
+- `prepareTrustedQueries` [prepares eligible queries](#caching-queries) at startup. It defaults to `false`.
 - `onPhase` receives the phase name and elapsed milliseconds.
 - `additionalRules` adds static checks to the standard validation walk.
   These checks can encounter invalid fields. The runner can reuse successful

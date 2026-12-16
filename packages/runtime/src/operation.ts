@@ -97,6 +97,13 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
   const parseQuery = (source: string) =>
     parseBounded(source, limits, profile?.fragmentArguments === true, trackBounds);
   const extraRules = additionalRules?.length ? additionalRules : undefined;
+  const configuredParseCache =
+    options.trustedDocuments !== undefined && suppliedCache !== false ? undefined : suppliedCache;
+  const fifo =
+    configuredParseCache === undefined
+      ? CachedDocument.createParseFIFO(parseQuery, security)
+      : undefined;
+  const allowRecipe = fifo !== undefined && !extraRules;
   const trusted =
     options.trustedDocuments === undefined
       ? undefined
@@ -109,9 +116,8 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
           extraRules,
           options.scalars,
           security.denyIntrospection,
+          options.prepareTrustedQueries === true && allowRecipe ? fifo.prepare : undefined,
         );
-  const configuredParseCache = trusted && suppliedCache !== false ? undefined : suppliedCache;
-  const allowRecipe = configuredParseCache === undefined && !extraRules;
   const parseCachePrefix =
     ((profile?.fragmentArguments ? 1 : 0) |
       (profile?.oneOf !== false ? 2 : 0) |
@@ -178,7 +184,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
 
   const read =
     configuredParseCache === undefined
-      ? CachedDocument.createParseFIFO(parseQuery, security)
+      ? fifo!
       : configuredParseCache === false
         ? parseQuery
         : (source: string) => {

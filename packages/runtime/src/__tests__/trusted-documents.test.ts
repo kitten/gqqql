@@ -133,9 +133,15 @@ test('registration verifies the SHA-256 of exact UTF-8 source text before servin
   );
   const id = 'sha256:' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   const root = { greeting: 'Hello' };
-  const valid = createRunner({ schema, root, trustedDocuments: new Map([[id, source]]) });
+  const valid = createRunner({
+    schema,
+    root,
+    prepareTrustedQueries: true,
+    trustedDocuments: new Map([[id, source]]),
+  });
   const invalid = createRunner({
     schema,
+    prepareTrustedQueries: true,
     root,
     trustedDocuments: new Map([
       [id, source + '\n'],

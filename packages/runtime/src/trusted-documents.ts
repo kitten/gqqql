@@ -27,6 +27,7 @@ export function registerTrustedDocuments(
   additionalRules?: readonly ValidationRule[],
   scalars?: ReadonlyMap<string, ScalarHooks>,
   denySchemaIntrospection = false,
+  prepare?: (source: string, document: Document, schema: Schema) => void,
 ): { sources: ReadonlyMap<string, string>; ready: Promise<void> | undefined } {
   const admitted = new Map<string, string>();
   const digests: [string, string][] = [];
@@ -60,6 +61,7 @@ export function registerTrustedDocuments(
     }
 
     if (!firstSchema) throw new TypeError('A trusted document requires at least one operation.');
+    prepare?.(source, document, firstSchema);
     admitted.set(id, source);
   }
 

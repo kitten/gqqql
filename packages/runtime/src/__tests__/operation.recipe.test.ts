@@ -199,3 +199,35 @@ test('shares readonly selections and merges while resolving abstract values with
     for (const list of lists.slice(4)) expect(list).toBe(lists[3]);
   }
 });
+
+test('prepared trusted queries share field groups from the first request and bind fresh inputs', async () => {
+  const query = `query Read($show: Boolean!) {
+    row { id }
+    row { label @include(if: $show) }
+  }`;
+  const merges: object[] = [];
+  const run = createRunner({
+    schema,
+    prepareTrustedQueries: true,
+    trustedDocuments: new Map([['read', query]]),
+    context: () => ({ id: 0 }),
+    resolvers: {
+      'Query.row': (_, __, context: { id: number }, field) => {
+        merges.push(field.mergedNodes!);
+        return { id: context.id, label: 'visible' };
+      },
+    },
+  });
+  const input = { documentId: 'read' };
+  await run.ready;
+  expect(merges).toHaveLength(0);
+  for (const id of [1, 2]) {
+    const variables = { show: id === 1 };
+    const { result } = await run.runOperation({ ...input, variables }, { context: { id } });
+    expect(result).toEqual({ data: { row: id === 1 ? { id, label: 'visible' } : { id } } });
+  }
+  expect((await run.runOperation(input, { context: { id: 0 } })).result.errors).toBeDefined();
+  expect(merges).toHaveLength(2);
+  expect(merges[0]).toHaveLength(2);
+  expect(merges[1]).toBe(merges[0]);
+});
