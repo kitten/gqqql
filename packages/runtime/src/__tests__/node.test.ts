@@ -944,7 +944,7 @@ test('normalizes methods and header whitespace supplied by Node middleware', asy
 test('yields to the event loop while streaming a ready list over multipart', async () => {
   const run = createRunner({
     schema: withIncrementalDirectives(schema),
-    root: { numbers: Array.from({ length: 512 }, (_, i) => i) },
+    root: { numbers: Array.from({ length: 20_000 }, (_, i) => i) },
   });
   const handler = createNodeHandler(run);
   const streaming = deferredPromise<boolean>();

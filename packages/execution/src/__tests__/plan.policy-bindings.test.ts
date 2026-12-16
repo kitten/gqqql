@@ -517,12 +517,10 @@ it('preserves fragment bindings and field policies across @defer and @stream aft
   });
   expect(payloads[2]).toMatchObject({
     incremental: [{ items: [{ echo: 10 }] }],
-    hasNext: true,
-  });
-  expect(payloads[3]).toMatchObject({
     completed: [{ id: '1' }],
     hasNext: false,
   });
+  expect(payloads).toHaveLength(3);
 });
 
 it('reuses only the subscription root across events and keeps deeper bound collections event-local', async () => {

@@ -383,7 +383,7 @@ test('multiplexes subscriptions and cancels them on complete or disconnect', asy
 test('yields to the event loop while sending a ready list synchronously', async () => {
   const attach = createWebSocketRunner({
     schema: withIncrementalDirectives(schema),
-    root: { values: Array.from({ length: 512 }, (_, i) => i) },
+    root: { values: Array.from({ length: 20_000 }, (_, i) => i) },
   });
   let frames = 0;
   const sample = deferredPromise<number>();

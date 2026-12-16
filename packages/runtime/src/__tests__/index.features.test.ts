@@ -238,7 +238,7 @@ describe('incremental delivery profile', () => {
       const runtime = createGraphQL({ features: { incrementalDelivery: true } });
       const run = runtime.createRunner({
         schema: runtime.schemaFromSDL(sdl),
-        root: { values: Array.from({ length: 512 }, (_, i) => i) },
+        root: { values: Array.from({ length: 20_000 }, (_, i) => i) },
       });
       const response = await run(post('{ values @stream(initialCount: 0) }', undefined, accept));
       const reader = response.body!.getReader();
@@ -348,7 +348,7 @@ test('validates and plans trusted sources with the endpoint profile before servi
     await (
       await handler(new Request(url, { headers: { ...accept, 'GraphQL-Require-Preflight': '1' } }))
     ).text(),
-  ).toContain('"items":[2]');
+  ).toContain('"items":[2,3]');
   expect(() =>
     ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), trustedDocuments: streamed }),
   ).toThrow(/@stream/);
@@ -388,9 +388,7 @@ test.each([false, true])('WebSocket observes incremental profile %s', async incr
     );
     await completed;
     expect(messages.map(message => message.type)).toEqual(
-      incrementalDelivery
-        ? ['connection_ack', 'next', 'next', 'next', 'next', 'complete']
-        : ['connection_ack', 'error'],
+      incrementalDelivery ? ['connection_ack', 'next', 'next', 'complete'] : ['connection_ack', 'error'],
     );
     expect(messages[1].payload).toEqual(
       incrementalDelivery

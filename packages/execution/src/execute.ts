@@ -34,7 +34,11 @@ import {
   type CollectedFields,
 } from './engine';
 import { prepareFieldPolicies } from './field-policies';
-import { IncrementalDelivery } from './incremental';
+import {
+  IncrementalDelivery,
+  normalizeIncrementalOptions,
+  type IncrementalDeliveryOptions,
+} from './incremental';
 import {
   appliesTo,
   bindFragmentArguments,
@@ -375,12 +379,16 @@ function executeTemplate<Context>(
 /** A single GraphQL result or an asynchronous sequence of incremental payloads. */
 export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
 
+/** Options for incremental execution. */
+export type IncrementalExecutionOptions = IncrementalDeliveryOptions;
+
 export function executeValidated<Context>(
   request: ExecutionRequest<Context>,
   reuse: boolean,
   selected: Operation | undefined,
   cancellation: AbortSource | undefined,
   inline: boolean,
+  incrementalOptions?: IncrementalExecutionOptions,
 ): PromiseOrValue<IncrementalExecutionResult>;
 export function executeValidated<Context>(
   request: ExecutionRequest<Context>,
@@ -394,6 +402,7 @@ export function executeValidated<Context>(
   selected?: Operation,
   cancellation: AbortSource | undefined = request.signal,
   inline = true,
+  incrementalOptions?: IncrementalExecutionOptions,
 ): PromiseOrValue<IncrementalExecutionResult> {
   const { schema, document } = request;
   const selector = (selected ? selected.name : request.operationName) ?? null;
@@ -437,6 +446,7 @@ export function executeValidated<Context>(
           inline,
           (request as DeadlineOptions)[operationDeadline],
           cancellation,
+          incrementalOptions,
         ).run(request.root);
       }
       const cursor =
@@ -492,6 +502,7 @@ export function executeValidated<Context>(
         inline,
         (request as DeadlineOptions)[operationDeadline],
         cancellation,
+        incrementalOptions,
       ).run(request.root);
     }
     if (prior === undefined) {
@@ -535,16 +546,17 @@ export function execute<Context>(
 /** Runs a query or mutation with incremental delivery or returns one combined result. */
 export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>,
-  options: { readonly inline: true },
+  options: IncrementalExecutionOptions & { readonly inline: true },
 ): PromiseOrValue<GraphQLResult>;
 export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>,
-  options?: { readonly inline?: boolean },
+  options?: IncrementalExecutionOptions,
 ): PromiseOrValue<IncrementalExecutionResult>;
 export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>,
-  options?: { readonly inline?: boolean },
+  options?: IncrementalExecutionOptions,
 ): PromiseOrValue<IncrementalExecutionResult> {
+  const normalized = normalizeIncrementalOptions(options);
   request = withGraph(request);
   if (!schemaProfile(request.schema)?.incrementalDelivery) {
     return requestError([requestProblem('Incremental delivery is disabled.')]);
@@ -555,7 +567,8 @@ export function executeIncrementally<Context>(
     observeDocument(request.document) === true,
     undefined,
     request.signal,
-    options?.inline === true,
+    normalized.inline,
+    normalized,
   );
 }
 

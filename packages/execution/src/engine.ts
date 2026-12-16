@@ -31,7 +31,7 @@ import {
   type SelectionScope,
 } from './plan';
 import { onAbort, type AbortSource, StreamCancellation } from './stream';
-import type { IncrementalDelivery } from './incremental';
+import type { IncrementalDelivery, StageCollector } from './incremental';
 import { canProjectArrays } from './projector';
 import { tryDepthCompletion } from './depth';
 import {
@@ -855,6 +855,7 @@ export class ListCursor {
   constructor(
     private readonly source: Iterator<unknown> | AsyncIterator<unknown>,
     readonly scope: Position,
+    readonly synchronous: boolean,
     private remaining?: number,
   ) {}
 
@@ -875,6 +876,10 @@ export class ListCursor {
     if (read.done) this.done = true;
     else if (this.remaining !== undefined) this.remaining--;
     return read;
+  }
+
+  get bounded(): boolean {
+    return this.remaining !== undefined;
   }
 
   hasRemainder(): boolean {
@@ -903,7 +908,7 @@ export class ListCursor {
     const iterator = synchronous ? iterable[Symbol.iterator] : undefined;
     let cursor: ListCursor;
     if (typeof asyncIterator === 'function') {
-      cursor = new ListCursor(asyncIterator.call(iterable), scope);
+      cursor = new ListCursor(asyncIterator.call(iterable), scope, false);
     } else if (typeof iterator === 'function') {
       const source = value instanceof MappedList ? value.source : value;
       const remaining =
@@ -911,7 +916,7 @@ export class ListCursor {
         (source === value ? iterator : source[Symbol.iterator]) === Array.prototype[Symbol.iterator]
           ? source.length
           : undefined;
-      cursor = new ListCursor(iterator.call(iterable), scope, remaining);
+      cursor = new ListCursor(iterator.call(iterable), scope, true, remaining);
     } else {
       return undefined;
     }
@@ -950,6 +955,7 @@ export class Engine<Context> {
   private scheduled = false;
   private finished = false;
   private readonly returnedErrors: boolean;
+  private itemBoundary = false;
 
   constructor(
     private readonly plan: OperationPlan,
@@ -962,6 +968,7 @@ export class Engine<Context> {
     private readonly delivery?: IncrementalDelivery<Context>,
     private readonly basePath?: ResponsePath,
     private readonly baseBoundary?: ResponsePath,
+    private readonly stage?: StageCollector,
   ) {
     if (plan.bindings) {
       const resolve = this.resolveRecord;
@@ -1059,6 +1066,38 @@ export class Engine<Context> {
     this.checkDepthDeadline();
     this.complete(type, item, source, field, args, false);
     return this.start();
+  }
+
+  runItems(
+    field: FieldPlan,
+    type: TypeRef,
+    args: Arguments,
+    startIndex: number,
+    sources: readonly unknown[],
+  ): PromiseOrValue<{
+    readonly items: unknown[];
+    readonly positions: readonly Position[];
+    readonly result: ExecutionResult;
+  }> {
+    const required = type.kind === Kind.NonNullType;
+    this.itemBoundary = required;
+    const items = new Array<unknown>(sources.length);
+    const positions = new Array<Position>(sources.length);
+    this.checkDepthDeadline();
+    for (let i = 0; i < sources.length; i++) {
+      const item = createPosition(this.rootPosition, startIndex + i, false, items, i);
+      positions[i] = item;
+      this.complete(type, item, sources[i], field, args, false);
+      if (required && item.dead) {
+        items.length = i + 1;
+        positions.length = i + 1;
+        break;
+      }
+    }
+    const result = this.start();
+    return pending(result)
+      ? Promise.resolve(result).then(settled => ({ items, positions, result: settled }))
+      : { items, positions, result };
   }
 
   private initialDrain(root?: Target): ExecutionResult | undefined {
@@ -1497,9 +1536,17 @@ export class Engine<Context> {
         return;
       }
       const records = flushWorkBatch(work);
+      let inlined:
+        | { readonly selection: (typeof deferred)[number]; readonly records: Target[] }[]
+        | undefined;
       for (const selection of deferred) {
+        let overflow: Target[] | undefined;
         for (const record of records) {
           if (!isAlive(record.position)) continue;
+          if (!this.delivery.reservePending()) {
+            (overflow ??= []).push(record);
+            continue;
+          }
           this.delivery.defer(
             selection,
             work.type,
@@ -1507,11 +1554,20 @@ export class Engine<Context> {
             record.position,
             this.responsePath(record.position),
             this.boundaryPath(record.position),
+            this.stage,
           );
         }
+        if (overflow) (inlined ??= []).push({ selection, records: overflow });
       }
 
       for (const field of fields) this.resolveField(field, records);
+      if (inlined) {
+        for (const { selection, records: overflow } of inlined) {
+          for (const field of this.fieldsFor(selection.scope, work.type)) {
+            this.resolveField(field, overflow);
+          }
+        }
+      }
       return;
     }
     if (work.batch) {
@@ -1534,6 +1590,9 @@ export class Engine<Context> {
   private boundaryPath(position: Position): ResponsePath {
     let boundary = position;
     while (boundary.required && boundary.parent) boundary = boundary.parent;
+    if (this.itemBoundary && boundary.parent === this.rootPosition) {
+      return this.baseBoundary ?? this.responsePath(this.rootPosition);
+    }
     return (!boundary.parent && this.baseBoundary) || this.responsePath(boundary);
   }
 
@@ -3365,13 +3424,30 @@ export class Engine<Context> {
     fieldValue: boolean,
   ): boolean {
     const delivery = this.delivery;
-    const stream = fieldValue ? delivery?.streamOptions(field) : undefined;
+    const candidate = fieldValue ? delivery?.streamOptions(field) : undefined;
+    let stream = candidate;
+    if (candidate && !delivery!.canReserve()) {
+      const source = value instanceof MappedList ? value.source : value;
+      const isBoundedArray =
+        Array.isArray(source) &&
+        typeof (value as Partial<AsyncIterable<unknown>>)[Symbol.asyncIterator] !== 'function' &&
+        (value as Partial<Iterable<unknown>>)[Symbol.iterator] ===
+          (source === value ? Array.prototype[Symbol.iterator] : source[Symbol.iterator]);
+      if (isBoundedArray) {
+        stream = undefined;
+      } else {
+        this.fail(position, field, 'GraphQL operation exceeds maxPendingIncremental.', {
+          code: 'OPERATION_LIMIT_EXCEEDED',
+        });
+        return true;
+      }
+    }
     const cursor = ListCursor.open(value, stream !== undefined, position);
     if (!cursor) return false;
 
     const result: unknown[] = [];
     write(position, result);
-    const limit = stream?.initialCount ?? Infinity;
+    let limit = stream?.initialCount ?? Infinity;
     const required = type.kind === Kind.NonNullType;
 
     const add = (entry: unknown) => {
@@ -3440,19 +3516,36 @@ export class Engine<Context> {
     };
     const finish = () => {
       if (delivery && stream && isAlive(position) && cursor.hasRemainder()) {
-        delivery.stream(
-          field,
-          type,
-          args,
-          cursor,
-          result.length,
-          stream.label,
-          this.responsePath(position),
-          this.boundaryPath(position),
-        );
-      } else {
-        cursor.close();
+        if (delivery.reservePending()) {
+          delivery.stream(
+            field,
+            type,
+            args,
+            cursor,
+            result.length,
+            stream.label,
+            this.responsePath(position),
+            this.boundaryPath(position),
+            this.stage,
+          );
+          return;
+        }
+        if (cursor.bounded) {
+          limit = Infinity;
+          const rest = read();
+          if (pending(rest)) {
+            this.settlePending(rest, [position], () => cursor.close(), fail, 1, cursor);
+            return;
+          }
+        } else {
+          cursor.close();
+          this.fail(position, field, 'GraphQL operation exceeds maxPendingIncremental.', {
+            code: 'OPERATION_LIMIT_EXCEEDED',
+          });
+          return;
+        }
       }
+      cursor.close();
     };
     try {
       const work = read();

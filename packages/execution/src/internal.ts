@@ -1,4 +1,5 @@
 export { executeValidated, subscribeWithEventSchema } from './execute';
+export { normalizeIncrementalOptions } from './incremental';
 export {
   ExecutionDeadline,
   deadlineError,

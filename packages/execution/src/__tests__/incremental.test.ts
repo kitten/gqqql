@@ -8,6 +8,7 @@ import { expect, it, vi } from 'vitest';
 import { ExecutionDeadline, operationDeadline } from '../deadline';
 import { IncrementalDelivery } from '../incremental';
 import {
+  createLoader,
   execute,
   executeIncrementally,
   fieldFailure,
@@ -51,10 +52,13 @@ it('reuses field arguments for detached stream items', async () => {
     scalars: new Map([['Filter', { coerceLiteral }]]),
     resolvers: { 'Query.items': resolve },
   });
-  const [initial, second, third] = await payloads(result);
+  const [initial, second] = await payloads(result);
   expect(initial).toMatchObject({ data: { items: [1] } });
-  expect(second).toMatchObject({ incremental: [{ items: [2], subPath: [1] }] });
-  expect(third).toMatchObject({ incremental: [{ items: [3], subPath: [2] }] });
+  expect(second).toMatchObject({
+    incremental: [{ items: [2, 3], subPath: [1] }],
+    completed: [{ id: '0' }],
+    hasNext: false,
+  });
   expect(resolve).toHaveBeenCalledTimes(1);
   expect(coerceLiteral).toHaveBeenCalledTimes(1);
 });
@@ -129,22 +133,21 @@ it('announces nested groups once across sibling list positions in stage order', 
   expect(initial.pending).toEqual(
     friends.map((_, i) => ({ id: String(i), path: ['viewer', 'friends', i] })),
   );
-  expect(rest).toHaveLength(2 * friends.length);
-  for (let i = 0; i < friends.length; i++) {
-    const id = String(i);
-    const child = String(friends.length + i);
-    expect(rest[i]).toEqual({
-      pending: [{ id: child, path: ['viewer', 'friends', i] }],
-      incremental: [{ id, data: { bio: 'bio' } }],
-      completed: [{ id }],
-      hasNext: true,
-    });
-    expect(rest[friends.length + i]).toEqual({
-      incremental: [{ id: child, data: { years: i } }],
-      completed: [{ id: child }],
-      hasNext: i + 1 < friends.length,
-    });
-  }
+  expect(rest).toHaveLength(2);
+  expect(rest[0]).toEqual({
+    pending: friends.map((_, i) => ({
+      id: String(friends.length + i),
+      path: ['viewer', 'friends', i],
+    })),
+    incremental: friends.map((_, i) => ({ id: String(i), data: { bio: 'bio' } })),
+    completed: friends.map((_, i) => ({ id: String(i) })),
+    hasNext: true,
+  });
+  expect(rest[1]).toEqual({
+    incremental: friends.map((_, i) => ({ id: String(friends.length + i), data: { years: i } })),
+    completed: friends.map((_, i) => ({ id: String(friends.length + i) })),
+    hasNext: false,
+  });
 });
 
 it('publishes nested groups and separate stream items on demand with absolute patch paths', async () => {
@@ -204,11 +207,10 @@ it('publishes nested groups and separate stream items on demand with absolute pa
   ]);
   expect(rest.flatMap(value => value.incremental ?? [])).toEqual([
     { id: '0', data: { bio: 'Root bio' } },
-    { id: '1', subPath: [1], items: [{ name: 'next' }] },
+    { id: '1', subPath: [1], items: [{ name: 'next' }, { name: 'last' }] },
     { id: '2', data: { bio: 'first bio' } },
     { id: '3', data: { years: 12 } },
     { id: '4', data: { bio: 'next bio' } },
-    { id: '1', subPath: [2], items: [{ name: 'last' }] },
     { id: '5', data: { bio: 'last bio' } },
   ]);
   expect(rest.at(-1)?.hasNext).toBe(false);
@@ -341,16 +343,14 @@ it('puts nullable item errors on patches and non-null failures on completion', a
         {
           id: '0',
           subPath: [1],
-          items: [null],
+          items: [null, 3],
           errors: [
             { message: 'bad loose', path: ['loose', 1], extensions: { coordinate: 'Query.loose' } },
           ],
         },
       ],
-      hasNext: true,
-    },
-    {
       completed: [
+        { id: '0' },
         {
           id: '1',
           errors: [
@@ -362,10 +362,8 @@ it('puts nullable item errors on patches and non-null failures on completion', a
           ],
         },
       ],
-      hasNext: true,
+      hasNext: false,
     },
-    { incremental: [{ id: '0', subPath: [2], items: [3] }], hasNext: true },
-    { completed: [{ id: '0' }], hasNext: false },
   ]);
 });
 
@@ -672,9 +670,12 @@ it('shares arguments by field plan across items only within one delivery', async
       scalars: new Map([['Filter', { coerceLiteral }]]),
       plainResolvers: { 'Row.n': (_, args) => args.f },
     });
-    const [, first, second] = await payloads(result);
-    for (const patch of [first, second])
-      expect(patch).toMatchObject({ incremental: [{ items: [{ n: id }] }] });
+    const [, first] = await payloads(result);
+    expect(first).toMatchObject({
+      incremental: [{ items: [{ n: id }, { n: id }], subPath: [0] }],
+      completed: [{ id: '0' }],
+      hasNext: false,
+    });
   }
   expect(coerceLiteral).toHaveBeenCalledTimes(2);
 });
@@ -693,11 +694,12 @@ it('reports a streamed coercion failure once at its item path and continues the 
     root: { tokens: ['bad', 'ok'] },
     scalars: new Map([['Token', { coerceResult }]]),
   });
-  const [, first, second] = await payloads(result);
+  const [, first] = await payloads(result);
   expect(first).toMatchObject({
-    incremental: [{ items: [null], errors: [{ path: ['tokens', 0] }] }],
+    incremental: [{ items: [null, 'ok'], subPath: [0], errors: [{ path: ['tokens', 0] }] }],
+    completed: [{ id: '0' }],
+    hasNext: false,
   });
-  expect(second).toMatchObject({ incremental: [{ items: ['ok'], subPath: [1] }] });
   expect(coerceResult).toHaveBeenCalledTimes(2);
 });
 
@@ -827,4 +829,522 @@ it('closes pending streams once when a deferred deadline invalidates the root', 
   });
   expect(next).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
+});
+
+it('batches large synchronous streams in bounded chunks and attaches completed on the final chunk', async () => {
+  const values = Array.from({ length: 150 }, (_, index) => index);
+  const result = await executeIncrementally({
+    schema,
+    document: parse('{ loose @stream(initialCount: 10) }'),
+    root: { loose: values },
+  });
+  const [initial, ...rest] = await payloads(result);
+  expect(initial).toEqual({
+    data: { loose: values.slice(0, 10) },
+    pending: [{ id: '0', path: ['loose'] }],
+    hasNext: true,
+  });
+  expect(rest).toEqual([
+    {
+      incremental: [{ id: '0', subPath: [10], items: values.slice(10, 74) }],
+      hasNext: true,
+    },
+    {
+      incremental: [{ id: '0', subPath: [74], items: values.slice(74, 138) }],
+      hasNext: true,
+    },
+    {
+      incremental: [{ id: '0', subPath: [138], items: values.slice(138, 150) }],
+      completed: [{ id: '0' }],
+      hasNext: false,
+    },
+  ]);
+});
+
+it('preserves valid prefix items when a later item fails non-null or throws mid-batch', async () => {
+  const nonNullResult = await executeIncrementally({
+    schema,
+    document: parse('{ strict @stream(initialCount: 1) }'),
+    root: { strict: [1, 2, 3, fieldFailure('boom'), 5] },
+  });
+  const [, nonNullPatch] = await payloads(nonNullResult);
+  expect(nonNullPatch).toEqual({
+    incremental: [{ id: '0', subPath: [1], items: [2, 3] }],
+    completed: [
+      {
+        id: '0',
+        errors: [
+          { message: 'boom', path: ['strict', 3], extensions: { coordinate: 'Query.strict' } },
+        ],
+      },
+    ],
+    hasNext: false,
+  });
+
+  let index = 0;
+  const throwingSource = {
+    [Symbol.iterator]() {
+      return {
+        next() {
+          if (index === 3) throw new Error('iterator boom');
+          return { done: false, value: { name: 'n' + index++ } };
+        },
+      };
+    },
+  };
+  const sourceResult = await executeIncrementally({
+    schema,
+    document: parse('{ viewer { friends @stream(initialCount: 1) { name } } }'),
+    root: { viewer: { friends: throwingSource } },
+  });
+  const [sourceInitial, sourcePatch] = await payloads(sourceResult);
+  expect(sourceInitial).toMatchObject({ data: { viewer: { friends: [{ name: 'n0' }] } } });
+  expect(sourcePatch).toEqual({
+    incremental: [{ id: '0', subPath: [1], items: [{ name: 'n1' }, { name: 'n2' }] }],
+    completed: [
+      {
+        id: '0',
+        errors: [
+          {
+            message: 'iterator boom',
+            path: ['viewer', 'friends'],
+            extensions: { coordinate: 'Person.friends' },
+          },
+        ],
+      },
+    ],
+    hasNext: false,
+  });
+});
+
+it('runs sibling @defer stages concurrently while keeping loader caches isolated per stage', async () => {
+  const first = deferredPromise<string>();
+  const second = deferredPromise<number>();
+  const started: string[] = [];
+  const batch = vi.fn((keys: readonly string[]) => keys.map(key => key + '!'));
+  const loader = createLoader({ batch });
+
+  const output = stream(
+    await executeIncrementally({
+      schema,
+      document: parse(
+        '{ viewer { name ... @defer(label: "A") { bio } ... @defer(label: "B") { years } } }',
+      ),
+      root: { viewer: { name: 'Ada' } },
+      resolvers: {
+        'Person.bio': async () => {
+          started.push('bio');
+          await first.promise;
+          return loader.load('same');
+        },
+        'Person.years': async () => {
+          started.push('years');
+          await second.promise;
+          return 42;
+        },
+      },
+    }),
+  );
+
+  expect((await output.next()).value).toMatchObject({
+    data: { viewer: { name: 'Ada' } },
+    pending: [
+      { id: '0', label: 'A', path: ['viewer'] },
+      { id: '1', label: 'B', path: ['viewer'] },
+    ],
+    hasNext: true,
+  });
+  expect(started).toEqual([]);
+
+  const nextPayload = output.next();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(started).toEqual(['bio', 'years']);
+
+  // Second settles before first; delivered immediately without waiting for first.
+  second.resolve(42);
+  expect((await nextPayload).value).toEqual({
+    incremental: [{ id: '1', data: { years: 42 } }],
+    completed: [{ id: '1' }],
+    hasNext: true,
+  });
+
+  first.resolve('ready');
+  expect((await output.next()).value).toEqual({
+    incremental: [{ id: '0', data: { bio: 'same!' } }],
+    completed: [{ id: '0' }],
+    hasNext: false,
+  });
+  expect(batch).toHaveBeenCalledTimes(1);
+
+  // Two sibling @defer stages requesting the same loader key get separate Engine caches.
+  const sharedBatch = vi.fn((keys: readonly string[]) => keys.map(key => key + '-v'));
+  const sharedLoader = createLoader({ batch: sharedBatch });
+  const isolated = await executeIncrementally({
+    schema,
+    document: parse(
+      '{ viewer { name ... @defer { bio } ... @defer { name2: bio } } }',
+    ),
+    root: { viewer: { name: 'Ada' } },
+    plainResolvers: { 'Person.bio': () => sharedLoader.load('k') },
+  });
+  const isolatedPayloads = await payloads(isolated);
+  expect(isolatedPayloads).toHaveLength(2);
+  expect(sharedBatch).toHaveBeenCalledTimes(2);
+});
+
+it('dynamically inlines over-budget @defer and bounded @stream branches while preserving error boundaries', async () => {
+  const friends = Array.from({ length: 10 }, (_, years) => ({
+    years,
+    name: 'f' + years,
+    bio: 'bio' + years,
+    required: years,
+  }));
+  const document = parse('{ viewer { friends { name ... @defer { bio } } } }');
+
+  // maxPending: 0 inlines everything into a single ordinary ExecutionResult.
+  const allInline = await executeIncrementally(
+    { schema, document, root: { viewer: { friends } } },
+    { maxPending: 0 },
+  );
+  expect(allInline).toEqual({
+    data: { viewer: { friends: friends.map(({ name, bio }) => ({ name, bio })) } },
+  });
+
+  // maxPending: 3 defers first 3 rows and inlines the remaining 7.
+  const capped = await payloads(
+    await executeIncrementally(
+      { schema, document, root: { viewer: { friends } } },
+      { maxPending: 3 },
+    ),
+  );
+  expect(capped[0]).toEqual({
+    data: {
+      viewer: {
+        friends: friends.map(({ name, bio }, index) => (index < 3 ? { name } : { name, bio })),
+      },
+    },
+    pending: [
+      { id: '0', path: ['viewer', 'friends', 0] },
+      { id: '1', path: ['viewer', 'friends', 1] },
+      { id: '2', path: ['viewer', 'friends', 2] },
+    ],
+    hasNext: true,
+  });
+  expect(capped[1]).toEqual({
+    incremental: [
+      { id: '0', data: { bio: 'bio0' } },
+      { id: '1', data: { bio: 'bio1' } },
+      { id: '2', data: { bio: 'bio2' } },
+    ],
+    completed: [{ id: '0' }, { id: '1' }, { id: '2' }],
+    hasNext: false,
+  });
+
+  // Non-null error inside an inlined @defer bubbles cleanly to the enclosing boundary.
+  const brokenInline = await executeIncrementally(
+    {
+      schema,
+      document: parse('{ viewer { name ... @defer { required } } }'),
+      root: { viewer: { name: 'Ada', required: null } },
+    },
+    { maxPending: 0 },
+  );
+  expect(brokenInline).toMatchObject({
+    data: { viewer: null },
+    errors: [{ path: ['viewer', 'required'] }],
+  });
+
+  // Bounded array @stream inlines cleanly when maxPending is 0.
+  const inlineStream = await executeIncrementally(
+    {
+      schema,
+      document: parse('{ loose @stream(initialCount: 1) }'),
+      root: { loose: [1, 2, 3] },
+    },
+    { maxPending: 0 },
+  );
+  expect(inlineStream).toEqual({ data: { loose: [1, 2, 3] } });
+
+  // Unbounded non-array @stream over maxPending reports an error without hanging.
+  const infinite = {
+    [Symbol.iterator]: () => ({ next: () => ({ done: false, value: 1 }) }),
+  };
+  const rejectedStream = await executeIncrementally(
+    {
+      schema,
+      document: parse('{ loose @stream(initialCount: 0) }'),
+      root: { loose: infinite },
+    },
+    { maxPending: 0 },
+  );
+  expect(rejectedStream).toMatchObject({
+    data: { loose: null },
+    errors: [
+      {
+        path: ['loose'],
+        extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+      },
+    ],
+  });
+
+  expect(() =>
+    executeIncrementally({ schema, document, root: { viewer: { friends } } }, { maxPending: -1 }),
+  ).toThrow(RangeError);
+  expect(() =>
+    executeIncrementally(
+      { schema, document, root: { viewer: { friends } } },
+      { flushWindowMs: -1 },
+    ),
+  ).toThrow(RangeError);
+  expect(() =>
+    executeIncrementally(
+      { schema, document, root: { viewer: { friends } } },
+      { flushWindowMs: Infinity },
+    ),
+  ).toThrow(RangeError);
+});
+
+it('coalesces between-pulls completions across ticks for both @defer and @stream', async () => {
+  // @defer between-pulls accumulation: three sibling defers settle while consumer is busy.
+  const d0 = deferredPromise<string>();
+  const d1 = deferredPromise<string>();
+  const d2 = deferredPromise<number>();
+  const deferOut = stream(
+    await executeIncrementally({
+      schema,
+      document: parse(
+        '{ viewer { ... @defer(label: "A") { name } ... @defer(label: "B") { bio } ... @defer(label: "C") { years } } }',
+      ),
+      root: { viewer: {} },
+      resolvers: {
+        'Person.name': () => d0.promise,
+        'Person.bio': () => d1.promise,
+        'Person.years': () => d2.promise,
+      },
+    }),
+  );
+  expect((await deferOut.next()).value).toMatchObject({ hasNext: true });
+  const firstRead = deferOut.next();
+  d0.resolve('Ada');
+  expect((await firstRead).value).toEqual({
+    incremental: [{ id: '0', data: { name: 'Ada' } }],
+    completed: [{ id: '0' }],
+    hasNext: true,
+  });
+  // Consumer pauses across multiple ticks while B and C settle.
+  d1.resolve('Bio');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  d2.resolve(99);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  // Next pull receives both B and C coalesced into one payload.
+  expect((await deferOut.next()).value).toEqual({
+    incremental: [
+      { id: '1', data: { bio: 'Bio' } },
+      { id: '2', data: { years: 99 } },
+    ],
+    completed: [{ id: '1' }, { id: '2' }],
+    hasNext: false,
+  });
+
+  // @stream between-pulls accumulation via lookahead buffering.
+  async function* asyncNumbers() {
+    yield 1;
+    yield 2;
+    await new Promise(resolve => setTimeout(resolve, 2));
+    yield 3;
+    await new Promise(resolve => setTimeout(resolve, 2));
+    yield 4;
+  }
+  const streamOut = stream(
+    await executeIncrementally({
+      schema,
+      document: parse('{ loose @stream(initialCount: 1) }'),
+      root: { loose: asyncNumbers() },
+    }),
+  );
+  expect((await streamOut.next()).value).toMatchObject({
+    data: { loose: [1] },
+    hasNext: true,
+  });
+  expect((await streamOut.next()).value).toEqual({
+    incremental: [{ id: '0', subPath: [1], items: [2] }],
+    hasNext: true,
+  });
+  // Simulate slow consumer / socket write backpressure across ticks.
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect((await streamOut.next()).value).toEqual({
+    incremental: [{ id: '0', subPath: [2], items: [3, 4] }],
+    completed: [{ id: '0' }],
+    hasNext: false,
+  });
+});
+
+it('coalesces staggered async @defer and @stream completions with flushWindowMs and flushes immediately when done or cancelled', async () => {
+  vi.useFakeTimers();
+  try {
+    // 1. Staggered @defer branches merge inside flushWindowMs and flush immediately once all settle.
+    const a = deferredPromise<string>();
+    const b = deferredPromise<number>();
+    const deferOut = stream(
+      await executeIncrementally(
+        {
+          schema,
+          document: parse('{ viewer { name ... @defer { bio } ... @defer { years } } }'),
+          root: { viewer: { name: 'Ada' } },
+          resolvers: {
+            'Person.bio': () => a.promise,
+            'Person.years': () => b.promise,
+          },
+        },
+        { flushWindowMs: 50 },
+      ),
+    );
+    await deferOut.next();
+    const pendingPayload = deferOut.next();
+    await vi.advanceTimersByTimeAsync(0);
+    a.resolve('Bio');
+    await vi.advanceTimersByTimeAsync(0);
+    // Timer armed because B is still in flight.
+    expect(vi.getTimerCount()).toBe(1);
+    // B settles at 10ms (< 50ms window): flushes IMMEDIATELY and clears timer.
+    await vi.advanceTimersByTimeAsync(10);
+    b.resolve(7);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect((await pendingPayload).value).toEqual({
+      incremental: [
+        { id: '0', data: { bio: 'Bio' } },
+        { id: '1', data: { years: 7 } },
+      ],
+      completed: [{ id: '0' }, { id: '1' }],
+      hasNext: false,
+    });
+
+    // 2. Single slow @defer flushes immediately with zero flush-window timer wait.
+    const single = deferredPromise<string>();
+    const singleOut = stream(
+      await executeIncrementally(
+        {
+          schema,
+          document: parse('{ viewer { name ... @defer { bio } } }'),
+          root: { viewer: { name: 'Ada' } },
+          resolvers: { 'Person.bio': () => single.promise },
+        },
+        { flushWindowMs: 50 },
+      ),
+    );
+    await singleOut.next();
+    const singleRead = singleOut.next();
+    await vi.advanceTimersByTimeAsync(0);
+    single.resolve('Only');
+    await Promise.resolve();
+    expect(vi.getTimerCount()).toBe(0);
+    expect((await singleRead).value).toEqual({
+      incremental: [{ id: '0', data: { bio: 'Only' } }],
+      completed: [{ id: '0' }],
+      hasNext: false,
+    });
+
+    // 3. Staggered async @stream items merge into one multi-item patch inside flushWindowMs.
+    const item1 = deferredPromise<IteratorResult<number>>();
+    const item2 = deferredPromise<IteratorResult<number>>();
+    const item3 = deferredPromise<IteratorResult<number>>();
+    let reads = 0;
+    const streamOut = stream(
+      await executeIncrementally(
+        {
+          schema,
+          document: parse('{ loose @stream(initialCount: 0) }'),
+          root: {
+            loose: {
+              [Symbol.asyncIterator]: () => ({
+                next() {
+                  reads++;
+                  if (reads === 1) return item1.promise;
+                  if (reads === 2) return item2.promise;
+                  return item3.promise;
+                },
+              }),
+            },
+          },
+        },
+        { flushWindowMs: 25 },
+      ),
+    );
+    await streamOut.next();
+    const streamRead = streamOut.next();
+    await vi.advanceTimersByTimeAsync(0);
+    item1.resolve({ done: false, value: 10 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    item2.resolve({ done: false, value: 20 });
+    await vi.advanceTimersByTimeAsync(25);
+    expect(vi.getTimerCount()).toBe(0);
+    expect((await streamRead).value).toEqual({
+      incremental: [{ id: '0', subPath: [0], items: [10, 20] }],
+      hasNext: true,
+    });
+    const finalRead = streamOut.next();
+    item3.resolve({ done: true, value: undefined });
+    expect((await finalRead).value).toEqual({
+      completed: [{ id: '0' }],
+      hasNext: false,
+    });
+
+    // 4. Cancellation during an open flush window cancels timer immediately without dangling handles.
+    const c1 = deferredPromise<string>();
+    const c2 = deferredPromise<number>();
+    const cancelOut = stream(
+      await executeIncrementally(
+        {
+          schema,
+          document: parse('{ viewer { name ... @defer { bio } ... @defer { years } } }'),
+          root: { viewer: { name: 'Ada' } },
+          resolvers: {
+            'Person.bio': () => c1.promise,
+            'Person.years': () => c2.promise,
+          },
+        },
+        { flushWindowMs: 100 },
+      ),
+    );
+    await cancelOut.next();
+    const cancelledRead = cancelOut.next();
+    await vi.advanceTimersByTimeAsync(0);
+    c1.resolve('Done');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(await cancelOut.return!()).toEqual({ done: true, value: undefined });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await cancelledRead).toEqual({ done: true, value: undefined });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('coalesces staggered completions across a host turn with flushWindowMs: 0', async () => {
+  const deferOut = stream(
+    await executeIncrementally(
+      {
+        schema,
+        document: parse('{ viewer { name ... @defer { bio } ... @defer { years } } }'),
+        root: { viewer: { name: 'Ada' } },
+        resolvers: {
+          'Person.bio': () => Promise.resolve('Bio'),
+          'Person.years': () => new Promise<number>(resolve => setImmediate(() => resolve(5))),
+        },
+      },
+      { flushWindowMs: 0 },
+    ),
+  );
+  await deferOut.next();
+  expect((await deferOut.next()).value).toEqual({
+    incremental: [
+      { id: '0', data: { bio: 'Bio' } },
+      { id: '1', data: { years: 5 } },
+    ],
+    completed: [{ id: '0' }, { id: '1' }],
+    hasNext: false,
+  });
 });

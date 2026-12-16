@@ -3,6 +3,7 @@ export {
   executeIncrementally,
   subscribe,
   type ExecutionRequest,
+  type IncrementalExecutionOptions,
   type IncrementalExecutionResult,
   type SubscriptionResult,
 } from './execute';

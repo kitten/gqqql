@@ -3,6 +3,7 @@ import type { Document, Operation } from '@gqqql/ast';
 import type { ExecutionRequest } from '@gqqql/execution';
 import {
   executeValidated,
+  normalizeIncrementalOptions,
   operationCost,
   operationDeadline,
   subscriptionEventDeadline,
@@ -56,6 +57,9 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
   const { onPhase, additionalRules, parseCache: suppliedCache } = options;
   const profile = schemaProfile(active);
   const incremental = profile?.incrementalDelivery === true;
+  const incrementalOptions = options.incremental
+    ? normalizeIncrementalOptions(options.incremental)
+    : undefined;
   if (options.validateSchema !== false && schemaValidationRequired(active)) {
     const errors = validateSchema(active);
     if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
@@ -222,7 +226,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     selected: Operation,
     cancellation?: StreamCancellation,
   ) {
-    return executeValidated(request, reuse, selected, cancellation, false);
+    return executeValidated(request, reuse, selected, cancellation, false, incrementalOptions);
   }
   return {
     active,

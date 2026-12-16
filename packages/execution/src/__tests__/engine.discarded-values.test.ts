@@ -509,9 +509,9 @@ it('quiets unread streamed array entries and reports a rejection once its entry 
       entries[2].resolve(3);
       expect((await output.next()).value).toEqual({
         incremental: [{ id: '0', subPath: [2], items: [3] }],
-        hasNext: true,
+        completed: [{ id: '0' }],
+        hasNext: false,
       });
-      expect((await output.next()).value).toEqual({ completed: [{ id: '0' }], hasNext: false });
     }),
   ).toEqual([]);
 });

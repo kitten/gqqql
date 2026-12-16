@@ -1,7 +1,13 @@
 // @ref LLP 0017#control-surface
 import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast/internal';
 import type { FeatureSettings, SchemaDocument } from '@gqqql/ast';
-import { execute, executeIncrementally, plan, type ExecutionRequest } from '@gqqql/execution';
+import {
+  execute,
+  executeIncrementally,
+  plan,
+  type ExecutionRequest,
+  type IncrementalExecutionOptions,
+} from '@gqqql/execution';
 import { subscribeWithEventSchema } from '@gqqql/execution/internal';
 import { parse } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
@@ -135,8 +141,11 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       return plan(bind(schema), document, operationName);
     },
     execute: executeOrdinary,
-    executeIncrementally<Context>(request: ExecutionRequest<Context>) {
-      return executeIncrementally(boundRequest(request));
+    executeIncrementally<Context>(
+      request: ExecutionRequest<Context>,
+      options?: IncrementalExecutionOptions,
+    ) {
+      return executeIncrementally(boundRequest(request), options);
     },
     subscribe<Context>(request: ExecutionRequest<Context>) {
       const bound = boundRequest(request);

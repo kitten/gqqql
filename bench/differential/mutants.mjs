@@ -199,8 +199,8 @@ export const deliveryProtocolMutants = [
     id: 'delivery-drop-completion',
     suite: 'incremental.test.ts',
     file: 'packages/execution/src/incremental.ts',
-    find: 'completed = [outcome.errors ? { id, errors: outcome.errors } : { id }];',
-    replace: 'completed = outcome.errors ? [{ id, errors: outcome.errors }] : [];',
+    find: '(completed ??= []).push(outcome.errors?.length ? { id, errors: outcome.errors } : { id });',
+    replace: 'if (outcome.errors?.length) (completed ??= []).push({ id, errors: outcome.errors });',
   },
   {
     id: 'delivery-move-deferred-error-to-completion',
@@ -213,8 +213,8 @@ export const deliveryProtocolMutants = [
     id: 'delivery-offset-stream-index',
     suite: 'incremental.test.ts',
     file: 'packages/execution/src/incremental.ts',
-    find: 'const subPath = [index++];',
-    replace: 'const subPath = [index++ + 1];',
+    find: '? { id, subPath: [drained.start], items: drained.items, errors: drained.errors }\n            : { id, subPath: [drained.start], items: drained.items };',
+    replace: '? { id, subPath: [drained.start + 1], items: drained.items, errors: drained.errors }\n            : { id, subPath: [drained.start + 1], items: drained.items };',
   },
   {
     id: 'delivery-leak-stream-on-return',

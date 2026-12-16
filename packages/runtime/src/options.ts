@@ -1,6 +1,6 @@
 // @ref LLP 0016#shape
 import type { Document } from '@gqqql/ast';
-import type { ExecutionRequest } from '@gqqql/execution';
+import type { ExecutionRequest, IncrementalExecutionOptions } from '@gqqql/execution';
 import type { ValidationRule } from '@gqqql/validation';
 import type { RunnerPhase } from './runner';
 import type { RunnerSecurityPolicy } from './security';
@@ -21,4 +21,5 @@ export interface RunnerSettings<Context> extends Omit<
   // @ref LLP 0016#startup-schema-validation
   readonly validateSchema?: boolean;
   readonly security?: RunnerSecurityPolicy;
+  readonly incremental?: Omit<IncrementalExecutionOptions, 'inline'>;
 }

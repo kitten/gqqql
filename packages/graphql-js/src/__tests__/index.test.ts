@@ -1225,21 +1225,20 @@ test('publishes independent incremental data, errors, and extension containers',
   for (let run = 0; run < 2; run++) {
     const result = await experimentalExecuteIncrementally(args);
     if (!('subsequentResults' in result)) throw new Error('Expected incremental results');
-    const first = (await result.subsequentResults.next()).value?.incremental?.[0];
+    const next = (await result.subsequentResults.next()).value;
+    const first = next?.incremental?.[0];
     if (!first || !('data' in first) || !first.data || !first.errors)
       throw new Error('Expected deferred data and errors');
     const error = first.errors[0];
     expect(first).toMatchObject({ id: '0', data: { first: 1, broken: null } });
     expect(error.extensions?.code).toBe('original');
+    expect(next?.incremental?.[1]).toMatchObject({ id: '1', data: { second: 2 } });
+    expect(next?.hasNext).toBe(false);
     Object.assign(first, { id: 'changed' });
     Object.assign(first.data, { first: -1 });
     Object.assign(error.extensions ?? {}, { code: 'changed' });
     (first.errors as unknown[]).length = 0;
-    expect((await result.subsequentResults.next()).value).toMatchObject({
-      hasNext: false,
-      incremental: [{ id: '1', data: { second: 2 } }],
-      completed: [{ id: '1' }],
-    });
+    expect((await result.subsequentResults.next()).done).toBe(true);
   }
 });
 

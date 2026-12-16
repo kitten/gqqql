@@ -337,7 +337,7 @@ it.each(['defer', 'stream'] as const)(
     if (!('next' in result)) throw new Error('Expected staged payloads');
     const payloads = [];
     for await (const payload of result) payloads.push(payload);
-    expect(payloads).toHaveLength(mode === 'defer' ? 2 : 3);
+    expect(payloads).toHaveLength(2);
     expect(batch).toHaveBeenCalledTimes(2);
   },
 );
