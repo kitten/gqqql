@@ -320,17 +320,22 @@ test('charges repeated nested argument work including reordered object fields', 
   expect(json(validate(schema, parse('{' + (a + b).repeat(190) + '}'), rules))).toEqual(aborted);
 });
 
-test('shortens only the unknown field and retains the full schema coordinate', () => {
-  const parent = 'Root'.repeat(100);
-  const against = buildSchema(`schema { query: ${parent} } type ${parent} { value: Int }`);
-  const document = parse('{ ' + 'x'.repeat(70_000) + ' }');
-  expect(validate(against, document, [FieldsOnCorrectTypeRule])).toMatchObject([
-    {
-      message: 'Field ' + 'x'.repeat(256) + '... (truncated) is not defined on ' + parent + '.',
-      extensions: { coordinate: parent },
-    },
-  ]);
-});
+test.each([255, 256, 257, 70_000])(
+  'retains the schema coordinate for a field of length %i',
+  length => {
+    const parent = 'Root'.repeat(100);
+    const against = buildSchema(`schema { query: ${parent} } type ${parent} { value: Int }`);
+    const field = 'x'.repeat(length);
+    const document = parse('{ ' + field + ' }');
+    const excerpt = length > 256 ? field.slice(0, 256) + '... (truncated)' : field;
+    expect(validate(against, document, [FieldsOnCorrectTypeRule])).toMatchObject([
+      {
+        message: 'Field ' + excerpt + ' is not defined on ' + parent + '.',
+        extensions: { coordinate: parent },
+      },
+    ]);
+  },
+);
 
 test.each([1, 300, Infinity])(
   'matches direct and delegated field errors above the native text budget with maxErrors %s',

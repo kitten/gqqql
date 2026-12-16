@@ -126,6 +126,14 @@ ever comparing a binding.
 
 ## Validation API
 
+Use native indexed membership for subscription root fragment conditions.
+In built-in structure and reference visitors, pass direct document names
+and type conditions through `documentName` before message interpolation.
+Keep lookup keys, coordinates, schema names and caller diagnostics intact.
+The lint check follows the registration and report bindings in those two
+modules. Tests cover the truncation boundary and shim error counts.
+
+
 `validate(schema, document, options?)` returns native error records. The
 public options accept `maxErrors`, `scalars` and mutually exclusive rule lists.
 Use `rules` to replace the schedule or `additionalRules` to append to the

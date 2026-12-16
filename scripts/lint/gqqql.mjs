@@ -1,4 +1,5 @@
 // @ref LLP 0001#tooling-rules
+import documentName from './document-name.mjs';
 import paragraphs from './paragraphs.mjs';
 import { scanRules } from './scans.mjs';
 import { acceptsSourceComment } from '../check-documentation.mjs';
@@ -350,6 +351,7 @@ const noLegacyFragmentOption = {
 
 export default { rules: {
   'structured-paragraphs': paragraphs,
+  'bounded-document-name': documentName,
   ...scanRules(guard),
   'no-unlisted-proxy': noUnlistedProxy,
   'no-unlisted-freeze': noUnlistedFreeze,

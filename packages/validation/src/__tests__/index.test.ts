@@ -736,6 +736,26 @@ it('shortens names in field, argument, directive, type and fragment errors at re
   }
 });
 
+it.each([255, 256, 257])('bounds only names longer than the excerpt limit (%i)', length => {
+  const name = 'n'.repeat(length);
+  const excerpt = length > 256 ? name.slice(0, 256) + truncated : name;
+  const parent = 'Root'.repeat(100);
+  const against = schemaFromSDL(
+    parseSchema(`schema { query: ${parent} } type ${parent} { value: Int }`),
+  );
+  const document = parse(`{ ${name} @${name} ... on ${name} { value } }`);
+  const rules = [
+    specifiedRules.fieldSelections,
+    specifiedRules.directivesAreDefined,
+    specifiedRules.fragmentSpreadTypeExistence,
+  ];
+  expect(validate(against, document, { rules })).toEqual([
+    { message: `Field ${excerpt} is not defined on ${parent}.`, coordinate: parent },
+    { message: `Unknown directive @${excerpt}.` },
+    { message: `Unknown fragment condition type ${excerpt}.` },
+  ]);
+});
+
 it('bounds scalar rejection text and stops invoking hooks when the text budget runs out', () => {
   const cause = new Error('x'.repeat(4096));
   const document = parse(

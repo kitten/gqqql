@@ -353,6 +353,15 @@
       "rules": {
         "typescript/no-unnecessary-type-assertion": "error"
       }
+    },
+    {
+      "files": [
+        "packages/validation/src/structure.ts",
+        "packages/validation/src/references.ts"
+      ],
+      "rules": {
+        "gqqql/bounded-document-name": "error"
+      }
     }
   ]
 }
