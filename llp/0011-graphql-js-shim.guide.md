@@ -152,9 +152,8 @@ need to preserve their identities.
   directives or a selection set as data entries. Reuse their resolver views
   and retain both directions of the native identity mapping. Leave branches
   lazy so reading one level never expands the next.
-  Project list items and input object fields as data entries when their
-  containing array is read. Build field names and value views together.
-  Leave nested lists and objects unopened until their children are read.
+  Project list items and input object fields, including their names and
+  value views, as data entries when the containing array is read.
   In `valueFromASTUntyped`, read native list items directly until the public
   `values` array has been read. Use public items thereafter and for caller
   lists. Resolve variables and build fresh results on each call.
@@ -403,13 +402,12 @@ Merge compatible steps by response key. Derive terminal keys and types
 from the resolver field. Record ancestors during dispatch only where
 abstract results, shared selections or incompatible steps under one
 response key leave their types unresolved.
-Link newly projected leaf fields, literals and input object fields to
-their native records with private slots. Link shared boolean and null
-constants only from the view to the native record. Keep plain prototypes
-and own keys unchanged. Neither side can have a selection set to detach.
-Check for an existing view before linking, and never install links on
-caller-supplied views. Use weak associations
-for the remaining native and shim views, fragment arguments and variable lists.
+Link new leaf field, literal and input object field views to their native
+records with paired private slots. For shared boolean and null constants,
+link only from the view to the native record. Preserve plain prototypes
+and own keys. Reuse existing views and never link caller-supplied views.
+Use weak associations for the remaining native and shim views, fragment
+arguments and variable lists.
 The fragment-signature and variable-usage indexes belong to one validation
 context. Keep shim schema wrappers, scalar hook adapters, possible types and
 interface implementations with the schema that owns them.

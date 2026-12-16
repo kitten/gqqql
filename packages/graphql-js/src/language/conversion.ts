@@ -5,7 +5,6 @@ import type {
   Document,
   ExecutableDefinition,
   Field as NativeField,
-  ObjectField,
   Node,
   SchemaCoordinate,
   SchemaDocument,
@@ -251,10 +250,6 @@ const viewByNative = new WeakMap<Node, ASTNode>();
 const fragmentArgumentViewByNative = new WeakMap<Node, ASTNode>();
 const nativeVariableLists = new WeakMap<readonly unknown[], readonly NativeVariable[]>();
 
-export function nativeList(node: ListValueNode): readonly Value[] | undefined {
-  return LiteralContainer.pendingItems(node);
-}
-
 export function nativeVariableDefinitions(
   nodes: readonly VariableDefinitionNode[],
 ): readonly NativeVariable[] | undefined {
@@ -384,15 +379,14 @@ class LiteralContainer extends NodeLink {
       const native = NodeLink.get(this);
       if (native?.kind !== NativeKind.List && native?.kind !== NativeKind.Object) return;
       const items = native.kind === NativeKind.List ? native.items : native.fields;
-      return (this.#children = items.length ? items.map(literal) : EMPTY);
+      return (this.#children = items.length ? items.map(viewNativeNode) : EMPTY);
     },
   };
 }
 
-function literal(native: Value | ObjectField): ASTNode {
-  const existing = NodeLink.get(native) ?? viewByNative.get(native);
-  if (existing) return existing;
+export const nativeList = LiteralContainer.pendingItems;
 
+function literalView(native: Node): ASTNode | undefined {
   let view: ASTNode;
   switch (native.kind) {
     case NativeKind.List:
@@ -411,7 +405,7 @@ function literal(native: Value | ObjectField): ASTNode {
       view = {
         kind: Kind.OBJECT_FIELD,
         name: publicName(native.name),
-        value: literal(native.value) as ValueNode,
+        value: viewNativeNode(native.value) as ValueNode,
       };
       break;
     case NativeKind.Variable:
@@ -423,8 +417,14 @@ function literal(native: Value | ObjectField): ASTNode {
     case NativeKind.Null:
       view = { kind: Kind.NULL };
       break;
-    default:
+    case NativeKind.Int:
+    case NativeKind.Float:
+    case NativeKind.Enum:
+    case NativeKind.Boolean:
       view = { kind: nativeKinds[native.kind], value: native.value } as ValueNode;
+      break;
+    default:
+      return;
   }
   new NodeLink(view, native);
   // @ref LLP 0011#shapes-at-the-boundary-decided
@@ -526,32 +526,18 @@ function fromNative(
   tokenCount?: number,
   parent?: ASTNode,
 ): ASTNode {
-  if (lazy) {
-    switch (native.kind) {
-      case NativeKind.Variable:
-      case NativeKind.Int:
-      case NativeKind.Float:
-      case NativeKind.String:
-      case NativeKind.Boolean:
-      case NativeKind.Null:
-      case NativeKind.Enum:
-      case NativeKind.List:
-      case NativeKind.Object:
-      case NativeKind.ObjectField:
-        return literal(native);
-      case NativeKind.Field: {
-        const field = NodeLink.get(native);
-        if (field) return field;
-      }
-    }
-  }
   const views = override === Kind.FRAGMENT_ARGUMENT ? fragmentArgumentViewByNative : viewByNative;
-  const existing = lazy ? views.get(native) : undefined;
+  const existing = lazy ? (NodeLink.get(native) ?? views.get(native)) : undefined;
   if (existing) {
     if (parent && nativeByView.get(existing) === native) {
       nativeByView.set(existing, new BranchView(native, parent));
     }
     return existing;
+  }
+
+  if (lazy) {
+    const literal = literalView(native);
+    if (literal) return literal;
   }
 
   if (!lazy && native.kind === NativeKind.List) {
