@@ -27,7 +27,8 @@ to `Infinity` across `createRunner`, HTTP, decoded `runOperation` and
 `performance.now()` sampling runs. Passing a positive safe integer enables the
 deadline. Within `limits`, zero forbids aliases,
 directives or field re-entry at the corresponding ceiling, including
-coordinate overrides for self-reference. Reject zero elsewhere, and reject
+coordinate overrides for self-reference. Reject zero on all other numeric
+settings, and reject
 negative, fractional and non-numeric values at construction. An
 infinite ceiling disables its policy check. The parser’s stack ceiling still applies. For
 a pagination default, infinity means supply no runner default and requires
@@ -286,8 +287,8 @@ control flow independent of admission and preserve trusted registration. See Spe
 
 ### Before execution
 
-Select the operation and start its applicable operation deadline before
-input preparation. Coerce variables and apply request-dependent input
+Select the operation and, when a finite deadline is configured, start its
+applicable operation deadline before input preparation. Coerce variables and apply request-dependent input
 policy with request-local state. Declare pagination and bulk-ID policies
 against schema field coordinates at schema construction. Check declaration
 coordinates, option keys, argument types and bounds once. A page declaration names the
@@ -368,12 +369,11 @@ from AST proofs. See LLP 0007, LLP 0009 and LLP 0010.
 
 ### Execution and delivery
 
-Execution deadlines (`queryMs`, `mutationMs` and `subscriptionEventMs`) default
-to `Infinity` across `createRunner`, HTTP, decoded `runOperation` and
-`createWebSocketRunner`, including subscription events. When a deadline is
-disabled (`Infinity` or `0`), skip deadline `performance.now()` sampling and
-timer arming entirely and pass through caller or transport cancellation only.
-Leave optional phase measurements at their own boundaries.
+By default, execution deadlines are disabled (`Infinity`) across `createRunner`,
+HTTP, decoded `runOperation` and `createWebSocketRunner` (including subscription
+events). When disabled (`Infinity` or `0`), skip deadline `performance.now()`
+sampling and timer arming entirely and pass through caller or transport
+cancellation only. Leave optional phase measurements at their own boundaries.
 
 When a positive safe integer is configured for `queryMs`, `mutationMs` or
 `subscriptionEventMs`, enforce a monotonic deadline (`performance.now()`) and

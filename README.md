@@ -140,10 +140,10 @@ and execution agree on which extensions are available.
 For client-supplied queries, native runners limit request size, query
 complexity and introspection.
 Execution deadlines (`queryMs`, `mutationMs` and `subscriptionEventMs`) are
-disabled by default (`Infinity`) across HTTP, `runOperation` and WebSockets,
-so default execution arms no timer and performs no deadline clock sampling;
-configure finite millisecond budgets under `security.deadlines` to enforce
-per-depth deadlines.
+disabled by default (`Infinity`) across `createRunner`, HTTP, `runOperation`
+and WebSockets (including subscription events), so default execution arms no
+timer and performs no deadline clock sampling; configure finite millisecond
+budgets under `security.deadlines` to enforce per-depth deadlines.
 Unexpected errors are masked because a resolver exception can contain
 private data. Standalone execution and the GraphQL.js shim don't apply the
 [runner's defaults](llp/0018-runner-security.guide.md#public-contract).

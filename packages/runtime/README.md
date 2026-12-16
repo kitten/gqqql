@@ -313,11 +313,11 @@ or reusing a cached plan. Stream timings cover setup and initial delivery.
 Set `limits`, `introspection`, `deadlines`, `http` and `maskErrors` under
 `security`. You can override individual settings within each group.
 Numeric limits accept positive safe integers or `Infinity`. Under `deadlines`,
-all timeouts default to `Infinity` (disabled), passing `0` or `Infinity`
-disables a deadline with no timer and no deadline `performance.now()` sampling,
-and passing a positive safe integer enables it. Under `limits`, setting an
-alias, directive or coordinate re-entry limit to zero forbids that use. Unknown
-settings and invalid numbers cause construction to fail.
+all timeouts default to `Infinity` (disabled); `0` or `Infinity` disables a
+deadline and a positive safe integer enables it (see `Deadlines`). Under
+`limits`, setting an alias, directive or coordinate re-entry limit to zero
+forbids that use. Unknown settings and invalid numbers cause construction to
+fail.
 
 `maskErrors` defaults to `true`. Unexpected resolver failures get the code
 `INTERNAL_SERVER_ERROR`. Turning off masking can expose private error messages.
@@ -386,11 +386,12 @@ and two re-entries per field, or nine for `__Type.ofType`.
 Passing a positive safe integer enables a cooperative monotonic deadline with
 the per-depth model: a timeout signal is armed lazily only when asynchronous
 work suspends or requests a watched signal; synchronous checks run at
-depth-wave boundaries, before each serial mutation root field, after field
-argument coercion, on each opened concrete policy-walk scope, every 1,024 items
-in synchronous iterables and before publication; and synchronous overrun is
-bounded by the widest active level. When finite, `subscriptionEventMs` applies
-separately to input policy checks and each subscription event.
+depth-wave boundaries, before loader flush and batch dispatch, before each
+serial mutation root field, after field argument coercion, on each opened
+concrete policy-walk scope, every 1,024 items in synchronous iterables and
+before publication; and synchronous overrun is bounded by the widest active
+level. When finite, `subscriptionEventMs` applies separately to input policy
+checks and each subscription event.
 
 ### `interface HTTPPolicy`
 

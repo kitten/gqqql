@@ -6,6 +6,7 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
 import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
+import type { RunnerSecurityPolicy } from '../security';
 
 const endpoint = 'http://localhost/graphql';
 const host = { context: undefined };
@@ -13,23 +14,82 @@ const timeout = {
   message: 'The GraphQL operation deadline was exceeded.',
   extensions: { code: 'OPERATION_TIMEOUT' },
 };
+const mutationSchema = buildTestSchema(
+  'type Query { ok: Int } type Mutation { first: String second: String }',
+);
+const opsSchema = buildTestSchema(
+  'scalar SlowKey type Query { fast: Int slow(key: SlowKey): String } type Mutation { write: String } type Subscription { tick: String }',
+);
 
 function post(query: string, accept = 'application/graphql-response+json'): Request {
   return new Request(endpoint, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept,
-    },
+    headers: { 'content-type': 'application/json', accept },
     body: JSON.stringify({ query }),
   });
 }
 
-function busyWait(ms: number): void {
-  const until = performance.now() + ms;
-  let spins = 0;
-  while (performance.now() < until) spins++;
-  void spins;
+function pendingGate() {
+  const started = deferredPromise<AbortSignal>();
+  const pending = deferredPromise<string>();
+  return {
+    started,
+    pending,
+    resolver: (
+      _root: unknown,
+      _args: unknown,
+      _context: unknown,
+      info: { signal: AbortSignal },
+    ) => {
+      started.resolve(info.signal);
+      return pending.promise;
+    },
+  };
+}
+
+async function openWs(
+  options: Parameters<typeof createWebSocketRunner>[0],
+  onFrame?: (frame: { type?: string }) => void,
+) {
+  const frames: unknown[] = [];
+  const connection = createWebSocketRunner(options)({
+    protocol: graphqlTransportWs,
+    close: vi.fn(),
+    send(text) {
+      const frame = JSON.parse(text) as { type?: string };
+      frames.push(frame);
+      onFrame?.(frame);
+    },
+  });
+  await connection.receive('{"type":"connection_init"}');
+  return {
+    frames,
+    subscribe: (id: string, payload: Record<string, unknown>) =>
+      connection.receive(JSON.stringify({ type: 'subscribe', id, payload })),
+    closed: () => connection.closed(),
+  };
+}
+
+function itemsRunners(security?: RunnerSecurityPolicy) {
+  const schema = buildTestSchema(
+    'type Query { hello: String! items: [Item!]! } type Item { id: ID! label: String! }',
+  );
+  const items = Array.from({ length: 10_000 }, (_, i) => ({ id: String(i), label: `item-${i}` }));
+  return [
+    createRunner({ schema, root: { hello: 'world', items }, security }),
+    createRunner({
+      schema,
+      root: { hello: 'world', items },
+      security,
+      resolvers: { 'Item.label': (item: { label: string }) => item.label },
+    }),
+  ];
+}
+
+function expectItems(items: { id: string; label: string }[]): void {
+  expect(items).toHaveLength(10_000);
+  expect(items[0]).toEqual({ id: '0', label: 'item-0' });
+  expect(items[9_999]).toEqual({ id: '9999', label: 'item-9999' });
 }
 
 afterEach(() => {
@@ -38,16 +98,15 @@ afterEach(() => {
 });
 
 test('prevents later mutation root writes when an earlier mutation exceeds mutationMs', async () => {
-  const schema = buildTestSchema(
-    'type Query { ok: Int } type Mutation { first: String second: String }',
-  );
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
   const second = vi.fn(() => 'written-second');
   const run = createRunner({
-    schema,
+    schema: mutationSchema,
     security: { deadlines: { mutationMs: 15 }, maskErrors: false },
     plainResolvers: {
       'Mutation.first': () => {
-        busyWait(25);
+        now = 20;
         return 'written-first';
       },
       'Mutation.second': second,
@@ -66,14 +125,11 @@ test('prevents later mutation root writes when an earlier mutation exceeds mutat
 test('prevents later mutation root writes when an async mutation resolves past mutationMs before its timer fires', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const schema = buildTestSchema(
-    'type Query { ok: Int } type Mutation { first: String second: String }',
-  );
   const started = deferredPromise<void>();
   const pending = deferredPromise<string>();
   const second = vi.fn(() => 'written-second');
   const run = createRunner({
-    schema,
+    schema: mutationSchema,
     security: { deadlines: { mutationMs: 15 }, maskErrors: false },
     plainResolvers: {
       'Mutation.first': () => {
@@ -102,29 +158,9 @@ test('prevents later mutation root writes when an async mutation resolves past m
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test('reports publication timeout with HTTP 294 for a flat wall-clock query exceeding queryMs', async () => {
-  const schema = buildTestSchema('type Query { rows: [Row!]! } type Row { value: Int! }');
-  const run = createRunner({
-    schema,
-    security: { deadlines: { queryMs: 15 }, maskErrors: false },
-    root: { rows: [{ value: 1 }, { value: 2 }] },
-    plainResolvers: {
-      'Row.value': (row: { value: number }) => {
-        if (row.value === 1) busyWait(25);
-        return row.value;
-      },
-    },
-  });
-
-  const response = await run(post('{ rows { value } }'));
-  expect(response.status).toBe(294);
-  expect(await response.json()).toEqual({
-    data: { rows: [{ value: 1 }, { value: 2 }] },
-    errors: [timeout],
-  });
-});
-
-test('stops an infinite synchronous iterable via the 1024-item check, closes the generator, and returns HTTP 294', async () => {
+test('stops an infinite synchronous iterable at 1024 items, closes it, and returns HTTP 294', async () => {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
   const schema = buildTestSchema('type Query { numbers: [Int!] }');
   let yielded = 0;
   let closed = false;
@@ -136,7 +172,7 @@ test('stops an infinite synchronous iterable via the 1024-item check, closes the
         (function* () {
           try {
             while (true) {
-              yielded++;
+              if (++yielded === 1) now = 15;
               yield 1;
             }
           } finally {
@@ -148,8 +184,7 @@ test('stops an infinite synchronous iterable via the 1024-item check, closes the
 
   const response = await run(post('{ numbers }'));
   expect(closed).toBe(true);
-  expect(yielded).toBeGreaterThanOrEqual(1024);
-  expect(yielded % 1024).toBe(0);
+  expect(yielded).toBe(1024);
   expect(response.status).toBe(294);
   expect(await response.json()).toEqual({
     data: { numbers: null },
@@ -158,8 +193,7 @@ test('stops an infinite synchronous iterable via the 1024-item check, closes the
 });
 
 test('stops policy traversal over a wide union before opening remaining types and returns HTTP 408', async () => {
-  const memberCount = 24;
-  const members = Array.from({ length: memberCount }, (_, i) => `M${i}`);
+  const members = Array.from({ length: 24 }, (_, i) => `M${i}`);
   const sdl = [
     `union Entry = ${members.join(' | ')}`,
     ...members.map(name => `type ${name} { value: Int }`),
@@ -167,7 +201,6 @@ test('stops policy traversal over a wide union before opening remaining types an
   ].join('\n');
 
   const opened: string[] = [];
-  let active = false;
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const schema = schemaFromSDL(parseSchema(sdl), {
@@ -176,10 +209,8 @@ test('stops policy traversal over a wide union before opening remaining types an
         `${name}.value`,
         {
           get costWeight() {
-            if (active) {
-              opened.push(name);
-              if (opened.length >= 3) now = 10;
-            }
+            opened.push(name);
+            if (opened.length >= 3) now = 10;
             return 1;
           },
         },
@@ -201,7 +232,6 @@ test('stops policy traversal over a wide union before opening remaining types an
 
   opened.length = 0;
   now = 0;
-  active = true;
   const decoded = await run.runOperation({ query }, host);
   expect(decoded.phase).toBe('input');
   expect(decoded.result).toEqual({ errors: [timeout] });
@@ -220,118 +250,69 @@ test('stops policy traversal over a wide union before opening remaining types an
   expect(entry).not.toHaveBeenCalled();
 });
 
-test('aborts a pending resolver signal with deadlineExceeded and returns HTTP 294 with partial data', async () => {
-  const schema = buildTestSchema('type Query { fast: Int slow: Int }');
-  let capturedSignal: AbortSignal | undefined;
-  const run = createRunner({
-    schema,
-    security: { deadlines: { queryMs: 25 }, maskErrors: false },
-    resolvers: {
-      'Query.fast': () => 42,
-      'Query.slow': (_source, _args, _context, info) => {
-        capturedSignal = info.signal;
-        return new Promise<number>(() => {});
-      },
-    },
-  });
-
-  const response = await run(post('{ fast slow }'));
-  expect(capturedSignal?.aborted).toBe(true);
-  expect(capturedSignal?.reason).toBe(deadlineExceeded);
-  expect(response.status).toBe(294);
-  expect(await response.json()).toEqual({
-    data: { fast: 42, slow: null },
-    errors: [{ ...timeout, path: ['slow'] }],
-  });
-});
-
-test('makes zero performance.now() calls and arms zero timers by default for HTTP and decoded operations', async () => {
+test('makes zero performance.now() calls by default and exactly 4 under explicit finite queryMs across 10,000 rows', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const schema = buildTestSchema(
-    'type Query { hello: String! items: [Item!]! } type Item { id: ID! label: String! }',
-  );
-  const items = Array.from({ length: 10_000 }, (_, i) => ({
-    id: String(i),
-    label: `item-${i}`,
-  }));
-  const runners = [
-    createRunner({ schema, root: { hello: 'world', items } }),
-    createRunner({
-      schema,
-      root: { hello: 'world', items },
-      resolvers: { 'Item.label': (item: { label: string }) => item.label },
-    }),
-  ];
-
   const now = vi.spyOn(performance, 'now');
-  for (const run of runners) {
-    now.mockClear();
-    const listResponse = await run(post('{ items { id label } }'));
-    expect(listResponse.status).toBe(200);
-    expect(now).toHaveBeenCalledTimes(0);
-    expect(vi.getTimerCount()).toBe(0);
-    const listBody = (await listResponse.json()) as {
-      data: { items: { id: string; label: string }[] };
-    };
-    expect(listBody.data.items).toHaveLength(10_000);
-    expect(listBody.data.items[0]).toEqual({ id: '0', label: 'item-0' });
-    expect(listBody.data.items[9_999]).toEqual({ id: '9999', label: 'item-9999' });
 
-    now.mockClear();
-    const listDecoded = await run.runOperation({ query: '{ items { id label } }' }, host);
-    expect(listDecoded.phase).toBe('execution');
-    expect(now).toHaveBeenCalledTimes(0);
-    expect(vi.getTimerCount()).toBe(0);
-    const decodedItems = (listDecoded.result.data as { items: { id: string; label: string }[] })
-      .items;
-    expect(decodedItems).toHaveLength(10_000);
-    expect(decodedItems[0]).toEqual({ id: '0', label: 'item-0' });
-    expect(decodedItems[9_999]).toEqual({ id: '9999', label: 'item-9999' });
+  for (const run of itemsRunners()) {
+    for (const query of ['{ items { id label } }', '{ hello }']) {
+      now.mockClear();
+      const response = await run(post(query));
+      expect(response.status).toBe(200);
+      expect(now).toHaveBeenCalledTimes(0);
+      expect(vi.getTimerCount()).toBe(0);
+      const body = (await response.json()) as {
+        data: { hello?: string; items?: { id: string; label: string }[] };
+      };
+      if (body.data.items) expectItems(body.data.items);
+      else expect(body).toEqual({ data: { hello: 'world' } });
 
-    now.mockClear();
-    const scalarResponse = await run(post('{ hello }'));
-    expect(scalarResponse.status).toBe(200);
-    expect(now).toHaveBeenCalledTimes(0);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(await scalarResponse.json()).toEqual({ data: { hello: 'world' } });
+      now.mockClear();
+      const decoded = await run.runOperation({ query }, host);
+      expect(decoded.phase).toBe('execution');
+      expect(now).toHaveBeenCalledTimes(0);
+      expect(vi.getTimerCount()).toBe(0);
+      const data = decoded.result.data as {
+        hello?: string;
+        items?: { id: string; label: string }[];
+      };
+      if (data.items) expectItems(data.items);
+      else expect(decoded.result).toEqual({ data: { hello: 'world' } });
+    }
+  }
 
+  for (const run of itemsRunners({ deadlines: { queryMs: 15_000 } })) {
     now.mockClear();
-    const scalarDecoded = await run.runOperation({ query: '{ hello }' }, host);
-    expect(scalarDecoded.phase).toBe('execution');
-    expect(now).toHaveBeenCalledTimes(0);
+    const response = await run(post('{ items { id label } }'));
+    expect(response.status).toBe(200);
+    expect(now).toHaveBeenCalledTimes(4);
     expect(vi.getTimerCount()).toBe(0);
-    expect(scalarDecoded.result).toEqual({ data: { hello: 'world' } });
+    const body = (await response.json()) as { data: { items: { id: string; label: string }[] } };
+    expectItems(body.data.items);
   }
 });
 
-test('arms zero timers and does not time out past 60,000 ms by default across queries, mutations, context, WebSocket, and subscriptions', async () => {
+test('arms zero timers and does not time out past 60,000 ms by default across HTTP, decoded, context, SSE, and WebSocket', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const now = vi.spyOn(performance, 'now');
-  const schema = buildTestSchema(
-    'type Query { slow: String } type Mutation { write: String } type Subscription { tick: String }',
-  );
+  const assertIdlePast60s = async (...signals: AbortSignal[]) => {
+    expect(vi.getTimerCount()).toBe(0);
+    expect(now).toHaveBeenCalledTimes(0);
+    await vi.advanceTimersByTimeAsync(120_000);
+    for (const signal of signals) expect(signal.aborted).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(now).toHaveBeenCalledTimes(0);
+  };
 
-  const queryStarted = deferredPromise<AbortSignal>();
-  const queryPending = deferredPromise<string>();
-  const mutationStarted = deferredPromise<AbortSignal>();
-  const mutationPending = deferredPromise<string>();
-  const subEventStarted = deferredPromise<AbortSignal>();
-  const subEventPending = deferredPromise<string>();
+  let queryGate = pendingGate();
+  const mutationGate = pendingGate();
+  const sseGate = pendingGate();
   const run = createRunner({
-    schema,
+    schema: opsSchema,
     resolvers: {
-      'Query.slow': (_root, _args, _context, info) => {
-        queryStarted.resolve(info.signal);
-        return queryPending.promise;
-      },
-      'Mutation.write': (_root, _args, _context, info) => {
-        mutationStarted.resolve(info.signal);
-        return mutationPending.promise;
-      },
-      'Subscription.tick': (_root, _args, _context, info) => {
-        subEventStarted.resolve(info.signal);
-        return subEventPending.promise;
-      },
+      'Query.slow': (...args) => queryGate.resolver(...args),
+      'Mutation.write': mutationGate.resolver,
+      'Subscription.tick': sseGate.resolver,
     },
     subscribeResolvers: {
       'Subscription.tick': async function* () {
@@ -341,168 +322,99 @@ test('arms zero timers and does not time out past 60,000 ms by default across qu
   });
 
   const httpQuery = run(post('{ slow }'));
-  const querySignal = await queryStarted.promise;
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  await vi.advanceTimersByTimeAsync(120_000);
-  expect(querySignal.aborted).toBe(false);
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  queryPending.resolve('query-ok');
-  const queryResponse = await httpQuery;
-  expect(queryResponse.status).toBe(200);
-  expect(await queryResponse.json()).toEqual({ data: { slow: 'query-ok' } });
-  expect(now).toHaveBeenCalledTimes(0);
+  await assertIdlePast60s(await queryGate.started.promise);
+  queryGate.pending.resolve('query-ok');
+  const queryRes = await httpQuery;
+  expect(queryRes.status).toBe(200);
+  expect(await queryRes.json()).toEqual({ data: { slow: 'query-ok' } });
 
-  const decodedQueryPending = deferredPromise<string>();
-  const decodedQueryRun = createRunner({
-    schema,
-    resolvers: { 'Query.slow': () => decodedQueryPending.promise },
-  });
-  const decodedQuery = decodedQueryRun.runOperation({ query: '{ slow }' }, host);
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  await vi.advanceTimersByTimeAsync(120_000);
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  decodedQueryPending.resolve('decoded-ok');
+  queryGate = pendingGate();
+  const decodedQuery = run.runOperation({ query: '{ slow }' }, host);
+  await assertIdlePast60s(await queryGate.started.promise);
+  queryGate.pending.resolve('decoded-ok');
   expect(await decodedQuery).toMatchObject({
     phase: 'execution',
     result: { data: { slow: 'decoded-ok' } },
   });
-  expect(now).toHaveBeenCalledTimes(0);
 
   const httpMutation = run(post('mutation { write }'));
-  const mutationSignal = await mutationStarted.promise;
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  await vi.advanceTimersByTimeAsync(120_000);
-  expect(mutationSignal.aborted).toBe(false);
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  mutationPending.resolve('mutation-ok');
-  const mutationResponse = await httpMutation;
-  expect(mutationResponse.status).toBe(200);
-  expect(await mutationResponse.json()).toEqual({ data: { write: 'mutation-ok' } });
-  expect(now).toHaveBeenCalledTimes(0);
+  await assertIdlePast60s(await mutationGate.started.promise);
+  mutationGate.pending.resolve('mutation-ok');
+  const mutationRes = await httpMutation;
+  expect(mutationRes.status).toBe(200);
+  expect(await mutationRes.json()).toEqual({ data: { write: 'mutation-ok' } });
 
-  const contextStarted = deferredPromise<void>();
-  const contextPending = deferredPromise<{ value: string }>();
-  const contextRun = createRunner({
-    schema,
+  const ctxStarted = deferredPromise<void>();
+  const ctxPending = deferredPromise<{ value: string }>();
+  const ctxRun = createRunner({
+    schema: opsSchema,
     context: () => {
-      contextStarted.resolve();
-      return contextPending.promise;
+      ctxStarted.resolve();
+      return ctxPending.promise;
     },
-    resolvers: {
-      'Query.slow': (_root, _args, context) => context.value,
-    },
+    resolvers: { 'Query.slow': (_root, _args, context) => context.value },
   });
-  const contextResponsePromise = contextRun(post('{ slow }'));
-  await contextStarted.promise;
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  await vi.advanceTimersByTimeAsync(120_000);
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  contextPending.resolve({ value: 'context-ok' });
-  const contextResponse = await contextResponsePromise;
-  expect(contextResponse.status).toBe(200);
-  expect(await contextResponse.json()).toEqual({ data: { slow: 'context-ok' } });
-  expect(now).toHaveBeenCalledTimes(0);
+  const ctxPromise = ctxRun(post('{ slow }'));
+  await ctxStarted.promise;
+  await assertIdlePast60s();
+  ctxPending.resolve({ value: 'context-ok' });
+  const ctxRes = await ctxPromise;
+  expect(ctxRes.status).toBe(200);
+  expect(await ctxRes.json()).toEqual({ data: { slow: 'context-ok' } });
 
-  const sseResponse = await run(post('subscription { tick }', 'text/event-stream'));
-  expect(sseResponse.status).toBe(200);
-  const sseTextPromise = sseResponse.text();
-  const subSignal = await subEventStarted.promise;
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  await vi.advanceTimersByTimeAsync(120_000);
-  expect(subSignal.aborted).toBe(false);
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  subEventPending.resolve('event-ok');
+  const sseRes = await run(post('subscription { tick }', 'text/event-stream'));
+  expect(sseRes.status).toBe(200);
+  const sseTextPromise = sseRes.text();
+  await assertIdlePast60s(await sseGate.started.promise);
+  sseGate.pending.resolve('event-ok');
   const sseText = await sseTextPromise;
   expect(sseText).toContain('{"data":{"tick":"event-ok"}}');
   expect(sseText).toContain('event: complete');
   expect(sseText).not.toContain('OPERATION_TIMEOUT');
-  expect(now).toHaveBeenCalledTimes(0);
 
-  const wsQueryStarted = deferredPromise<AbortSignal>();
-  const wsQueryPending = deferredPromise<string>();
-  const wsMutationStarted = deferredPromise<AbortSignal>();
-  const wsMutationPending = deferredPromise<string>();
-  const wsSubStarted = deferredPromise<AbortSignal>();
-  const wsSubPending = deferredPromise<string>();
-  const frames: unknown[] = [];
+  const wsQuery = pendingGate();
+  const wsMutation = pendingGate();
+  const wsSub = pendingGate();
   let completed = 0;
   const allCompleted = deferredPromise<void>();
-  const connection = createWebSocketRunner({
-    schema,
-    resolvers: {
-      'Query.slow': (_root, _args, _context, info) => {
-        wsQueryStarted.resolve(info.signal);
-        return wsQueryPending.promise;
+  const ws = await openWs(
+    {
+      schema: opsSchema,
+      resolvers: {
+        'Query.slow': wsQuery.resolver,
+        'Mutation.write': wsMutation.resolver,
+        'Subscription.tick': wsSub.resolver,
       },
-      'Mutation.write': (_root, _args, _context, info) => {
-        wsMutationStarted.resolve(info.signal);
-        return wsMutationPending.promise;
-      },
-      'Subscription.tick': (_root, _args, _context, info) => {
-        wsSubStarted.resolve(info.signal);
-        return wsSubPending.promise;
+      subscribeResolvers: {
+        'Subscription.tick': async function* () {
+          yield { tick: 'raw' };
+        },
       },
     },
-    subscribeResolvers: {
-      'Subscription.tick': async function* () {
-        yield { tick: 'raw' };
-      },
-    },
-  })({
-    protocol: graphqlTransportWs,
-    close: vi.fn(),
-    send(text) {
-      const frame = JSON.parse(text) as { type?: string };
-      frames.push(frame);
+    frame => {
       if (frame.type === 'complete' && ++completed === 3) allCompleted.resolve();
     },
-  });
-  await connection.receive('{"type":"connection_init"}');
-  expect(vi.getTimerCount()).toBe(0);
+  );
   now.mockClear();
 
-  await connection.receive(
-    JSON.stringify({ type: 'subscribe', id: 'q', payload: { query: '{ slow }' } }),
-  );
-  await connection.receive(
-    JSON.stringify({ type: 'subscribe', id: 'm', payload: { query: 'mutation { write }' } }),
-  );
-  await connection.receive(
-    JSON.stringify({ type: 'subscribe', id: 's', payload: { query: 'subscription { tick }' } }),
-  );
-  const [wsQuerySignal, wsMutationSignal, wsSubSignal] = await Promise.all([
-    wsQueryStarted.promise,
-    wsMutationStarted.promise,
-    wsSubStarted.promise,
+  await ws.subscribe('q', { query: '{ slow }' });
+  await ws.subscribe('m', { query: 'mutation { write }' });
+  await ws.subscribe('s', { query: 'subscription { tick }' });
+  const wsSignals = await Promise.all([
+    wsQuery.started.promise,
+    wsMutation.started.promise,
+    wsSub.started.promise,
   ]);
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
+  await assertIdlePast60s(...wsSignals);
+  expect(ws.frames).toEqual([{ type: 'connection_ack' }]);
 
-  await vi.advanceTimersByTimeAsync(120_000);
-  expect(wsQuerySignal.aborted).toBe(false);
-  expect(wsMutationSignal.aborted).toBe(false);
-  expect(wsSubSignal.aborted).toBe(false);
-  expect(vi.getTimerCount()).toBe(0);
-  expect(now).toHaveBeenCalledTimes(0);
-  expect(frames).toEqual([{ type: 'connection_ack' }]);
-
-  wsQueryPending.resolve('ws-query-ok');
-  wsMutationPending.resolve('ws-mutation-ok');
-  wsSubPending.resolve('ws-event-ok');
+  wsQuery.pending.resolve('ws-query-ok');
+  wsMutation.pending.resolve('ws-mutation-ok');
+  wsSub.pending.resolve('ws-event-ok');
   await allCompleted.promise;
-  connection.closed();
+  ws.closed();
 
-  expect(frames).toEqual(
+  expect(ws.frames).toEqual(
     expect.arrayContaining([
       { type: 'connection_ack' },
       { type: 'next', id: 'q', payload: { data: { slow: 'ws-query-ok' } } },
@@ -513,74 +425,44 @@ test('arms zero timers and does not time out past 60,000 ms by default across qu
       { type: 'complete', id: 's' },
     ]),
   );
-  expect(frames).toHaveLength(7);
+  expect(ws.frames).toHaveLength(7);
   expect(now).toHaveBeenCalledTimes(0);
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test('samples performance.now() exactly 4 times for a 10,000-row synchronous query under an explicit finite queryMs', async () => {
-  const schema = buildTestSchema(
-    'type Query { items: [Item!]! } type Item { id: ID! label: String! }',
-  );
-  const items = Array.from({ length: 10_000 }, (_, i) => ({
-    id: String(i),
-    label: `item-${i}`,
-  }));
-  const runners = [
-    createRunner({ schema, root: { items }, security: { deadlines: { queryMs: 15_000 } } }),
-    createRunner({
-      schema,
-      root: { items },
-      security: { deadlines: { queryMs: 15_000 } },
-      resolvers: { 'Item.label': (item: { label: string }) => item.label },
-    }),
-  ];
-
-  const now = vi.spyOn(performance, 'now');
-  for (const run of runners) {
-    now.mockClear();
-    const response = await run(post('{ items { id label } }'));
-    expect(response.status).toBe(200);
-    expect(now).toHaveBeenCalledTimes(4);
-    const body = (await response.json()) as { data: { items: { id: string; label: string }[] } };
-    expect(body.data.items).toHaveLength(10_000);
-    expect(body.data.items[0]).toEqual({ id: '0', label: 'item-0' });
-    expect(body.data.items[9_999]).toEqual({ id: '9999', label: 'item-9999' });
-  }
-});
-
-test('enforces explicit queryMs, mutationMs, and subscriptionEventMs across HTTP 294, HTTP 408, and WebSocket', async () => {
+test('enforces explicit queryMs, mutationMs, and subscriptionEventMs across HTTP 408, HTTP 294, SSE, and WebSocket', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const schema = buildTestSchema(
-    'scalar SlowKey type Query { slow(key: SlowKey): String } type Mutation { write: String } type Subscription { tick: String }',
-  );
   const security = {
     deadlines: { queryMs: 15, mutationMs: 25, subscriptionEventMs: 35 },
     maskErrors: false,
   };
-  const coerceInput = (value: unknown) => {
-    vi.advanceTimersByTime(15);
-    return value;
-  };
+  let capturedSignal: AbortSignal | undefined;
   const stall = () => new Promise<string>(() => {});
-
-  const contextRun = createRunner({
-    schema,
+  const shared = {
+    schema: opsSchema,
     security,
-    context: () => new Promise<undefined>(() => {}),
-  });
-  const contextResponsePromise = contextRun(post('{ slow }'));
-  await vi.advanceTimersByTimeAsync(15);
-  const contextResponse = await contextResponsePromise;
-  expect(contextResponse.status).toBe(408);
-  expect(await contextResponse.json()).toEqual({ errors: [timeout] });
-
-  const run = createRunner({
-    schema,
-    security,
-    scalars: new Map([['SlowKey', { coerceInput }]]),
+    scalars: new Map([
+      [
+        'SlowKey',
+        {
+          coerceInput: (value: unknown) => {
+            vi.advanceTimersByTime(15);
+            return value;
+          },
+        },
+      ],
+    ]),
     resolvers: {
-      'Query.slow': stall,
+      'Query.fast': () => 42,
+      'Query.slow': (
+        _root: unknown,
+        _args: unknown,
+        _ctx: unknown,
+        info: { signal: AbortSignal },
+      ) => {
+        capturedSignal = info.signal;
+        return new Promise<string>(() => {});
+      },
       'Mutation.write': stall,
       'Subscription.tick': stall,
     },
@@ -589,29 +471,43 @@ test('enforces explicit queryMs, mutationMs, and subscriptionEventMs across HTTP
         yield { tick: 'raw' };
       },
     },
-  });
+  };
 
-  const queryResponsePromise = run(post('{ slow }'));
+  const ctxRun = createRunner({
+    schema: opsSchema,
+    security,
+    context: () => new Promise<undefined>(() => {}),
+  });
+  const ctxPromise = ctxRun(post('{ slow }'));
   await vi.advanceTimersByTimeAsync(15);
-  const queryResponse = await queryResponsePromise;
-  expect(queryResponse.status).toBe(294);
-  expect(await queryResponse.json()).toEqual({
-    data: { slow: null },
+  const ctxRes = await ctxPromise;
+  expect(ctxRes.status).toBe(408);
+  expect(await ctxRes.json()).toEqual({ errors: [timeout] });
+
+  const run = createRunner(shared);
+  const queryPromise = run(post('{ fast slow }'));
+  await vi.advanceTimersByTimeAsync(15);
+  const queryRes = await queryPromise;
+  expect(capturedSignal?.aborted).toBe(true);
+  expect(capturedSignal?.reason).toBe(deadlineExceeded);
+  expect(queryRes.status).toBe(294);
+  expect(await queryRes.json()).toEqual({
+    data: { fast: 42, slow: null },
     errors: [{ ...timeout, path: ['slow'] }],
   });
 
-  const mutationResponsePromise = run(post('mutation { write }'));
+  const mutationPromise = run(post('mutation { write }'));
   await vi.advanceTimersByTimeAsync(25);
-  const mutationResponse = await mutationResponsePromise;
-  expect(mutationResponse.status).toBe(294);
-  expect(await mutationResponse.json()).toEqual({
+  const mutationRes = await mutationPromise;
+  expect(mutationRes.status).toBe(294);
+  expect(await mutationRes.json()).toEqual({
     data: { write: null },
     errors: [{ ...timeout, path: ['write'] }],
   });
 
-  const sseResponse = await run(post('subscription { tick }', 'text/event-stream'));
-  expect(sseResponse.status).toBe(200);
-  const sseTextPromise = sseResponse.text();
+  const sseRes = await run(post('subscription { tick }', 'text/event-stream'));
+  expect(sseRes.status).toBe(200);
+  const sseTextPromise = sseRes.text();
   await vi.advanceTimersByTimeAsync(35);
   const sseText = await sseTextPromise;
   const sseData = /^data: (\{.*\})$/m.exec(sseText);
@@ -622,48 +518,17 @@ test('enforces explicit queryMs, mutationMs, and subscriptionEventMs across HTTP
   });
   expect(sseText).toContain('event: complete');
 
-  const frames: unknown[] = [];
-  const connection = createWebSocketRunner({
-    schema,
-    security,
-    scalars: new Map([['SlowKey', { coerceInput }]]),
-    resolvers: {
-      'Query.slow': stall,
-      'Mutation.write': stall,
-      'Subscription.tick': stall,
-    },
-    subscribeResolvers: {
-      'Subscription.tick': async function* () {
-        yield { tick: 'raw' };
-      },
-    },
-  })({
-    protocol: graphqlTransportWs,
-    close: vi.fn(),
-    send(text) {
-      frames.push(JSON.parse(text));
-    },
+  const ws = await openWs(shared);
+  await ws.subscribe('input', {
+    query: 'query($k: SlowKey) { slow(key: $k) }',
+    variables: { k: 'x' },
   });
-  await connection.receive('{"type":"connection_init"}');
-  await connection.receive(
-    JSON.stringify({
-      type: 'subscribe',
-      id: 'input',
-      payload: { query: 'query($k: SlowKey) { slow(key: $k) }', variables: { k: 'x' } },
-    }),
-  );
-  await connection.receive(
-    JSON.stringify({ type: 'subscribe', id: 'q', payload: { query: '{ slow }' } }),
-  );
-  await connection.receive(
-    JSON.stringify({ type: 'subscribe', id: 'm', payload: { query: 'mutation { write }' } }),
-  );
-  await connection.receive(
-    JSON.stringify({ type: 'subscribe', id: 's', payload: { query: 'subscription { tick }' } }),
-  );
+  await ws.subscribe('q', { query: '{ slow }' });
+  await ws.subscribe('m', { query: 'mutation { write }' });
+  await ws.subscribe('s', { query: 'subscription { tick }' });
 
   await vi.advanceTimersByTimeAsync(15);
-  expect(frames).toEqual([
+  expect(ws.frames).toEqual([
     { type: 'connection_ack' },
     { type: 'error', id: 'input', payload: [timeout] },
     {
@@ -675,7 +540,7 @@ test('enforces explicit queryMs, mutationMs, and subscriptionEventMs across HTTP
   ]);
 
   await vi.advanceTimersByTimeAsync(10);
-  expect(frames.slice(4)).toEqual([
+  expect(ws.frames.slice(4)).toEqual([
     {
       type: 'next',
       id: 'm',
@@ -685,7 +550,7 @@ test('enforces explicit queryMs, mutationMs, and subscriptionEventMs across HTTP
   ]);
 
   await vi.advanceTimersByTimeAsync(10);
-  expect(frames.slice(6)).toEqual([
+  expect(ws.frames.slice(6)).toEqual([
     {
       type: 'next',
       id: 's',
@@ -694,6 +559,6 @@ test('enforces explicit queryMs, mutationMs, and subscriptionEventMs across HTTP
     { type: 'complete', id: 's' },
   ]);
 
-  connection.closed();
+  ws.closed();
   expect(vi.getTimerCount()).toBe(0);
 });

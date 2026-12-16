@@ -1,7 +1,7 @@
 // @ref LLP 0018#execution-and-delivery
 import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import {
@@ -15,351 +15,306 @@ import {
 import { execute } from '../index';
 import { operationCost } from '../internal';
 
+const mutationSchema = buildTestSchema(
+  'type Query { ok: Int } type Mutation { first: String second: String }',
+);
+const nodesSchema = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
+const incrementalNodesSchema = withIncrementalDirectives(nodesSchema);
+
+function createStrideProbe<T>(
+  clock: { mock: { calls: unknown[] } },
+  onExpire: () => void,
+  valueOf: (index: number) => T,
+) {
+  const probe = {
+    yielded: 0,
+    closed: false,
+    callsAtStart: 0,
+    callsBeforeStride: 0,
+    step(): T {
+      probe.yielded++;
+      if (probe.yielded === 1) {
+        probe.callsAtStart = clock.mock.calls.length;
+        onExpire();
+      }
+      if (probe.yielded === iterableDeadlineStride) {
+        probe.callsBeforeStride = clock.mock.calls.length;
+      }
+      return valueOf(probe.yielded);
+    },
+    *generator(): Generator<T, undefined> {
+      try {
+        while (true) yield probe.step();
+      } finally {
+        probe.closed = true;
+      }
+    },
+  };
+  return probe;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
 describe('per-depth deadline enforcement', () => {
   it('makes only 3 performance.now() calls inside execute() across 50,000 synchronous rows', () => {
     const schema = buildTestSchema('type Query { rows: [Row] } type Row { id: Int label: String }');
     const document = parse('{ rows { id label } }');
     const rows = Array.from({ length: 50_000 }, (_, i) => ({ id: i, label: 'row-' + i }));
     const clock = vi.spyOn(performance, 'now');
-    try {
-      const deadlineAt = performance.now() + 60_000;
-      const beforeExecute = clock.mock.calls.length;
-      const result = execute({
-        schema,
-        document,
-        root: { rows },
-        resolvers: {
-          'Row.id': parent => (parent as { id: number }).id,
-          'Row.label': parent => (parent as { label: string }).label,
-        },
-        ...{ [operationDeadline]: deadlineAt },
-      });
-      const executeCalls = clock.mock.calls.length - beforeExecute;
-      expect(result).not.toHaveProperty('then');
-      expect(result).toEqual({ data: { rows } });
-      expect(executeCalls).toBe(3);
-      expect(clock).toHaveBeenCalledTimes(4);
-    } finally {
-      clock.mockRestore();
-    }
+    const deadlineAt = performance.now() + 60_000;
+    const beforeExecute = clock.mock.calls.length;
+    const result = execute({
+      schema,
+      document,
+      root: { rows },
+      resolvers: {
+        'Row.id': parent => (parent as { id: number }).id,
+        'Row.label': parent => (parent as { label: string }).label,
+      },
+      ...{ [operationDeadline]: deadlineAt },
+    });
+
+    expect(result).not.toHaveProperty('then');
+    expect(result).toEqual({ data: { rows } });
+    expect(clock.mock.calls.length - beforeExecute).toBe(3);
+    expect(clock).toHaveBeenCalledTimes(4);
   });
 
   it('cuts off deeper depths when expiry occurs during a parent resolver', () => {
     const schema = buildTestSchema('type Query { a: A } type A { b: B } type B { c: String }');
-    const document = parse('{ a { b { c } } }');
     let now = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
     const resolveA = vi.fn(() => {
       now = 10;
       return {};
     });
     const resolveB = vi.fn(() => ({}));
     const resolveC = vi.fn(() => 'leaf');
-    try {
-      const result = execute({
-        schema,
-        document,
-        resolvers: {
-          'Query.a': resolveA,
-          'A.b': resolveB,
-          'B.c': resolveC,
-        },
-        ...{ [operationDeadline]: 10 },
-      });
-      expect(result).toEqual({
-        data: { a: { b: null } },
-        errors: [{ ...deadlineError, path: ['a', 'b'] }],
-      });
-      expect(resolveA).toHaveBeenCalledTimes(1);
-      expect(resolveB).not.toHaveBeenCalled();
-      expect(resolveC).not.toHaveBeenCalled();
-    } finally {
-      clock.mockRestore();
-    }
+    const result = execute({
+      schema,
+      document: parse('{ a { b { c } } }'),
+      resolvers: { 'Query.a': resolveA, 'A.b': resolveB, 'B.c': resolveC },
+      ...{ [operationDeadline]: 10 },
+    });
+
+    expect(result).toEqual({
+      data: { a: { b: null } },
+      errors: [{ ...deadlineError, path: ['a', 'b'] }],
+    });
+    expect(resolveA).toHaveBeenCalledTimes(1);
+    expect(resolveB).not.toHaveBeenCalled();
+    expect(resolveC).not.toHaveBeenCalled();
   });
 });
 
 describe('condition 1: mutation root fields and publication', () => {
   it('prevents invoking subsequent serial mutation root fields after synchronous expiry', () => {
-    const schema = buildTestSchema(
-      'type Query { ok: Int } type Mutation { first: String second: String }',
-    );
-    const document = parse('mutation { first second }');
     let now = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
     const first = vi.fn(() => {
       now = 10;
       return 'wrote';
     });
     const second = vi.fn(() => 'should-not-write');
-    try {
-      const result = execute({
-        schema,
-        document,
-        resolvers: { 'Mutation.first': first, 'Mutation.second': second },
-        ...{ [operationDeadline]: 10 },
-      });
-      expect(result).toEqual({
-        data: { first: 'wrote', second: null },
-        errors: [{ ...deadlineError, path: ['second'] }],
-      });
-      expect(first).toHaveBeenCalledTimes(1);
-      expect(second).not.toHaveBeenCalled();
-    } finally {
-      clock.mockRestore();
-    }
+    const result = execute({
+      schema: mutationSchema,
+      document: parse('mutation { first second }'),
+      resolvers: { 'Mutation.first': first, 'Mutation.second': second },
+      ...{ [operationDeadline]: 10 },
+    });
+
+    expect(result).toEqual({
+      data: { first: 'wrote', second: null },
+      errors: [{ ...deadlineError, path: ['second'] }],
+    });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
   });
 
   it('prevents invoking subsequent serial mutation root fields when an async field settles after deadline before timer fires', async () => {
     vi.useFakeTimers();
     let now = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-    const schema = buildTestSchema(
-      'type Query { ok: Int } type Mutation { first: String second: String }',
-    );
-    const document = parse('mutation { first second }');
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
     const pending = deferredPromise<string>();
     const second = vi.fn(() => 'should-not-write');
-    try {
-      const execution = execute({
-        schema,
-        document,
-        resolvers: {
-          'Mutation.first': () => pending.promise,
-          'Mutation.second': second,
-        },
-        ...{ [operationDeadline]: 50 },
-      });
-      now = 100;
-      pending.resolve('late');
-      const result = await execution;
-      expect(result).toEqual({
-        data: { first: null, second: null },
-        errors: [
-          { ...deadlineError, path: ['first'] },
-          { ...deadlineError, path: ['second'] },
-        ],
-      });
-      expect(second).not.toHaveBeenCalled();
-    } finally {
-      clock.mockRestore();
-      vi.useRealTimers();
-    }
+    const execution = execute({
+      schema: mutationSchema,
+      document: parse('mutation { first second }'),
+      resolvers: {
+        'Mutation.first': () => pending.promise,
+        'Mutation.second': second,
+      },
+      ...{ [operationDeadline]: 50 },
+    });
+
+    now = 100;
+    pending.resolve('late');
+    expect(await execution).toEqual({
+      data: { first: null, second: null },
+      errors: [
+        { ...deadlineError, path: ['first'] },
+        { ...deadlineError, path: ['second'] },
+      ],
+    });
+    expect(second).not.toHaveBeenCalled();
   });
 
   it('emits publication OPERATION_TIMEOUT on a flat synchronous leaf overrun', () => {
     const schema = buildTestSchema('type Query { a: Int b: Int }');
-    const document = parse('{ a b }');
     let now = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-    try {
-      const result = execute({
-        schema,
-        document,
-        resolvers: {
-          'Query.a': () => 1,
-          'Query.b': () => {
-            now = 25;
-            return 2;
-          },
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const result = execute({
+      schema,
+      document: parse('{ a b }'),
+      resolvers: {
+        'Query.a': () => 1,
+        'Query.b': () => {
+          now = 25;
+          return 2;
         },
-        ...{ [operationDeadline]: 10 },
-      });
-      expect(result).toEqual({
-        data: { a: 1, b: 2 },
-        errors: [deadlineError],
-      });
-    } finally {
-      clock.mockRestore();
-    }
+      },
+      ...{ [operationDeadline]: 10 },
+    });
+
+    expect(result).toEqual({ data: { a: 1, b: 2 }, errors: [deadlineError] });
   });
 });
 
 describe('condition 2: 1,024-item synchronous iterable bound', () => {
   it('stops an infinite generic iterable at iterableDeadlineStride and closes it', () => {
     const schema = buildTestSchema('type Query { numbers: [Int] }');
-    const document = parse('{ numbers }');
     let now = 0;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-    let yielded = 0;
-    let closed = false;
-    let callsBeforeStride = 0;
-    function* infinite() {
-      try {
-        while (true) {
-          yielded++;
-          if (yielded === 1) now = 10;
-          if (yielded === iterableDeadlineStride) callsBeforeStride = clock.mock.calls.length;
-          yield yielded;
-        }
-      } finally {
-        closed = true;
-      }
-    }
-    try {
-      const result = execute({
-        schema,
-        document,
-        root: { numbers: infinite() },
-        ...{ [operationDeadline]: 10 },
-      });
-      expect(result).toEqual({
-        data: { numbers: null },
-        errors: [{ ...deadlineError, path: ['numbers'] }],
-      });
-      expect(yielded).toBe(iterableDeadlineStride);
-      expect(closed).toBe(true);
-      expect(callsBeforeStride).toBe(1);
-      expect(clock).toHaveBeenCalledTimes(2);
-    } finally {
-      clock.mockRestore();
-    }
+    const probe = createStrideProbe(
+      clock,
+      () => {
+        now = 10;
+      },
+      index => index,
+    );
+    const result = execute({
+      schema,
+      document: parse('{ numbers }'),
+      root: { numbers: probe.generator() },
+      ...{ [operationDeadline]: 10 },
+    });
+
+    expect(result).toEqual({
+      data: { numbers: null },
+      errors: [{ ...deadlineError, path: ['numbers'] }],
+    });
+    expect(probe.yielded).toBe(iterableDeadlineStride);
+    expect(probe.closed).toBe(true);
+    expect(probe.callsBeforeStride).toBe(1);
+    expect(clock).toHaveBeenCalledTimes(2);
   });
 
   it('stops an infinite custom-iterator array at iterableDeadlineStride and closes it', () => {
-    const schema = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
-    const document = parse('{ nodes { value } }');
     let now = 0;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-    let yielded = 0;
-    let closed = false;
-    let callsBeforeStride = 0;
+    const probe = createStrideProbe(
+      clock,
+      () => {
+        now = 10;
+      },
+      index => ({ value: index }),
+    );
     const nodes: { value: number }[] = [];
-    nodes[Symbol.iterator] = function* (): Generator<{ value: number }, undefined> {
-      try {
-        while (true) {
-          yielded++;
-          if (yielded === 1) now = 10;
-          if (yielded === iterableDeadlineStride) callsBeforeStride = clock.mock.calls.length;
-          yield { value: yielded };
-        }
-      } finally {
-        closed = true;
-      }
-    };
+    nodes[Symbol.iterator] = () => probe.generator();
     const readValue = vi.fn((parent: unknown) => (parent as { value: number }).value);
-    try {
-      const result = execute({
-        schema,
-        document,
-        root: { nodes },
-        plainResolvers: { 'Node.value': readValue },
-        ...{ [operationDeadline]: 10 },
-      });
-      expect(result).toEqual({
-        data: { nodes: null },
-        errors: [{ ...deadlineError, path: ['nodes'] }],
-      });
-      expect(yielded).toBe(iterableDeadlineStride);
-      expect(closed).toBe(true);
-      expect(readValue).not.toHaveBeenCalled();
-      expect(callsBeforeStride).toBe(1);
-      expect(clock).toHaveBeenCalledTimes(2);
-    } finally {
-      clock.mockRestore();
-    }
+    const result = execute({
+      schema: nodesSchema,
+      document: parse('{ nodes { value } }'),
+      root: { nodes },
+      plainResolvers: { 'Node.value': readValue },
+      ...{ [operationDeadline]: 10 },
+    });
+
+    expect(result).toEqual({
+      data: { nodes: null },
+      errors: [{ ...deadlineError, path: ['nodes'] }],
+    });
+    expect(probe.yielded).toBe(iterableDeadlineStride);
+    expect(probe.closed).toBe(true);
+    expect(readValue).not.toHaveBeenCalled();
+    expect(probe.callsBeforeStride).toBe(1);
+    expect(clock).toHaveBeenCalledTimes(2);
   });
 
   it('stops an infinite incremental sync cursor via @stream at iterableDeadlineStride and closes it', () => {
-    const schema = withIncrementalDirectives(
-      buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }'),
-    );
-    const document = parse('{ nodes @stream(initialCount: 2048) { value } }');
     let now = 0;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-    let yielded = 0;
-    let closed = false;
-    let callsBeforeStride = 0;
-    let callsAtStart = 0;
-    function* infinite() {
-      try {
-        while (true) {
-          yielded++;
-          if (yielded === 1) {
-            callsAtStart = clock.mock.calls.length;
-            now = 10;
-          }
-          if (yielded === iterableDeadlineStride) callsBeforeStride = clock.mock.calls.length;
-          yield { value: yielded };
-        }
-      } finally {
-        closed = true;
-      }
-    }
+    const probe = createStrideProbe(
+      clock,
+      () => {
+        now = 10;
+      },
+      index => ({ value: index }),
+    );
     const readValue = vi.fn((parent: unknown) => (parent as { value: number }).value);
-    try {
-      const result = execute({
-        schema,
-        document,
-        root: { nodes: infinite() },
-        plainResolvers: { 'Node.value': readValue },
-        ...{ [operationDeadline]: 10 },
-      });
-      expect(result).toEqual({
-        data: { nodes: null },
-        errors: [{ ...deadlineError, path: ['nodes'] }],
-      });
-      expect(yielded).toBe(iterableDeadlineStride);
-      expect(closed).toBe(true);
-      expect(readValue).not.toHaveBeenCalled();
-      expect(callsBeforeStride).toBe(callsAtStart);
-      expect(clock).toHaveBeenCalledTimes(callsAtStart + 1);
-    } finally {
-      clock.mockRestore();
-    }
+    const result = execute({
+      schema: incrementalNodesSchema,
+      document: parse('{ nodes @stream(initialCount: 2048) { value } }'),
+      root: { nodes: probe.generator() },
+      plainResolvers: { 'Node.value': readValue },
+      ...{ [operationDeadline]: 10 },
+    });
+
+    expect(result).toEqual({
+      data: { nodes: null },
+      errors: [{ ...deadlineError, path: ['nodes'] }],
+    });
+    expect(probe.yielded).toBe(iterableDeadlineStride);
+    expect(probe.closed).toBe(true);
+    expect(readValue).not.toHaveBeenCalled();
+    expect(probe.callsBeforeStride).toBe(probe.callsAtStart);
+    expect(clock).toHaveBeenCalledTimes(probe.callsAtStart + 1);
   });
 
   it('stops an infinite synchronous async-iterator cursor under withIncrementalDirectives at iterableDeadlineStride', () => {
-    const schema = withIncrementalDirectives(
-      buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }'),
-    );
-    const document = parse('{ nodes { value } }');
     let now = 0;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-    let yielded = 0;
-    let closed = false;
-    let callsBeforeStride = 0;
-    let callsAtStart = 0;
+    const probe = createStrideProbe(
+      clock,
+      () => {
+        now = 10;
+      },
+      index => ({ value: index }),
+    );
     const nodes = {
       [Symbol.asyncIterator]() {
         return {
           next() {
-            yielded++;
-            if (yielded === 1) {
-              callsAtStart = clock.mock.calls.length;
-              now = 10;
-            }
-            if (yielded === iterableDeadlineStride) callsBeforeStride = clock.mock.calls.length;
-            return { done: false as const, value: { value: yielded } };
+            return { done: false as const, value: probe.step() };
           },
           return() {
-            closed = true;
+            probe.closed = true;
             return { done: true as const, value: undefined };
           },
         };
       },
     };
     const readValue = vi.fn((parent: unknown) => (parent as { value: number }).value);
-    try {
-      const result = execute({
-        schema,
-        document,
-        root: { nodes },
-        plainResolvers: { 'Node.value': readValue },
-        ...{ [operationDeadline]: 10 },
-      });
-      expect(result).toEqual({
-        data: { nodes: null },
-        errors: [{ ...deadlineError, path: ['nodes'] }],
-      });
-      expect(yielded).toBe(iterableDeadlineStride);
-      expect(closed).toBe(true);
-      expect(readValue).not.toHaveBeenCalled();
-      expect(callsBeforeStride).toBe(callsAtStart);
-      expect(clock).toHaveBeenCalledTimes(callsAtStart + 2);
-    } finally {
-      clock.mockRestore();
-    }
+    const result = execute({
+      schema: incrementalNodesSchema,
+      document: parse('{ nodes { value } }'),
+      root: { nodes },
+      plainResolvers: { 'Node.value': readValue },
+      ...{ [operationDeadline]: 10 },
+    });
+
+    expect(result).toEqual({
+      data: { nodes: null },
+      errors: [{ ...deadlineError, path: ['nodes'] }],
+    });
+    expect(probe.yielded).toBe(iterableDeadlineStride);
+    expect(probe.closed).toBe(true);
+    expect(readValue).not.toHaveBeenCalled();
+    expect(probe.callsBeforeStride).toBe(probe.callsAtStart);
+    expect(clock).toHaveBeenCalledTimes(probe.callsAtStart + 2);
   });
 });
 
@@ -384,22 +339,19 @@ describe('condition 3: policy walk scope checks', () => {
       const document = parse(kind === 'interface' ? '{ node { id } }' : '{ node { __typename } }');
       let ticks = 0;
       const clock = vi.spyOn(performance, 'now').mockImplementation(() => (++ticks >= 6 ? 10 : 0));
+      let thrown: unknown;
       try {
-        let thrown: unknown;
-        try {
-          execute({
-            schema,
-            document,
-            ...{ [operationCost]: 1000, [operationDeadline]: 10 },
-          });
-        } catch (error) {
-          thrown = error;
-        }
-        expect(thrown).toBe(inputDeadlineExceeded);
-        expect(clock).toHaveBeenCalledTimes(6);
-      } finally {
-        clock.mockRestore();
+        execute({
+          schema,
+          document,
+          ...{ [operationCost]: 1000, [operationDeadline]: 10 },
+        });
+      } catch (error) {
+        thrown = error;
       }
+
+      expect(thrown).toBe(inputDeadlineExceeded);
+      expect(clock).toHaveBeenCalledTimes(6);
     },
   );
 });
@@ -409,42 +361,37 @@ describe('async timeout signal and ExecutionDeadline', () => {
     vi.useFakeTimers();
     const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
     const schema = buildTestSchema('type Query { fast: Int slow: Int }');
-    try {
-      const syncResult = execute({
-        schema,
-        document: parse('{ fast }'),
-        resolvers: { 'Query.fast': () => 1 },
-        ...{ [operationDeadline]: performance.now() + 50 },
-      });
-      expect(syncResult).toEqual({ data: { fast: 1 } });
-      expect(setTimeoutSpy).not.toHaveBeenCalled();
+    const syncResult = execute({
+      schema,
+      document: parse('{ fast }'),
+      resolvers: { 'Query.fast': () => 1 },
+      ...{ [operationDeadline]: performance.now() + 50 },
+    });
+    expect(syncResult).toEqual({ data: { fast: 1 } });
+    expect(setTimeoutSpy).not.toHaveBeenCalled();
 
-      let fieldSignal: AbortSignal | undefined;
-      const execution = execute({
-        schema,
-        document: parse('{ slow }'),
-        resolvers: {
-          'Query.slow': (_parent, _args, _context, field) => {
-            fieldSignal = field.signal;
-            return new Promise<number>(() => {});
-          },
+    let fieldSignal: AbortSignal | undefined;
+    const execution = execute({
+      schema,
+      document: parse('{ slow }'),
+      resolvers: {
+        'Query.slow': (_parent, _args, _context, field) => {
+          fieldSignal = field.signal;
+          return new Promise<number>(() => {});
         },
-        ...{ [operationDeadline]: performance.now() + 50 },
-      });
-      expect(setTimeoutSpy).toHaveBeenCalledTimes(1);
-      expect(fieldSignal?.aborted).toBe(false);
+      },
+      ...{ [operationDeadline]: performance.now() + 50 },
+    });
+    expect(setTimeoutSpy).toHaveBeenCalledTimes(1);
+    expect(fieldSignal?.aborted).toBe(false);
 
-      await vi.advanceTimersByTimeAsync(50);
-      expect(fieldSignal?.aborted).toBe(true);
-      expect(fieldSignal?.reason).toBe(deadlineExceeded);
-      expect(await execution).toEqual({
-        data: { slow: null },
-        errors: [{ ...deadlineError, path: ['slow'] }],
-      });
-    } finally {
-      setTimeoutSpy.mockRestore();
-      vi.useRealTimers();
-    }
+    await vi.advanceTimersByTimeAsync(50);
+    expect(fieldSignal?.aborted).toBe(true);
+    expect(fieldSignal?.reason).toBe(deadlineExceeded);
+    expect(await execution).toEqual({
+      data: { slow: null },
+      errors: [{ ...deadlineError, path: ['slow'] }],
+    });
   });
 
   it('skips timer arming for Infinity deadlines', async () => {
@@ -452,66 +399,56 @@ describe('async timeout signal and ExecutionDeadline', () => {
     const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
     const schema = buildTestSchema('type Query { slow: String }');
     const pending = deferredPromise<string>();
-    try {
-      const standalone = new ExecutionDeadline(undefined, Infinity);
-      expect(standalone.watch().aborted).toBe(false);
-      expect(setTimeoutSpy).not.toHaveBeenCalled();
+    const standalone = new ExecutionDeadline(undefined, Infinity);
+    expect(standalone.watch().aborted).toBe(false);
+    expect(setTimeoutSpy).not.toHaveBeenCalled();
 
-      const execution = execute({
-        schema,
-        document: parse('{ slow }'),
-        resolvers: { 'Query.slow': () => pending.promise },
-        ...{ [operationDeadline]: Infinity },
-      });
-      expect(setTimeoutSpy).not.toHaveBeenCalled();
-      pending.resolve('done');
-      expect(await execution).toEqual({ data: { slow: 'done' } });
-    } finally {
-      setTimeoutSpy.mockRestore();
-      vi.useRealTimers();
-    }
+    const execution = execute({
+      schema,
+      document: parse('{ slow }'),
+      resolvers: { 'Query.slow': () => pending.promise },
+      ...{ [operationDeadline]: Infinity },
+    });
+    expect(setTimeoutSpy).not.toHaveBeenCalled();
+    pending.resolve('done');
+    expect(await execution).toEqual({ data: { slow: 'done' } });
   });
 
   it('expire() trips ExecutionDeadline immediately with zero extra performance.now() calls', async () => {
     vi.useFakeTimers();
     const clock = vi.spyOn(performance, 'now');
     const schema = buildTestSchema('type Query { slow: Int }');
-    try {
-      const standalone = new ExecutionDeadline(undefined, performance.now() + 60_000);
-      const signal = standalone.watch();
-      clock.mockClear();
-      standalone.expire();
-      expect(signal.aborted).toBe(true);
-      expect(signal.reason).toBe(deadlineExceeded);
-      expect(standalone.expired()).toBe(true);
-      expect(clock).not.toHaveBeenCalled();
-      standalone.stop();
+    const standalone = new ExecutionDeadline(undefined, performance.now() + 60_000);
+    const signal = standalone.watch();
+    clock.mockClear();
+    standalone.expire();
+    expect(signal.aborted).toBe(true);
+    expect(signal.reason).toBe(deadlineExceeded);
+    expect(standalone.expired()).toBe(true);
+    expect(clock).not.toHaveBeenCalled();
+    standalone.stop();
 
-      const deadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
-      let fieldSignal: AbortSignal | undefined;
-      const execution = execute({
-        schema,
-        document: parse('{ slow }'),
-        resolvers: {
-          'Query.slow': (_parent, _args, _context, field) => {
-            fieldSignal = field.signal;
-            return new Promise<number>(() => {});
-          },
+    const deadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
+    let fieldSignal: AbortSignal | undefined;
+    const execution = execute({
+      schema,
+      document: parse('{ slow }'),
+      resolvers: {
+        'Query.slow': (_parent, _args, _context, field) => {
+          fieldSignal = field.signal;
+          return new Promise<number>(() => {});
         },
-        ...{ [operationDeadline]: deadline },
-      });
-      clock.mockClear();
-      deadline.expire();
-      expect(fieldSignal?.aborted).toBe(true);
-      expect(fieldSignal?.reason).toBe(deadlineExceeded);
-      expect(await execution).toEqual({
-        data: { slow: null },
-        errors: [{ ...deadlineError, path: ['slow'] }],
-      });
-      expect(clock).not.toHaveBeenCalled();
-    } finally {
-      clock.mockRestore();
-      vi.useRealTimers();
-    }
+      },
+      ...{ [operationDeadline]: deadline },
+    });
+    clock.mockClear();
+    deadline.expire();
+    expect(fieldSignal?.aborted).toBe(true);
+    expect(fieldSignal?.reason).toBe(deadlineExceeded);
+    expect(await execution).toEqual({
+      data: { slow: null },
+      errors: [{ ...deadlineError, path: ['slow'] }],
+    });
+    expect(clock).not.toHaveBeenCalled();
   });
 });

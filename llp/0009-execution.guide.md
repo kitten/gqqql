@@ -17,12 +17,15 @@ Use the same graph for validation, planning, variable and argument coercion
 and all deliveries.
 The native runner passes opt-in schema field policies into input
 preparation. Standalone `execute` leaves pagination and bulk-ID policies
-to the runner. Reuse the request's applied arguments in execution. Observe
-runner deadlines at depth-wave, serial-mutation, loader-batch, async
-settlement and publication boundaries (plus every 1,024 items on synchronous
-iterables) and retain an independent deadline for each subscription event.
-Apply null propagation to unfinished work without discarding completed
-siblings (LLP 0018).
+to the runner. Reuse the request's applied arguments in execution. Runner
+deadlines default to `Infinity` (disabled across `createRunner`, HTTP, decoded
+`runOperation` and WebSocket, including subscription events; LLP 0018). When a
+finite deadline is configured, observe it at depth-wave, serial-mutation,
+argument-coercion, loader-batch, async settlement and publication boundaries
+(plus every 1,024 items on synchronous iterables), with synchronous overrun
+bounded by the widest active level, and retain an independent deadline for each
+subscription event. Apply null propagation to unfinished work without
+discarding completed siblings (LLP 0018).
 
 ## Field plans
 
@@ -253,7 +256,8 @@ Complete the synchronous scalar prefix directly to avoid allocating a
 position for each simple result. Read built-in introspection fields directly:
 write the concrete parent type name for `__typename`, and use scalar prefix
 completion for other introspection leaves, relying on the depth-wave and
-field-entry deadline boundaries rather than per-row clock checks.
+argument-coercion deadline boundaries (and already-tripped deadline state)
+rather than per-row clock checks.
 Resume ordinary completion at the first row that needs it, reusing the
 value and any position already obtained.
 
@@ -422,8 +426,8 @@ and `field.signalAt(index)`. Copying own properties does not copy metadata.
 Select the subscription source before opening its iterator. Admit one
 source pull per consumer read and serialize pulls. Requested events may
 execute concurrently. Borrow the same readonly request across events.
-Give each event its own response state and absolute deadline, independent
-of setup. Share a delivery's deadline across its stages. Arm timers only
+Give each event its own response state and, when a finite event deadline is
+configured, its own absolute deadline independent of setup. Share a delivery's deadline across its stages. Arm timers only
 for suspended work. Deliver results and failures in source order.
 Allow cancellation between deliveries, including when the next event
 has already settled. Release outstanding reads and cancel active events

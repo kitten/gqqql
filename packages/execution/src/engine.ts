@@ -3018,10 +3018,6 @@ export class Engine<Context> {
     let count = 0;
     let size = 0;
     write(position, result);
-    if (this.deadlineMisses) {
-      this.expireList(position, entries);
-      return;
-    }
     const timed = this.deadline !== undefined;
     if (typeof object !== 'string' && scope && standardIterator && !resolve) {
       const length = entries.length;
@@ -3230,10 +3226,6 @@ export class Engine<Context> {
   ): void {
     const result = new Array<unknown>(arrayCapacity(entries.length));
     write(position, result);
-    if (this.deadlineMisses) {
-      this.expireList(position, entries);
-      return;
-    }
     const builtin = primitive(leaf);
     let coerce: LeafCoercer | undefined = builtin;
     let index = 0;
