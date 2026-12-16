@@ -1184,6 +1184,96 @@ test('abandons an incomplete native POST before resolving fields', async () => {
   expect(greeting).toHaveBeenCalledOnce();
 });
 
+test('accepts simple IPv4, loopback IPv6 and 5-digit ports without URL parsing and rejects invalid hosts', async () => {
+  const schema = buildTestSchema('type Query { hello: String! }');
+  const context = vi.fn((request: Request) => request.url);
+  const direct = createNodeHandler(createRunner({ schema, root: { hello: 'Hello' } }));
+  const withContext = createNodeHandler(
+    createRunner({ schema, context, resolvers: { 'Query.hello': (_root, _args, url) => url } }),
+  );
+  const base = await listen((incoming, outgoing) =>
+    (incoming.url === '/context' ? withContext : direct)(incoming, outgoing),
+  );
+  const body = JSON.stringify({ query: '{ hello }' });
+  async function post(path: string, host: string) {
+    const client = send(base, {
+      method: 'POST',
+      path,
+      headers: {
+        host,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body),
+      },
+    });
+    client.end(body);
+    const [response] = await once(client, 'response');
+    const chunks: Buffer[] = [];
+    for await (const chunk of response) chunks.push(chunk);
+    return { status: response.statusCode, body: Buffer.concat(chunks).toString() };
+  }
+
+  const NativeURL = globalThis.URL;
+  const constructed = vi.fn();
+  class SpyURL extends NativeURL {
+    constructor(input: string | URL, baseUrl?: string | URL) {
+      constructed(String(input));
+      super(input, baseUrl);
+    }
+  }
+  vi.stubGlobal('URL', SpyURL);
+  try {
+    for (const host of [
+      '127.0.0.1',
+      '127.0.0.1:54321',
+      '0.0.0.0:65535',
+      '255.255.255.255:0',
+      '[::1]',
+      '[::1]:54321',
+      'localhost:54321',
+      '123.example.test:65535',
+    ]) {
+      const response = await post('/graphql', host);
+      expect(response.status, host).toBe(200);
+      expect(response.body, host).toBe('{"data":{"hello":"Hello"}}');
+    }
+    expect(constructed).not.toHaveBeenCalled();
+
+    for (const [host, expected] of [
+      ['127.0.0.1:54321', 'http://127.0.0.1:54321/context'],
+      ['[::1]:54321', 'http://[::1]:54321/context'],
+      ['127.0.0.1:', 'http://127.0.0.1/context'],
+      ['[::1]:', 'http://[::1]/context'],
+      ['127.0.0.01:8080', 'http://127.0.0.1:8080/context'],
+      ['localhost:080', 'http://localhost/context'],
+      ['xn--nxasmq6b.com', 'http://xn--nxasmq6b.com/context'],
+    ] as const) {
+      const response = await post('/context', host);
+      expect(response.status, host).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ data: { hello: expected } });
+    }
+    expect(constructed).toHaveBeenCalledWith('http://xn--nxasmq6b.com');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+
+  for (const host of [
+    '127.0.0.1:65536',
+    '[::1]:65536',
+    '[::1]x',
+    '256.0.0.1',
+    '999.999.999.999',
+    'example.123',
+    '0x100000000',
+    ':8080',
+    '127.0.0.1:1:2',
+    'bad%host',
+    '[::',
+  ]) {
+    expect((await post('/graphql', host)).status, host).toBe(400);
+    expect((await post(base + '/graphql', host)).status, host).toBe(400);
+  }
+});
+
 test('accepts a mock request without a socket', async () => {
   const { incoming, outgoing, socket } = pendingResponse();
   Object.defineProperty(incoming, 'socket', { value: undefined });

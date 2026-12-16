@@ -174,13 +174,17 @@ class NodeRunnerRequest {
     private readonly framedBody: boolean,
     private readonly target: string | URL,
     private readonly origin: string | undefined,
+    private readonly host: string | undefined,
     readonly targetBytes: number,
   ) {
     this.headers = new NodeHeaders(incoming.headers);
   }
 
   get url(): string | URL {
-    return this.origin === undefined ? this.target : this.origin + this.target;
+    if (this.origin === undefined) return this.target;
+    return this.host === undefined
+      ? this.origin + this.target
+      : this.origin + this.host + this.target;
   }
 
   readBody(maxBytes: number) {
@@ -198,8 +202,102 @@ class NodeRunnerRequest {
   }
 }
 
-// NOTE(@kitten): Leave numeric endings, IDNA labels and potentially out-of-range ports to URL.
-const simpleHost = /^(?:[a-z0-9-]+\.)*[a-z][a-z0-9-]*(?::[0-9]{1,4})?$/i;
+function isAsciiAlpha(code: number): boolean {
+  const lower = code | 32;
+  return lower >= 97 && lower <= 122;
+}
+
+function isSimplePort(host: string, start: number): boolean {
+  const length = host.length - start;
+  if (length < 1 || length > 5 || (length > 1 && host.charCodeAt(start) === 48)) return false;
+
+  let port = 0;
+  for (let i = start; i < host.length; i++) {
+    const digit = host.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return false;
+    port = port * 10 + digit;
+  }
+
+  return port <= 65535;
+}
+
+function isSimpleIPv4(host: string, end: number): boolean {
+  if (end < 7 || end > 15) return false;
+
+  let dots = 0;
+  let octet = 0;
+  let digits = 0;
+  for (let i = 0; i < end; i++) {
+    const code = host.charCodeAt(i);
+    if (code === 46) {
+      if (digits === 0 || dots === 3) return false;
+      dots++;
+      octet = 0;
+      digits = 0;
+    } else {
+      const digit = code - 48;
+      if (digit < 0 || digit > 9 || (digits === 1 && octet === 0)) return false;
+      octet = octet * 10 + digit;
+      if (octet > 255) return false;
+      digits++;
+    }
+  }
+
+  return dots === 3 && digits > 0;
+}
+
+function isSimpleDomain(host: string, end: number): boolean {
+  let labelStart = 0;
+  for (let i = 0; i < end; i++) {
+    const code = host.charCodeAt(i);
+    if (code === 46) {
+      if (i === labelStart) return false;
+      labelStart = i + 1;
+    } else {
+      const lower = code | 32;
+      if (!((lower >= 97 && lower <= 122) || (code >= 48 && code <= 57) || code === 45)) {
+        return false;
+      }
+      if (
+        i === labelStart &&
+        i + 3 < end &&
+        lower === 120 &&
+        (host.charCodeAt(i + 1) | 32) === 110 &&
+        host.charCodeAt(i + 2) === 45 &&
+        host.charCodeAt(i + 3) === 45
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return labelStart < end && isAsciiAlpha(host.charCodeAt(labelStart));
+}
+
+// NOTE(@kitten): Leave non-canonical IPv4/IPv6, IDNA labels and non-standard ports to URL.
+function isSimpleHost(host: string): boolean {
+  if (!host) return false;
+
+  const first = host.charCodeAt(0);
+  if (first === 91) {
+    if (
+      host.length >= 5 &&
+      host.charCodeAt(1) === 58 &&
+      host.charCodeAt(2) === 58 &&
+      host.charCodeAt(3) === 49 &&
+      host.charCodeAt(4) === 93
+    ) {
+      return host.length === 5 || (host.charCodeAt(5) === 58 && isSimplePort(host, 6));
+    }
+    return false;
+  }
+
+  const colon = host.indexOf(':');
+  const end = colon < 0 ? host.length : colon;
+  if (end === 0 || (colon >= 0 && !isSimplePort(host, colon + 1))) return false;
+  if (first >= 48 && first <= 57 && isSimpleIPv4(host, end)) return true;
+  return isSimpleDomain(host, end);
+}
 
 function targetBytes(target: string): number {
   for (let i = 0; i < target.length; i++) {
@@ -402,14 +500,20 @@ export function createNodeHandler(
           ? 'https://'
           : 'http://';
       const host = headers[':authority'] ?? headers.host ?? 'localhost';
-      const origin = protocol + host;
+      const simple = typeof host === 'string' && isSimpleHost(host);
       const target = rawTarget === '*' ? '/*' : rawTarget;
-      const prefix = !originForm
-        ? undefined
-        : typeof host === 'string' && simpleHost.test(host) && !/xn--/i.test(host)
-          ? origin
-          : new URL(origin).origin;
-      if (!originForm && !URL.canParse(origin)) throw new TypeError('Invalid Host.');
+      let prefix: string | undefined;
+      let simpleHostName: string | undefined;
+      if (originForm) {
+        if (simple) {
+          prefix = protocol;
+          simpleHostName = host;
+        } else {
+          prefix = new URL(protocol + host).origin;
+        }
+      } else if (!simple && !URL.canParse(protocol + host)) {
+        throw new TypeError('Invalid Host.');
+      }
 
       const bodyBytes = Number(headers['content-length']);
       const declaredBody = bodyBytes > 0 || Boolean(headers['transfer-encoding']);
@@ -440,6 +544,7 @@ export function createNodeHandler(
           framedBody,
           url,
           prefix,
+          simpleHostName,
           targetBytes(rawTarget),
         );
         response = await direct.run(native, nodeReply, async () => {
@@ -451,7 +556,11 @@ export function createNodeHandler(
       } else {
         const request = fetchRequest(
           incoming,
-          prefix === undefined ? target : prefix + target,
+          prefix === undefined
+            ? target
+            : simpleHostName === undefined
+              ? prefix + target
+              : prefix + simpleHostName + target,
           method,
           signal,
           hasBody,
