@@ -1373,6 +1373,95 @@ test('defers close listeners and AbortController on synchronous direct Node requ
   }
 });
 
+test('decodes UTF-8 BOM and replacement characters and rejects invalid UTF-8 bodies on direct Node POST', async () => {
+  const echoSchema = buildTestSchema('type Query { echo(text: String!): String! }');
+  const run = createRunner({
+    schema: echoSchema,
+    resolvers: { 'Query.echo': (_root, args) => args.text },
+  });
+  const direct = createNodeHandler(run);
+  const wrapped = createNodeHandler(request => run(request));
+  const base = await listen((incoming, outgoing) =>
+    (incoming.url === '/direct' ? direct : wrapped)(incoming, outgoing),
+  );
+  const headers = { 'content-type': 'application/json' };
+
+  const validBodies = [
+    Buffer.from(JSON.stringify({ query: '{ echo(text: "hello") }' })),
+    Buffer.from(JSON.stringify({ query: '{ echo(text: "Olá 🚀") }' })),
+    Buffer.from(JSON.stringify({ query: '{ echo(text: "replace \ufffd ok") }' })),
+    Buffer.concat([
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      Buffer.from(JSON.stringify({ query: '{ echo(text: "bom") }' })),
+    ]),
+  ];
+  for (const body of validBodies) {
+    const directRes = await read(
+      base + '/direct',
+      { method: 'POST', headers: { ...headers, 'content-length': body.byteLength } },
+      body,
+    );
+    const fetchRes = await read(
+      base + '/fetch',
+      { method: 'POST', headers: { ...headers, 'content-length': body.byteLength } },
+      body,
+    );
+    expect(directRes.status).toBe(200);
+    expect(directRes).toEqual(fetchRes);
+  }
+
+  const invalidBodies = [
+    Buffer.alloc(0),
+    Buffer.from([0xc0, 0xaf]),
+    Buffer.from([0x80]),
+    Buffer.from([0xed, 0xa0, 0x80]),
+    Buffer.from([0xe2, 0x82]),
+    Buffer.from([0xef, 0xbb]),
+    Buffer.from([0xf4, 0x90, 0x80, 0x80]),
+    Buffer.from([0xef, 0xbb, 0xbf, 0xc0, 0xaf]),
+    Buffer.concat([Buffer.from('{"query":"{ echo(text: \\"'), Buffer.from([0xff, 0xfe])]),
+  ];
+  for (const body of invalidBodies) {
+    const directRes = await read(
+      base + '/direct',
+      { method: 'POST', headers: { ...headers, 'content-length': body.byteLength } },
+      body,
+    );
+    const fetchRes = await read(
+      base + '/fetch',
+      { method: 'POST', headers: { ...headers, 'content-length': body.byteLength } },
+      body,
+    );
+    expect(directRes.status).toBe(400);
+    expect(directRes).toEqual(fetchRes);
+  }
+});
+
+test('returns 500 when onPhase throws during serialize on direct Node handling', async () => {
+  const base = await listen(
+    createNodeHandler(
+      createRunner({
+        schema,
+        root,
+        onPhase(phase) {
+          if (phase === 'serialize') throw new Error('observer failed');
+        },
+      }),
+    ),
+  );
+  const body = JSON.stringify({ query: '{ greeting }' });
+  const response = await read(
+    base,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+    },
+    body,
+  );
+  expect(response.status).toBe(500);
+  expect(response.body.toString()).toBe('Unable to produce a GraphQL response.');
+});
+
 test('accepts a mock request without a socket', async () => {
   const { incoming, outgoing, socket } = pendingResponse();
   Object.defineProperty(incoming, 'socket', { value: undefined });

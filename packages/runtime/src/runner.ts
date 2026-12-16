@@ -35,7 +35,15 @@ import type { RunnerSettings } from './options';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeFrames } from './encode-incremental';
 import { maskResult } from './masking';
-import { assertParameters, checkRequestBody, HTTPRequestError, readParameters } from './request';
+import {
+  assertParameters,
+  checkPostBodyHeaders,
+  checkRequestBody,
+  HTTPRequestError,
+  parseJSONParameters,
+  readParameters,
+  readQueryParameters,
+} from './request';
 import { encodeMultipart, httpStatus, serialize, type GraphQLMediaType } from './response';
 import { prepend, streamBody, subscriptionEvents } from './stream';
 import {
@@ -241,6 +249,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   const offers: readonly MediaOffer<Representation>[] = incremental
     ? incrementalOffers
     : ordinaryOffers;
+  const preflightHeader = security.http.preflightHeader.toLowerCase();
 
   async function formatHTTP<Output>(
     request: RunnerRequest | Request,
@@ -404,6 +413,61 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     );
   }
 
+  function sendSingle<Output>(
+    request: RunnerRequest | Request,
+    reply: Reply<Output>,
+    plainSignal: AbortSignal | undefined,
+    accept: ReturnType<typeof parseAccept>,
+    choice: Representation,
+    selected: Representation,
+    phase: OperationPhase,
+    raw: GraphQLResult,
+    status = httpStatus(raw),
+    allowed?: string,
+  ): Output {
+    const media =
+      choice === legacy || choice === modern
+        ? choice
+        : (selectMediaType(accept, jsonOffers) ?? selected);
+    const result =
+      raw.errors?.length && security.maskErrors && !formatResult ? maskResult(raw, phase) : raw;
+    if (media === sse && (status < 300 || status === 400 || status === 422)) {
+      const body = measured('serialize', () => subscriptionEvents(prepend(result)));
+      return reply(200, sse + '; charset=utf-8', body, request.signal);
+    }
+    if (media === multipart) {
+      const body = measured('serialize', () => encodeMultipart(prepend(result), boundary));
+      return reply(
+        status,
+        multipart + '; boundary="' + boundary + '"',
+        body,
+        request.signal,
+        allowed,
+      );
+    }
+    if (media === sse) {
+      if (onPhase) measured('serialize', () => {});
+      return plain(
+        reply,
+        status,
+        result.errors?.[0]?.message ?? 'Request failed.',
+        plainSignal,
+        allowed,
+      );
+    }
+
+    const legacyFailure =
+      media === legacy && status >= 400 && !selectMediaType(accept, modernOffers);
+    const body = measured('serialize', () => serialize(result));
+    return reply(
+      status,
+      (legacyFailure ? modern : media) + '; charset=utf-8',
+      body,
+      plainSignal,
+      allowed,
+    );
+  }
+
   async function handle<Output>(
     request: RunnerRequest | Request,
     reply: Reply<Output>,
@@ -440,7 +504,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         ? rejectPost(request, reply, security.http.maxBodyBytes, 414, message)
         : plain(reply, 414, message, plainSignal);
     }
-    if (method !== 'POST' && !request.headers.get(security.http.preflightHeader)?.trim()) {
+    if (method !== 'POST' && !request.headers.get(preflightHeader)?.trim()) {
       return plain(
         reply,
         400,
@@ -449,7 +513,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       );
     }
 
-    const accept = parseAccept(request.headers.get('Accept') ?? undefined);
+    const accept = parseAccept(request.headers.get('accept') ?? undefined);
     const choice = selectMediaType(accept, offers);
     if (!choice) {
       const message = 'No acceptable GraphQL response media type.';
@@ -457,65 +521,37 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         ? rejectPost(request, reply, security.http.maxBodyBytes, 406, message)
         : plain(reply, 406, message, plainSignal);
     }
+
     let selected: Representation = choice;
-
-    function single(raw: GraphQLResult, status = httpStatus(raw), allowed?: string): Output {
-      const media =
-        choice === legacy || choice === modern
-          ? choice
-          : (selectMediaType(accept, jsonOffers) ?? selected);
-      const result =
-        raw.errors?.length && security.maskErrors && !formatResult ? maskResult(raw, phase) : raw;
-      return measured('serialize', () => {
-        if (media === sse && (status < 300 || status === 400 || status === 422)) {
-          return reply(
-            200,
-            sse + '; charset=utf-8',
-            subscriptionEvents(prepend(result)),
-            request.signal,
-          );
-        }
-        if (media === multipart) {
-          return reply(
-            status,
-            multipart + '; boundary="' + boundary + '"',
-            encodeMultipart(prepend(result), boundary),
-            request.signal,
-            allowed,
-          );
-        }
-        if (media === sse) {
-          return plain(
-            reply,
-            status,
-            result.errors?.[0]?.message ?? 'Request failed.',
-            plainSignal,
-            allowed,
-          );
-        }
-        const legacyFailure =
-          media === legacy && status >= 400 && !selectMediaType(accept, modernOffers);
-        return reply(
-          status,
-          (legacyFailure ? modern : media) + '; charset=utf-8',
-          serialize(result),
-          plainSignal,
-          allowed,
-        );
-      });
-    }
-
     let operation: Operation | undefined;
     let phase: OperationPhase = 'request';
     let deadline: ExecutionDeadline | undefined;
     let streamOwnsDeadline = false;
 
     try {
-      const parameters: OperationParameters = await readParameters(
-        request,
-        trusted !== undefined,
-        security.http.maxBodyBytes,
-      );
+      let parameters: OperationParameters;
+      if (direct) {
+        if (method !== 'POST') {
+          parameters = readQueryParameters(request, trusted !== undefined);
+        } else {
+          const rejected = checkPostBodyHeaders(request, security.http.maxBodyBytes);
+          if (rejected) await rejected;
+          let raw: string | AllowSharedBufferSource;
+          try {
+            raw = await request.readBody(security.http.maxBodyBytes);
+          } catch (cause) {
+            if (isPayloadTooLarge(cause)) throw cause;
+            throw new HTTPRequestError(400, 'The request body is not valid UTF-8 JSON.');
+          }
+          parameters = parseJSONParameters(raw, trusted !== undefined);
+        }
+      } else {
+        parameters = await readParameters(
+          request,
+          trusted !== undefined,
+          security.http.maxBodyBytes,
+        );
+      }
       if (trusted?.ready) await trusted.ready;
       phase = trusted ? 'request' : 'parse';
       const document = readDocument(parameters.documentKey);
@@ -525,6 +561,19 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const selection = onPhase ? performance.now() - start : 0;
       if (operation.operation === 'mutation' && method !== 'POST') {
         const result = errorResult('A mutation requires POST.');
+        const single = (raw: GraphQLResult, status?: number, allowed?: string) =>
+          sendSingle(
+            request,
+            reply,
+            plainSignal,
+            accept,
+            choice,
+            selected,
+            phase,
+            raw,
+            status,
+            allowed,
+          );
         return formatResult
           ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted =>
               single(formatted, 405, 'POST'),
@@ -551,12 +600,22 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
             { phase, operation, result },
             subscription
               ? formatted => events(reply, request.signal, prepend(formatted), phase)
-              : single,
+              : formatted =>
+                  sendSingle(
+                    request,
+                    reply,
+                    plainSignal,
+                    accept,
+                    choice,
+                    selected,
+                    phase,
+                    formatted,
+                  ),
           );
         }
         return subscription
           ? events(reply, request.signal, prepend(result), phase)
-          : single(result);
+          : sendSingle(request, reply, plainSignal, accept, choice, selected, phase, result);
       }
 
       phase = 'input';
@@ -575,7 +634,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
           phase = 'request';
           return subscription
             ? events(reply, request.signal, prepend(failure), phase)
-            : single(failure);
+            : sendSingle(request, reply, plainSignal, accept, choice, selected, phase, failure);
         }
       }
       const controller = subscription ? new AbortController() : undefined;
@@ -641,7 +700,14 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       onPhase?.('execute', performance.now() - executeStart);
       if (!('next' in result)) {
         if (formatResult) {
-          return single(
+          return sendSingle(
+            request,
+            reply,
+            plainSignal,
+            accept,
+            choice,
+            selected,
+            phase,
             formatOutcome(
               { phase: resultPhase(result), operation, result },
               { context: value, signal: request.signal },
@@ -662,7 +728,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
           );
         }
         if (result.errors?.length) phase = resultPhase(result);
-        return single(result);
+        return sendSingle(request, reply, plainSignal, accept, choice, selected, phase, result);
       }
       const initial = await result.next();
       if (initial.done || !initial.value.hasNext || !('data' in initial.value)) {
@@ -683,7 +749,16 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         }
         if (!Object.hasOwn(formatted, 'data')) {
           await result.return?.();
-          return single(formatted);
+          return sendSingle(
+            request,
+            reply,
+            plainSignal,
+            accept,
+            choice,
+            selected,
+            phase,
+            formatted,
+          );
         }
         payload = { ...(formatted as ExecutionResult), pending, hasNext };
         subsequent = formatIncremental(subsequent, format);
@@ -720,7 +795,17 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       if (cause === inputDeadlineExceeded || cause === deadlineExceeded) {
         phase = 'input';
-        return single({ errors: [deadlineError] }, 408);
+        return sendSingle(
+          request,
+          reply,
+          plainSignal,
+          accept,
+          choice,
+          selected,
+          phase,
+          { errors: [deadlineError] },
+          408,
+        );
       }
       if (requestProblem(phase, cause)) {
         const status =
@@ -733,9 +818,29 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
           phase === 'request' ? errorResult(cause.message) : { errors: [formatError(cause)] };
         return formatResult
           ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted =>
-              single(formatted, status),
+              sendSingle(
+                request,
+                reply,
+                plainSignal,
+                accept,
+                choice,
+                selected,
+                phase,
+                formatted,
+                status,
+              ),
             )
-          : single(result, status);
+          : sendSingle(
+              request,
+              reply,
+              plainSignal,
+              accept,
+              choice,
+              selected,
+              phase,
+              result,
+              status,
+            );
       }
       return plain(reply, 500, 'Unable to produce a GraphQL response.', plainSignal);
     } finally {
@@ -755,6 +860,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     },
     handle,
     security.http.maxBodyBytes,
+    context !== undefined,
   );
   return Object.assign(handler, {
     ready: trusted?.ready ?? Promise.resolve(),

@@ -23,7 +23,7 @@ export interface RunnerRequest {
   readonly cancellation?: AbortWatcher;
   readonly targetBytes?: number;
   readonly bodyBytes?: number;
-  readBody(maxBytes: number): Promise<AllowSharedBufferSource>;
+  readBody(maxBytes: number): Promise<string | AllowSharedBufferSource>;
   checkBody(maxBytes: number): void | Promise<void>;
   executionSignal?(): AbortSignal;
   watchClose?(): void;
@@ -56,7 +56,7 @@ type FetchHandler = (request: Request) => Response | Promise<Response>;
 type Run = <Output>(
   request: RunnerRequest,
   reply: Reply<Output>,
-  fetchRequest: () => Promise<Request>,
+  fetchRequest?: () => Promise<Request>,
 ) => Promise<Output>;
 
 const transport = Symbol.for('@gqqql/runtime/transport');
@@ -65,14 +65,21 @@ export function attachTransport<Handler extends FetchHandler>(
   handler: Handler,
   run: Run,
   maxBodyBytes: number,
+  needsFetchRequest = true,
 ): Handler {
-  Object.defineProperty(handler, transport, { value: { handler, run, maxBodyBytes } });
+  Object.defineProperty(handler, transport, {
+    value: { handler, run, maxBodyBytes, needsFetchRequest },
+  });
   return handler;
 }
 
-export function transportFor(
-  handler: FetchHandler,
-): { readonly run: Run; readonly maxBodyBytes: number } | undefined {
+export function transportFor(handler: FetchHandler):
+  | {
+      readonly run: Run;
+      readonly maxBodyBytes: number;
+      readonly needsFetchRequest?: boolean;
+    }
+  | undefined {
   // NOTE(@kitten): The Node and Fetch builds share this symbol.
   try {
     const entry = Object.getOwnPropertyDescriptor(handler, transport)?.value;

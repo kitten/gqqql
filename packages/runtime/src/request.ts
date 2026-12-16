@@ -157,53 +157,83 @@ function searchParams(url: string | URL): URLSearchParams {
   return /[^!-~]/.test(query) ? new URL(url).searchParams : new URLSearchParams(query);
 }
 
-export async function readParameters(
+export function readQueryParameters(
   request: RunnerRequest | Request,
   trusted: boolean,
-  maxBodyBytes: number,
-): Promise<RequestParameters> {
-  if (request.method !== 'POST') {
-    const search = searchParams(request.url);
-    if (trusted && (search.has('query') || search.getAll('documentId').length !== 1)) {
-      throw new HTTPRequestError(422, 'Expected one documentId and no query.');
-    }
-
-    const documentKey = search.get(trusted ? 'documentId' : 'query');
-    const operationName = search.get('operationName') || undefined;
-    const variables = getObject(search, 'variables');
-    getObject(search, 'extensions');
-    if (documentKey === null || (trusted && !documentKey)) {
-      throw new HTTPRequestError(
-        422,
-        trusted ? 'Expected a nonempty documentId.' : 'Expected a query string.',
-      );
-    }
-    return { documentKey, operationName, variables };
+): RequestParameters {
+  const search = searchParams(request.url);
+  if (trusted && (search.has('query') || search.getAll('documentId').length !== 1)) {
+    throw new HTTPRequestError(422, 'Expected one documentId and no query.');
   }
 
+  const documentKey = search.get(trusted ? 'documentId' : 'query');
+  const operationName = search.get('operationName') || undefined;
+  const variables = getObject(search, 'variables');
+  getObject(search, 'extensions');
+  if (documentKey === null || (trusted && !documentKey)) {
+    throw new HTTPRequestError(
+      422,
+      trusted ? 'Expected a nonempty documentId.' : 'Expected a query string.',
+    );
+  }
+  return { documentKey, operationName, variables };
+}
+
+export function checkPostBodyHeaders(
+  request: RunnerRequest | Request,
+  maxBodyBytes: number,
+): void | Promise<never> {
   const encoding = request.headers.get('content-encoding');
   if (
     !acceptsJSON(request.headers.get('content-type') ?? '') ||
     (encoding !== null && encoding.toLowerCase() !== 'identity')
   ) {
-    await checkRequestBody(request, maxBodyBytes);
+    const checked = checkRequestBody(request, maxBodyBytes);
+    if (checked) {
+      return checked.then(() => {
+        throw new HTTPRequestError(415, 'Expected a UTF-8 application/json request body.');
+      });
+    }
     throw new HTTPRequestError(415, 'Expected a UTF-8 application/json request body.');
   }
-  let value: unknown;
-  const direct = 'readBody' in request;
-  const length = direct ? request.bodyBytes : undefined;
+
+  const length = 'readBody' in request ? request.bodyBytes : undefined;
   if ((length ?? Number(request.headers.get('content-length'))) > maxBodyBytes) {
     throw new PayloadTooLarge();
   }
+}
+
+export function parseJSONParameters(
+  raw: string | AllowSharedBufferSource | undefined,
+  trusted: boolean,
+): RequestParameters {
+  let value: unknown;
   try {
-    value = JSON.parse(
-      utf8.decode(
-        await (direct ? request.readBody(maxBodyBytes) : readFetchBody(request, maxBodyBytes)),
-      ),
-    );
+    value = JSON.parse(typeof raw === 'string' ? raw : utf8.decode(raw));
+  } catch {
+    throw new HTTPRequestError(400, 'The request body is not valid UTF-8 JSON.');
+  }
+  return assertParameters(value, trusted);
+}
+
+export async function readParameters(
+  request: RunnerRequest | Request,
+  trusted: boolean,
+  maxBodyBytes: number,
+): Promise<RequestParameters> {
+  if (request.method !== 'POST') return readQueryParameters(request, trusted);
+
+  const rejected = checkPostBodyHeaders(request, maxBodyBytes);
+  if (rejected) await rejected;
+
+  let raw: string | AllowSharedBufferSource | undefined;
+  try {
+    raw = await ('readBody' in request
+      ? request.readBody(maxBodyBytes)
+      : readFetchBody(request, maxBodyBytes));
   } catch (cause) {
     if (isPayloadTooLarge(cause)) throw cause;
     throw new HTTPRequestError(400, 'The request body is not valid UTF-8 JSON.');
   }
-  return assertParameters(value, trusted);
+  return parseJSONParameters(raw, trusted);
 }

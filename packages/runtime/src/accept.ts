@@ -26,6 +26,7 @@ function validRange(media: string) {
 
 export function parseAccept(header: string | undefined): string | MediaRange[] {
   if (header === undefined || header === '*/*') return '*/*';
+  if (header === modern || header === legacy) return header;
   if (!header.includes(',') && !header.includes(';')) {
     if (validRange(header)) return header;
     const media = header.trim().toLowerCase();
