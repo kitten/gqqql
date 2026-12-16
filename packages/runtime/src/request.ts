@@ -116,24 +116,25 @@ function hasBunFixedBodyFrame(
   contentLength: string | null,
   host: unknown,
 ): boolean {
-  if (!isBun || typeof host !== 'object' || host === null) return false;
+  if (!isBun || typeof host !== 'object' || host === null || !isFixedContentLength(contentLength)) {
+    return false;
+  }
   const server = host as {
     readonly [Symbol.toStringTag]?: unknown;
     requestIP?: (request: Request) => unknown;
   };
-  const tag = server[Symbol.toStringTag];
-  if (
-    (tag !== 'HTTPServer' &&
-      tag !== 'HTTPSServer' &&
-      tag !== 'DebugHTTPServer' &&
-      tag !== 'DebugHTTPSServer') ||
-    typeof server.requestIP !== 'function' ||
-    !isFixedContentLength(contentLength) ||
-    request.headers.get('transfer-encoding') !== null
-  ) {
-    return false;
-  }
   try {
+    const tag = server[Symbol.toStringTag];
+    if (
+      (tag !== 'HTTPServer' &&
+        tag !== 'HTTPSServer' &&
+        tag !== 'DebugHTTPServer' &&
+        tag !== 'DebugHTTPSServer') ||
+      typeof server.requestIP !== 'function' ||
+      request.headers.get('transfer-encoding') !== null
+    ) {
+      return false;
+    }
     // NOTE(@kitten): requestIP is non-null only for direct Bun.serve wire requests, not synthetic or cloned Requests.
     return server.requestIP(request) != null;
   } catch {

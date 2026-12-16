@@ -112,13 +112,9 @@ async function expectEarly413(
     method?: string;
     headers?: HeadersInit;
     host?: unknown;
-    maxBodyBytes?: number;
   },
 ) {
-  const { request, tracked } = streamRequest(
-    oversizedChunks(options?.maxBodyBytes ?? defaultMaxBodyBytes),
-    options,
-  );
+  const { request, tracked } = streamRequest(oversizedChunks(defaultMaxBodyBytes), options);
   const response = await invoke(run, request, options?.host);
   expect(response.status).toBe(413);
   expect(tracked.cancelled).toBe(true);
@@ -187,12 +183,10 @@ describe('Web Fetch body limits', () => {
     {
       label: 'dishonest Content-Length before 415 invalid Content-Type',
       headers: { 'Content-Type': 'text/plain', 'Content-Length': '10' },
-      maxRequestTargetBytes: 32,
     },
     {
       label: 'dishonest Content-Length before 406 invalid Accept',
       headers: { 'Content-Type': legacy, Accept: 'text/plain', 'Content-Length': '10' },
-      maxRequestTargetBytes: 32,
     },
     {
       label: 'dishonest Content-Length before 414 oversized URL',
@@ -400,6 +394,17 @@ describe('Bun fixed-frame fast path', () => {
         throw new TypeError('invalid request');
       }),
     },
+    {
+      label: 'host throwing on property access',
+      host: new Proxy(
+        {},
+        {
+          get() {
+            throw new TypeError('blocked');
+          },
+        },
+      ),
+    },
     { label: 'unrecognized host tag', host: bunServer('Env') },
     { label: 'omitted host', host: undefined },
   ])('falls back to bounded stream reading on $label', async row => {
@@ -408,5 +413,55 @@ describe('Bun fixed-frame fast path', () => {
       headers: resolveHeaders(row.headers) ?? defaultBunHeaders,
       host: 'host' in row ? row.host : bunServer('HTTPServer'),
     });
+  });
+
+  test.each<{
+    label: string;
+    host: unknown;
+  }>([
+    {
+      label: 'Symbol.toStringTag access',
+      host: new Proxy(
+        {},
+        {
+          get() {
+            throw new TypeError('blocked');
+          },
+        },
+      ),
+    },
+    {
+      label: 'requestIP getter access',
+      host: {
+        [Symbol.toStringTag]: 'HTTPServer',
+        get requestIP() {
+          throw new TypeError('blocked');
+        },
+      },
+    },
+  ])('falls back to bounded stream reading when host throws on $label', async ({ host }) => {
+    const run = await loadBunRunner({ maxBodyBytes: greetingBytes.byteLength });
+    const post = streamRequest([greetingBytes], {
+      headers: {
+        'Content-Type': legacy,
+        'Content-Length': String(greetingBytes.byteLength),
+      },
+    });
+    const arrayBufferSpy = vi.spyOn(post.request, 'arrayBuffer');
+    const ok = await invoke(run, post.request, host);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ data: { greeting: 'Hello' } });
+    expect(arrayBufferSpy).not.toHaveBeenCalled();
+    expect(post.tracked.cancelled).toBe(false);
+    expect(post.tracked.pulls).toBe(2);
+
+    const put = streamRequest([encoder.encode('0123456789')], {
+      method: 'PUT',
+      headers: { 'Content-Type': legacy, 'Content-Length': '10' },
+    });
+    const rejected = await invoke(run, put.request, host);
+    expect(rejected.status).toBe(405);
+    expect(put.tracked.cancelled).toBe(false);
+    expect(put.tracked.pulls).toBe(2);
   });
 });
