@@ -797,7 +797,12 @@ native AST provenance.
 - [Delivery deadlines](../packages/execution/tla/delivery-deadline.ts)
   check expiry after work starts, terminal error delivery, interaction
   with disconnect, suppression of late output and exactly-once close.
-  [Cancellation](../packages/execution/tla/cancel.ts) and
+  [Cancellation](../packages/execution/tla/cancel.ts),
+  [AsyncCursor](../packages/execution/tla/AsyncCursor.tla),
+  [BatchSignals](../packages/execution/tla/BatchSignals.tla),
+  [IncrementalLifecycle](../packages/execution/tla/IncrementalLifecycle.tla)
+  (including pre- and post-initial `maxFieldErrors` termination) and
   [SubscriptionOverlap](../packages/execution/tla/subscription-overlap.ts)
-  retain subtree, ordering and accepted-event invariants. Check stream
+  retain subtree, cursor liveness, batch signal, limit termination, ordering
+  and accepted-event invariants. Check stream
   byte counting and protocol error shapes in the runner suite.

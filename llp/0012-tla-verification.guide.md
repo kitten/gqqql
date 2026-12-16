@@ -95,6 +95,11 @@ errors even when a required list bubbles to the root. Iterator reads select
 success, synchronous throw or asynchronous rejection before that cutoff; isolated
 needles capture pending descendants in each failing-read path. Its generated
 artifacts and isolated mutation needles participate in the same full gate.
+Run the `AsyncCursor` and `BatchSignals` filters for changes to
+[asynchronous list cursor handoff](../packages/execution/tla/AsyncCursor.tla)
+and [batch resolver signal lifetimes](../packages/execution/tla/BatchSignals.tla),
+and `IncrementalLifecycle` for
+[incremental lifecycle and `maxFieldErrors` termination](../packages/execution/tla/IncrementalLifecycle.tla).
 
 LLP 0006 reuses graphql-tla's executable parse and coordinate vectors. The
 adapter claims `parse` in strict runs. The coordinate syntax stage reuses the

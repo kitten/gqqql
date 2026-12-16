@@ -284,7 +284,8 @@ remain separate states even when the wrapper always has a close method.
   pinned graphql-tla defer and stream properties directly, plus the
   [incremental lifecycle model](../packages/execution/tla/IncrementalLifecycle.tla)
   for concurrent invalidation, pruned in-flight stream reads, lookahead fatal
-  propagation, deadline folding and flush-window release. The pinned kit has no
+  propagation, deadline folding, flush-window release and pre-/post-initial
+  `maxFieldErrors` termination. The pinned kit has no
   incremental operation protocol.
 - `pnpm --filter ./verification run models StreamBatch` checks
   [bounded stream batch boundaries](../packages/execution/tla/StreamBatch.tla)

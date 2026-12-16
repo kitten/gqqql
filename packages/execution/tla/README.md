@@ -21,10 +21,12 @@ property has to catch the fault and the other properties have to pass.
 | [Breadth](#scheduling-fields) | Which ready fields can run together? |
 | [LoaderScope](#sharing-a-loader) | Can two positions share a lookup and still receive different projections? |
 | [Cancel](#cancellation) | Who gets an abort signal and who closes the iterator? |
+| [AsyncCursor](#async-list-cursors) | Does an async list finish without hanging after item or child non-null failure? |
+| [BatchSignals](#batch-resolver-signals) | When do per-row and shared batch resolver signals abort or unregister? |
 | [DeliveryDeadline](#delivery-deadlines) | Where does a timeout appear if the deadline passes during a list read? |
 | [SubscriptionOverlap](#subscription-events) | Can a later event finish first? |
 | [Incremental](#incremental-delivery) | Which patches can follow a failed parent? |
-| [IncrementalLifecycle](#incremental-lifecycle-and-batch-boundaries) | How do concurrent invalidation, pruned stream reads, lookahead errors, flush windows and timeouts interact? |
+| [IncrementalLifecycle](#incremental-lifecycle-and-batch-boundaries) | How do concurrent invalidation, pruned stream reads, lookahead errors, flush windows, timeouts and `maxFieldErrors` interact? |
 | [StreamBatch](#incremental-lifecycle-and-batch-boundaries) | When a non-null batched stream item fails, which prefix survives and which suffix cancels? |
 
 ## Scheduling fields
@@ -88,6 +90,37 @@ even when `return()` is still pending.
 The model treats the synchronous work after a live pull as one step.
 Cancellation can win before that step. The model allows one
 pull and excludes pull failures, rejected returns and repeated iteration.
+
+## Async list cursors
+
+[AsyncCursor](AsyncCursor.tla) follows an asynchronous list cursor across up to
+four pulls, with direct non-null item failures, synchronous and asynchronous
+child-wave non-null failures, active ticket tracking and microtask drain
+handoff. Each settled pull deletes its cursor ticket, enqueues any child work,
+and requests a drain so queued child waves run instead of pulling unboundedly.
+
+The model checks that cursor `return()` runs at most once (and never on natural
+exhaustion), pruned pulls never process late items, dead lists stop issuing
+pulls, a failing queued child wave bounds further pulls before pruning the
+active cursor ticket, completion occurs only with no open cursor or active
+tickets, and every path eventually completes under weak fairness (catching a
+pruned ticket that forgets to schedule a drain).
+
+## Batch resolver signals
+
+[BatchSignals](BatchSignals.tla) checks per-row and shared abort signal
+lifecycles in `resolveBatch` over three rows across two nullable parents (rows
+1 and 2 under parent 1, row 3 under parent 2), with mixed synchronous success,
+synchronous non-null failure and pending-promise outcomes.
+
+The model checks that per-row signals stay live while their entry promises are
+pending, abort when their nullable parent cancels or the request disconnects,
+and unregister cleanly on normal settlement; that the shared batch signal
+narrows to remaining pending rows after synchronous siblings finish, aborts as
+soon as all remaining pending rows are dead (including synchronously inside the
+batch loop or after a live pending sibling settles), stays live while any
+pending row is alive, and unregisters without aborting when all rows settle
+live.
 
 ## Delivery deadlines
 
@@ -163,19 +196,23 @@ within a stage and transport encoding. See
 ## Incremental lifecycle and batch boundaries
 
 [IncrementalLifecycle](IncrementalLifecycle.tla) checks the cross-unit
-lifecycle invariants of `IncrementalDelivery` over a sibling `@defer` and
-`@stream` sharing a nullable parent plus an unrelated `@defer` that keeps the
-delivery open. It explores both announcement orders (`@defer` before `@stream`
-and `@stream` before `@defer`), between-pulls lookahead, `flushWindowMs`
-arming, consumer `return()` and operation deadlines. The model checks that a
-failed `@defer` never unblocks a later sibling `@stream`, an already-in-flight
-read settling after its stream is pruned never runs item resolvers, fatal
-rejections during between-pulls lookahead are stored and delivered (or cleared
-on `return()`), deadline expiry preserves already-completed zero-item or
-source-errored streams, unannounced staged children of settled live parents are
-folded on timeout while invalidated stream batch children are never folded, and
-flush windows release immediately on completion, invalidation, deadline or
-abort.
+lifecycle invariants of `IncrementalDelivery` from the initial stage through a
+sibling `@defer` and `@stream` sharing a nullable parent plus an unrelated
+`@defer` that keeps the delivery open. It explores both announcement orders
+(`@defer` before `@stream` and `@stream` before `@defer`), between-pulls
+lookahead, `flushWindowMs` arming, consumer `return()`, operation deadlines and
+`maxFieldErrors` termination. The model checks that a failed `@defer` never
+unblocks a later sibling `@stream`, an already-in-flight read settling after
+its stream is pruned never runs item resolvers, fatal rejections during
+between-pulls lookahead are stored and delivered (or cleared on `return()`),
+deadline expiry preserves already-completed zero-item or source-errored
+streams, unannounced staged children of settled live parents are folded on
+timeout while invalidated stream batch children are never folded, flush windows
+release immediately on completion, invalidation, deadline or abort, a
+pre-initial `maxFieldErrors` trip returns without opening a stream, and a
+post-initial `maxFieldErrors` trip cancels flush timers, cursors and in-flight
+stages, emits no further patches or child announcements, and completes all
+remaining announced pending IDs with `hasNext: false`.
 
 [StreamBatch](StreamBatch.tla) checks bounded three-item stream batches in
 `Engine.runItems` for both non-null (`[Item!]`) and nullable (`[Item]`) item

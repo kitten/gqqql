@@ -565,7 +565,14 @@ write after an earlier row invalidates its list. The existing
 [cancellation model](../packages/execution/tla/cancel.ts) observes
 resumption before or after cancellation, with a synchronous prefix
 as one transition. Its mutants cover both skipping a live resumed
-prefix and running one for a cancelled pull. The same models cover
+prefix and running one for a cancelled pull. The
+[async cursor model](../packages/execution/tla/AsyncCursor.tla) checks
+multi-pull cursor ticket pruning, drain handoff, bounded pulls after child
+failure, single `return()` and eventual completion under weak fairness. The
+[batch signal model](../packages/execution/tla/BatchSignals.tla) checks
+per-row signal retention through pending entries, shared-signal narrowing
+after synchronous siblings finish, abort when remaining pending rows die, and
+clean unregistration when all rows settle live. The same models cover
 the retained dispatch and publication boundaries.
 
 
