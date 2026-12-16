@@ -99,23 +99,6 @@ const isBun =
   typeof (globalThis as { Bun?: unknown }).Bun === 'object' &&
   (globalThis as { Bun?: unknown }).Bun !== null;
 
-interface BunServerLike {
-  readonly [Symbol.toStringTag]?: unknown;
-  requestIP(request: Request): unknown;
-}
-
-function isBunServer(value: unknown): value is BunServerLike {
-  if (!isBun || typeof value !== 'object' || value === null) return false;
-  const tag = (value as BunServerLike)[Symbol.toStringTag];
-  return (
-    (tag === 'HTTPServer' ||
-      tag === 'HTTPSServer' ||
-      tag === 'DebugHTTPServer' ||
-      tag === 'DebugHTTPSServer') &&
-    typeof (value as BunServerLike).requestIP === 'function'
-  );
-}
-
 function isFixedContentLength(header: string | null): boolean {
   if (!header || header.length > 16) return false;
   let value = 0;
@@ -133,10 +116,26 @@ function hasBunFixedBodyFrame(
   contentLength: string | null,
   host: unknown,
 ): boolean {
-  if (!isBunServer(host) || !isFixedContentLength(contentLength)) return false;
-  if (request.headers.get('transfer-encoding') !== null) return false;
+  if (!isBun || typeof host !== 'object' || host === null) return false;
+  const server = host as {
+    readonly [Symbol.toStringTag]?: unknown;
+    requestIP?: (request: Request) => unknown;
+  };
+  const tag = server[Symbol.toStringTag];
+  if (
+    (tag !== 'HTTPServer' &&
+      tag !== 'HTTPSServer' &&
+      tag !== 'DebugHTTPServer' &&
+      tag !== 'DebugHTTPSServer') ||
+    typeof server.requestIP !== 'function' ||
+    !isFixedContentLength(contentLength) ||
+    request.headers.get('transfer-encoding') !== null
+  ) {
+    return false;
+  }
   try {
-    return host.requestIP(request) != null;
+    // NOTE(@kitten): requestIP is non-null only for direct Bun.serve wire requests, not synthetic or cloned Requests.
+    return server.requestIP(request) != null;
   } catch {
     return false;
   }
@@ -147,9 +146,6 @@ async function readFetchBody(
   maxBytes: number,
   discard = false,
 ): Promise<ArrayBuffer | Uint8Array<ArrayBufferLike> | undefined> {
-  if (discard && maxBytes === Infinity) return;
-  if (maxBytes === Infinity) return request.arrayBuffer();
-
   const reader = request.body?.getReader();
   if (!reader) return;
 

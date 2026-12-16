@@ -10,11 +10,17 @@ const schema = buildTestSchema('type Query { greeting: String! }');
 const greetingPayload = JSON.stringify({ query: '{ greeting }' });
 const greetingBytes = encoder.encode(greetingPayload);
 const socketAddress = { address: '127.0.0.1', family: 'IPv4', port: 1234 };
+const defaultMaxBodyBytes = 25;
 
 type HostFetchHandler = (request: Request, host?: unknown) => Promise<Response>;
+type HeaderSource = HeadersInit | (() => HeadersInit);
 
 function invoke(run: Runner, request: Request, host?: unknown): Promise<Response> {
-  return (run as HostFetchHandler)(request, host);
+  return host === undefined ? run(request) : (run as HostFetchHandler)(request, host);
+}
+
+function createGreetingRunner(http: { maxBodyBytes: number; maxRequestTargetBytes?: number }) {
+  return createRunner({ schema, root: { greeting: 'Hello' }, security: { http } });
 }
 
 function trackedStream(chunks: readonly Uint8Array[]) {
@@ -50,11 +56,7 @@ function trackedStream(chunks: readonly Uint8Array[]) {
 
 function streamRequest(
   chunks: readonly Uint8Array[],
-  options?: {
-    url?: string;
-    method?: string;
-    headers?: HeadersInit;
-  },
+  options?: { url?: string; method?: string; headers?: HeadersInit },
 ) {
   const tracked = trackedStream(chunks);
   const request = new Request(options?.url ?? endpoint, {
@@ -76,14 +78,23 @@ function oversizedChunks(maxBodyBytes: number) {
   ];
 }
 
+function duplicateContentLength(value: string) {
+  const headers = new Headers({ 'Content-Type': legacy });
+  headers.append('Content-Length', value);
+  headers.append('Content-Length', value);
+  expect(headers.get('content-length')).toBe(`${value}, ${value}`);
+  return headers;
+}
+
+function resolveHeaders(headers?: HeaderSource): HeadersInit | undefined {
+  return typeof headers === 'function' ? headers() : headers;
+}
+
 function bunServer(
   tag = 'HTTPServer',
   requestIP: (request: Request) => unknown = () => socketAddress,
 ) {
-  return {
-    [Symbol.toStringTag]: tag,
-    requestIP,
-  };
+  return { [Symbol.toStringTag]: tag, requestIP };
 }
 
 function forbidBodyAccess(request: Request) {
@@ -94,13 +105,29 @@ function forbidBodyAccess(request: Request) {
   return getter;
 }
 
+async function expectEarly413(
+  run: Runner,
+  options?: {
+    url?: string;
+    method?: string;
+    headers?: HeadersInit;
+    host?: unknown;
+    maxBodyBytes?: number;
+  },
+) {
+  const { request, tracked } = streamRequest(
+    oversizedChunks(options?.maxBodyBytes ?? defaultMaxBodyBytes),
+    options,
+  );
+  const response = await invoke(run, request, options?.host);
+  expect(response.status).toBe(413);
+  expect(tracked.cancelled).toBe(true);
+  expect(tracked.pulls).toBe(2);
+}
+
 describe('Web Fetch body limits', () => {
   test('accepts a buffered POST body at exact maxBodyBytes and rejects one byte over with 413', async () => {
-    const exact = createRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: { http: { maxBodyBytes: greetingBytes.byteLength } },
-    });
+    const exact = createGreetingRunner({ maxBodyBytes: greetingBytes.byteLength });
     const ok = await exact(
       new Request(endpoint, {
         method: 'POST',
@@ -111,11 +138,7 @@ describe('Web Fetch body limits', () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({ data: { greeting: 'Hello' } });
 
-    const tight = createRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: { http: { maxBodyBytes: greetingBytes.byteLength - 1 } },
-    });
+    const tight = createGreetingRunner({ maxBodyBytes: greetingBytes.byteLength - 1 });
     const tooLarge = await tight(
       new Request(endpoint, {
         method: 'POST',
@@ -128,11 +151,7 @@ describe('Web Fetch body limits', () => {
   });
 
   test('accepts a multi-chunk streaming POST body without Content-Length at exact maxBodyBytes', async () => {
-    const run = createRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: { http: { maxBodyBytes: greetingBytes.byteLength } },
-    });
+    const run = createGreetingRunner({ maxBodyBytes: greetingBytes.byteLength });
     const chunks = [
       greetingBytes.subarray(0, 8),
       greetingBytes.subarray(8, 16),
@@ -146,108 +165,65 @@ describe('Web Fetch body limits', () => {
     expect(tracked.pulls).toBe(chunks.length + 1);
   });
 
-  test('rejects a multi-chunk streaming POST body without Content-Length one byte over maxBodyBytes and cancels early', async () => {
-    const maxBodyBytes = 25;
-    const run = createRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: { http: { maxBodyBytes } },
-    });
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes));
-    const response = await run(request);
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
-
-  test('rejects a POST stream with dishonest Content-Length and cancels early', async () => {
-    const maxBodyBytes = 25;
-    const run = createRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: { http: { maxBodyBytes } },
-    });
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), {
+  test.each<{
+    label: string;
+    url?: string;
+    method?: string;
+    headers?: HeaderSource;
+    host?: unknown;
+    maxRequestTargetBytes?: number;
+    assertBefore?: () => void;
+  }>([
+    { label: 'streaming POST without Content-Length' },
+    {
+      label: 'POST stream with dishonest Content-Length',
       headers: { 'Content-Type': legacy, 'Content-Length': '10' },
-    });
-    const response = await run(request);
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
-
-  test('rejects dishonest Content-Length with 413 before 405 on PUT and cancels early', async () => {
-    const maxBodyBytes = 25;
-    const run = createRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: { http: { maxBodyBytes } },
-    });
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), {
+    },
+    {
+      label: 'PUT stream with dishonest Content-Length before 405',
       method: 'PUT',
       headers: { 'Content-Type': legacy, 'Content-Length': '10' },
-    });
-    const response = await run(request);
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
-
-  test.each<{ label: string; url: string; headers: Record<string, string> }>([
+    },
     {
-      label: '415 invalid Content-Type',
-      url: endpoint,
+      label: 'dishonest Content-Length before 415 invalid Content-Type',
       headers: { 'Content-Type': 'text/plain', 'Content-Length': '10' },
+      maxRequestTargetBytes: 32,
     },
     {
-      label: '406 invalid Accept',
-      url: endpoint,
+      label: 'dishonest Content-Length before 406 invalid Accept',
       headers: { 'Content-Type': legacy, Accept: 'text/plain', 'Content-Length': '10' },
+      maxRequestTargetBytes: 32,
     },
     {
-      label: '414 oversized URL',
+      label: 'dishonest Content-Length before 414 oversized URL',
       url: endpoint + '/' + 'a'.repeat(64),
       headers: { 'Content-Type': legacy, 'Content-Length': '10' },
+      maxRequestTargetBytes: 32,
     },
-  ])('rejects dishonest Content-Length with 413 before $label', async ({ url, headers }) => {
-    const maxBodyBytes = 25;
-    const run = createRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: { http: { maxBodyBytes, maxRequestTargetBytes: 32 } },
-    });
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), { url, headers });
-    const response = await run(request);
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
-
-  test('counts actual bytes and rejects with 413 on duplicate Content-Length headers', async () => {
-    const maxBodyBytes = 25;
-    const run = createRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: { http: { maxBodyBytes } },
-    });
-    const headers = new Headers({ 'Content-Type': legacy });
-    headers.append('Content-Length', '8');
-    headers.append('Content-Length', '8');
-    expect(headers.get('content-length')).toBe('8, 8');
-
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), { headers });
-    const response = await run(request);
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
+    {
+      label: 'duplicate Content-Length headers',
+      headers: () => duplicateContentLength('8'),
+    },
+    {
+      label: 'spoofed Bun server host when globalThis.Bun is absent',
+      headers: { 'Content-Type': legacy, 'Content-Length': '10' },
+      host: bunServer('HTTPServer'),
+      assertBefore: () => expect((globalThis as { Bun?: unknown }).Bun).toBeUndefined(),
+    },
+  ])(
+    'rejects $label with 413 and cancels early',
+    async ({ url, method, headers, host, maxRequestTargetBytes, assertBefore }) => {
+      assertBefore?.();
+      const run = createGreetingRunner({
+        maxBodyBytes: defaultMaxBodyBytes,
+        maxRequestTargetBytes,
+      });
+      await expectEarly413(run, { url, method, headers: resolveHeaders(headers), host });
+    },
+  );
 
   test('returns 400 on invalid UTF-8 bodies', async () => {
-    const run = createRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: { http: { maxBodyBytes: 64 } },
-    });
+    const run = createGreetingRunner({ maxBodyBytes: 64 });
     const buffered = await run(
       new Request(endpoint, {
         method: 'POST',
@@ -261,26 +237,11 @@ describe('Web Fetch body limits', () => {
     const streamed = await run(request);
     expect(streamed.status).toBe(400);
   });
-
-  test('ignores a spoofed Bun server host when globalThis.Bun is absent', async () => {
-    expect((globalThis as { Bun?: unknown }).Bun).toBeUndefined();
-    const maxBodyBytes = 25;
-    const run = createRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: { http: { maxBodyBytes } },
-    });
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), {
-      headers: { 'Content-Type': legacy, 'Content-Length': '10' },
-    });
-    const response = await invoke(run, request, bunServer('HTTPServer'));
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
 });
 
 describe('Bun fixed-frame fast path', () => {
+  const defaultBunHeaders = { 'Content-Type': legacy, 'Content-Length': '20' };
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.resetModules();
@@ -298,7 +259,7 @@ describe('Bun fixed-frame fast path', () => {
       root: { greeting: 'Hello' },
       security: {
         http: {
-          maxBodyBytes: options?.maxBodyBytes ?? 25,
+          maxBodyBytes: options?.maxBodyBytes ?? defaultMaxBodyBytes,
           maxRequestTargetBytes: options?.maxRequestTargetBytes,
         },
       },
@@ -331,7 +292,7 @@ describe('Bun fixed-frame fast path', () => {
   );
 
   test('rejects with 413 as defense-in-depth if arrayBuffer resolves past maxBodyBytes', async () => {
-    const run = await loadBunRunner({ maxBodyBytes: 25 });
+    const run = await loadBunRunner({ maxBodyBytes: defaultMaxBodyBytes });
     const oversizedBody = JSON.stringify({ query: '{ greeting }', extra: 'x'.repeat(32) });
     const request = new Request(endpoint, {
       method: 'POST',
@@ -385,7 +346,10 @@ describe('Bun fixed-frame fast path', () => {
   ])(
     'skips request.body for fixed-framed $label within limit and still rejects over-limit with 413',
     async ({ method, url, headers, expectedStatus }) => {
-      const run = await loadBunRunner({ maxBodyBytes: 25, maxRequestTargetBytes: 32 });
+      const run = await loadBunRunner({
+        maxBodyBytes: defaultMaxBodyBytes,
+        maxRequestTargetBytes: 32,
+      });
       const host = bunServer('HTTPServer');
 
       const withinLimit = new Request(url, {
@@ -410,114 +374,39 @@ describe('Bun fixed-frame fast path', () => {
     },
   );
 
-  test('falls back to bounded stream reading when Content-Length is missing', async () => {
-    const maxBodyBytes = 25;
-    const run = await loadBunRunner({ maxBodyBytes });
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes));
-
-    const response = await invoke(run, request, bunServer('HTTPServer'));
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
-
-  test('falls back to bounded stream reading when Transfer-Encoding is present alongside Content-Length', async () => {
-    const maxBodyBytes = 25;
-    const run = await loadBunRunner({ maxBodyBytes });
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), {
-      headers: {
-        'Content-Type': legacy,
-        'Content-Length': '20',
-        'Transfer-Encoding': 'chunked',
-      },
-    });
-
-    const response = await invoke(run, request, bunServer('HTTPServer'));
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
-
-  test('falls back to bounded stream reading on duplicate Content-Length headers', async () => {
-    const maxBodyBytes = 25;
-    const run = await loadBunRunner({ maxBodyBytes });
-    const headers = new Headers({ 'Content-Type': legacy });
-    headers.append('Content-Length', '20');
-    headers.append('Content-Length', '20');
-    expect(headers.get('content-length')).toBe('20, 20');
-
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), { headers });
-    const response = await invoke(run, request, bunServer('HTTPServer'));
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
-
-  test.each(['+20', '00000000000000020'])(
-    'falls back to bounded stream reading on non-canonical Content-Length %s',
-    async contentLength => {
-      const maxBodyBytes = 25;
-      const run = await loadBunRunner({ maxBodyBytes });
-      const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), {
-        headers: { 'Content-Type': legacy, 'Content-Length': contentLength },
-      });
-
-      const response = await invoke(run, request, bunServer('HTTPServer'));
-      expect(response.status).toBe(413);
-      expect(tracked.cancelled).toBe(true);
-      expect(tracked.pulls).toBe(2);
+  test.each<{
+    label: string;
+    headers?: HeaderSource;
+    host?: unknown;
+  }>([
+    { label: 'missing Content-Length', headers: { 'Content-Type': legacy } },
+    {
+      label: 'Transfer-Encoding alongside Content-Length',
+      headers: { ...defaultBunHeaders, 'Transfer-Encoding': 'chunked' },
     },
-  );
-
-  test('falls back to bounded stream reading when host.requestIP returns null', async () => {
-    const maxBodyBytes = 25;
-    const run = await loadBunRunner({ maxBodyBytes });
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), {
-      headers: { 'Content-Type': legacy, 'Content-Length': '20' },
-    });
-
-    const response = await invoke(
-      run,
-      request,
-      bunServer('HTTPServer', () => null),
-    );
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
-
-  test('falls back to bounded stream reading when host.requestIP throws', async () => {
-    const maxBodyBytes = 25;
-    const run = await loadBunRunner({ maxBodyBytes });
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), {
-      headers: { 'Content-Type': legacy, 'Content-Length': '20' },
-    });
-
-    const response = await invoke(
-      run,
-      request,
-      bunServer('HTTPServer', () => {
+    { label: 'duplicate Content-Length headers', headers: () => duplicateContentLength('20') },
+    {
+      label: 'non-canonical Content-Length +20',
+      headers: { 'Content-Type': legacy, 'Content-Length': '+20' },
+    },
+    {
+      label: 'non-canonical Content-Length 00000000000000020',
+      headers: { 'Content-Type': legacy, 'Content-Length': '00000000000000020' },
+    },
+    { label: 'host.requestIP returning null', host: bunServer('HTTPServer', () => null) },
+    {
+      label: 'host.requestIP throwing',
+      host: bunServer('HTTPServer', () => {
         throw new TypeError('invalid request');
       }),
-    );
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
-  });
-
-  test.each([
-    ['unrecognized host tag', bunServer('Env')],
-    ['omitted host', undefined],
-  ])('falls back to bounded stream reading for %s', async (_label, host) => {
-    const maxBodyBytes = 25;
-    const run = await loadBunRunner({ maxBodyBytes });
-    const { request, tracked } = streamRequest(oversizedChunks(maxBodyBytes), {
-      headers: { 'Content-Type': legacy, 'Content-Length': '20' },
+    },
+    { label: 'unrecognized host tag', host: bunServer('Env') },
+    { label: 'omitted host', host: undefined },
+  ])('falls back to bounded stream reading on $label', async row => {
+    const run = await loadBunRunner({ maxBodyBytes: defaultMaxBodyBytes });
+    await expectEarly413(run, {
+      headers: resolveHeaders(row.headers) ?? defaultBunHeaders,
+      host: 'host' in row ? row.host : bunServer('HTTPServer'),
     });
-
-    const response = await invoke(run, request, host);
-    expect(response.status).toBe(413);
-    expect(tracked.cancelled).toBe(true);
-    expect(tracked.pulls).toBe(2);
   });
 });
