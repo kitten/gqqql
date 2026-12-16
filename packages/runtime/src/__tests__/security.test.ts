@@ -2641,6 +2641,7 @@ test('subscription cancellation clears the event deadline and observes late clea
   const cleanup = vi.fn();
   const run = createRunner({
     schema,
+    security: { deadlines: { subscriptionEventMs: 10 } },
     subscribeResolvers: {
       'Subscription.one': async function* () {
         try {
@@ -3691,6 +3692,16 @@ test.each([
     phase: 'validation',
     result: { errors: [{ message: expect.stringContaining(name) }] },
   });
+});
+
+test('deadlines default to disabled when omitted', () => {
+  const disabled = {
+    queryMs: Infinity,
+    mutationMs: Infinity,
+    subscriptionEventMs: Infinity,
+  };
+  expect(resolveSecurity(schema, undefined, false).deadlines).toEqual(disabled);
+  expect(resolveSecurity(schema, undefined, true).deadlines).toEqual(disabled);
 });
 
 test('zero disables each deadline independently', () => {
