@@ -19,11 +19,23 @@ interface ValueEntry<K extends Kind, V> extends NamedNode<K> {
 
 /** A node in the GraphQL syntax tree. */
 export type ASTNode =
-  | NameNode | DocumentNode | DefinitionNode | VariableDefinitionNode
-  | SelectionSetNode | SelectionNode | ArgumentNode | FragmentArgumentNode
-  | ValueNode | ObjectFieldNode | DirectiveNode | TypeNode
-  | OperationTypeDefinitionNode | FieldDefinitionNode | InputValueDefinitionNode
-  | EnumValueDefinitionNode | SchemaCoordinateNode;
+  | NameNode
+  | DocumentNode
+  | DefinitionNode
+  | VariableDefinitionNode
+  | SelectionSetNode
+  | SelectionNode
+  | ArgumentNode
+  | FragmentArgumentNode
+  | ValueNode
+  | ObjectFieldNode
+  | DirectiveNode
+  | TypeNode
+  | OperationTypeDefinitionNode
+  | FieldDefinitionNode
+  | InputValueDefinitionNode
+  | EnumValueDefinitionNode
+  | SchemaCoordinateNode;
 
 /** Maps each syntax kind to its corresponding node type. */
 export type ASTKindToNode = {
@@ -40,7 +52,10 @@ export interface DocumentNode extends Node<Kind.DOCUMENT> {
 }
 
 /** A top-level definition or extension in a document. */
-export type DefinitionNode = ExecutableDefinitionNode | TypeSystemDefinitionNode | TypeSystemExtensionNode;
+export type DefinitionNode =
+  | ExecutableDefinitionNode
+  | TypeSystemDefinitionNode
+  | TypeSystemExtensionNode;
 /** An operation or named fragment definition. */
 export type ExecutableDefinitionNode = OperationDefinitionNode | FragmentDefinitionNode;
 
@@ -63,7 +78,11 @@ export interface SubscriptionOperationDefinitionNode extends OperationDefinition
 }
 
 /** The GraphQL operation kinds `query`, `mutation` and `subscription`. */
-export const OperationTypeNode = { QUERY: 'query', MUTATION: 'mutation', SUBSCRIPTION: 'subscription' } as const;
+export const OperationTypeNode = {
+  QUERY: 'query',
+  MUTATION: 'mutation',
+  SUBSCRIPTION: 'subscription',
+} as const;
 export type OperationTypeNode = (typeof OperationTypeNode)[keyof typeof OperationTypeNode];
 
 /** A variable declaration with its type and optional default. */
@@ -121,7 +140,13 @@ export interface FragmentDefinitionNode extends ExecutableDefinition<Kind.FRAGME
   readonly typeCondition: NamedTypeNode;
 }
 
-type ScalarValueNode = IntValueNode | FloatValueNode | StringValueNode | BooleanValueNode | NullValueNode | EnumValueNode;
+type ScalarValueNode =
+  | IntValueNode
+  | FloatValueNode
+  | StringValueNode
+  | BooleanValueNode
+  | NullValueNode
+  | EnumValueNode;
 /** A GraphQL input expression, including literals and variable references. */
 export type ValueNode = VariableNode | ScalarValueNode | ListValueNode | ObjectValueNode;
 /** A literal with no variable references at any depth. */
@@ -217,14 +242,22 @@ interface InputObjectType<K extends Kind> extends NamedTypeSystemNode<K> {
 }
 
 /** A schema, type or directive definition in SDL. */
-export type TypeSystemDefinitionNode = SchemaDefinitionNode | TypeDefinitionNode | DirectiveDefinitionNode;
+export type TypeSystemDefinitionNode =
+  | SchemaDefinitionNode
+  | TypeDefinitionNode
+  | DirectiveDefinitionNode;
 /** An SDL definition of a named type. */
 export type TypeDefinitionNode =
-  | ScalarTypeDefinitionNode | ObjectTypeDefinitionNode | InterfaceTypeDefinitionNode
-  | UnionTypeDefinitionNode | EnumTypeDefinitionNode | InputObjectTypeDefinitionNode;
+  | ScalarTypeDefinitionNode
+  | ObjectTypeDefinitionNode
+  | InterfaceTypeDefinitionNode
+  | UnionTypeDefinitionNode
+  | EnumTypeDefinitionNode
+  | InputObjectTypeDefinitionNode;
 
 /** An SDL schema definition with its operation roots. */
-export interface SchemaDefinitionNode extends TypeSystemNode<Kind.SCHEMA_DEFINITION>, WithDescription {
+export interface SchemaDefinitionNode
+  extends TypeSystemNode<Kind.SCHEMA_DEFINITION>, WithDescription {
   readonly operationTypes: ReadonlyArray<OperationTypeDefinitionNode>;
 }
 
@@ -235,46 +268,63 @@ export interface OperationTypeDefinitionNode extends Node<Kind.OPERATION_TYPE_DE
 }
 
 /** An SDL declaration of a scalar type. */
-export interface ScalarTypeDefinitionNode extends NamedTypeSystemNode<Kind.SCALAR_TYPE_DEFINITION>, WithDescription {}
+export interface ScalarTypeDefinitionNode
+  extends NamedTypeSystemNode<Kind.SCALAR_TYPE_DEFINITION>, WithDescription {}
 /** An SDL object definition with fields and implemented interfaces. */
-export interface ObjectTypeDefinitionNode extends CompositeTypeNode<Kind.OBJECT_TYPE_DEFINITION>, WithDescription {}
+export interface ObjectTypeDefinitionNode
+  extends CompositeTypeNode<Kind.OBJECT_TYPE_DEFINITION>, WithDescription {}
 /** An SDL interface definition describing shared fields. */
-export interface InterfaceTypeDefinitionNode extends CompositeTypeNode<Kind.INTERFACE_TYPE_DEFINITION>, WithDescription {}
+export interface InterfaceTypeDefinitionNode
+  extends CompositeTypeNode<Kind.INTERFACE_TYPE_DEFINITION>, WithDescription {}
 /** An SDL union definition listing member types. */
-export interface UnionTypeDefinitionNode extends UnionType<Kind.UNION_TYPE_DEFINITION>, WithDescription {}
+export interface UnionTypeDefinitionNode
+  extends UnionType<Kind.UNION_TYPE_DEFINITION>, WithDescription {}
 /** An SDL enum definition listing its values. */
-export interface EnumTypeDefinitionNode extends EnumType<Kind.ENUM_TYPE_DEFINITION>, WithDescription {}
+export interface EnumTypeDefinitionNode
+  extends EnumType<Kind.ENUM_TYPE_DEFINITION>, WithDescription {}
 /** An SDL input object definition with its input fields. */
-export interface InputObjectTypeDefinitionNode extends InputObjectType<Kind.INPUT_OBJECT_TYPE_DEFINITION>, WithDescription {}
+export interface InputObjectTypeDefinitionNode
+  extends InputObjectType<Kind.INPUT_OBJECT_TYPE_DEFINITION>, WithDescription {}
 
 /** An object or interface field declaration with its arguments and return type. */
-export interface FieldDefinitionNode extends NamedTypeSystemNode<Kind.FIELD_DEFINITION>, WithDescription {
+export interface FieldDefinitionNode
+  extends NamedTypeSystemNode<Kind.FIELD_DEFINITION>, WithDescription {
   readonly arguments?: ReadonlyArray<InputValueDefinitionNode> | undefined;
   readonly type: TypeNode;
 }
 
 /** An argument or input field declaration with an optional default. */
-export interface InputValueDefinitionNode extends NamedTypeSystemNode<Kind.INPUT_VALUE_DEFINITION>, WithDescription {
+export interface InputValueDefinitionNode
+  extends NamedTypeSystemNode<Kind.INPUT_VALUE_DEFINITION>, WithDescription {
   readonly type: TypeNode;
   readonly defaultValue?: ConstValueNode | undefined;
 }
 
 /** A value declared in an SDL enum definition or extension. */
-export interface EnumValueDefinitionNode extends NamedTypeSystemNode<Kind.ENUM_VALUE_DEFINITION>, WithDescription {}
+export interface EnumValueDefinitionNode
+  extends NamedTypeSystemNode<Kind.ENUM_VALUE_DEFINITION>, WithDescription {}
 
 /** An SDL directive declaration with arguments, repeatability and locations. */
-export interface DirectiveDefinitionNode extends NamedTypeSystemNode<Kind.DIRECTIVE_DEFINITION>, WithDescription {
+export interface DirectiveDefinitionNode
+  extends NamedTypeSystemNode<Kind.DIRECTIVE_DEFINITION>, WithDescription {
   readonly arguments?: ReadonlyArray<InputValueDefinitionNode> | undefined;
   readonly repeatable: boolean;
   readonly locations: ReadonlyArray<NameNode>;
 }
 
 /** An SDL extension of a schema, type or directive. */
-export type TypeSystemExtensionNode = SchemaExtensionNode | TypeExtensionNode | DirectiveExtensionNode;
+export type TypeSystemExtensionNode =
+  | SchemaExtensionNode
+  | TypeExtensionNode
+  | DirectiveExtensionNode;
 /** An SDL extension of a named type. */
 export type TypeExtensionNode =
-  | ScalarTypeExtensionNode | ObjectTypeExtensionNode | InterfaceTypeExtensionNode
-  | UnionTypeExtensionNode | EnumTypeExtensionNode | InputObjectTypeExtensionNode;
+  | ScalarTypeExtensionNode
+  | ObjectTypeExtensionNode
+  | InterfaceTypeExtensionNode
+  | UnionTypeExtensionNode
+  | EnumTypeExtensionNode
+  | InputObjectTypeExtensionNode;
 
 /** Additional root operations or directives for a schema. */
 export interface SchemaExtensionNode extends TypeSystemNode<Kind.SCHEMA_EXTENSION> {
@@ -298,7 +348,11 @@ export interface DirectiveExtensionNode extends NamedTypeSystemNode<Kind.DIRECTI
 
 /** A reference to a schema element by its coordinate. */
 export type SchemaCoordinateNode =
-  | TypeCoordinateNode | MemberCoordinateNode | ArgumentCoordinateNode | DirectiveCoordinateNode | DirectiveArgumentCoordinateNode;
+  | TypeCoordinateNode
+  | MemberCoordinateNode
+  | ArgumentCoordinateNode
+  | DirectiveCoordinateNode
+  | DirectiveArgumentCoordinateNode;
 
 /** A type coordinate such as `User`. */
 export interface TypeCoordinateNode extends NamedNode<Kind.TYPE_COORDINATE> {}
@@ -319,8 +373,10 @@ export interface DirectiveArgumentCoordinateNode extends NamedNode<Kind.DIRECTIV
 }
 
 /** An executable document with typed variables and results. */
-export interface TypedQueryDocumentNode<TResponseData = Record<string, any>, TRequestVariables = Record<string, any>>
-  extends DocumentNode {
+export interface TypedQueryDocumentNode<
+  TResponseData = Record<string, any>,
+  TRequestVariables = Record<string, any>,
+> extends DocumentNode {
   readonly definitions: readonly ExecutableDefinitionNode[];
   __ensureTypesOfVariablesAndResultMatching?: (variables: TRequestVariables) => TResponseData;
 }

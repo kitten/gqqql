@@ -24,13 +24,19 @@ export class ParserLimitError extends Error {
   readonly #source: string;
   #locations?: SourceLocation[];
 
-  constructor(readonly limit: keyof ScannerLimits, source: string, readonly offset: number) {
+  constructor(
+    readonly limit: keyof ScannerLimits,
+    source: string,
+    readonly offset: number,
+  ) {
     super('GraphQL source exceeds ' + limit + '.');
     this.#source = source;
   }
 
   get locations(): SourceLocation[] {
-    return this.#locations ??= [syntaxLocation(syntaxError(this.#source, this.offset, this.message))];
+    return (this.#locations ??= [
+      syntaxLocation(syntaxError(this.#source, this.offset, this.message)),
+    ]);
   }
 }
 
@@ -46,7 +52,8 @@ let peakDirectives = 0;
 let boundsUnavailable = false;
 let trackAdmissionBounds = false;
 
-const isWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean }).isWellFormed;
+const isWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean })
+  .isWellFormed;
 const loneSurrogate = /[\uD800-\uDFFF]/u;
 const nameContinue = new Uint8Array(128);
 for (let code = 0; code < nameContinue.length; code++) {
@@ -100,7 +107,8 @@ export function significantTokens(): number {
 }
 
 export function admissionBounds(): number {
-  if (boundsUnavailable || tokens > 0x3fff || peakNesting > 0x3ff || peakDirectives > 0x3f) return 0;
+  if (boundsUnavailable || tokens > 0x3fff || peakNesting > 0x3ff || peakDirectives > 0x3f)
+    return 0;
   return (tokens << 16) | (peakNesting << 6) | peakDirectives;
 }
 
@@ -126,7 +134,7 @@ export function peek(): number {
 
 export function isNameStart(code: number): boolean {
   // NOTE(@kitten): Folding the ASCII case leaves one unsigned range test.
-  return (((code | 32) - 97) >>> 0) < 26 || code === 95;
+  return ((code | 32) - 97) >>> 0 < 26 || code === 95;
 }
 
 function isDigit(code: number): boolean {
@@ -147,7 +155,9 @@ function advance(cursor: number, code: number): void {
 function afterIgnored(cursor: number, code: number): void {
   while (code <= 44 || code === 0xfeff) {
     if (code === 32) {
-      do { cursor++; } while (cursor < state.length && state.source.charCodeAt(cursor) === 32);
+      do {
+        cursor++;
+      } while (cursor < state.length && state.source.charCodeAt(cursor) === 32);
     } else if (code === 35) {
       if (--remainingComments < 0) throw new ParserLimitError('maxComments', state.source, cursor);
       while (++cursor < state.length) {
@@ -171,7 +181,8 @@ function readName(ignored: boolean): string {
   do {
     code = codeAt(++cursor);
   } while (code < 128 && nameContinue[code]);
-  if (cursor - start > nameLimit) throw new ParserLimitError('maxNameCodeUnits', state.source, start);
+  if (cursor - start > nameLimit)
+    throw new ParserLimitError('maxNameCodeUnits', state.source, start);
   if (ignored) advance(cursor, code);
   else state.offset = cursor;
   return state.source.slice(start, cursor);
@@ -190,7 +201,8 @@ export function eatKeyword(keyword: string): boolean {
   const end = state.offset + keyword.length;
   const code = codeAt(end);
   if (code < 128 && nameContinue[code]) return false;
-  if (keyword.length > nameLimit) throw new ParserLimitError('maxNameCodeUnits', state.source, state.offset);
+  if (keyword.length > nameLimit)
+    throw new ParserLimitError('maxNameCodeUnits', state.source, state.offset);
   advance(end, code);
   return true;
 }
@@ -252,21 +264,28 @@ export function scanNumber(source: string, start: number) {
   if (code === 45) code = codeAt(++cursor, source);
   if (!isDigit(code)) throw syntaxError(source, cursor, 'Expected a complete numeric literal.');
   if (code === 48) code = codeAt(++cursor, source);
-  else do { code = codeAt(++cursor, source); } while (isDigit(code));
+  else
+    do {
+      code = codeAt(++cursor, source);
+    } while (isDigit(code));
 
   let kind: typeof Kind.Int | typeof Kind.Float = Kind.Int;
   if (code === 46) {
     kind = Kind.Float;
     code = codeAt(++cursor, source);
     if (!isDigit(code)) throw syntaxError(source, cursor, 'Expected a complete numeric literal.');
-    do { code = codeAt(++cursor, source); } while (isDigit(code));
+    do {
+      code = codeAt(++cursor, source);
+    } while (isDigit(code));
   }
   if (code === 69 || code === 101) {
     kind = Kind.Float;
     code = codeAt(++cursor, source);
     if (code === 43 || code === 45) code = codeAt(++cursor, source);
     if (!isDigit(code)) throw syntaxError(source, cursor, 'Expected a complete numeric literal.');
-    do { code = codeAt(++cursor, source); } while (isDigit(code));
+    do {
+      code = codeAt(++cursor, source);
+    } while (isDigit(code));
   }
   if (code === 46 || isDigit(code) || isNameStart(code)) {
     throw syntaxError(source, cursor, 'Invalid character after a numeric literal.');
@@ -283,9 +302,9 @@ export function numericValue() {
 
 function hexDigit(code: number): number {
   const digit = code - 48;
-  if ((digit >>> 0) < 10) return digit;
+  if (digit >>> 0 < 10) return digit;
   const letter = (code | 32) - 97;
-  return (letter >>> 0) < 6 ? letter + 10 : -1;
+  return letter >>> 0 < 6 ? letter + 10 : -1;
 }
 
 function unicodeEscape(start: number): string {
@@ -311,7 +330,8 @@ function unicodeEscape(start: number): string {
   const code = hexCode();
   if (code === -1) fail('four hexadecimal digits', start);
   if (code < 0xd800 || code > 0xdfff) return String.fromCharCode(code);
-  if (code >= 0xdc00 || !state.source.startsWith('\\u', state.offset)) fail('a Unicode scalar value', start);
+  if (code >= 0xdc00 || !state.source.startsWith('\\u', state.offset))
+    fail('a Unicode scalar value', start);
 
   state.offset += 2;
   const low = hexCode();
@@ -334,16 +354,26 @@ function readEscape(): string {
   const start = state.offset - 1;
   const code = codeAt(state.offset++);
   switch (code) {
-    case 34: return '"';
-    case 47: return '/';
-    case 92: return '\\';
-    case 98: return '\b';
-    case 102: return '\f';
-    case 110: return '\n';
-    case 114: return '\r';
-    case 116: return '\t';
-    case 117: return unicodeEscape(start);
-    default: return fail('a valid string escape', start);
+    case 34:
+      return '"';
+    case 47:
+      return '/';
+    case 92:
+      return '\\';
+    case 98:
+      return '\b';
+    case 102:
+      return '\f';
+    case 110:
+      return '\n';
+    case 114:
+      return '\r';
+    case 116:
+      return '\t';
+    case 117:
+      return unicodeEscape(start);
+    default:
+      return fail('a valid string escape', start);
   }
 }
 
@@ -370,12 +400,15 @@ function blockStringValue(raw: string): string {
   if (raw.includes('\r')) raw = raw.replace(/\r\n?/g, '\n');
   else if (!raw.includes('\n')) return /[^ \t]/.test(raw) ? raw : '';
   let common = raw.length;
-  let first = -1, last = 0, contentLines = 0;
+  let first = -1,
+    last = 0,
+    contentLines = 0;
   for (let start = 0; start < raw.length;) {
     let end = raw.indexOf('\n', start);
     if (end < 0) end = raw.length;
     let cursor = start;
-    while (cursor < end && (raw.charCodeAt(cursor) === 32 || raw.charCodeAt(cursor) === 9)) cursor++;
+    while (cursor < end && (raw.charCodeAt(cursor) === 32 || raw.charCodeAt(cursor) === 9))
+      cursor++;
     if (cursor < end) {
       contentLines++;
       if (first < 0) first = start;
@@ -412,7 +445,9 @@ function blockString(): string {
 }
 
 export function stringValue(): StringValue {
-  const block = state.source.charCodeAt(state.offset + 1) === 34 && state.source.charCodeAt(state.offset + 2) === 34;
+  const block =
+    state.source.charCodeAt(state.offset + 1) === 34 &&
+    state.source.charCodeAt(state.offset + 2) === 34;
   state.offset += block ? 3 : 1;
   const value = block ? blockString() : quotedString();
   skipIgnored();

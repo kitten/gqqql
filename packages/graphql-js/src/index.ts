@@ -13,7 +13,16 @@ export * from './execution';
 export * from './language/index';
 export * from './schema/index';
 export * from './validation';
-export { astFromValue, getArgumentValues, getDirectiveValues, getVariableValues, typeFromAST, valueFromAST, valueFromASTUntyped, type VariableValues } from './value';
+export {
+  astFromValue,
+  getArgumentValues,
+  getDirectiveValues,
+  getVariableValues,
+  typeFromAST,
+  valueFromAST,
+  valueFromASTUntyped,
+  type VariableValues,
+} from './value';
 
 /** The GraphQL.js version this shim targets. */
 export const version = '17.1.0';
@@ -30,7 +39,8 @@ function prepare(args: GraphQLArgs): ExecutionArgs | ExecutionResult {
   if (schemaErrors.length) return { errors: schemaErrors };
   try {
     const options = schemaProfile(toNativeSchema(args.schema))?.fragmentArguments
-      ? { [fragmentArgumentsOption]: true } : undefined;
+      ? { [fragmentArgumentsOption]: true }
+      : undefined;
     const document = parse(args.source, options);
     const hooks = scalarHooks(args.schema);
     const plan = hooks.size ? new InputPlan(hooks) : undefined;

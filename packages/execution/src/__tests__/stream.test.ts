@@ -5,21 +5,24 @@ import { deadlineError } from '../deadline';
 import { responseStream, StreamCancellation } from '../stream';
 
 it('delivers the event timeout and releases an overlapping source pull', async () => {
-  const close = vi.fn(async () => ({ done: true, value: undefined } as const));
+  const close = vi.fn(async () => ({ done: true, value: undefined }) as const);
   let pulled = false;
-  const stream = responseStream({
-    [Symbol.asyncIterator]: () => ({
-      next: async () => {
-        if (pulled) return new Promise<never>(() => {});
-        pulled = true;
-        return { done: false, value: 1 };
-      },
-      return: close,
-    }),
-  }, async () => {
-    await new Promise(resolve => setTimeout(resolve, 0));
-    return { data: null, errors: [deadlineError] };
-  });
+  const stream = responseStream(
+    {
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          if (pulled) return new Promise<never>(() => {});
+          pulled = true;
+          return { done: false, value: 1 };
+        },
+        return: close,
+      }),
+    },
+    async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return { data: null, errors: [deadlineError] };
+    },
+  );
   const [timeout, end] = await Promise.all([stream.next(), stream.next()]);
   expect(timeout).toEqual({ done: false, value: { data: null, errors: [deadlineError] } });
   expect(end.done).toBe(true);
@@ -34,12 +37,19 @@ it.each(['reject', 'block', 'cancel'])('orders a failed pull behind an event (%s
     if (mode === 'block') return new Promise<never>(() => {});
     throw new Error('cleanup');
   });
-  const next = vi.fn()
+  const next = vi
+    .fn()
     .mockResolvedValueOnce({ done: false, value: 1 })
-    .mockImplementationOnce(async () => { failed.resolve(); throw cause; });
-  const stream = responseStream({
-    [Symbol.asyncIterator]: () => ({ next, return: close }),
-  }, () => first.promise);
+    .mockImplementationOnce(async () => {
+      failed.resolve();
+      throw cause;
+    });
+  const stream = responseStream(
+    {
+      [Symbol.asyncIterator]: () => ({ next, return: close }),
+    },
+    () => first.promise,
+  );
   const a = stream.next();
   const b = stream.next();
   const c = stream.next();
@@ -80,9 +90,16 @@ it('cancels overlapping listeners once in registration order after removal', () 
 
 it('rejects a synchronously throwing pull and releases queued reads', async () => {
   const cause = new Error('pull');
-  const stream = responseStream({
-    [Symbol.asyncIterator]: () => ({ next() { throw cause; } }),
-  }, () => ({ data: null }));
+  const stream = responseStream(
+    {
+      [Symbol.asyncIterator]: () => ({
+        next() {
+          throw cause;
+        },
+      }),
+    },
+    () => ({ data: null }),
+  );
   const first = stream.next();
   const second = stream.next();
   await expect(first).rejects.toBe(cause);

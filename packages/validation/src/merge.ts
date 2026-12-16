@@ -1,5 +1,17 @@
 // @ref LLP 0008#design-notes
-import { EMPTY, Kind, type Argument, type Field, type Fragment, type FragmentSpread, type ObjectField, type Selection, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
+import {
+  EMPTY,
+  Kind,
+  type Argument,
+  type Field,
+  type Fragment,
+  type FragmentSpread,
+  type ObjectField,
+  type Selection,
+  type SelectionSet,
+  type TypeRef,
+  type Value,
+} from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import { isCompositeType, type CompositeType, type Schema } from '@gqqql/schema/internal';
 import { AdmissionRejection, comparisonBudget } from './admission';
@@ -27,7 +39,11 @@ export function mayMergeFields({ selections }: SelectionSet): boolean {
   return false;
 }
 
-function addGroup<T extends object>(groups: ResponseGroups<T>, name: string, incoming: Group<T>): void {
+function addGroup<T extends object>(
+  groups: ResponseGroups<T>,
+  name: string,
+  incoming: Group<T>,
+): void {
   const current = groups.get(name);
   if (current === undefined) {
     groups.set(name, Array.isArray(incoming) ? incoming.slice() : incoming);
@@ -53,7 +69,12 @@ interface Scope {
   readonly home: Fragment | undefined;
   fields?: ResponseGroups;
   shared?: SpreadIndex;
-  leaves?: { start: number; fields: readonly Field[]; parent?: CompositeType; types: (TypeRef | undefined)[] };
+  leaves?: {
+    start: number;
+    fields: readonly Field[];
+    parent?: CompositeType;
+    types: (TypeRef | undefined)[];
+  };
 }
 
 interface Occurrence {
@@ -68,14 +89,22 @@ type NamedValue = Argument | ObjectField;
 type Entries = readonly NamedValue[] | readonly Value[];
 
 function sameNamedValues(
-  left: readonly NamedValue[], right: readonly NamedValue[],
-  spend: (work: number) => void, leftLocals?: Locals, rightLocals?: Locals,
+  left: readonly NamedValue[],
+  right: readonly NamedValue[],
+  spend: (work: number) => void,
+  leftLocals?: Locals,
+  rightLocals?: Locals,
 ): boolean {
   if (left === right && leftLocals === rightLocals) return true;
   if (left.length !== right.length) return false;
   if (!left.length) return true;
   spend(left.length);
-  type Frame = { left: Entries; right: Entries; index: number; byName: Map<string, Value> | undefined };
+  type Frame = {
+    left: Entries;
+    right: Entries;
+    index: number;
+    byName: Map<string, Value> | undefined;
+  };
   const stack: Frame[] = [{ left, right, index: 0, byName: undefined }];
   while (stack.length) {
     const frame = stack[stack.length - 1];
@@ -94,7 +123,8 @@ function sameNamedValues(
       else {
         if (!frame.byName) {
           frame.byName = new Map();
-          for (let i = fields.length - 1; i >= 0; i--) frame.byName.set(fields[i].name, fields[i].value);
+          for (let i = fields.length - 1; i >= 0; i--)
+            frame.byName.set(fields[i].name, fields[i].value);
         }
         b = frame.byName.get(entry.name);
       }
@@ -105,7 +135,8 @@ function sameNamedValues(
     if (!b || a.kind !== b.kind) return false;
     if (a === b && leftLocals === rightLocals) continue;
     if (a.kind === Kind.Variable && b.kind === Kind.Variable) {
-      if ((leftLocals?.get(a.name) ?? a.name) !== (rightLocals?.get(b.name) ?? b.name)) return false;
+      if ((leftLocals?.get(a.name) ?? a.name) !== (rightLocals?.get(b.name) ?? b.name))
+        return false;
     } else if (a.kind === Kind.List && b.kind === Kind.List) {
       if (a.items.length !== b.items.length) return false;
       spend(a.items.length);
@@ -120,12 +151,19 @@ function sameNamedValues(
   return true;
 }
 
-function compatibleTypes(schema: Schema, left: TypeRef | undefined, right: TypeRef | undefined): boolean {
+function compatibleTypes(
+  schema: Schema,
+  left: TypeRef | undefined,
+  right: TypeRef | undefined,
+): boolean {
   while (left && right) {
     if (left.kind !== right.kind) return false;
     if (left.kind === Kind.NamedType && right.kind === Kind.NamedType) {
       if (left.name === right.name) return true;
-      return isCompositeType(schema.types.get(left.name)) && isCompositeType(schema.types.get(right.name));
+      return (
+        isCompositeType(schema.types.get(left.name)) &&
+        isCompositeType(schema.types.get(right.name))
+      );
     }
     if (left.kind === Kind.NamedType || right.kind === Kind.NamedType) return false;
     left = left.type;
@@ -141,21 +179,30 @@ interface SpreadIndex {
 }
 
 function directFields(scope: Scope): ResponseGroups {
-  const direct = scope.direct ??= new Map();
+  const direct = (scope.direct ??= new Map());
   const leaves = scope.leaves;
   if (leaves) {
     scope.leaves = undefined;
     const { start, fields, parent, types } = leaves;
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i];
-      direct.set(field.alias ?? field.name, { id: start + i, field, parent, type: types[i], children: undefined });
+      direct.set(field.alias ?? field.name, {
+        id: start + i,
+        field,
+        parent,
+        type: types[i],
+        children: undefined,
+      });
     }
   }
   return direct;
 }
 
 function collectFields(
-  scope: Scope, fragments: ReadonlyMap<string, Scope>, root: SpreadIndex, visited: Uint32Array,
+  scope: Scope,
+  fragments: ReadonlyMap<string, Scope>,
+  root: SpreadIndex,
+  visited: Uint32Array,
   spend: (work: number) => void,
 ): ResponseGroups {
   if (scope.spreads.length === 0) return directFields(scope);
@@ -165,15 +212,18 @@ function collectFields(
   if (!scope.direct?.size) {
     shared = root;
     for (const spread of scope.spreads) {
-      if (!('kind' in spread)) { shared = undefined; break; }
-      const children: Map<string, SpreadIndex> = shared.children ??= new Map();
+      if (!('kind' in spread)) {
+        shared = undefined;
+        break;
+      }
+      const children: Map<string, SpreadIndex> = (shared.children ??= new Map());
       let entry = children.get(spread.name);
-      if (!entry) children.set(spread.name, entry = {});
+      if (!entry) children.set(spread.name, (entry = {}));
       shared = entry;
     }
     if (shared) {
       scope.shared = shared;
-      if (shared.fields) return scope.fields = shared.fields;
+      if (shared.fields) return (scope.fields = shared.fields);
     }
   }
   const groups: ResponseGroups = new Map();
@@ -183,9 +233,10 @@ function collectFields(
   for (let index = 0; index < pending.length; index++) {
     const current = pending[index];
     if (index) spend(1 + current.selections);
-    if (current.direct || current.leaves) for (const [name, fields] of directFields(current)) {
-      addGroup(groups, name, fields);
-    }
+    if (current.direct || current.leaves)
+      for (const [name, fields] of directFields(current)) {
+        addGroup(groups, name, fields);
+      }
     for (const spread of current.spreads) {
       const target = 'kind' in spread ? fragments.get(spread.name) : spread;
       if (!target) continue;
@@ -198,44 +249,78 @@ function collectFields(
   }
   for (const member of pending) visited[member.id >>> 5] = 0;
   if (shared) shared.fields = groups;
-  return scope.fields = groups;
+  return (scope.fields = groups);
 }
 
 function spreadConflict(name: string): string {
-  return 'Spreads of fragment ' + documentName(name) + ' conflict because they have different arguments.';
+  return (
+    'Spreads of fragment ' + documentName(name) + ' conflict because they have different arguments.'
+  );
 }
 
-function coordinate({ field, parent, type }: Pick<Occurrence, 'field' | 'parent' | 'type'>): string | undefined {
+function coordinate({
+  field,
+  parent,
+  type,
+}: Pick<Occurrence, 'field' | 'parent' | 'type'>): string | undefined {
   if (parent && type && !field.name.startsWith('__')) return parent.name + '.' + field.name;
 }
 
 const shapeConflict = 'they have incompatible return types';
 
 function mutuallyExclusive(left: Occurrence, right: Occurrence): boolean {
-  return left.parent?.kind === Kind.ObjectType && right.parent?.kind === Kind.ObjectType && left.parent !== right.parent;
+  return (
+    left.parent?.kind === Kind.ObjectType &&
+    right.parent?.kind === Kind.ObjectType &&
+    left.parent !== right.parent
+  );
 }
 
-function fieldConflict(left: Occurrence, right: Occurrence, spend: (work: number) => void, a?: Locals, b?: Locals): string | undefined {
-  if (left.field.name !== right.field.name) return '"' + documentName(left.field.name) + '" and "' + documentName(right.field.name) + '" are different fields';
-  if (!sameNamedValues(left.field.arguments, right.field.arguments, spend, a, b)) return 'they have different arguments';
+function fieldConflict(
+  left: Occurrence,
+  right: Occurrence,
+  spend: (work: number) => void,
+  a?: Locals,
+  b?: Locals,
+): string | undefined {
+  if (left.field.name !== right.field.name)
+    return (
+      '"' +
+      documentName(left.field.name) +
+      '" and "' +
+      documentName(right.field.name) +
+      '" are different fields'
+    );
+  if (!sameNamedValues(left.field.arguments, right.field.arguments, spend, a, b))
+    return 'they have different arguments';
 }
 
 function reportConflict(
-  report: (message: string, coordinate?: string) => void, name: string, reason: string, left: Occurrence, right: Occurrence,
+  report: (message: string, coordinate?: string) => void,
+  name: string,
+  reason: string,
+  left: Occurrence,
+  right: Occurrence,
 ): void {
-  report('Fields with response name "' + documentName(name) + '" conflict because ' + reason + '.', coordinate(left) ?? coordinate(right));
+  report(
+    'Fields with response name "' + documentName(name) + '" conflict because ' + reason + '.',
+    coordinate(left) ?? coordinate(right),
+  );
 }
 
 function compareGroups<T extends object>(
-  left: ResponseGroups<T>, right: ResponseGroups<T> | undefined, exclusive: boolean,
+  left: ResponseGroups<T>,
+  right: ResponseGroups<T> | undefined,
+  exclusive: boolean,
   compare: (name: string, a: T, b: T, exclusive: boolean) => boolean | void,
 ): boolean {
   for (const [name, group] of left) {
     if (!right) {
       if (!Array.isArray(group)) continue;
-      for (let i = 1; i < group.length; i++) for (let j = 0; j < i; j++) {
-        if (compare(name, group[j], group[i], false) === false) return false;
-      }
+      for (let i = 1; i < group.length; i++)
+        for (let j = 0; j < i; j++) {
+          if (compare(name, group[j], group[i], false) === false) return false;
+        }
     } else {
       const other = right.get(name);
       if (!other) continue;
@@ -273,17 +358,26 @@ export function createMerging(context: RuleContext, workLimitError: () => ErrorR
 
   function addScope(set: SelectionSet, home?: Fragment): Scope {
     const scope: Scope = {
-      id: scopes.length, enclosing: active, home, selections: set.selections.length, direct: undefined, spreads: [],
+      id: scopes.length,
+      enclosing: active,
+      home,
+      selections: set.selections.length,
+      direct: undefined,
+      spreads: [],
     };
     scopes.push(scope);
-    return active = scope;
+    return (active = scope);
   }
 
   return {
     enter(node: SelectionSet | Selection) {
       const scope = active;
       if (!scope) {
-        if (node.kind !== Kind.SelectionSet || (scopes.length && !context.fragments.size && !mayMergeFields(node))) return;
+        if (
+          node.kind !== Kind.SelectionSet ||
+          (scopes.length && !context.fragments.size && !mayMergeFields(node))
+        )
+          return;
         const home = context.definition?.kind === Kind.Fragment ? context.definition : undefined;
         const root = addScope(node, home);
         if (home && !fragments.has(home.name)) fragments.set(home.name, root);
@@ -296,8 +390,12 @@ export function createMerging(context: RuleContext, workLimitError: () => ErrorR
           return;
         }
         const children = node.selectionSet ? addScope(node.selectionSet, scope.home) : undefined;
-        addGroup(scope.direct ??= new Map(), node.alias ?? node.name, {
-          id: nextId++, field: node, parent, type: field?.type, children,
+        addGroup((scope.direct ??= new Map()), node.alias ?? node.name, {
+          id: nextId++,
+          field: node,
+          parent,
+          type: field?.type,
+          children,
         });
       } else if (node.kind === Kind.InlineFragment) {
         scope.spreads.push(addScope(node.selectionSet, scope.home));
@@ -305,12 +403,19 @@ export function createMerging(context: RuleContext, workLimitError: () => ErrorR
         scope.spreads.push(node);
         if (edges && scope.home) {
           let targets = edges.get(scope.home.name);
-          if (!targets) edges.set(scope.home.name, targets = new Set());
+          if (!targets) edges.set(scope.home.name, (targets = new Set()));
           targets.add(node.name);
         }
       }
-      if (!edges && node.kind === Kind.SelectionSet && active &&
-          node.selections.every((item): item is Field => item.kind === Kind.Field && !item.selectionSet) && !mayMergeFields(node)) {
+      if (
+        !edges &&
+        node.kind === Kind.SelectionSet &&
+        active &&
+        node.selections.every(
+          (item): item is Field => item.kind === Kind.Field && !item.selectionSet,
+        ) &&
+        !mayMergeFields(node)
+      ) {
         active.leaves = { start: nextId, fields: node.selections, types: [] };
         nextId += node.selections.length;
       }
@@ -319,15 +424,28 @@ export function createMerging(context: RuleContext, workLimitError: () => ErrorR
       active = active?.enclosing;
     },
     finish() {
-      if (edges) checkScopedFieldMerging(context.schema, scopes, fragments, edges, context.report, charge, spend);
+      if (edges)
+        checkScopedFieldMerging(
+          context.schema,
+          scopes,
+          fragments,
+          edges,
+          context.report,
+          charge,
+          spend,
+        );
       else compareScopes(context.schema, scopes, fragments, context.report, charge, spend);
     },
   };
 }
 
 function compareScopes(
-  schema: Schema, scopes: readonly Scope[], fragments: ReadonlyMap<string, Scope>,
-  report: RuleContext['report'], charge: () => void, spend: (work: number) => void,
+  schema: Schema,
+  scopes: readonly Scope[],
+  fragments: ReadonlyMap<string, Scope>,
+  report: RuleContext['report'],
+  charge: () => void,
+  spend: (work: number) => void,
 ) {
   const compared: Map<Occurrence, Comparison>[] = [];
   const spreadIndex: SpreadIndex = {};
@@ -339,14 +457,16 @@ function compareScopes(
     if (left.id > right.id) [left, right] = [right, left];
 
     const exclusive = inherited || mutuallyExclusive(left, right);
-    const pairs = compared[left.id] ??= new Map();
+    const pairs = (compared[left.id] ??= new Map());
     const previous = pairs.get(right);
     // NOTE(@kitten): Mark the pair before visiting its children.
     if (previous === Comparison.Full || (previous === Comparison.ShapeOnly && exclusive)) return;
     pairs.set(right, exclusive ? Comparison.ShapeOnly : Comparison.Full);
 
-    const conflict = previous === undefined && !compatibleTypes(schema, left.type, right.type) ? shapeConflict :
-      !exclusive && fieldConflict(left, right, spend);
+    const conflict =
+      previous === undefined && !compatibleTypes(schema, left.type, right.type)
+        ? shapeConflict
+        : !exclusive && fieldConflict(left, right, spend);
     if (conflict) {
       if (conflict === shapeConflict) pairs.set(right, Comparison.Full);
       reportConflict(report, name, conflict, left, right);
@@ -374,7 +494,6 @@ function compareScopes(
     }
   }
 }
-
 
 type Locals = ReadonlyMap<string, string>;
 
@@ -417,7 +536,11 @@ interface MatchedSites {
   readonly parents: MatchedSites[];
 }
 
-function spreadArguments(args: readonly Argument[], locals: Locals, spend: (work: number) => void): { key: string; usesLocal: boolean } {
+function spreadArguments(
+  args: readonly Argument[],
+  locals: Locals,
+  spend: (work: number) => void,
+): { key: string; usesLocal: boolean } {
   let usesLocal = false;
   type Frame = { items: Entries; fields: readonly NamedValue[] | undefined; parts: string[] };
   const stack: Frame[] = [{ items: args, fields: args, parts: [] }];
@@ -427,16 +550,21 @@ function spreadArguments(args: readonly Argument[], locals: Locals, spend: (work
     const index = parts.length;
     if (index === items.length) {
       stack.pop();
-      const ordered = fields ? fields.map(({ name }, i) => [name, parts[i]] as const)
-        .sort(([a], [b]) => a < b ? -1 : Number(a > b))
-        .map(([name, part]) => '[' + JSON.stringify(name) + ',' + part + ']') : parts;
+      const ordered = fields
+        ? fields
+            .map(({ name }, i) => [name, parts[i]] as const)
+            .sort(([a], [b]) => (a < b ? -1 : Number(a > b)))
+            .map(([name, part]) => '[' + JSON.stringify(name) + ',' + part + ']')
+        : parts;
       const key = '[' + ordered.join(',') + ']';
       if (!stack.length) return { key, usesLocal };
-      stack[stack.length - 1].parts.push('[' + (fields ? Kind.Object : Kind.List) + ',' + key + ']');
+      stack[stack.length - 1].parts.push(
+        '[' + (fields ? Kind.Object : Kind.List) + ',' + key + ']',
+      );
       continue;
     }
     if (fields) spend(fields[index].name.length);
-    const value = fields ? fields[index].value : items[index] as Value;
+    const value = fields ? fields[index].value : (items[index] as Value);
     switch (value.kind) {
       case Kind.Variable: {
         spend(value.name.length);
@@ -464,8 +592,12 @@ function spreadArguments(args: readonly Argument[], locals: Locals, spend: (work
 }
 
 function checkScopedFieldMerging(
-  schema: Schema, sites: readonly Scope[], fragments: ReadonlyMap<string, Scope>,
-  edges: ReadonlyMap<string, ReadonlySet<string>>, report: (message: string, coordinate?: string) => void, charge: () => void,
+  schema: Schema,
+  sites: readonly Scope[],
+  fragments: ReadonlyMap<string, Scope>,
+  edges: ReadonlyMap<string, ReadonlySet<string>>,
+  report: (message: string, coordinate?: string) => void,
+  charge: () => void,
   spend: (work: number) => void,
 ): void {
   const roots = new Map<Fragment | undefined, Binding>();
@@ -480,15 +612,20 @@ function checkScopedFieldMerging(
       home: definition,
       caller,
       invoked: source !== undefined,
-      locals: new Map(definition?.variables.map(variable => [variable.name, '\0' + id + ':' + variable.name])),
-      ancestors: definition === undefined ? new Set() : new Set([...(source?.ancestors ?? []), definition.name]),
+      locals: new Map(
+        definition?.variables.map(variable => [variable.name, '\0' + id + ':' + variable.name]),
+      ),
+      ancestors:
+        definition === undefined
+          ? new Set()
+          : new Set([...(source?.ancestors ?? []), definition.name]),
       views: new Map(),
     };
   }
 
   function view(site: Scope, binding: Binding): ScopedView {
     let result = binding.views.get(site);
-    if (!result) binding.views.set(site, result = { site, binding });
+    if (!result) binding.views.set(site, (result = { site, binding }));
     return result;
   }
 
@@ -514,7 +651,7 @@ function checkScopedFieldMerging(
           if (prior !== undefined) {
             if (prior !== key) {
               report(spreadConflict(node.name));
-              return input.collected = { fields, spreads, conflicted: true };
+              return (input.collected = { fields, spreads, conflicted: true });
             }
             continue;
           }
@@ -522,14 +659,18 @@ function checkScopedFieldMerging(
           const fragment = fragments.get(node.name);
           if (!fragment) continue;
           let variants = bindings.get(node.name);
-          if (!variants) bindings.set(node.name, variants = new Map());
+          if (!variants) bindings.set(node.name, (variants = new Map()));
           let target = variants.get(key);
-          if (!target) variants.set(key, target = makeBinding(fragment.home, binding, usesLocal ? binding : undefined));
+          if (!target)
+            variants.set(
+              key,
+              (target = makeBinding(fragment.home, binding, usesLocal ? binding : undefined)),
+            );
           pending.push(view(fragment, target));
         }
       }
     }
-    return input.collected = { fields, spreads, conflicted: false };
+    return (input.collected = { fields, spreads, conflicted: false });
   }
 
   const compared = new Map<ScopedView, Set<ScopedView>>();
@@ -594,7 +735,10 @@ function checkScopedFieldMerging(
     return result;
   }
 
-  function matchedTargets(left: Scope, right: Scope): readonly [ReadonlySet<string>, ReadonlySet<string>] {
+  function matchedTargets(
+    left: Scope,
+    right: Scope,
+  ): readonly [ReadonlySet<string>, ReadonlySet<string>] {
     const root = left.id * sites.length + right.id;
     const saved = paired.get(root);
     if (saved) return saved;
@@ -608,23 +752,26 @@ function checkScopedFieldMerging(
       const current = pending[index];
       const first = structuralMembers(current.left);
       const second = structuralMembers(current.right);
-      spend(first.spreads.size + first.arguments.size + second.arguments.size + first.children.size);
+      spend(
+        first.spreads.size + first.arguments.size + second.arguments.size + first.children.size,
+      );
       for (const target of first.spreads) if (second.spreads.has(target)) observed.add(current);
       for (const name of first.arguments) if (second.fields.has(name)) observed.add(current);
       for (const name of second.arguments) if (first.fields.has(name)) observed.add(current);
       for (const [name, firstChildren] of first.children) {
         const secondChildren = second.children.get(name);
         if (!secondChildren) continue;
-        for (const x of firstChildren) for (const y of secondChildren) {
-          charge();
-          const key = x.id * sites.length + y.id;
-          let child = seen.get(key);
-          if (!child) {
-            seen.set(key, child = { left: x, right: y, parents: [] });
-            pending.push(child);
+        for (const x of firstChildren)
+          for (const y of secondChildren) {
+            charge();
+            const key = x.id * sites.length + y.id;
+            let child = seen.get(key);
+            if (!child) {
+              seen.set(key, (child = { left: x, right: y, parents: [] }));
+              pending.push(child);
+            }
+            child.parents.push(current);
           }
-          child.parents.push(current);
-        }
       }
     }
     for (const current of observed) {
@@ -654,22 +801,38 @@ function checkScopedFieldMerging(
     if (!leftMayMatch && !rightMayMatch) return 4;
     const [leftTargets, rightTargets] = matchedTargets(left.site, right.site);
     return (leftMayMatch && mayReachBinding(right.binding, left.binding, leftTargets)) ||
-      (rightMayMatch && mayReachBinding(left.binding, right.binding, rightTargets)) ? 0 : 4;
+      (rightMayMatch && mayReachBinding(left.binding, right.binding, rightTargets))
+      ? 0
+      : 4;
   }
 
-  function compare(name: string, a: ScopedOccurrence, b: ScopedOccurrence, inherited: boolean): boolean {
+  function compare(
+    name: string,
+    a: ScopedOccurrence,
+    b: ScopedOccurrence,
+    inherited: boolean,
+  ): boolean {
     charge();
     const left = a.occurrence;
     const right = b.occurrence;
     const exclusive = inherited || mutuallyExclusive(left, right);
-    const conflict = !compatibleTypes(schema, left.type, right.type) ? shapeConflict :
-      !exclusive && fieldConflict(left, right, spend, a.binding.locals, b.binding.locals);
+    const conflict = !compatibleTypes(schema, left.type, right.type)
+      ? shapeConflict
+      : !exclusive && fieldConflict(left, right, spend, a.binding.locals, b.binding.locals);
     if (conflict) {
       reportConflict(report, name, conflict, left, right);
       return false;
     }
-    if (left.children && right.children && (left.children !== right.children || a.binding !== b.binding)) {
-      pending.push({ left: view(left.children, a.binding), right: view(right.children, b.binding), exclusive });
+    if (
+      left.children &&
+      right.children &&
+      (left.children !== right.children || a.binding !== b.binding)
+    ) {
+      pending.push({
+        left: view(left.children, a.binding),
+        right: view(right.children, b.binding),
+        exclusive,
+      });
     }
     return true;
   }
@@ -677,7 +840,7 @@ function checkScopedFieldMerging(
   site: for (const site of sites) {
     pending.length = 0;
     let binding = roots.get(site.home);
-    if (!binding) roots.set(site.home, binding = makeBinding(site.home));
+    if (!binding) roots.set(site.home, (binding = makeBinding(site.home)));
     const { fields, conflicted } = collect(view(site, binding));
     if (conflicted || !compareGroups(fields, undefined, false, compare)) continue;
     let pair: (typeof pending)[number] | undefined;
@@ -685,13 +848,15 @@ function checkScopedFieldMerging(
       const { left, right, exclusive } = pair;
       const mode = relativeMode(left, right, exclusive);
       if (mode) {
-        const sitePair = Math.min(left.site.id, right.site.id) * sites.length + Math.max(left.site.id, right.site.id);
+        const sitePair =
+          Math.min(left.site.id, right.site.id) * sites.length +
+          Math.max(left.site.id, right.site.id);
         const previous = relative.get(sitePair) ?? 0;
         if (previous & mode) continue;
         relative.set(sitePair, previous | mode);
       } else {
         let partners = compared.get(left);
-        if (!partners) compared.set(left, partners = new Set());
+        if (!partners) compared.set(left, (partners = new Set()));
         if (partners.has(right) || compared.get(right)?.has(left)) continue;
         partners.add(right);
       }
@@ -710,7 +875,8 @@ function checkScopedFieldMerging(
         }
       }
       spend(leftMembers.fields.size);
-      if (!compareGroups(leftMembers.fields, rightMembers.fields, exclusive, compare)) continue site;
+      if (!compareGroups(leftMembers.fields, rightMembers.fields, exclusive, compare))
+        continue site;
     }
   }
 }

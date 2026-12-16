@@ -37,7 +37,11 @@ export function isConstant(value: Value): value is ConstValue {
   }
 }
 
-export function checkLiteral(name: string, scalar: InternalScalarHooks | undefined, literal: Value) {
+export function checkLiteral(
+  name: string,
+  scalar: InternalScalarHooks | undefined,
+  literal: Value,
+) {
   if (!scalar?.coerceLiteral || !isConstant(literal)) return;
   if (!scalar.coerceConstant) return scalarInput(name, scalar, literal, EMPTY_VALUES);
   try {
@@ -48,7 +52,10 @@ export function checkLiteral(name: string, scalar: InternalScalarHooks | undefin
 }
 
 const isInt = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
+  typeof value === 'number' &&
+  Number.isInteger(value) &&
+  value >= -2147483648 &&
+  value <= 2147483647;
 const isFloat = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
@@ -63,10 +70,12 @@ function scanString(value: unknown): value is string {
   return true;
 }
 
-const isWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean }).isWellFormed;
-const isString = typeof isWellFormed === 'function'
-  ? (value: unknown): value is string => typeof value === 'string' && isWellFormed.call(value)
-  : scanString;
+const isWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean })
+  .isWellFormed;
+const isString =
+  typeof isWellFormed === 'function'
+    ? (value: unknown): value is string => typeof value === 'string' && isWellFormed.call(value)
+    : scanString;
 
 function integerID(value: unknown): string | undefined {
   if (typeof value === 'bigint') return value.toString();
@@ -84,10 +93,16 @@ function hookFailure(name: string, cause: unknown): CoercionResult {
 }
 
 export function isBuiltin(name: string): boolean {
-  return name === 'Int' || name === 'String' || name === 'Boolean' || name === 'Float' || name === 'ID';
+  return (
+    name === 'Int' || name === 'String' || name === 'Boolean' || name === 'Float' || name === 'ID'
+  );
 }
 
-export function builtinInput(name: string, raw: unknown, literal?: Value): string | number | boolean | undefined {
+export function builtinInput(
+  name: string,
+  raw: unknown,
+  literal?: Value,
+): string | number | boolean | undefined {
   switch (name) {
     case 'Int': {
       const value = literal ? (literal.kind === Kind.Int ? Number(literal.value) : undefined) : raw;
@@ -96,7 +111,9 @@ export function builtinInput(name: string, raw: unknown, literal?: Value): strin
     }
     case 'Float': {
       const value = literal
-        ? (literal.kind === Kind.Int || literal.kind === Kind.Float ? Number(literal.value) : undefined)
+        ? literal.kind === Kind.Int || literal.kind === Kind.Float
+          ? Number(literal.value)
+          : undefined
         : raw;
       if (isFloat(value)) return value;
       break;
@@ -121,15 +138,21 @@ export function builtinInput(name: string, raw: unknown, literal?: Value): strin
 }
 
 export function scalarInput(
-  name: string, hooks: ScalarHooks | undefined, raw: unknown, variables: ValueMap | undefined,
+  name: string,
+  hooks: ScalarHooks | undefined,
+  raw: unknown,
+  variables: ValueMap | undefined,
 ): CoercionResult {
-  const literal = variables === undefined ? undefined : raw as Value;
+  const literal = variables === undefined ? undefined : (raw as Value);
   if (!isBuiltin(name)) {
     if (!hooks || !(literal ? hooks.coerceLiteral : hooks.coerceInput)) {
       return failure(`Scalar "${name}" has no ${literal ? 'literal' : 'input'} coercion hook.`);
     }
     try {
-      return hookResult(name, literal ? hooks.coerceLiteral!(literal, variables!) : hooks.coerceInput!(raw));
+      return hookResult(
+        name,
+        literal ? hooks.coerceLiteral!(literal, variables!) : hooks.coerceInput!(raw),
+      );
     } catch (cause) {
       return hookFailure(name, cause);
     }
@@ -174,12 +197,22 @@ function canonicalBooleanResult(value: unknown): boolean {
 }
 
 export const builtinPropertyResultCoercers = {
-  canonicalBooleanResult, canonicalFloatResult, canonicalIDResult, canonicalIntResult, canonicalStringResult,
+  canonicalBooleanResult,
+  canonicalFloatResult,
+  canonicalIDResult,
+  canonicalIntResult,
+  canonicalStringResult,
 } as const;
 
-export function directScalarResult(name: string, hooks: ScalarHooks | undefined): (raw: unknown) => unknown {
+export function directScalarResult(
+  name: string,
+  hooks: ScalarHooks | undefined,
+): (raw: unknown) => unknown {
   const coerce = hooks?.coerceResult;
-  if (!coerce) return () => { throw { message: `Scalar "${name}" has no result coercion hook.` }; };
+  if (!coerce)
+    return () => {
+      throw { message: `Scalar "${name}" has no result coercion hook.` };
+    };
   return raw => {
     let value: unknown;
     try {
@@ -193,7 +226,11 @@ export function directScalarResult(name: string, hooks: ScalarHooks | undefined)
   };
 }
 
-export function scalarResult(name: string, hooks: ScalarHooks | undefined, raw: unknown): CoercionResult {
+export function scalarResult(
+  name: string,
+  hooks: ScalarHooks | undefined,
+  raw: unknown,
+): CoercionResult {
   switch (name) {
     case 'Int':
       if (isInt(raw)) return success(raw);

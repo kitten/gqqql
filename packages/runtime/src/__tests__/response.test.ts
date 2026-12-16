@@ -3,7 +3,11 @@ import { makeFetchSource } from '@urql/core/internal';
 import { expect, test } from 'vitest';
 import { toAsyncIterable } from 'wonka';
 import type { IncrementalPayload } from '@gqqql/execution';
-import { encodeIncrementalEventStream, encodeMultipart, encodeSubscriptionEventStream } from '../response';
+import {
+  encodeIncrementalEventStream,
+  encodeMultipart,
+  encodeSubscriptionEventStream,
+} from '../response';
 
 const initialData = {
   viewer: { friends: [{ name: 'Zoë', profile: { handle: 'zoe' } }] },
@@ -45,52 +49,24 @@ const transports = [
 
 function bodyFrom(chunks: AsyncIterable<Uint8Array<ArrayBuffer>>) {
   const iterator = chunks[Symbol.asyncIterator]();
-  return new ReadableStream<Uint8Array<ArrayBuffer>>({
-    async pull(controller) {
-      const next = await iterator.next();
-      if (next.done) controller.close();
-      else controller.enqueue(next.value);
+  return new ReadableStream<Uint8Array<ArrayBuffer>>(
+    {
+      async pull(controller) {
+        const next = await iterator.next();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      },
+      async cancel() {
+        await iterator.return?.();
+      },
     },
-    async cancel() {
-      await iterator.return?.();
-    },
-  }, { highWaterMark: 0 });
+    { highWaterMark: 0 },
+  );
 }
 
-test.each(transports)('urql assembles incremental $contentType responses', async ({ contentType, encode }) => {
-  let pulls = 0;
-  async function* source() {
-    for (const payload of payloads) {
-      pulls++;
-      yield payload;
-    }
-  }
-
-  const url = 'https://example.test/graphql';
-  const request = createRequest('{ viewer { friends { name profile { handle bio } } } }', {});
-  const operation = makeOperation('query', request, {
-    url,
-    requestPolicy: 'network-only',
-    fetch: async () => new Response(bodyFrom(encode(source())), {
-      headers: { 'Content-Type': contentType },
-    }),
-  });
-  const results = toAsyncIterable(makeFetchSource(operation, url, {}));
-  const snapshots = [];
-  for await (const { data, hasNext, extensions, error } of results) {
-    expect(error).toBeUndefined();
-    snapshots.push({ data, hasNext, extensions });
-    expect(pulls).toBe(snapshots.length);
-  }
-  expect(snapshots).toEqual([
-    { data: initialData, hasNext: true, extensions: undefined },
-    { data: deferredData, hasNext: true, extensions: undefined },
-    { data: finalData, hasNext: false, extensions: { delivered: true } },
-  ]);
-});
-
-test.each(transports)('allows cancellation before the next $contentType pull', async ({ encode }) => {
-  for (const stage of ['initial', 'queued', 'sequential']) {
+test.each(transports)(
+  'urql assembles incremental $contentType responses',
+  async ({ contentType, encode }) => {
     let pulls = 0;
     async function* source() {
       for (const payload of payloads) {
@@ -98,16 +74,54 @@ test.each(transports)('allows cancellation before the next $contentType pull', a
         yield payload;
       }
     }
-    const output = encode(source());
-    const pending = output.next();
-    if (stage === 'sequential') await pending;
-    const queued = output.next();
-    if (stage === 'queued') await pending;
-    await output.return!();
-    expect((await queued).done).toBe(true);
-    expect(pulls).toBe(stage === 'initial' ? 0 : 1);
-  }
-});
+
+    const url = 'https://example.test/graphql';
+    const request = createRequest('{ viewer { friends { name profile { handle bio } } } }', {});
+    const operation = makeOperation('query', request, {
+      url,
+      requestPolicy: 'network-only',
+      fetch: async () =>
+        new Response(bodyFrom(encode(source())), {
+          headers: { 'Content-Type': contentType },
+        }),
+    });
+    const results = toAsyncIterable(makeFetchSource(operation, url, {}));
+    const snapshots = [];
+    for await (const { data, hasNext, extensions, error } of results) {
+      expect(error).toBeUndefined();
+      snapshots.push({ data, hasNext, extensions });
+      expect(pulls).toBe(snapshots.length);
+    }
+    expect(snapshots).toEqual([
+      { data: initialData, hasNext: true, extensions: undefined },
+      { data: deferredData, hasNext: true, extensions: undefined },
+      { data: finalData, hasNext: false, extensions: { delivered: true } },
+    ]);
+  },
+);
+
+test.each(transports)(
+  'allows cancellation before the next $contentType pull',
+  async ({ encode }) => {
+    for (const stage of ['initial', 'queued', 'sequential']) {
+      let pulls = 0;
+      async function* source() {
+        for (const payload of payloads) {
+          pulls++;
+          yield payload;
+        }
+      }
+      const output = encode(source());
+      const pending = output.next();
+      if (stage === 'sequential') await pending;
+      const queued = output.next();
+      if (stage === 'queued') await pending;
+      await output.return!();
+      expect((await queued).done).toBe(true);
+      expect(pulls).toBe(stage === 'initial' ? 0 : 1);
+    }
+  },
+);
 
 test.each(transports)('cancelling $contentType returns its source iterator', async ({ encode }) => {
   let returned = false;
@@ -125,39 +139,48 @@ test.each(transports)('cancelling $contentType returns its source iterator', asy
   expect(returned).toBe(true);
 });
 
-test.each(transports)('cancelling $contentType interrupts a blocked payload read', async ({ encode }) => {
-  let started!: () => void;
-  const reading = new Promise<void>(resolve => { started = resolve; });
-  let returned = 0;
-  const source: AsyncIterable<IncrementalPayload> = {
-    [Symbol.asyncIterator]() {
-      return {
-        next() {
-          started();
-          return new Promise(() => {});
-        },
-        async return() {
-          returned++;
-          return { done: true, value: undefined };
-        },
-      };
-    },
-  };
-  const output = encode(source);
-  const pending = Promise.all([output.next(), output.next()]);
-  await reading;
-  expect(await output.return!()).toEqual({ done: true, value: undefined });
-  expect(await pending).toEqual([{ done: true }, { done: true }]);
-  await output.return!();
-  expect(returned).toBe(1);
-});
+test.each(transports)(
+  'cancelling $contentType interrupts a blocked payload read',
+  async ({ encode }) => {
+    let started!: () => void;
+    const reading = new Promise<void>(resolve => {
+      started = resolve;
+    });
+    let returned = 0;
+    const source: AsyncIterable<IncrementalPayload> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            started();
+            return new Promise(() => {});
+          },
+          async return() {
+            returned++;
+            return { done: true, value: undefined };
+          },
+        };
+      },
+    };
+    const output = encode(source);
+    const pending = Promise.all([output.next(), output.next()]);
+    await reading;
+    expect(await output.return!()).toEqual({ done: true, value: undefined });
+    expect(await pending).toEqual([{ done: true }, { done: true }]);
+    await output.return!();
+    expect(returned).toBe(1);
+  },
+);
 
 test('serialises concurrent SSE reads and preserves frame order', async () => {
   let reads = 0;
   let release!: (result: IteratorResult<IncrementalPayload>) => void;
   let start!: () => void;
-  const started = new Promise<void>(resolve => { start = resolve; });
-  const first = new Promise<IteratorResult<IncrementalPayload>>(resolve => { release = resolve; });
+  const started = new Promise<void>(resolve => {
+    start = resolve;
+  });
+  const first = new Promise<IteratorResult<IncrementalPayload>>(resolve => {
+    release = resolve;
+  });
   const output = encodeIncrementalEventStream({
     [Symbol.asyncIterator]() {
       return {
@@ -167,7 +190,9 @@ test('serialises concurrent SSE reads and preserves frame order', async () => {
             start();
             return first;
           }
-          return reads === 2 ? { value: payloads[1], done: false } : { value: undefined, done: true };
+          return reads === 2
+            ? { value: payloads[1], done: false }
+            : { value: undefined, done: true };
         },
       };
     },
@@ -221,17 +246,22 @@ test('multipart closes a truncated sequence once and propagates source failures'
 
 test('invalid multipart boundaries close the source without a pull', async () => {
   let closed = 0;
-  const output = encodeMultipart({
-    [Symbol.asyncIterator]() {
-      return {
-        async next() { throw new Error('Unexpected pull'); },
-        async return() {
-          closed++;
-          return { done: true, value: undefined };
-        },
-      };
+  const output = encodeMultipart(
+    {
+      [Symbol.asyncIterator]() {
+        return {
+          async next() {
+            throw new Error('Unexpected pull');
+          },
+          async return() {
+            closed++;
+            return { done: true, value: undefined };
+          },
+        };
+      },
     },
-  }, 'bad\r\nboundary');
+    'bad\r\nboundary',
+  );
   await expect(output.next()).rejects.toThrow('Invalid multipart boundary');
   expect((await output.next()).done).toBe(true);
   expect(closed).toBe(1);
@@ -242,8 +272,13 @@ test('a failed pull rejects only the active read even when cleanup fails', async
   const frames = encodeIncrementalEventStream({
     [Symbol.asyncIterator]() {
       return {
-        async next() { throw new Error('pull'); },
-        async return() { closed++; throw new Error('cleanup'); },
+        async next() {
+          throw new Error('pull');
+        },
+        async return() {
+          closed++;
+          throw new Error('cleanup');
+        },
       };
     },
   });
@@ -264,13 +299,16 @@ test('subscription SSE serializes pulls, masks source failures and sends complet
           if (++pulls === 1) return { value: { data: { name: 'hello' } }, done: false };
           throw new Error('private');
         },
-        async return() { closes++; throw new Error('cleanup'); },
+        async return() {
+          closes++;
+          throw new Error('cleanup');
+        },
       };
     },
   });
   const frames = await Promise.all([output.next(), output.next(), output.next(), output.next()]);
   const decoder = new TextDecoder();
-  expect(frames.map(frame => frame.done ? null : decoder.decode(frame.value))).toEqual([
+  expect(frames.map(frame => (frame.done ? null : decoder.decode(frame.value)))).toEqual([
     'event: next\ndata: {"data":{"name":"hello"}}\n\n',
     'event: next\ndata: {"errors":[{"message":"Internal server error.","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}\n\n',
     'event: complete\ndata:\n\n',
@@ -282,13 +320,21 @@ test('subscription SSE serializes pulls, masks source failures and sends complet
 
 test('subscription SSE cancellation interrupts pending reads and closes the source once', async () => {
   let start!: () => void;
-  const started = new Promise<void>(resolve => { start = resolve; });
+  const started = new Promise<void>(resolve => {
+    start = resolve;
+  });
   let closes = 0;
   const output = encodeSubscriptionEventStream({
     [Symbol.asyncIterator]() {
       return {
-        next() { start(); return new Promise(() => {}); },
-        async return() { closes++; return { done: true, value: undefined }; },
+        next() {
+          start();
+          return new Promise(() => {});
+        },
+        async return() {
+          closes++;
+          return { done: true, value: undefined };
+        },
       };
     },
   });

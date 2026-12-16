@@ -2,14 +2,41 @@ import { fragmentArgumentsOption } from '@gqqql/ast/internal';
 import { Kind as NativeKind } from '@gqqql/ast';
 import { maxParserNesting } from '@gqqql/ast/internal';
 import { isSyntaxError } from '@gqqql/errors';
-import { ParserLimitError, parse as nativeExecutable, parseSchemaCoordinate as nativeCoordinate } from '@gqqql/query-parser';
-import { parseCounted, parseWithFragmentArguments as nativeFragmentExecutable, parseStandalone as nativeStandalone } from '@gqqql/query-parser/internal';
+import {
+  ParserLimitError,
+  parse as nativeExecutable,
+  parseSchemaCoordinate as nativeCoordinate,
+} from '@gqqql/query-parser';
+import {
+  parseCounted,
+  parseWithFragmentArguments as nativeFragmentExecutable,
+  parseStandalone as nativeStandalone,
+} from '@gqqql/query-parser/internal';
 import { parseSchemaExtension as nativeSchema } from '@gqqql/schema-parser';
 import type {
-  ArgumentNode, ConstArgumentNode, ConstDirectiveNode, ConstValueNode, DefinitionNode, DirectiveNode,
-  DocumentNode, FieldNode, FragmentArgumentNode, FragmentDefinitionNode, FragmentSpreadNode,
-  InlineFragmentNode, NamedTypeNode, NameNode, OperationDefinitionNode, SchemaCoordinateNode,
-  SelectionNode, SelectionSetNode, StringValueNode, TypeNode, ValueNode, VariableDefinitionNode, VariableNode,
+  ArgumentNode,
+  ConstArgumentNode,
+  ConstDirectiveNode,
+  ConstValueNode,
+  DefinitionNode,
+  DirectiveNode,
+  DocumentNode,
+  FieldNode,
+  FragmentArgumentNode,
+  FragmentDefinitionNode,
+  FragmentSpreadNode,
+  InlineFragmentNode,
+  NamedTypeNode,
+  NameNode,
+  OperationDefinitionNode,
+  SchemaCoordinateNode,
+  SelectionNode,
+  SelectionSetNode,
+  StringValueNode,
+  TypeNode,
+  ValueNode,
+  VariableDefinitionNode,
+  VariableNode,
 } from './ast';
 import { OperationTypeNode } from './ast';
 import { viewNativeDocument, viewNativeNode, viewParsedDocument } from './conversion';
@@ -50,20 +77,31 @@ function maxTokens(options?: ParseOptions): number {
 }
 
 function tokenLimitError(source: Source, offset: number, limit: number) {
-  return languageSyntaxError(source, offset, 'Document contains more than ' + limit + ' tokens. Parsing aborted.');
+  return languageSyntaxError(
+    source,
+    offset,
+    'Document contains more than ' + limit + ' tokens. Parsing aborted.',
+  );
 }
 
 function rethrowLimited(error: unknown, source: Source, limit: number): never {
   if (error instanceof ParserLimitError) {
-    if (error.limit === 'maxSyntaxNesting') throw languageSyntaxError(source, error.offset, error.message);
-    if (error.limit === 'maxComments') throw languageSyntaxError(source, error.offset, 'Document contains too many comments.');
+    if (error.limit === 'maxSyntaxNesting')
+      throw languageSyntaxError(source, error.offset, error.message);
+    if (error.limit === 'maxComments')
+      throw languageSyntaxError(source, error.offset, 'Document contains too many comments.');
     checkTokenStart(source, error.offset);
     throw tokenLimitError(source, error.offset, limit);
   }
   return rethrowSyntaxError(error, source);
 }
 
-function readNative<T>(source: Source, read: (text: string) => T, start = 0, end = source.body.length): T {
+function readNative<T>(
+  source: Source,
+  read: (text: string) => T,
+  start = 0,
+  end = source.body.length,
+): T {
   try {
     return read(source.body.slice(start, end));
   } catch (error) {
@@ -104,13 +142,21 @@ export function parse(source: string | Source, options?: ParseOptions): Document
   checkSourceLength(input, options);
   const limit = maxTokens(options);
   const limited = limit !== Infinity || options?.maxComments !== undefined;
-  const fragments = (options?.[fragmentArgumentsOption] ?? options?.[fragmentArgumentsAlias]) === true;
+  const fragments =
+    (options?.[fragmentArgumentsOption] ?? options?.[fragmentArgumentsAlias]) === true;
   try {
     if (limited) {
-      const { document, tokenCount } = parseCounted(input.body, fragments, limit, options?.maxComments);
+      const { document, tokenCount } = parseCounted(
+        input.body,
+        fragments,
+        limit,
+        options?.maxComments,
+      );
       return viewNativeDocument(document, tokenCount);
     }
-    return viewNativeDocument((fragments ? nativeFragmentExecutable : nativeExecutable)(input.body));
+    return viewNativeDocument(
+      (fragments ? nativeFragmentExecutable : nativeExecutable)(input.body),
+    );
   } catch (error) {
     if (!isSyntaxError(error)) rethrowLimited(error, input, limit);
     if (!limited && withinNestingBound(input.body)) {
@@ -127,7 +173,10 @@ export function parse(source: string | Source, options?: ParseOptions): Document
 }
 
 function parseStandalone<T extends ValueNode | TypeNode>(
-  source: string | Source, options: ParseOptions | undefined, mode: 'value' | 'const' | 'type', parseNode: (parser: Parser) => T,
+  source: string | Source,
+  options: ParseOptions | undefined,
+  mode: 'value' | 'const' | 'type',
+  parseNode: (parser: Parser) => T,
 ): T {
   if (options?.lexer) {
     const parser = new Parser(source, options);
@@ -177,14 +226,18 @@ export class Parser {
     const input = lexer?.source ?? asSource(source);
     checkSourceLength(input, options);
     this._options = {
-      ...options, noLocation: true,
-      [fragmentArgumentsOption]: options[fragmentArgumentsOption] ?? options[fragmentArgumentsAlias],
+      ...options,
+      noLocation: true,
+      [fragmentArgumentsOption]:
+        options[fragmentArgumentsOption] ?? options[fragmentArgumentsAlias],
     };
     this._lexer = lexer ?? new Lexer(input);
     if (options.maxComments !== undefined) this._lexer._maxComments = options.maxComments;
   }
 
-  get tokenCount(): number { return this._tokenCounter; }
+  get tokenCount(): number {
+    return this._tokenCounter;
+  }
 
   parseDocument(): DocumentNode {
     const definitions = this.many(TokenKind.SOF, () => this.parseDefinition(), TokenKind.EOF);
@@ -208,14 +261,26 @@ export class Parser {
 
   parseOperationDefinition(): OperationDefinitionNode {
     if (this.peek(TokenKind.BRACE_L)) {
-      return { kind: Kind.OPERATION_DEFINITION, operation: OperationTypeNode.QUERY, selectionSet: this.parseSelectionSet() };
+      return {
+        kind: Kind.OPERATION_DEFINITION,
+        operation: OperationTypeNode.QUERY,
+        selectionSet: this.parseSelectionSet(),
+      };
     }
     const description = this.parseDescription();
     const operation = this.parseOperationType();
     const name = this.peek(TokenKind.NAME) ? this.parseName() : undefined;
     const variableDefinitions = this.parseVariableDefinitions();
     const directives = this.parseDirectives();
-    return { kind: Kind.OPERATION_DEFINITION, description, operation, name, variableDefinitions, directives, selectionSet: this.parseSelectionSet() };
+    return {
+      kind: Kind.OPERATION_DEFINITION,
+      description,
+      operation,
+      name,
+      variableDefinitions,
+      directives,
+      selectionSet: this.parseSelectionSet(),
+    };
   }
 
   parseOperationType(): OperationTypeNode {
@@ -235,7 +300,11 @@ export class Parser {
   }
 
   parseVariableDefinitions(): VariableDefinitionNode[] | undefined {
-    return this.optionalMany(TokenKind.PAREN_L, () => this.parseVariableDefinition(), TokenKind.PAREN_R);
+    return this.optionalMany(
+      TokenKind.PAREN_L,
+      () => this.parseVariableDefinition(),
+      TokenKind.PAREN_R,
+    );
   }
 
   parseVariableDefinition(): VariableDefinitionNode {
@@ -243,8 +312,17 @@ export class Parser {
     const variable = this.parseVariable();
     this.expectToken(TokenKind.COLON);
     const type = this.parseTypeReference();
-    const defaultValue = this.expectOptionalToken(TokenKind.EQUALS) ? this.parseConstValueLiteral() : undefined;
-    return { kind: Kind.VARIABLE_DEFINITION, description, variable, type, defaultValue, directives: this.parseConstDirectives() };
+    const defaultValue = this.expectOptionalToken(TokenKind.EQUALS)
+      ? this.parseConstValueLiteral()
+      : undefined;
+    return {
+      kind: Kind.VARIABLE_DEFINITION,
+      description,
+      variable,
+      type,
+      defaultValue,
+      directives: this.parseConstDirectives(),
+    };
   }
 
   parseVariable(): VariableNode {
@@ -253,7 +331,10 @@ export class Parser {
   }
 
   parseSelectionSet(): SelectionSetNode {
-    return { kind: Kind.SELECTION_SET, selections: this.any(TokenKind.BRACE_L, () => this.parseSelection(), TokenKind.BRACE_R) };
+    return {
+      kind: Kind.SELECTION_SET,
+      selections: this.any(TokenKind.BRACE_L, () => this.parseSelection(), TokenKind.BRACE_R),
+    };
   }
 
   parseSelection(): SelectionNode {
@@ -273,7 +354,11 @@ export class Parser {
   parseArguments(isConst: true): ConstArgumentNode[] | undefined;
   parseArguments(isConst?: boolean): ArgumentNode[] | undefined;
   parseArguments(isConst = false): ArgumentNode[] | undefined {
-    return this.optionalMany(TokenKind.PAREN_L, () => this.parseArgument(isConst), TokenKind.PAREN_R);
+    return this.optionalMany(
+      TokenKind.PAREN_L,
+      () => this.parseArgument(isConst),
+      TokenKind.PAREN_R,
+    );
   }
 
   parseArgument(isConst: true): ConstArgumentNode;
@@ -284,10 +369,16 @@ export class Parser {
     return { kind: Kind.ARGUMENT, name, value: this.parseValueLiteral(isConst) };
   }
 
-  parseConstArgument(): ConstArgumentNode { return this.parseArgument(true); }
+  parseConstArgument(): ConstArgumentNode {
+    return this.parseArgument(true);
+  }
 
   parseFragmentArguments(): FragmentArgumentNode[] | undefined {
-    return this.optionalMany(TokenKind.PAREN_L, () => this.parseFragmentArgument(), TokenKind.PAREN_R);
+    return this.optionalMany(
+      TokenKind.PAREN_L,
+      () => this.parseFragmentArgument(),
+      TokenKind.PAREN_R,
+    );
   }
 
   parseFragmentArgument(): FragmentArgumentNode {
@@ -299,23 +390,45 @@ export class Parser {
     const hasCondition = this.expectOptionalKeyword('on');
     if (!hasCondition && this.peek(TokenKind.NAME)) {
       const name = this.parseFragmentName();
-      const args = this._options[fragmentArgumentsOption] ? this.parseFragmentArguments() : undefined;
-      return { kind: Kind.FRAGMENT_SPREAD, name, arguments: args, directives: this.parseDirectives() };
+      const args = this._options[fragmentArgumentsOption]
+        ? this.parseFragmentArguments()
+        : undefined;
+      return {
+        kind: Kind.FRAGMENT_SPREAD,
+        name,
+        arguments: args,
+        directives: this.parseDirectives(),
+      };
     }
     const typeCondition = hasCondition ? this.parseNamedType() : undefined;
     const directives = this.parseDirectives();
-    return { kind: Kind.INLINE_FRAGMENT, typeCondition, directives, selectionSet: this.parseSelectionSet() };
+    return {
+      kind: Kind.INLINE_FRAGMENT,
+      typeCondition,
+      directives,
+      selectionSet: this.parseSelectionSet(),
+    };
   }
 
   parseFragmentDefinition(): FragmentDefinitionNode {
     const description = this.parseDescription();
     this.expectKeyword('fragment');
     const name = this.parseFragmentName();
-    const variableDefinitions = this._options[fragmentArgumentsOption] ? this.parseVariableDefinitions() : undefined;
+    const variableDefinitions = this._options[fragmentArgumentsOption]
+      ? this.parseVariableDefinitions()
+      : undefined;
     this.expectKeyword('on');
     const typeCondition = this.parseNamedType();
     const directives = this.parseDirectives();
-    return { kind: Kind.FRAGMENT_DEFINITION, description, name, variableDefinitions, typeCondition, directives, selectionSet: this.parseSelectionSet() };
+    return {
+      kind: Kind.FRAGMENT_DEFINITION,
+      description,
+      name,
+      variableDefinitions,
+      typeCondition,
+      directives,
+      selectionSet: this.parseSelectionSet(),
+    };
   }
 
   parseFragmentName(): NameNode {
@@ -342,27 +455,43 @@ export class Parser {
         this.advanceLexer();
         switch (token.value) {
           case 'true':
-          case 'false': return { kind: Kind.BOOLEAN, value: token.value === 'true' };
-          case 'null': return { kind: Kind.NULL };
-          default: return { kind: Kind.ENUM, value: token.value };
+          case 'false':
+            return { kind: Kind.BOOLEAN, value: token.value === 'true' };
+          case 'null':
+            return { kind: Kind.NULL };
+          default:
+            return { kind: Kind.ENUM, value: token.value };
         }
       case TokenKind.BRACKET_L:
-        return { kind: Kind.LIST, values: this.any(TokenKind.BRACKET_L, () => this.parseValueLiteral(isConst), TokenKind.BRACKET_R) };
+        return {
+          kind: Kind.LIST,
+          values: this.any(
+            TokenKind.BRACKET_L,
+            () => this.parseValueLiteral(isConst),
+            TokenKind.BRACKET_R,
+          ),
+        };
       case TokenKind.BRACE_L:
         return {
           kind: Kind.OBJECT,
-          fields: this.any(TokenKind.BRACE_L, () => {
-            const name = this.parseName();
-            this.expectToken(TokenKind.COLON);
-            return { kind: Kind.OBJECT_FIELD, name, value: this.parseValueLiteral(isConst) };
-          }, TokenKind.BRACE_R),
+          fields: this.any(
+            TokenKind.BRACE_L,
+            () => {
+              const name = this.parseName();
+              this.expectToken(TokenKind.COLON);
+              return { kind: Kind.OBJECT_FIELD, name, value: this.parseValueLiteral(isConst) };
+            },
+            TokenKind.BRACE_R,
+          ),
         };
       default:
         throw this.unexpected();
     }
   }
 
-  parseConstValueLiteral(): ConstValueNode { return this.parseValueLiteral(true); }
+  parseConstValueLiteral(): ConstValueNode {
+    return this.parseValueLiteral(true);
+  }
 
   parseStringLiteral(): StringValueNode {
     const block = this.peek(TokenKind.BLOCK_STRING);
@@ -381,7 +510,9 @@ export class Parser {
     return directives;
   }
 
-  parseConstDirectives(): ConstDirectiveNode[] | undefined { return this.parseDirectives(true); }
+  parseConstDirectives(): ConstDirectiveNode[] | undefined {
+    return this.parseDirectives(true);
+  }
 
   parseDirective(isConst: true): ConstDirectiveNode;
   parseDirective(isConst: boolean): DirectiveNode;
@@ -391,7 +522,9 @@ export class Parser {
     return { kind: Kind.DIRECTIVE, name, arguments: this.parseArguments(isConst) };
   }
 
-  parseNamedType(): NamedTypeNode { return { kind: Kind.NAMED_TYPE, name: this.parseName() }; }
+  parseNamedType(): NamedTypeNode {
+    return { kind: Kind.NAMED_TYPE, name: this.parseName() };
+  }
 
   parseTypeReference(): TypeNode {
     let type: TypeNode;
@@ -404,19 +537,30 @@ export class Parser {
     return this.expectOptionalToken(TokenKind.BANG) ? { kind: Kind.NON_NULL_TYPE, type } : type;
   }
 
-  peekDescription(): boolean { return this.peek(TokenKind.STRING) || this.peek(TokenKind.BLOCK_STRING); }
+  peekDescription(): boolean {
+    return this.peek(TokenKind.STRING) || this.peek(TokenKind.BLOCK_STRING);
+  }
 
   parseDescription(): StringValueNode | undefined {
     return this.peekDescription() ? this.parseStringLiteral() : undefined;
   }
 
-  node<T extends { loc?: Location | undefined }>(_startToken: Token, node: T): T { return node; }
+  node<T extends { loc?: Location | undefined }>(_startToken: Token, node: T): T {
+    return node;
+  }
 
-  peek(kind: TokenKind): boolean { return this._lexer.token.kind === kind; }
+  peek(kind: TokenKind): boolean {
+    return this._lexer.token.kind === kind;
+  }
 
   expectToken(kind: TokenKind): Token {
     const { token, source } = this._lexer;
-    if (token.kind !== kind) throw languageSyntaxError(source, token.start, 'Expected ' + kind + ', found ' + token.kind + '.');
+    if (token.kind !== kind)
+      throw languageSyntaxError(
+        source,
+        token.start,
+        'Expected ' + kind + ', found ' + token.kind + '.',
+      );
     this.advanceLexer();
     return token;
   }
@@ -447,7 +591,11 @@ export class Parser {
   unexpected(atToken: Token | null = this._lexer.token) {
     const token = atToken ?? this._lexer.token;
     const value = token.value === undefined ? '' : ' ' + JSON.stringify(token.value);
-    return languageSyntaxError(this._lexer.source, token.start, 'Unexpected ' + token.kind + value + '.');
+    return languageSyntaxError(
+      this._lexer.source,
+      token.start,
+      'Unexpected ' + token.kind + value + '.',
+    );
   }
 
   any<T>(openKind: TokenKind, read: () => T, closeKind: TokenKind): T[] {
@@ -486,9 +634,17 @@ export class Parser {
     if (++this._tokenCounter > limit) throw tokenLimitError(this._lexer.source, start, limit);
     if (kind === TokenKind.BRACE_L || kind === TokenKind.BRACKET_L || kind === TokenKind.PAREN_L) {
       if (++this.nesting > maxParserNesting) {
-        throw languageSyntaxError(this._lexer.source, start, 'GraphQL source exceeds maxSyntaxNesting.');
+        throw languageSyntaxError(
+          this._lexer.source,
+          start,
+          'GraphQL source exceeds maxSyntaxNesting.',
+        );
       }
-    } else if (kind === TokenKind.BRACE_R || kind === TokenKind.BRACKET_R || kind === TokenKind.PAREN_R) {
+    } else if (
+      kind === TokenKind.BRACE_R ||
+      kind === TokenKind.BRACKET_R ||
+      kind === TokenKind.PAREN_R
+    ) {
       this.nesting--;
     }
   }
@@ -517,7 +673,10 @@ export class Parser {
       default:
         throw this.unexpected(keyword);
     }
-    if ((keyword.value === 'type' || keyword.value === 'interface') && this.expectOptionalKeyword('implements')) {
+    if (
+      (keyword.value === 'type' || keyword.value === 'interface') &&
+      this.expectOptionalKeyword('implements')
+    ) {
       this.delimitedMany(TokenKind.AMP, () => this.expectToken(TokenKind.NAME));
     }
     while (this.expectOptionalToken(TokenKind.AT)) {
@@ -527,10 +686,12 @@ export class Parser {
     switch (keyword.value) {
       case 'directive':
         this.expectOptionalKeyword('repeatable');
-        if (this.expectOptionalKeyword('on')) this.delimitedMany(TokenKind.PIPE, () => this.expectToken(TokenKind.NAME));
+        if (this.expectOptionalKeyword('on'))
+          this.delimitedMany(TokenKind.PIPE, () => this.expectToken(TokenKind.NAME));
         break;
       case 'union':
-        if (this.expectOptionalToken(TokenKind.EQUALS)) this.delimitedMany(TokenKind.PIPE, () => this.expectToken(TokenKind.NAME));
+        if (this.expectOptionalToken(TokenKind.EQUALS))
+          this.delimitedMany(TokenKind.PIPE, () => this.expectToken(TokenKind.NAME));
         break;
       case 'schema':
       case 'type':

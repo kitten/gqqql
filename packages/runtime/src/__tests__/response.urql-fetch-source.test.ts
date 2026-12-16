@@ -32,7 +32,10 @@ function post(query: string, accept?: string) {
 }
 
 function fetchResults(
-  run: (request: Request) => Promise<Response>, kind: 'query' | 'subscription', query: string, accept: string,
+  run: (request: Request) => Promise<Response>,
+  kind: 'query' | 'subscription',
+  query: string,
+  accept: string,
 ) {
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await run(new Request(input, init));
@@ -52,7 +55,11 @@ function fetchResults(
 
 test.each([multipart, sse])('urql assembles deferred execution over %s', async accept => {
   const bio = vi.fn(() => root.viewer.bio);
-  const run = createRunner({ schema: withIncrementalDirectives(schema), root, resolvers: { 'Person.bio': bio } });
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema),
+    root,
+    resolvers: { 'Person.bio': bio },
+  });
   const { fetch, results } = fetchResults(run, 'query', deferredQuery, accept);
   const snapshots = [];
   for await (const { data, hasNext, error } of results) {
@@ -86,7 +93,10 @@ test('urql receives each subscription result and completes after the SSE respons
 });
 
 test('subscription wire format emits next events followed by complete', async () => {
-  const run = createRunner({ schema, subscribeResolvers: { 'Subscription.greeting': greetingEvents } });
+  const run = createRunner({
+    schema,
+    subscribeResolvers: { 'Subscription.greeting': greetingEvents },
+  });
   const response = await run(post(subscription, sse));
   expect(response.status).toBe(200);
   expect(response.headers.get('Content-Type')?.split(';')[0].trim()).toBe(sse);
@@ -105,7 +115,10 @@ test.each([undefined, '*/*', multipart, `${sse};q=0, */*`])(
   'rejects subscriptions without explicit acceptable SSE in %s',
   async accept => {
     const subscribe = vi.fn(greetingEvents);
-    const run = createRunner({ schema, subscribeResolvers: { 'Subscription.greeting': subscribe } });
+    const run = createRunner({
+      schema,
+      subscribeResolvers: { 'Subscription.greeting': subscribe },
+    });
     expect((await run(post(subscription, accept))).status).toBe(406);
     expect(subscribe).not.toHaveBeenCalled();
   },
@@ -116,19 +129,29 @@ test.each([
   [`${sse};q=0.3, ${multipart};q=0.9`, multipart],
   [`${multipart};q=0, ${sse};q=0.9`, sse],
 ])('prefers the highest-quality incremental transport in %s', async (accept, expected) => {
-  const response = await createRunner({ schema: withIncrementalDirectives(schema), root })(post(deferredQuery, accept));
+  const response = await createRunner({ schema: withIncrementalDirectives(schema), root })(
+    post(deferredQuery, accept),
+  );
   expect(response.status).toBe(200);
   expect(response.headers.get('Content-Type')?.split(';')[0].trim()).toBe(expected);
   expect(await response.text()).toContain('"hasNext":false');
 });
 
-test.each([false, true])('uses JSON for a query without pending work with incremental=%s', async incremental => {
-  const run = createRunner({ schema: incremental ? withIncrementalDirectives(schema) : schema, root });
-  const response = await run(post('{ viewer { name } }', `${multipart}, ${sse};q=0.9, ${json};q=0.5`));
-  expect(response.status).toBe(200);
-  expect(response.headers.get('Content-Type')?.split(';')[0].trim()).toBe(json);
-  expect(await response.json()).toEqual({ data: { viewer: { name: 'Zoë' } } });
-});
+test.each([false, true])(
+  'uses JSON for a query without pending work with incremental=%s',
+  async incremental => {
+    const run = createRunner({
+      schema: incremental ? withIncrementalDirectives(schema) : schema,
+      root,
+    });
+    const response = await run(
+      post('{ viewer { name } }', `${multipart}, ${sse};q=0.9, ${json};q=0.5`),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')?.split(';')[0].trim()).toBe(json);
+    expect(await response.json()).toEqual({ data: { viewer: { name: 'Zoë' } } });
+  },
+);
 
 test.each([undefined, '*/*', `${multipart};q=0, ${sse};q=0, ${json}`])(
   'uses an ordinary GraphQL response when Accept %s does not explicitly enable incremental delivery',
@@ -145,7 +168,9 @@ test('rejects incremental directives with the option disabled even when a stream
   const response = await run(post(deferredQuery, `${multipart}, ${json}`));
   expect(response.status).toBe(422);
   expect(response.headers.get('Content-Type')?.split(';')[0].trim()).toBe(json);
-  expect(await response.json()).toEqual({ errors: [expect.objectContaining({ message: expect.stringContaining('@defer') })] });
+  expect(await response.json()).toEqual({
+    errors: [expect.objectContaining({ message: expect.stringContaining('@defer') })],
+  });
 });
 
 test('a subscription validation error uses next and complete in an accepted SSE connection', async () => {
@@ -163,18 +188,25 @@ test('a subscription validation error uses next and complete in an accepted SSE 
 
 test('cancelling a Fetch subscription forwards return during a blocked source read', async () => {
   let start!: () => void;
-  const reading = new Promise<void>(resolve => { start = resolve; });
+  const reading = new Promise<void>(resolve => {
+    start = resolve;
+  });
   const returned = vi.fn(async () => ({ done: true, value: undefined }));
   const run = createRunner({
     schema,
-    subscribeResolvers: { 'Subscription.greeting': () => ({
-      [Symbol.asyncIterator]() {
-        return {
-          next() { start(); return new Promise(() => {}); },
-          return: returned,
-        };
-      },
-    }) },
+    subscribeResolvers: {
+      'Subscription.greeting': () => ({
+        [Symbol.asyncIterator]() {
+          return {
+            next() {
+              start();
+              return new Promise(() => {});
+            },
+            return: returned,
+          };
+        },
+      }),
+    },
   });
   const response = await run(post(subscription, sse));
   const reader = response.body!.getReader();
@@ -189,7 +221,12 @@ test('JSON delivery inlines an async list without losing elements', async () => 
   const streamSchema = buildTestSchema('type Query { numbers: [Int!]! }');
   const run = createRunner({
     schema: withIncrementalDirectives(streamSchema),
-    resolvers: { 'Query.numbers': async function* () { yield 1; yield 2; } },
+    resolvers: {
+      'Query.numbers': async function* () {
+        yield 1;
+        yield 2;
+      },
+    },
   });
   const response = await run(post('{ numbers @stream(initialCount: 1) }', json));
   expect(response.status).toBe(200);
@@ -200,8 +237,13 @@ test('incremental status is selected from the initial result', async () => {
   const partialSchema = buildTestSchema('type Query { before: String, after: String }');
   for (const failing of ['before', 'after']) {
     const run = createRunner({
-      schema: withIncrementalDirectives(partialSchema), root: { before: 'first', after: 'next' },
-      resolvers: { ['Query.' + failing]: () => { throw new Error('failed field'); } },
+      schema: withIncrementalDirectives(partialSchema),
+      root: { before: 'first', after: 'next' },
+      resolvers: {
+        ['Query.' + failing]: () => {
+          throw new Error('failed field');
+        },
+      },
     });
     const response = await run(post('{ before ... @defer { after } }', multipart));
     expect(response.status).toBe(failing === 'before' ? 294 : 200);
@@ -210,10 +252,13 @@ test('incremental status is selected from the initial result', async () => {
 });
 
 test('an unserialisable initial incremental result fails before committing streaming headers', async () => {
-  const scalarSchema = buildTestSchema('scalar Custom type Query { initial: Custom, later: String }');
+  const scalarSchema = buildTestSchema(
+    'scalar Custom type Query { initial: Custom, later: String }',
+  );
   const later = vi.fn(() => 'next');
   const run = createRunner({
-    schema: withIncrementalDirectives(scalarSchema), root: { initial: 1n },
+    schema: withIncrementalDirectives(scalarSchema),
+    root: { initial: 1n },
     scalars: new Map([['Custom', { coerceResult: value => value }]]),
     resolvers: { 'Query.later': later },
   });
@@ -227,7 +272,13 @@ test('urql reconstructs a streamed list from multipart item patches and completi
   const streamSchema = buildTestSchema('type Query { numbers: [Int!]! }');
   const run = createRunner({
     schema: withIncrementalDirectives(streamSchema),
-    resolvers: { 'Query.numbers': async function* () { yield 1; yield 2; yield 3; } },
+    resolvers: {
+      'Query.numbers': async function* () {
+        yield 1;
+        yield 2;
+        yield 3;
+      },
+    },
   });
   const query = '{ numbers @stream(initialCount: 1) }';
   const { results } = fetchResults(run, 'query', query, multipart);

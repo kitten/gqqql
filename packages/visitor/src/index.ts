@@ -77,17 +77,28 @@ function childAt(node: Node, key: string): Node | readonly Node[] | null {
   // NOTE(@kitten): Keep named loads for common edges without duplicating traversal order.
   const fields = node as unknown as Record<string, Node | readonly Node[] | null>;
   switch (key) {
-    case 'arguments': return fields.arguments;
-    case 'directives': return fields.directives;
-    case 'selectionSet': return fields.selectionSet;
-    case 'selections': return fields.selections;
-    case 'type': return fields.type;
-    case 'value': return fields.value;
-    case 'items': return fields.items;
-    case 'fields': return fields.fields;
-    case 'description': return fields.description;
-    case 'defaultValue': return fields.defaultValue;
-    default: return fields[key];
+    case 'arguments':
+      return fields.arguments;
+    case 'directives':
+      return fields.directives;
+    case 'selectionSet':
+      return fields.selectionSet;
+    case 'selections':
+      return fields.selections;
+    case 'type':
+      return fields.type;
+    case 'value':
+      return fields.value;
+    case 'items':
+      return fields.items;
+    case 'fields':
+      return fields.fields;
+    case 'description':
+      return fields.description;
+    case 'defaultValue':
+      return fields.defaultValue;
+    default:
+      return fields[key];
   }
 }
 
@@ -119,7 +130,7 @@ export function visitAll(
           frame.list = list;
           frame.index = 0;
         } else stack.push({ node, key, list, index: 0 });
-        node = list ? list[0] : child as Node;
+        node = list ? list[0] : (child as Node);
         continue descend;
       }
       visitor.leave?.(node);
@@ -169,7 +180,13 @@ export function visit(root: Node, visitor: Visitor): void {
   const path: (string | number)[] = [];
   const info: VisitInfo = { path };
 
-  const stack: { node: Node; key: number; list?: readonly Node[]; index: number; skipped: ActiveVisitor | null }[] = [];
+  const stack: {
+    node: Node;
+    key: number;
+    list?: readonly Node[];
+    index: number;
+    skipped: ActiveVisitor | null;
+  }[] = [];
   let depth = 0;
   function enter(node: Node) {
     let previous = active;
@@ -260,11 +277,18 @@ export type Folder = {
 };
 
 /** Transforms an AST from the leaves up, sharing unchanged subtrees. */
-export function fold<K extends Kind>(root: Node & { readonly kind: K }, folder: Folder): NodeByKind[K];
+export function fold<K extends Kind>(
+  root: Node & { readonly kind: K },
+  folder: Folder,
+): NodeByKind[K];
 export function fold(root: Node, folder: Folder): Node {
   type Frame = {
-    node: Node; key: number; copy?: Node;
-    list?: readonly Node[]; items?: Node[]; index: number;
+    node: Node;
+    key: number;
+    copy?: Node;
+    list?: readonly Node[];
+    items?: Node[];
+    index: number;
   };
   const stack: Frame[] = [];
   let depth = 0;
@@ -274,7 +298,8 @@ export function fold(root: Node, folder: Folder): Node {
       frame.node = node;
       frame.key = 0;
       frame.copy = undefined;
-    } else stack.push({ node, key: 0, index: 0, copy: undefined, list: undefined, items: undefined });
+    } else
+      stack.push({ node, key: 0, index: 0, copy: undefined, list: undefined, items: undefined });
   }
   enter(root);
   for (;;) {
@@ -298,17 +323,20 @@ export function fold(root: Node, folder: Folder): Node {
     const parent = stack[depth - 1];
     const key = children[parent.node.kind][parent.key - 1];
     if (parent.list) {
-      if (!parent.items && replacement !== frame.node) parent.items = parent.list.slice(0, parent.index);
+      if (!parent.items && replacement !== frame.node)
+        parent.items = parent.list.slice(0, parent.index);
       if (parent.items && replacement !== undefined) parent.items.push(replacement);
       if (++parent.index < parent.list.length) {
         enter(parent.list[parent.index]);
         continue;
       }
-      if (parent.items) Object.assign(parent.copy ??= { ...parent.node }, { [key]: parent.items });
+      if (parent.items)
+        Object.assign((parent.copy ??= { ...parent.node }), { [key]: parent.items });
       parent.list = parent.items = undefined;
     } else {
       const child = replacement ?? result;
-      if (child !== frame.node) Object.assign(parent.copy ??= { ...parent.node }, { [key]: child });
+      if (child !== frame.node)
+        Object.assign((parent.copy ??= { ...parent.node }), { [key]: child });
     }
   }
 }

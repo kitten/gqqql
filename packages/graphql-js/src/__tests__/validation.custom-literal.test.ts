@@ -1,10 +1,26 @@
 import { expect, test, vi } from 'vitest';
-import { buildSchema, executeSync, GraphQLError, graphql, graphqlSync, GraphQLScalarType, Kind, Lexer, parse, parseValue, print, Source, validate, ValuesOfCorrectTypeRule } from '../index';
+import {
+  buildSchema,
+  executeSync,
+  GraphQLError,
+  graphql,
+  graphqlSync,
+  GraphQLScalarType,
+  Kind,
+  Lexer,
+  parse,
+  parseValue,
+  print,
+  Source,
+  validate,
+  ValuesOfCorrectTypeRule,
+} from '../index';
 import { parse as parseLocated } from 'graphql';
 import { validationPasses } from '../language/conversion';
 import { Parser } from '../language/parser';
 
-const sdl = 'scalar Token\ninput Box { list: [Token!] }\ntype Query { single(value: Token): String, boxed(value: Box): String }';
+const sdl =
+  'scalar Token\ninput Box { list: [Token!] }\ntype Query { single(value: Token): String, boxed(value: Box): String }';
 
 const fixtures = [
   ['inline', '{ single(value: "bad") }', 'Query.single(value:)'],
@@ -25,32 +41,50 @@ for (const [label, source, coordinate] of fixtures) {
       const printed = label === 'input object as scalar' ? '{labels: ["bad"]}' : '"bad"';
       const error = {
         message: throws
-          ? 'Expected value of type "Token", but encountered error "Token rejected"; found: ' + printed + '.'
+          ? 'Expected value of type "Token", but encountered error "Token rejected"; found: ' +
+            printed +
+            '.'
           : 'Expected value of type "Token", found: ' + printed + '.',
         extensions: { coordinate },
       };
-      expect(validate(schema, parse(source), [ValuesOfCorrectTypeRule]).map(issue => issue.toJSON())).toEqual([error]);
+      expect(
+        validate(schema, parse(source), [ValuesOfCorrectTypeRule]).map(issue => issue.toJSON()),
+      ).toEqual([error]);
       const resolve = vi.fn();
-      expect(JSON.parse(JSON.stringify(graphqlSync({
-        schema, source, rootValue: { single: resolve, boxed: resolve }, variableValues: { value: 'ok' },
-      })))).toEqual({ errors: [error] });
+      expect(
+        JSON.parse(
+          JSON.stringify(
+            graphqlSync({
+              schema,
+              source,
+              rootValue: { single: resolve, boxed: resolve },
+              variableValues: { value: 'ok' },
+            }),
+          ),
+        ),
+      ).toEqual({ errors: [error] });
       expect(resolve).not.toHaveBeenCalled();
     }
   });
 }
 
 test.each(['{}', '"""first\nsecond"""', '"""' + 'x'.repeat(71) + '"""', String.raw`"\u001b"`])(
-  'uses the ordinary printer for rejected literal %s', literal => {
+  'uses the ordinary printer for rejected literal %s',
+  literal => {
     const schema = buildSchema(sdl);
     (schema.getType('Token') as GraphQLScalarType).parseLiteral = () => undefined;
     const [error] = validate(schema, parse('{ single(value: ' + literal + ') }'));
-    expect(error.message).toBe('Expected value of type "Token", found: ' + print(parseValue(literal)) + '.');
+    expect(error.message).toBe(
+      'Expected value of type "Token", found: ' + print(parseValue(literal)) + '.',
+    );
   },
 );
 
 test.each([0, 1])('skips scalar diagnostics beyond maxErrors %i', maxErrors => {
   const schema = buildSchema(sdl);
-  const message = vi.fn(() => { throw new Error('discarded diagnostic'); });
+  const message = vi.fn(() => {
+    throw new Error('discarded diagnostic');
+  });
   const cause = Object.defineProperty({}, 'message', { get: message });
   (schema.getType('Token') as GraphQLScalarType).parseLiteral = node => {
     if (node.kind === Kind.STRING && node.value === 'hidden') throw cause;
@@ -60,7 +94,9 @@ test.each([0, 1])('skips scalar diagnostics beyond maxErrors %i', maxErrors => {
   for (const document of [parse(source), parseLocated(source)]) {
     const errors = validate(schema, document, undefined, { maxErrors });
     expect(errors).toHaveLength(maxErrors + 1);
-    expect(errors[maxErrors].message).toBe('Too many validation errors, error limit reached. Validation aborted.');
+    expect(errors[maxErrors].message).toBe(
+      'Too many validation errors, error limit reached. Validation aborted.',
+    );
   }
   expect(message).not.toHaveBeenCalled();
 });
@@ -70,7 +106,9 @@ test('passes explicit scalar errors through without reading their messages', () 
   const error = new GraphQLError('Invalid token');
   const message = vi.fn(() => 'Invalid token');
   Object.defineProperty(error, 'message', { get: message });
-  (schema.getType('Token') as GraphQLScalarType).parseLiteral = () => { throw error; };
+  (schema.getType('Token') as GraphQLScalarType).parseLiteral = () => {
+    throw error;
+  };
   const source = '{ single(value: "bad") }';
   for (const document of [parse(source), parseLocated(source)]) {
     expect(validate(schema, document)[0]).toBe(error);
@@ -82,12 +120,15 @@ test('preserves an explicit GraphQLError and honors noLocation', () => {
   const schema = buildSchema(sdl);
   const token = schema.getType('Token') as GraphQLScalarType;
   const error = new GraphQLError('Invalid token');
-  token.parseLiteral = () => { throw error; };
+  token.parseLiteral = () => {
+    throw error;
+  };
   expect(validate(schema, parse('{ single(value: "bad") }'))[0]).toBe(error);
   token.parseLiteral = () => undefined;
   const doc = parse('{ single(value: "bad") }', { noLocation: true });
   expect(validate(schema, doc)[0]?.toJSON()).toEqual({
-    message: 'Expected value of type "Token", found: "bad".', extensions: { coordinate: 'Query.single(value:)' },
+    message: 'Expected value of type "Token", found: "bad".',
+    extensions: { coordinate: 'Query.single(value:)' },
   });
 });
 
@@ -97,7 +138,10 @@ test('uses supplied literal nodes when a host rebuilds a validation error', () =
   const document = parseLocated('{ single(value: "bad") }');
   const [error] = validate(schema, document);
   expect(error.nodes?.[0].loc?.start).toBe(16);
-  const rebuilt = new GraphQLError(error.message, { nodes: error.nodes, extensions: error.extensions });
+  const rebuilt = new GraphQLError(error.message, {
+    nodes: error.nodes,
+    extensions: error.extensions,
+  });
   expect(rebuilt.locations).toEqual([{ line: 1, column: 17 }]);
   expect(rebuilt.toJSON()).toEqual(error.toJSON());
 });
@@ -105,11 +149,17 @@ test('uses supplied literal nodes when a host rebuilds a validation error', () =
 test('never reads the original source or starts the parser or lexer for late failures', () => {
   const schema = buildSchema(sdl);
   (schema.getType('Token') as GraphQLScalarType).parseLiteral = () => undefined;
-  const source = new Source('#' + 'x'.repeat(8000) + '\n{' +
-    Array.from({ length: 40 }, (_, i) => 'f' + i + ': single(value: "bad")').join(' ') +
-    ' __schema { types { fields { type { fields { type { fields { name } } } } } } } }');
+  const source = new Source(
+    '#' +
+      'x'.repeat(8000) +
+      '\n{' +
+      Array.from({ length: 40 }, (_, i) => 'f' + i + ': single(value: "bad")').join(' ') +
+      ' __schema { types { fields { type { fields { type { fields { name } } } } } } } }',
+  );
   const document = parse(source);
-  const read = vi.fn(() => { throw new Error('unexpected source read'); });
+  const read = vi.fn(() => {
+    throw new Error('unexpected source read');
+  });
   Object.defineProperty(source, 'body', { get: read });
   const parseAgain = vi.spyOn(Parser.prototype, 'parseDocument');
   const lex = vi.spyOn(Lexer.prototype, 'advance');
@@ -135,10 +185,15 @@ test('uses the validation result for arguments and variable defaults in a combin
     return node.kind === Kind.STRING ? node.value : undefined;
   });
   const result = graphqlSync({
-    schema, source: 'query Q($v: Token = "a") { single(value: $v) boxed(value: {list: ["b", "c"]}) }',
+    schema,
+    source: 'query Q($v: Token = "a") { single(value: $v) boxed(value: {list: ["b", "c"]}) }',
     rootValue: {
-      single({ value }: { value: string }) { return value; },
-      boxed({ value }: { value: { list: readonly string[] } }) { return value.list.join('+'); },
+      single({ value }: { value: string }) {
+        return value;
+      },
+      boxed({ value }: { value: { list: readonly string[] } }) {
+        return value.list.join('+');
+      },
     },
   });
   expect(result).toEqual({ data: { single: 'a', boxed: 'b+c' } });
@@ -160,8 +215,9 @@ test('shares opaque literal results only within the combined request', async () 
     },
   };
   const finished = vi.fn();
-  expect(await graphql({ schema, source, rootValue, hooks: { asyncWorkFinished: finished } }))
-    .toEqual({ data: { single: 'first' } });
+  expect(
+    await graphql({ schema, source, rootValue, hooks: { asyncWorkFinished: finished } }),
+  ).toEqual({ data: { single: 'first' } });
   expect(read).toHaveBeenCalledOnce();
   expect(validate(schema, document)).toEqual([]);
   expect(read).toHaveBeenCalledTimes(2);
@@ -175,8 +231,9 @@ test('shares opaque literal results only within the combined request', async () 
   expect(executeSync({ schema, document, rootValue })).toEqual({ data: { single: 'second' } });
   expect(graphqlSync({ schema, source, rootValue })).toEqual({ data: { single: 'second' } });
   const { validatedExecutionArgs } = finished.mock.calls[0][0];
-  expect(executeSync({ ...validatedExecutionArgs, hooks: undefined, variableValues: undefined }))
-    .toEqual({ data: { single: 'second' } });
+  expect(
+    executeSync({ ...validatedExecutionArgs, hooks: undefined, variableValues: undefined }),
+  ).toEqual({ data: { single: 'second' } });
   expect(token.coerceInputLiteral).toHaveBeenCalledTimes(4);
 });
 
@@ -185,7 +242,9 @@ test('preserves names and scalar messages up to their diagnostic limits', () => 
   const name = 'n'.repeat(256);
   const detail = 'x'.repeat(1024);
   for (const suffix of ['', 'z']) {
-    (schema.getType('Token') as GraphQLScalarType).parseLiteral = () => { throw new Error(detail + suffix); };
+    (schema.getType('Token') as GraphQLScalarType).parseLiteral = () => {
+      throw new Error(detail + suffix);
+    };
     const document = parse(`{ ${name + suffix} single(value: "bad") }`);
     const marker = suffix ? '... (truncated)' : '';
     expect(validate(schema, document).map(error => error.message)).toEqual([
@@ -202,14 +261,21 @@ test('truncates the rendering of an oversized rejected literal', () => {
   for (const throws of [true, false]) {
     const schema = buildSchema(sdl);
     const token = schema.getType('Token') as GraphQLScalarType;
-    token.parseLiteral = () => { if (throws) throw new Error('Token rejected'); };
+    token.parseLiteral = () => {
+      if (throws) throw new Error('Token rejected');
+    };
     const error = {
-      message: 'Expected value of type "Token", ' +
-        (throws ? 'but encountered error "Token rejected"; found: ' : 'found: ') + rendering + '... (truncated).',
+      message:
+        'Expected value of type "Token", ' +
+        (throws ? 'but encountered error "Token rejected"; found: ' : 'found: ') +
+        rendering +
+        '... (truncated).',
       extensions: { coordinate: 'Token' },
     };
     expect(validate(schema, parse(source)).map(issue => issue.toJSON())).toEqual([error]);
-    expect(JSON.parse(JSON.stringify(graphqlSync({ schema, source })))).toEqual({ errors: [error] });
+    expect(JSON.parse(JSON.stringify(graphqlSync({ schema, source })))).toEqual({
+      errors: [error],
+    });
   }
 });
 
@@ -239,6 +305,8 @@ test('applies live scalar hooks when a visitor invokes ValuesOfCorrectTypeRule d
   expect(validationPasses(unused, schema)?.has(ValuesOfCorrectTypeRule)).toBe(false);
   expect(validate(schema, document, [delegate])).toEqual([]);
   const failure = new GraphQLError('Rejected token');
-  token.parseLiteral = () => { throw failure; };
+  token.parseLiteral = () => {
+    throw failure;
+  };
   expect(validate(schema, document, [delegate])[0]).toBe(failure);
 });

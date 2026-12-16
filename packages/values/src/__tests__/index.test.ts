@@ -6,11 +6,16 @@ import { rootType, schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it, vi } from 'vitest';
 import {
-   compileArgumentCoercion, compileInputCoercion, compileLeafResultCoercion, compileVariableCoercion,
-  type CoercionOptions, type CoercionResult,
+  compileArgumentCoercion,
+  compileInputCoercion,
+  compileLeafResultCoercion,
+  compileVariableCoercion,
+  type CoercionOptions,
+  type CoercionResult,
 } from '../index';
 
-const schema = schemaFromSDL(parseSchema(`
+const schema = schemaFromSDL(
+  parseSchema(`
   scalar Opaque
   enum Color { RED BLUE }
   input Point { x: Int!, y: Int = 2, next: Point }
@@ -27,7 +32,8 @@ const schema = schemaFromSDL(parseSchema(`
     keys(value: Keys): Int
     group(point: Point, points: [[Point]], group: Group): Int
   }
-`));
+`),
+);
 
 function plans(source: string, options?: CoercionOptions) {
   const operation = parse(source).definitions[0];
@@ -88,23 +94,30 @@ describe('coercion plans', () => {
     const plan = plans('query($n: Int) { sample(n: $n) }');
     expect(value(plan.arguments.coerce(value(plan.variables.coerce())))).toEqual({ n: 4 });
     expect(plan.arguments.coerce(value(plan.variables.coerce({ n: null })))).toMatchObject({
-      ok: false, error: { extensions: { inputPath: ['n'] } },
+      ok: false,
+      error: { extensions: { inputPath: ['n'] } },
     });
-    expect(value(plan.arguments.coerce(value(plan.variables.coerce({ n: 7, unused: 123 }))))).toEqual({ n: 7 });
+    expect(
+      value(plan.arguments.coerce(value(plan.variables.coerce({ n: 7, unused: 123 })))),
+    ).toEqual({ n: 7 });
   });
 
   it('combines variable and input-field defaults inside recursive inputs', () => {
     const plan = plans('query($y: Int = 3) { sample(points: {x: 0, y: $y, next: { x: 1 }}) }');
     expect(value(plan.arguments.coerce(value(plan.variables.coerce())))).toEqual({
-      n: 4, points: [{ x: 0, y: 3, next: { x: 1, y: 2 } }],
+      n: 4,
+      points: [{ x: 0, y: 3, next: { x: 1, y: 2 } }],
     });
     expect(value(plan.arguments.coerce(value(plan.variables.coerce({ y: null }))))).toEqual({
-      n: 4, points: [{ x: 0, y: null, next: { x: 1, y: 2 } }],
+      n: 4,
+      points: [{ x: 0, y: null, next: { x: 1, y: 2 } }],
     });
   });
 
   it('reuses the readonly constant child when a sibling variable takes its location default', () => {
-    const plan = plans('query($y: Int) { sample(points: [{x: 1, next: {x: 2}, y: $y}]) }').arguments;
+    const plan = plans(
+      'query($y: Int) { sample(points: [{x: 1, next: {x: 2}, y: $y}]) }',
+    ).arguments;
     const point = (variables: Record<string, unknown>) =>
       (value(plan.coerce(variables)).points as readonly { y: unknown; next: object }[])[0];
     const first = point({ y: 0 });
@@ -119,7 +132,8 @@ describe('coercion plans', () => {
     expect(value(plan.arguments.coerce(value(plan.variables.coerce()))).list).toEqual([1, null]);
     const strict = plans('query($n: Int) { sample(strict: [1, $n]) }');
     expect(strict.arguments.coerce(value(strict.variables.coerce()))).toMatchObject({
-      ok: false, error: { extensions: { inputPath: ['strict', 1] } },
+      ok: false,
+      error: { extensions: { inputPath: ['strict', 1] } },
     });
     expect(value(compileInputCoercion(schema, parseType('[[Int]]')).coerceInput(3))).toEqual([[3]]);
     const list = compileInputCoercion(schema, parseType('[Int]'));
@@ -132,13 +146,17 @@ describe('coercion plans', () => {
     const list = compileInputCoercion(schema, parseType('[[Int]]'));
     const read = vi.fn(() => 7);
     const variables = Object.defineProperty({}, 'n', { get: read });
-    expect(value(list.coerceLiteral(parseValue('[[$n, $missing], $missing]'), variables))).toEqual([[7, null], null]);
+    expect(value(list.coerceLiteral(parseValue('[[$n, $missing], $missing]'), variables))).toEqual([
+      [7, null],
+      null,
+    ]);
     expect(read).toHaveBeenCalledTimes(1);
     expect(value(list.coerceLiteral(parseValue('$missing'), variables))).toBeUndefined();
     const required = compileInputCoercion(schema, parseType('[[Int!]]'));
     for (const vars of [{}, { n: null }, { n: undefined }, Object.create({ n: 1 })]) {
       expect(required.coerceLiteral(parseValue('[[1, $n]]'), vars)).toMatchObject({
-        ok: false, error: { extensions: { inputPath: [0, 1] } },
+        ok: false,
+        error: { extensions: { inputPath: [0, 1] } },
       });
     }
   });
@@ -153,7 +171,9 @@ describe('coercion plans', () => {
     const p = { x: 1, y: 2 };
     const row = [p];
     const result = value(plan.coerce({ p, row })) as {
-      point: unknown; points: unknown[][]; group: { points: unknown[][] };
+      point: unknown;
+      points: unknown[][];
+      group: { points: unknown[][] };
     };
     expect(result.point).toBe(p);
     expect(result.points[0][0]).toBe(p);
@@ -162,7 +182,8 @@ describe('coercion plans', () => {
     expect(result.group.points[0][0]).toBe(p);
     for (const variables of [{}, { p: null }]) {
       expect(plan.coerce(variables)).toMatchObject({
-        ok: false, error: { extensions: { inputPath: ['group', 'points', 0, 0] } },
+        ok: false,
+        error: { extensions: { inputPath: ['group', 'points', 0, 0] } },
       });
     }
     expect(get).not.toHaveBeenCalled();
@@ -176,7 +197,8 @@ describe('coercion plans', () => {
     for (const args of [field.arguments, []]) {
       const plan = compileArgumentCoercion(schema, operation.variables, args);
       expect(plan.coerce({ p: 1 })).toMatchObject({
-        ok: false, error: { message: 'Unknown input type "Query".', extensions: { inputPath: ['bad'] } },
+        ok: false,
+        error: { message: 'Unknown input type "Query".', extensions: { inputPath: ['bad'] } },
       });
     }
   });
@@ -185,11 +207,13 @@ describe('coercion plans', () => {
     const plan = plans('query($color: Color) { sample(choice: { color: $color }) }');
     for (const raw of [{}, { color: null }]) {
       expect(plan.arguments.coerce(value(plan.variables.coerce(raw)))).toMatchObject({
-        ok: false, error: { extensions: { inputPath: ['choice', 'color'] } },
+        ok: false,
+        error: { extensions: { inputPath: ['choice', 'color'] } },
       });
     }
-    expect(value(plan.arguments.coerce(value(plan.variables.coerce({ color: 'BLUE' })))).choice)
-      .toEqual({ color: 'BLUE' });
+    expect(
+      value(plan.arguments.coerce(value(plan.variables.coerce({ color: 'BLUE' })))).choice,
+    ).toEqual({ color: 'BLUE' });
     const input = compileInputCoercion(schema, parseType('Choice'));
     for (const raw of [{}, { color: null }, { color: 'RED', point: { x: 1 } }, { extra: 'RED' }]) {
       expect(input.coerceInput(raw).ok).toBe(false);
@@ -200,8 +224,9 @@ describe('coercion plans', () => {
 
   it('treats undefined OneOf entries as omitted without treating null as omitted', () => {
     const input = compileInputCoercion(schema, parseType('Choice'));
-    expect(value(input.coerceInput({ color: 'RED', point: undefined, unknown: undefined })))
-      .toEqual({ color: 'RED' });
+    expect(
+      value(input.coerceInput({ color: 'RED', point: undefined, unknown: undefined })),
+    ).toEqual({ color: 'RED' });
     expect(input.coerceInput({ color: undefined, point: undefined }).ok).toBe(false);
     expect(input.coerceInput({ color: 'RED', point: null }).ok).toBe(false);
     expect(input.coerceInput({ color: 'RED', unknown: 1 }).ok).toBe(false);
@@ -213,23 +238,29 @@ describe('coercion plans', () => {
     const keys = value(input.coerceInput(JSON.parse('{"constructor":1,"__proto__":2}')));
     expect(Object.getPrototypeOf(keys)).toBe(null);
     expect(Object.hasOwn(keys as object, '__proto__')).toBe(true);
-    expect(value(plans('query($constructor: Int) { sample(n: $constructor) }').variables.coerce({})))
-      .toEqual({});
+    expect(
+      value(plans('query($constructor: Int) { sample(n: $constructor) }').variables.coerce({})),
+    ).toEqual({});
   });
 
   it('preserves internal scalar values across variable substitution and keeps hook failures', () => {
     const internal = { value: 'parsed' };
     const cause = new Error('invalid opaque value');
     const coerceInput = vi.fn(() => internal);
-    const coerceLiteral = vi.fn(() => { throw cause; });
-    const options: CoercionOptions = { scalars: new Map([['Opaque', { coerceInput, coerceLiteral }]]) };
+    const coerceLiteral = vi.fn(() => {
+      throw cause;
+    });
+    const options: CoercionOptions = {
+      scalars: new Map([['Opaque', { coerceInput, coerceLiteral }]]),
+    };
     const variable = plans('query($x: Opaque!) { opaque(value: $x) }', options);
     const variables = value(variable.variables.coerce({ x: 'raw' }));
     expect(value(variable.arguments.coerce(variables)).value).toBe(internal);
     expect(coerceInput).toHaveBeenCalledTimes(1);
     expect(coerceLiteral).toHaveBeenCalledTimes(0);
     expect(plans('{ opaque(value: "bad") }', options).arguments.coerce()).toMatchObject({
-      ok: false, error: { cause },
+      ok: false,
+      error: { cause },
     });
   });
 
@@ -253,7 +284,8 @@ describe('coercion plans', () => {
     ).arguments;
     expect(coerceLiteral).not.toHaveBeenCalled();
     expect(plan.coerce()).toMatchObject({
-      ok: false, error: { extensions: { inputPath: ['input', 'first'] } },
+      ok: false,
+      error: { extensions: { inputPath: ['input', 'first'] } },
     });
     expect(coerceLiteral).not.toHaveBeenCalled();
 
@@ -272,7 +304,11 @@ describe('coercion plans', () => {
     expect(coerceLiteral).toHaveBeenCalledTimes(2);
     for (const n of [2, 3]) {
       expect(invalid.coerce({ n })).toMatchObject({
-        ok: false, error: { message: 'Expected an enum value of type "Color".', extensions: { inputPath: ['input', 'color'] } },
+        ok: false,
+        error: {
+          message: 'Expected an enum value of type "Color".',
+          extensions: { inputPath: ['input', 'color'] },
+        },
       });
     }
     expect(coerceLiteral).toHaveBeenCalledTimes(4);
@@ -294,7 +330,9 @@ describe('coercion plans', () => {
     let nested = parseValue('$x');
     for (let i = 1; i < depth; i++) nested = { kind: Kind.List, items: [nested] };
     const literal = { kind: Kind.List, items: [parseValue('$missing'), nested] } as const;
-    const plan = compileArgumentCoercion(schema, field.arguments, [{ kind: Kind.Argument, name: 'x', value: literal }]);
+    const plan = compileArgumentCoercion(schema, field.arguments, [
+      { kind: Kind.Argument, name: 'x', value: literal },
+    ]);
     for (const x of [1, 2]) {
       const list = value(plan.coerce({ x })).x as unknown[];
       expect(list[0]).toBeNull();
@@ -310,7 +348,10 @@ describe('coercion plans', () => {
     const options: CoercionOptions = {
       scalars: new Map([['Opaque', { coerceLiteral: (_, variables) => variables.n }]]),
     };
-    const plan = plans('query($n: Int) { mixed(input: { first: $n, value: "token" }, later: 1) }', options);
+    const plan = plans(
+      'query($n: Int) { mixed(input: { first: $n, value: "token" }, later: 1) }',
+      options,
+    );
     for (const n of [2, 3]) {
       expect(value(plan.arguments.coerce({ n })).input).toEqual({ first: n, value: n });
     }
@@ -320,18 +361,25 @@ describe('coercion plans', () => {
     const plan = plans('query($n: Int) { invalidDefault(n: $n) }').arguments;
     expect(value(plan.coerce({ n: 1 }))).toEqual({ n: 1 });
     expect(plan.coerce()).toMatchObject({
-      ok: false, error: { message: 'Expected an input value of type "Int".', extensions: { inputPath: ['n'] } },
+      ok: false,
+      error: {
+        message: 'Expected an input value of type "Int".',
+        extensions: { inputPath: ['n'] },
+      },
     });
     expect(plan.coerce({ n: null })).toMatchObject({
-      ok: false, error: { message: 'Expected a non-null input value.', extensions: { inputPath: ['n'] } },
+      ok: false,
+      error: { message: 'Expected a non-null input value.', extensions: { inputPath: ['n'] } },
     });
   });
 
   it('checks recursive defaults only when the variable is omitted', () => {
-    const recursive = schemaFromSDL(parseSchema(`
+    const recursive = schemaFromSDL(
+      parseSchema(`
       input Loop { child: Loop = {} }
       type Query { loop(input: Loop = {}): Int }
-    `));
+    `),
+    );
     const field = rootType(recursive, 'query')!.fieldMap.get('loop')!;
     const plan = compileArgumentCoercion(recursive, field.arguments, [
       { kind: Kind.Argument, name: 'input', value: parseValue('$x') },
@@ -339,7 +387,11 @@ describe('coercion plans', () => {
     const x = { child: null };
     expect(value(plan.coerce({ x })).input).toBe(x);
     expect(plan.coerce()).toMatchObject({
-      ok: false, error: { message: 'Input defaults form a cycle.', extensions: { inputPath: ['input', 'child', 'child'] } },
+      ok: false,
+      error: {
+        message: 'Input defaults form a cycle.',
+        extensions: { inputPath: ['input', 'child', 'child'] },
+      },
     });
     expect(value(plan.coerce({ x: null })).input).toBeNull();
   });
@@ -347,16 +399,22 @@ describe('coercion plans', () => {
   it('checks invalid constants and required variables in list and singleton literals', () => {
     const invalid = plans('query($n: Int) { sample(points: {x: "bad", y: $n}) }').arguments;
     expect(invalid.coerce({ n: 1 })).toMatchObject({
-      ok: false, error: { message: 'Expected an input value of type "Int".', extensions: { inputPath: ['points', 0, 'x'] } },
+      ok: false,
+      error: {
+        message: 'Expected an input value of type "Int".',
+        extensions: { inputPath: ['points', 0, 'x'] },
+      },
     });
     const strict = plans('query($n: Int) { sample(strict: [$n, false]) }').arguments;
     for (const variables of [{}, { n: null }]) {
       expect(strict.coerce(variables)).toMatchObject({
-        ok: false, error: { extensions: { inputPath: ['strict', 0] } },
+        ok: false,
+        error: { extensions: { inputPath: ['strict', 0] } },
       });
     }
     expect(strict.coerce({ n: 1 })).toMatchObject({
-      ok: false, error: { extensions: { inputPath: ['strict', 1] } },
+      ok: false,
+      error: { extensions: { inputPath: ['strict', 1] } },
     });
   });
 
@@ -367,11 +425,16 @@ describe('coercion plans', () => {
       points: [{ x: 1, y: 2, next: { x: 4, y: 2 } }],
     });
     expect(second.coerce({ p: { x: 1, next: { x: false } } })).toMatchObject({
-      ok: false, error: { extensions: { inputPath: ['p', 'next', 'x'] } },
+      ok: false,
+      error: { extensions: { inputPath: ['p', 'next', 'x'] } },
     });
     const type = parseType('Opaque');
-    const one = compileInputCoercion(schema, type, { scalars: new Map([['Opaque', { coerceInput: () => 1 }]]) });
-    const two = compileInputCoercion(schema, type, { scalars: new Map([['Opaque', { coerceInput: () => 2 }]]) });
+    const one = compileInputCoercion(schema, type, {
+      scalars: new Map([['Opaque', { coerceInput: () => 1 }]]),
+    });
+    const two = compileInputCoercion(schema, type, {
+      scalars: new Map([['Opaque', { coerceInput: () => 2 }]]),
+    });
     expect(value(one.coerceInput('first'))).toBe(1);
     expect(value(two.coerceInput('second'))).toBe(2);
     expect(compileInputCoercion(schema, type).coerceInput('unregistered').ok).toBe(false);
@@ -387,11 +450,16 @@ describe('coercion plans', () => {
       }
       for (const raw of ['\ud800', '\udc00', 'a\ud800z', '\udc00\ud800']) {
         expect(output.coerce(raw)).toMatchObject({
-          ok: false, error: { message: `Expected a result value of type "${name}".` },
+          ok: false,
+          error: { message: `Expected a result value of type "${name}".` },
         });
       }
       if (name === 'ID') {
-        for (const [raw, expected] of [[-0, '0'], [1e21, '1000000000000000000000'], [9007199254740993n, '9007199254740993']] as const) {
+        for (const [raw, expected] of [
+          [-0, '0'],
+          [1e21, '1000000000000000000000'],
+          [9007199254740993n, '9007199254740993'],
+        ] as const) {
           expect(value(output.coerce(raw))).toBe(expected);
         }
         expect(output.coerce(1.5).ok).toBe(false);
@@ -410,7 +478,11 @@ describe('coercion plans', () => {
     const float = schema.types.get('Float');
     const color = schema.types.get('Color');
     const opaque = schema.types.get('Opaque');
-    if (float?.kind !== Kind.ScalarType || color?.kind !== Kind.EnumType || opaque?.kind !== Kind.ScalarType) {
+    if (
+      float?.kind !== Kind.ScalarType ||
+      color?.kind !== Kind.EnumType ||
+      opaque?.kind !== Kind.ScalarType
+    ) {
       throw new Error('Missing leaf types');
     }
     expect(compileLeafResultCoercion(float).coerce(Infinity).ok).toBe(false);
@@ -427,17 +499,26 @@ describe('coercion plans', () => {
       $optional: Color, $empty: Color = null, $required: Color! = RED, $color: Color = "BLUE"
     ) { sample }`).definitions[0];
     if (operation.kind !== Kind.Operation) throw new Error('Expected an operation');
-    const coerce = (raw: Record<string, unknown>) => coerceVariables(schema, operation.variables, raw);
+    const coerce = (raw: Record<string, unknown>) =>
+      coerceVariables(schema, operation.variables, raw);
     const result = value(coerce({ color: 'BLUE' }));
     expect(result).toEqual({ empty: null, required: 'RED', color: 'BLUE' });
     expect(Object.hasOwn(result, 'optional')).toBe(false);
     expect(value(coerce({ color: null })).color).toBeNull();
     expect(coerce({ required: null })).toMatchObject({
-      ok: false, error: { message: 'Expected a non-null input value.', extensions: { inputPath: ['required'] } },
+      ok: false,
+      error: {
+        message: 'Expected a non-null input value.',
+        extensions: { inputPath: ['required'] },
+      },
     });
     for (const raw of [{}, { color: 'GREEN' }, { color: parseValue('BLUE') }]) {
       expect(coerce(raw)).toMatchObject({
-        ok: false, error: { message: 'Expected an enum value of type "Color".', extensions: { inputPath: ['color'] } },
+        ok: false,
+        error: {
+          message: 'Expected an enum value of type "Color".',
+          extensions: { inputPath: ['color'] },
+        },
       });
     }
   });
@@ -456,12 +537,24 @@ describe('coercion plans', () => {
     ) { sample }`;
     const operation = parse(source).definitions[0];
     if (operation.kind !== Kind.Operation) throw new Error('Expected an operation');
-    const options: CoercionOptions = { scalars: new Map([['Opaque', { coerceInput: raw => `v:${String(raw)}` }]]) };
+    const options: CoercionOptions = {
+      scalars: new Map([['Opaque', { coerceInput: raw => `v:${String(raw)}` }]]),
+    };
     const compiled = compileVariableCoercion(schema, operation.variables, options);
     const cases: (Record<string, unknown> | undefined)[] = [
       undefined,
       {},
-      { i: 42, f: 2.25, s: 'ok', b: false, id: 9n, ['__proto__']: 3, color: 'BLUE', point: { x: 1 }, opaque: 'x' },
+      {
+        i: 42,
+        f: 2.25,
+        s: 'ok',
+        b: false,
+        id: 9n,
+        ['__proto__']: 3,
+        color: 'BLUE',
+        point: { x: 1 },
+        opaque: 'x',
+      },
       { i: null },
       { i: 1.5 },
       { s: '\ud800' },
@@ -482,7 +575,12 @@ describe('coercion plans', () => {
         expect(Object.isFrozen(value(expected))).toBe(process.env.NODE_ENV === 'development');
       }
     }
-    const protoCase = coerceVariables(schema, operation.variables, Object.assign(Object.create(null), { ['__proto__']: 5 }), options);
+    const protoCase = coerceVariables(
+      schema,
+      operation.variables,
+      Object.assign(Object.create(null), { ['__proto__']: 5 }),
+      options,
+    );
     expect(protoCase.ok).toBe(true);
     if (protoCase.ok) {
       expect(Object.getPrototypeOf(protoCase.value)).toBeNull();
@@ -493,9 +591,12 @@ describe('coercion plans', () => {
 });
 
 it('compiles foreign input types from visible OneOf applications and enum values', () => {
-  const choice = schema.types.get('Choice'), color = schema.types.get('Color');
-  if (choice?.kind !== Kind.InputObjectType || color?.kind !== Kind.EnumType) throw new Error('Expected Choice and Color');
-  const types = new Map(schema.types).set('Choice', { ...choice, isOneOf: false })
+  const choice = schema.types.get('Choice'),
+    color = schema.types.get('Color');
+  if (choice?.kind !== Kind.InputObjectType || color?.kind !== Kind.EnumType)
+    throw new Error('Expected Choice and Color');
+  const types = new Map(schema.types)
+    .set('Choice', { ...choice, isOneOf: false })
     .set('Color', { ...color, values: [color.values[0]] });
   const copy = { ...schema, types };
   expect(compileInputCoercion(copy, parseType('Choice')).coerceInput({}).ok).toBe(false);
@@ -519,7 +620,10 @@ it('keeps nested input failure paths independent when a plan is reused', () => {
   const shallow = plan.coerceInput(child);
   const tail = ['points', 0, 0, 'x'];
   expect(shallow).toMatchObject({ ok: false, error: { extensions: { inputPath: tail } } });
-  expect(JSON.parse(JSON.stringify(deep)).error.extensions.inputPath).toEqual([...Array(128).fill('next'), ...tail]);
+  expect(JSON.parse(JSON.stringify(deep)).error.extensions.inputPath).toEqual([
+    ...Array(128).fill('next'),
+    ...tail,
+  ]);
 });
 
 it('isolates recursive input checks when a getter starts another coercion', () => {
@@ -545,21 +649,32 @@ it('releases active input ancestors after cycles and throwing getters', () => {
   const plan = compileInputCoercion(schema, parseType('Group'));
   const cycle: { next?: object } = {};
   cycle.next = cycle;
-  expect(plan.coerceInput(cycle)).toMatchObject({ ok: false, error: { extensions: { inputPath: ['next'] } } });
+  expect(plan.coerceInput(cycle)).toMatchObject({
+    ok: false,
+    error: { extensions: { inputPath: ['next'] } },
+  });
   let throws = true;
-  const input = { get next() { if (throws) throw new Error('read failed'); return null; } };
+  const input = {
+    get next() {
+      if (throws) throw new Error('read failed');
+      return null;
+    },
+  };
   expect(() => plan.coerceInput(input)).toThrow('read failed');
   throws = false;
   expect(plan.coerceInput(input)).toMatchObject({ ok: true, value: { next: null } });
 });
 
 it('tracks cycles through list wrappers without rejecting shared siblings', () => {
-  const nested = schemaFromSDL(parseSchema('input Node { children: [[Node!]!] } type Query { f: Int }'));
+  const nested = schemaFromSDL(
+    parseSchema('input Node { children: [[Node!]!] } type Query { f: Int }'),
+  );
   const plan = compileInputCoercion(nested, parseType('Node'));
   const parent: { children: object[][] } = { children: [[]] };
   parent.children[0].push(parent);
   expect(plan.coerceInput(parent)).toMatchObject({
-    ok: false, error: { message: 'Input values form a cycle.', extensions: { inputPath: ['children', 0, 0] } },
+    ok: false,
+    error: { message: 'Input values form a cycle.', extensions: { inputPath: ['children', 0, 0] } },
   });
   const child = {};
   expect(value(plan.coerceInput({ children: [[child, child]] }))).toEqual({ children: [[{}, {}]] });
@@ -567,48 +682,75 @@ it('tracks cycles through list wrappers without rejecting shared siblings', () =
 
 it('wraps singleton values and reports each list index across suspended coercion', () => {
   const depth = 64;
-  const plan = compileInputCoercion(schema, parseType('['.repeat(depth) + 'Int' + ']'.repeat(depth)));
+  const plan = compileInputCoercion(
+    schema,
+    parseType('['.repeat(depth) + 'Int' + ']'.repeat(depth)),
+  );
   let item = value(plan.coerceInput(7));
   for (let i = 0; i < depth; i++) {
     if (!Array.isArray(item) || item.length !== 1) throw new Error('Missing list at depth ' + i);
     item = item[0];
   }
   expect(item).toBe(7);
-  expect(plan.coerceInput('bad')).toMatchObject({ error: { extensions: { inputPath: Array(depth).fill(0) } } });
+  expect(plan.coerceInput('bad')).toMatchObject({
+    error: { extensions: { inputPath: Array(depth).fill(0) } },
+  });
 });
 
 it('resumes deep lists and objects in order without replaying earlier fields', () => {
-  const nested = schemaFromSDL(parseSchema('input Node { id: Int children: [Node!] tail: Int = 7 } type Query { f: Int }'));
+  const nested = schemaFromSDL(
+    parseSchema('input Node { id: Int children: [Node!] tail: Int = 7 } type Query { f: Int }'),
+  );
   const plan = compileInputCoercion(nested, parseType('Node'));
   let reads = 0;
   let input: object = { id: 0 };
   for (let i = 1; i <= 4000; i++) {
-    input = { get id() { reads++; return i; }, children: [input, { id: -i }] };
+    input = {
+      get id() {
+        reads++;
+        return i;
+      },
+      children: [input, { id: -i }],
+    };
   }
-  interface Node { id: number; tail: number; children: Node[] }
+  interface Node {
+    id: number;
+    tail: number;
+    children: Node[];
+  }
   let node = value(plan.coerceInput(input)) as Node;
   expect(reads).toBe(4000);
   for (let i = 4000; i > 0; i--) {
-    if (node.id !== i || node.tail !== 7 || node.children[1].id !== -i) throw new Error('Unexpected node ' + i);
+    if (node.id !== i || node.tail !== 7 || node.children[1].id !== -i)
+      throw new Error('Unexpected node ' + i);
     node = node.children[0];
   }
   expect(node).toEqual({ id: 0, tail: 7 });
 });
 
 it('unwinds a deep omitted default cycle on repeated evaluations', () => {
-  const types = Array.from({ length: 100 }, (_, i) => 'input T' + i + ' { next: T' + ((i + 1) % 100) + ' = {} }');
+  const types = Array.from(
+    { length: 100 },
+    (_, i) => 'input T' + i + ' { next: T' + ((i + 1) % 100) + ' = {} }',
+  );
   const nested = schemaFromSDL(parseSchema(types.join(' ') + ' type Query { f: Int }'));
   const plan = compileInputCoercion(nested, parseType('T0'));
   for (let i = 0; i < 2; i++) {
     const result = plan.coerceInput({});
-    expect(result).toMatchObject({ ok: false, error: {
-      message: 'Input defaults form a cycle.', extensions: { inputPath: Array(101).fill('next') },
-    } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        message: 'Input defaults form a cycle.',
+        extensions: { inputPath: Array(101).fill('next') },
+      },
+    });
   }
 });
 
 it('isolates active defaults when a scalar hook starts an independent coercion', () => {
-  const local = schemaFromSDL(parseSchema('scalar Token input Config { key: Token = "x" } type Query { f: Int }'));
+  const local = schemaFromSDL(
+    parseSchema('scalar Token input Config { key: Token = "x" } type Query { f: Int }'),
+  );
   let nested: CoercionResult | undefined;
   let entered = false;
   function coerceLiteral() {
@@ -618,14 +760,18 @@ it('isolates active defaults when a scalar hook starts an independent coercion',
     }
     return 'token';
   }
-  const plan = compileInputCoercion(local, parseType('Config'), { scalars: new Map([['Token', { coerceLiteral }]]) });
+  const plan = compileInputCoercion(local, parseType('Config'), {
+    scalars: new Map([['Token', { coerceLiteral }]]),
+  });
   const expected = { ok: true, value: { key: 'token' } };
   expect(plan.coerceInput({})).toEqual(expected);
   expect(nested).toEqual(expected);
 });
 
 it('keeps field slots independent when two arguments use the same variable', () => {
-  const local = schemaFromSDL(parseSchema('input Config { n: Int } type Query { f(a: Config b: Config): Int }'));
+  const local = schemaFromSDL(
+    parseSchema('input Config { n: Int } type Query { f(a: Config b: Config): Int }'),
+  );
   const coerce = compileFieldInputs(local, rootType(local, 'query')!.fieldMap.get('f')!.arguments);
   const operation = parse('query($x: Config) { f(a: $x b: $x) }').definitions[0];
   if (operation.kind !== Kind.Operation) throw new Error('Expected operation');
@@ -638,15 +784,23 @@ it('keeps field slots independent when two arguments use the same variable', () 
 });
 
 it('retains list indices on failures below the recursion bound', () => {
-  const local = schemaFromSDL(parseSchema('input Node { children: [Node!] n: Int } type Query { f: Int }'));
+  const local = schemaFromSDL(
+    parseSchema('input Node { children: [Node!] n: Int } type Query { f: Int }'),
+  );
   const plan = compileInputCoercion(local, parseType('Node'));
   let node: object = { n: 'bad' };
   for (let i = 0; i < 100; i++) node = { children: [{ n: i }, node] };
   const path = Array.from({ length: 100 }, () => ['children', 1]).flat();
-  expect(plan.coerceInput(node)).toMatchObject({ ok: false, error: { extensions: { inputPath: [...path, 'n'] } } });
+  expect(plan.coerceInput(node)).toMatchObject({
+    ok: false,
+    error: { extensions: { inputPath: [...path, 'n'] } },
+  });
 });
 
 it('preserves extensions alongside the lazy input path', () => {
   const cause = { ok: false, error: { message: 'bad', extensions: { code: 'BAD' } } } as const;
-  expect(atInput(atInput(cause, 0), 'items').error.extensions).toEqual({ code: 'BAD', inputPath: ['items', 0] });
+  expect(atInput(atInput(cause, 0), 'items').error.extensions).toEqual({
+    code: 'BAD',
+    inputPath: ['items', 0],
+  });
 });

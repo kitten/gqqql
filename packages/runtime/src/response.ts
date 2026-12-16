@@ -3,7 +3,11 @@ import type { GraphQLResult } from '@gqqql/execution';
 import { jsonOffers, legacy, modern, negotiateMediaType } from './accept';
 
 export { negotiateMediaType, type MediaOffer } from './accept';
-export { encodeIncrementalEventStream, encodeMultipart, encodeSubscriptionEventStream } from './encode-incremental';
+export {
+  encodeIncrementalEventStream,
+  encodeMultipart,
+  encodeSubscriptionEventStream,
+} from './encode-incremental';
 
 /** Encodes a GraphQL result as a JSON string. */
 export function serialize(result: GraphQLResult): string {

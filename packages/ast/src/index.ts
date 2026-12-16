@@ -10,11 +10,12 @@ export type OperationKind = 'query' | 'mutation' | 'subscription';
 export const EMPTY: readonly never[] = sharedArray([]);
 
 /** Definitions in source order, limited to operations and fragments by default. */
-export interface Document<Definition extends ExecutableDefinition | TypeSystemDefinition = ExecutableDefinition> {
+export interface Document<
+  Definition extends ExecutableDefinition | TypeSystemDefinition = ExecutableDefinition,
+> {
   readonly kind: typeof Kind.Document;
   readonly definitions: readonly Definition[];
 }
-
 
 /** An operation or named fragment definition. */
 export type ExecutableDefinition = Operation | Fragment;
@@ -171,9 +172,18 @@ export type TypeRef = NamedType | ListType | NonNullType;
 export type SchemaCoordinate =
   | { readonly kind: typeof Kind.TypeCoordinate; readonly name: string }
   | { readonly kind: typeof Kind.MemberCoordinate; readonly type: string; readonly member: string }
-  | { readonly kind: typeof Kind.ArgumentCoordinate; readonly type: string; readonly member: string; readonly argument: string }
+  | {
+      readonly kind: typeof Kind.ArgumentCoordinate;
+      readonly type: string;
+      readonly member: string;
+      readonly argument: string;
+    }
   | { readonly kind: typeof Kind.DirectiveCoordinate; readonly name: string }
-  | { readonly kind: typeof Kind.DirectiveArgumentCoordinate; readonly name: string; readonly argument: string };
+  | {
+      readonly kind: typeof Kind.DirectiveArgumentCoordinate;
+      readonly name: string;
+      readonly argument: string;
+    };
 
 /** An SDL document containing type system definitions and extensions. */
 export interface SchemaDocument {
@@ -276,13 +286,35 @@ export interface DirectiveDefinition extends TypeDefinition {
 }
 
 /** An SDL definition or extension of a schema, type or directive. */
-export type TypeSystemDefinition = SchemaDefinition | ScalarType | ObjectType | InterfaceType |
-  UnionType | EnumType | InputObjectType | DirectiveDefinition;
+export type TypeSystemDefinition =
+  | SchemaDefinition
+  | ScalarType
+  | ObjectType
+  | InterfaceType
+  | UnionType
+  | EnumType
+  | InputObjectType
+  | DirectiveDefinition;
 
 /** Any node in a native GraphQL syntax tree. */
-export type Node = Document<ExecutableDefinition | TypeSystemDefinition> | ExecutableDefinition | VariableDefinition | SelectionSet | Selection |
-  Argument | Directive | Value | ObjectField | TypeRef | SchemaCoordinate | SchemaDocument |
-  TypeSystemDefinition | RootOperation | FieldDefinition | InputValueDefinition | EnumValueDefinition;
+export type Node =
+  | Document<ExecutableDefinition | TypeSystemDefinition>
+  | ExecutableDefinition
+  | VariableDefinition
+  | SelectionSet
+  | Selection
+  | Argument
+  | Directive
+  | Value
+  | ObjectField
+  | TypeRef
+  | SchemaCoordinate
+  | SchemaDocument
+  | TypeSystemDefinition
+  | RootOperation
+  | FieldDefinition
+  | InputValueDefinition
+  | EnumValueDefinition;
 
 /** Checks whether a node defines an operation or named fragment. */
 export function isExecutableDefinition(node: Node): node is ExecutableDefinition {
@@ -291,5 +323,9 @@ export function isExecutableDefinition(node: Node): node is ExecutableDefinition
 
 /** Checks whether a node is a field selection, fragment spread or inline fragment. */
 export function isSelection(node: Node): node is Selection {
-  return node.kind === Kind.Field || node.kind === Kind.FragmentSpread || node.kind === Kind.InlineFragment;
+  return (
+    node.kind === Kind.Field ||
+    node.kind === Kind.FragmentSpread ||
+    node.kind === Kind.InlineFragment
+  );
 }

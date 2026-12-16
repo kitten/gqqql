@@ -22,24 +22,35 @@ test('rejects a foreign field without a type at validation and default runner st
   expect(() => createWebSocketRunner({ schema })).toThrow(TypeError);
 });
 
-for (const [name, create] of [['HTTP', createRunner], ['WebSocket', createWebSocketRunner]] as const) {
-  test(name + ' validates by default and explicitly, while skipping leaves the schema cache untouched', () => {
-    const schema = buildTestSchema('type Query { broken: Missing }');
-    expect(() => create({ schema })).toThrow('Invalid GraphQL schema');
-    expect(() => create({ schema, validateSchema: true })).toThrow('Invalid GraphQL schema');
-    const spy = vi.spyOn(schemaInternal, 'validateSchema');
-    expect(() => create({ schema, validateSchema: false })).not.toThrow();
-    expect(spy).not.toHaveBeenCalled();
-    expect(() => create({ schema, validateSchema: true })).toThrow('Invalid GraphQL schema');
-    expect(spy).toHaveBeenCalledOnce();
-  });
+for (const [name, create] of [
+  ['HTTP', createRunner],
+  ['WebSocket', createWebSocketRunner],
+] as const) {
+  test(
+    name + ' validates by default and explicitly, while skipping leaves the schema cache untouched',
+    () => {
+      const schema = buildTestSchema('type Query { broken: Missing }');
+      expect(() => create({ schema })).toThrow('Invalid GraphQL schema');
+      expect(() => create({ schema, validateSchema: true })).toThrow('Invalid GraphQL schema');
+      const spy = vi.spyOn(schemaInternal, 'validateSchema');
+      expect(() => create({ schema, validateSchema: false })).not.toThrow();
+      expect(spy).not.toHaveBeenCalled();
+      expect(() => create({ schema, validateSchema: true })).toThrow('Invalid GraphQL schema');
+      expect(spy).toHaveBeenCalledOnce();
+    },
+  );
 
-  test(name + ' still parses and validates trusted documents when startup validation is skipped', () => {
-    const schema = buildTestSchema('type Query { value: Int }');
-    for (const source of ['{', '{ missing }']) {
-      expect(() => create({ schema, validateSchema: false, trustedDocuments: new Map([['bad', source]]) })).toThrow();
-    }
-  });
+  test(
+    name + ' still parses and validates trusted documents when startup validation is skipped',
+    () => {
+      const schema = buildTestSchema('type Query { value: Int }');
+      for (const source of ['{', '{ missing }']) {
+        expect(() =>
+          create({ schema, validateSchema: false, trustedDocuments: new Map([['bad', source]]) }),
+        ).toThrow();
+      }
+    },
+  );
 }
 
 test('HTTP and WebSocket both validate the active schema before deriving subscription views', () => {
@@ -59,7 +70,11 @@ test('HTTP and WebSocket both validate the active schema before deriving subscri
 
 test('skipping startup validation preserves HTTP document validation and security admission', async () => {
   const schema = buildTestSchema('type Query { value: Int }');
-  const run = createRunner({ schema, validateSchema: false, security: { limits: { maxAliasesPerOperation: 1 } } });
+  const run = createRunner({
+    schema,
+    validateSchema: false,
+    security: { limits: { maxAliasesPerOperation: 1 } },
+  });
   for (const query of ['{ missing }', '{ a: value b: value }']) {
     expect((await run.runOperation({ query }, { context: undefined })).phase).toBe('validation');
   }
@@ -67,27 +82,48 @@ test('skipping startup validation preserves HTTP document validation and securit
 
 test('skipping startup validation preserves WebSocket document validation and security admission', async () => {
   const schema = buildTestSchema('type Query { value: Int }');
-  const attach = createWebSocketRunner({ schema, validateSchema: false, security: { limits: { maxAliasesPerOperation: 1 } } });
+  const attach = createWebSocketRunner({
+    schema,
+    validateSchema: false,
+    security: { limits: { maxAliasesPerOperation: 1 } },
+  });
   const messages: unknown[] = [];
-  const connection = attach({ protocol: graphqlTransportWs, send: text => { messages.push(JSON.parse(text)); }, close: vi.fn() });
+  const connection = attach({
+    protocol: graphqlTransportWs,
+    send: text => {
+      messages.push(JSON.parse(text));
+    },
+    close: vi.fn(),
+  });
   try {
     await connection.receive(JSON.stringify({ type: 'connection_init' }));
     for (const query of ['{ missing }', '{ a: value b: value }']) {
-      await connection.receive(JSON.stringify({ type: 'subscribe', id: query, payload: { query } }));
-      expect(messages.at(-1)).toMatchObject({ type: 'error', id: query, payload: [expect.objectContaining({ message: expect.any(String) })] });
+      await connection.receive(
+        JSON.stringify({ type: 'subscribe', id: query, payload: { query } }),
+      );
+      expect(messages.at(-1)).toMatchObject({
+        type: 'error',
+        id: query,
+        payload: [expect.objectContaining({ message: expect.any(String) })],
+      });
     }
   } finally {
     connection.closed();
   }
 });
 
-test.each(['defer', 'stream'])('checks active @%s extension applications on both transports', name => {
-  const api = createGraphQL({ features: { incrementalDelivery: true } });
-  const schema = api.schemaFromSDL(parseSchemaExtension('type Query { q: Int } extend directive @' + name + ' @missing'));
-  expect(() => api.createRunner({ schema })).toThrow('Undefined directive @missing');
-  expect(() => api.createWebSocketRunner({ schema })).toThrow('Undefined directive @missing');
-  expect(() => api.createRunner({ schema, validateSchema: false })).not.toThrow();
-});
+test.each(['defer', 'stream'])(
+  'checks active @%s extension applications on both transports',
+  name => {
+    const api = createGraphQL({ features: { incrementalDelivery: true } });
+    const schema = api.schemaFromSDL(
+      parseSchemaExtension('type Query { q: Int } extend directive @' + name + ' @missing'),
+    );
+    expect(() => api.createRunner({ schema })).toThrow('Undefined directive @missing');
+    expect(() => api.createWebSocketRunner({ schema })).toThrow('Undefined directive @missing');
+    expect(() => api.createRunner({ schema, validateSchema: false })).not.toThrow();
+  },
+);
 
 test('rejects an imported duplicate built-in before runner startup', () => {
   const base = buildTestSchema('type Query { x: Int }');

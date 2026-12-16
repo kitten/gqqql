@@ -6,8 +6,12 @@ import { hasTimeout } from './deadline';
 const done = { done: true, value: undefined } as const;
 
 export function isSourceStream(value: unknown): value is AsyncIterable<unknown> {
-  return value !== null && typeof value === 'object' &&
-    Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === 'function';
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    Symbol.asyncIterator in value &&
+    typeof value[Symbol.asyncIterator] === 'function'
+  );
 }
 
 export interface AbortSource {
@@ -28,8 +32,12 @@ export class StreamCancellation implements AbortSource {
   #aborted = false;
   #reason?: unknown;
 
-  get aborted(): boolean { return this.#aborted; }
-  get reason(): unknown { return this.#aborted && this.#reason === undefined ? this.signal.reason : this.#reason; }
+  get aborted(): boolean {
+    return this.#aborted;
+  }
+  get reason(): unknown {
+    return this.#aborted && this.#reason === undefined ? this.signal.reason : this.#reason;
+  }
 
   get signal(): AbortSignal {
     if (!this.#controller) {
@@ -74,7 +82,11 @@ interface Read {
 
 export function responseStream(
   source: AsyncIterable<unknown>,
-  execute: (event: unknown, cancellation: StreamCancellation, deadline?: number) => PromiseOrValue<ExecutionResult>,
+  execute: (
+    event: unknown,
+    cancellation: StreamCancellation,
+    deadline?: number,
+  ) => PromiseOrValue<ExecutionResult>,
   signal?: AbortSignal,
   deadlineMs = Infinity,
 ): AsyncIterableIterator<ExecutionResult> {
@@ -113,7 +125,11 @@ export function responseStream(
     head = current.next;
     if (!head) tail = undefined;
     if ('error' in result) {
-      try { current.reject(result.error); } finally { abort(); }
+      try {
+        current.reject(result.error);
+      } finally {
+        abort();
+      }
       return;
     }
     current.resolve(result);
@@ -170,7 +186,9 @@ export function responseStream(
   onAbort(signal, abort);
 
   return {
-    [Symbol.asyncIterator]() { return this; },
+    [Symbol.asyncIterator]() {
+      return this;
+    },
     next() {
       if (cancellation.aborted) return Promise.resolve(done);
       return new Promise<Result>((resolve, reject) => {

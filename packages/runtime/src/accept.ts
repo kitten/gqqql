@@ -53,7 +53,8 @@ export function parseAccept(header: string | undefined): string | MediaRange[] {
         quality = weight.test(value) ? Number(value) : 0;
         continue;
       }
-      if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).replace(/\\(.)/g, '$1');
+      if (value.startsWith('"') && value.endsWith('"'))
+        value = value.slice(1, -1).replace(/\\(.)/g, '$1');
       if (key === 'charset') value = value.toLowerCase();
       if (firstKey === undefined || firstKey === key) {
         firstKey = key;
@@ -82,7 +83,8 @@ export interface MediaOffer<T extends string> {
 
 /** Matches an `Accept` header to the best available offer, or returns `null`. */
 export function negotiateMediaType<T extends string>(
-  accept: string | undefined, offers: readonly MediaOffer<T>[],
+  accept: string | undefined,
+  offers: readonly MediaOffer<T>[],
 ): T | null {
   return selectMediaType(parseAccept(accept), offers);
 }
@@ -98,7 +100,8 @@ function specificity(type: string, offer: MediaOffer<string>): number {
 }
 
 export function selectMediaType<T extends string>(
-  ranges: string | readonly MediaRange[], offers: readonly MediaOffer<T>[],
+  ranges: string | readonly MediaRange[],
+  offers: readonly MediaOffer<T>[],
 ): T | null {
   if (typeof ranges === 'string') {
     if (!ranges) return null;
@@ -119,18 +122,32 @@ export function selectMediaType<T extends string>(
       if (rank < 0) continue;
       const size = key === undefined ? 0 : 1 + (params?.size ?? 0);
       if (rank < selectedRank || (rank === selectedRank && size <= parameterCount)) continue;
-      if (key !== undefined && (!offer.parameters || !Object.hasOwn(offer.parameters, key) || offer.parameters[key] !== value)) continue;
-      if (params) for (const [key, value] of params) {
-        if (!offer.parameters || !Object.hasOwn(offer.parameters, key) || offer.parameters[key] !== value) {
-          continue rangesLoop;
+      if (
+        key !== undefined &&
+        (!offer.parameters ||
+          !Object.hasOwn(offer.parameters, key) ||
+          offer.parameters[key] !== value)
+      )
+        continue;
+      if (params)
+        for (const [key, value] of params) {
+          if (
+            !offer.parameters ||
+            !Object.hasOwn(offer.parameters, key) ||
+            offer.parameters[key] !== value
+          ) {
+            continue rangesLoop;
+          }
         }
-      }
       selectedRank = rank;
       parameterCount = size;
       selectedQuality = quality;
       order = i;
     }
-    if (selectedQuality > winningQuality || (selectedQuality > 0 && selectedQuality === winningQuality && order < winningOrder)) {
+    if (
+      selectedQuality > winningQuality ||
+      (selectedQuality > 0 && selectedQuality === winningQuality && order < winningOrder)
+    ) {
       winner = offer.mediaType;
       winningQuality = selectedQuality;
       if (selectedQuality === 1 && order === 0) return winner;

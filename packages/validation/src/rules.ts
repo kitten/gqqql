@@ -10,14 +10,16 @@ export interface BuiltInRule {
 }
 
 export function on<K extends Kind>(
-  kinds: readonly K[], prepare: (context: RuleContext) => (node: Extract<Node, { kind: K }>) => void,
+  kinds: readonly K[],
+  prepare: (context: RuleContext) => (node: Extract<Node, { kind: K }>) => void,
 ): BuiltInRule {
   // NOTE(@kitten): Both schedulers dispatch only the declared kinds.
   return { kinds, prepare: prepare as BuiltInRule['prepare'], event: 'enter' };
 }
 
-export const onDocumentEnd = (prepare: (context: RuleContext) => (node: RuleContext['document']) => void) =>
-  ({ ...on([Kind.Document], prepare), event: 'leave' as const });
+export const onDocumentEnd = (
+  prepare: (context: RuleContext) => (node: RuleContext['document']) => void,
+) => ({ ...on([Kind.Document], prepare), event: 'leave' as const });
 
 export const configuredRules = new WeakMap<ValidationRule, ReturnType<typeof indexRules>>();
 
@@ -59,15 +61,17 @@ function register(schedule: ReturnType<typeof indexRules>): ValidationRule {
   const factory: ValidationRule = context => {
     const checks = rules.map(rule => rule.prepare(context));
     const visitor: ReturnType<ValidationRule> = {};
-    if (rules.length > leave.length) visitor.enter = node => {
-      const route = enter[node.kind] ?? EMPTY;
-      for (let i = 0; i < route.length; i++) checks[route[i]](node);
-      return Next;
-    };
-    if (leave.length) visitor.leave = node => {
-      if (node.kind === Kind.Document) for (const index of leave) checks[index](node);
-      return Next;
-    };
+    if (rules.length > leave.length)
+      visitor.enter = node => {
+        const route = enter[node.kind] ?? EMPTY;
+        for (let i = 0; i < route.length; i++) checks[route[i]](node);
+        return Next;
+      };
+    if (leave.length)
+      visitor.leave = node => {
+        if (node.kind === Kind.Document) for (const index of leave) checks[index](node);
+        return Next;
+      };
     return visitor;
   };
   configuredRules.set(factory, schedule);

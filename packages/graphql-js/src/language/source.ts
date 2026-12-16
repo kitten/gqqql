@@ -38,7 +38,9 @@ export class Source {
     }
   }
 
-  get [Symbol.toStringTag](): string { return 'Source'; }
+  get [Symbol.toStringTag](): string {
+    return 'Source';
+  }
 }
 
 /** Tests whether a value is a GraphQL source instance. */
@@ -101,7 +103,9 @@ export class Token {
     this.value = value as string;
   }
 
-  get [Symbol.toStringTag](): string { return 'Token'; }
+  get [Symbol.toStringTag](): string {
+    return 'Token';
+  }
 
   toJSON(): { kind: TokenKind; value?: string; line: number; column: number } {
     const { kind, value, line, column } = this;
@@ -114,12 +118,18 @@ export class Location {
   readonly start: number;
   readonly end: number;
 
-  constructor(readonly startToken: Token, readonly endToken: Token, readonly source: Source) {
+  constructor(
+    readonly startToken: Token,
+    readonly endToken: Token,
+    readonly source: Source,
+  ) {
     this.start = startToken.start;
     this.end = endToken.end;
   }
 
-  get [Symbol.toStringTag](): string { return 'Location'; }
+  get [Symbol.toStringTag](): string {
+    return 'Location';
+  }
 
   toJSON(): { start: number; end: number } {
     return { start: this.start, end: this.end };

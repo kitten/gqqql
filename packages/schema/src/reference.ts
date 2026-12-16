@@ -2,21 +2,35 @@
 import { Kind, type OperationKind, type SchemaCoordinate } from '@gqqql/ast';
 import { metaFields } from './builtins';
 import {
-  isCompositeType, nameIndex, outputType, rootType, type Directive, type Field, type NamedType,
-  type OutputType, type Schema, type SchemaError,
+  isCompositeType,
+  nameIndex,
+  outputType,
+  rootType,
+  type Directive,
+  type Field,
+  type NamedType,
+  type OutputType,
+  type Schema,
+  type SchemaError,
 } from './model';
 
-const [typename, schemaField, typeField] = metaFields.map(
-  field => ({ ...field, argumentMap: nameIndex(field.arguments) }),
-);
+const [typename, schemaField, typeField] = metaFields.map(field => ({
+  ...field,
+  argumentMap: nameIndex(field.arguments),
+}));
 
-export function getField(schema: Schema, type: OutputType | undefined, name: string): Field | undefined {
+export function getField(
+  schema: Schema,
+  type: OutputType | undefined,
+  name: string,
+): Field | undefined {
   if (!isCompositeType(type)) return undefined;
   if (name === '__typename') return typename;
   if ((name === '__schema' || name === '__type') && type === rootType(schema, 'query')) {
     return name === '__schema' ? schemaField : typeField;
   }
-  if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) return type.fieldMap.get(name);
+  if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType)
+    return type.fieldMap.get(name);
   return undefined;
 }
 
@@ -36,17 +50,23 @@ export function createSchemaPointer(
 ): SchemaPointer {
   const stack: (OutputType | undefined)[] = [];
   let types = cursorTypes.get(schema);
-  if (!types) cursorTypes.set(schema, types = new WeakMap());
+  if (!types) cursorTypes.set(schema, (types = new WeakMap()));
   const transitions = types;
   const condition = (name: string) => {
     const type = schema.types.get(name);
     return isCompositeType(type) ? type : undefined;
   };
-  let current: OutputType | undefined = typeof root !== 'string' ? condition(root.typeCondition) :
-    root === 'query' || root === 'mutation' || root === 'subscription' ? rootType(schema, root) : condition(root);
+  let current: OutputType | undefined =
+    typeof root !== 'string'
+      ? condition(root.typeCondition)
+      : root === 'query' || root === 'mutation' || root === 'subscription'
+        ? rootType(schema, root)
+        : condition(root);
 
   return {
-    get current() { return current; },
+    get current() {
+      return current;
+    },
     selectField(name) {
       const field = getField(schema, current, name);
       stack.push(current);
@@ -86,7 +106,11 @@ export type ResolvedCoordinate =
   | Resolution<'inputField' | 'argument' | 'directiveArgument', Input>
   | Resolution<'directive', Directive>;
 
-function result<K extends string, T>(kind: K, value: T | undefined, ...path: string[]): Resolution<K, T> | null {
+function result<K extends string, T>(
+  kind: K,
+  value: T | undefined,
+  ...path: string[]
+): Resolution<K, T> | null {
   return value === undefined ? null : { kind, value, path };
 }
 
@@ -106,16 +130,28 @@ function invalidKind(name: string): never {
   throw error;
 }
 
-export function resolveCoordinate(schema: Schema, coordinate: SchemaCoordinate): ResolvedCoordinate | null {
-  if (typeof coordinate === 'string') throw new TypeError('resolveCoordinate requires a parsed coordinate. Use parseSchemaCoordinate first.');
+export function resolveCoordinate(
+  schema: Schema,
+  coordinate: SchemaCoordinate,
+): ResolvedCoordinate | null {
+  if (typeof coordinate === 'string')
+    throw new TypeError(
+      'resolveCoordinate requires a parsed coordinate. Use parseSchemaCoordinate first.',
+    );
   switch (coordinate.kind) {
     case Kind.TypeCoordinate:
       return result('type', schema.types.get(coordinate.name), coordinate.name);
     case Kind.DirectiveCoordinate:
       return result('directive', schema.directives.get(coordinate.name), coordinate.name);
     case Kind.DirectiveArgumentCoordinate: {
-      const directive = schema.directives.get(coordinate.name) ?? missing(coordinate.name, 'directive');
-      return result('directiveArgument', directive.argumentMap.get(coordinate.argument), coordinate.name, coordinate.argument);
+      const directive =
+        schema.directives.get(coordinate.name) ?? missing(coordinate.name, 'directive');
+      return result(
+        'directiveArgument',
+        directive.argumentMap.get(coordinate.argument),
+        coordinate.name,
+        coordinate.argument,
+      );
     }
     case Kind.MemberCoordinate:
     case Kind.ArgumentCoordinate: {
@@ -125,11 +161,19 @@ export function resolveCoordinate(schema: Schema, coordinate: SchemaCoordinate):
         const field = type.fieldMap.get(member);
         if (coordinate.kind === Kind.MemberCoordinate) return result('field', field, name, member);
         if (!field) return missing(name + '.' + member, 'field');
-        return result('argument', field.argumentMap.get(coordinate.argument), name, member, coordinate.argument);
+        return result(
+          'argument',
+          field.argumentMap.get(coordinate.argument),
+          name,
+          member,
+          coordinate.argument,
+        );
       }
       if (coordinate.kind === Kind.MemberCoordinate) {
-        if (type.kind === Kind.EnumType) return result('enumValue', type.valueMap.get(member), name, member);
-        if (type.kind === Kind.InputObjectType) return result('inputField', type.fieldMap.get(member), name, member);
+        if (type.kind === Kind.EnumType)
+          return result('enumValue', type.valueMap.get(member), name, member);
+        if (type.kind === Kind.InputObjectType)
+          return result('inputField', type.fieldMap.get(member), name, member);
       }
       return invalidKind(name);
     }

@@ -20,29 +20,37 @@ const schema = buildTestSchema(`
 test('labels decoded outcomes and passes the original resolver error to formatting', async () => {
   const failure = new Error('private error');
   const host = { context: { prefix: 'Hello ', requestId: 'example' } };
-  const format = vi.fn<Formatter<typeof host.context>>(
-    ({ result }, actual) => {
-      expect(actual).toBe(host);
-      const error = result.errors?.[0];
-      if (!error || responseErrorCause(error) !== failure) return result;
-      return { ...result, errors: [markSafeError({ message: actual.context!.requestId, path: error.path })] };
-    },
-  );
+  const format = vi.fn<Formatter<typeof host.context>>(({ result }, actual) => {
+    expect(actual).toBe(host);
+    const error = result.errors?.[0];
+    if (!error || responseErrorCause(error) !== failure) return result;
+    return {
+      ...result,
+      errors: [markSafeError({ message: actual.context!.requestId, path: error.path })],
+    };
+  });
   const { runOperation: run } = createRunner({
     schema,
     context: () => host.context,
     resolvers: {
       'Query.echo': (_, args, context) => context.prefix + args.text,
-      'Query.failure': () => { throw failure; },
+      'Query.failure': () => {
+        throw failure;
+      },
       'Mutation.change': () => 1,
     },
     formatResult: format,
   });
   const query = 'query Echo($text: String!) { echo(text: $text) failure }';
-  expect(await run({ query, operationName: 'Echo', variables: { text: 'World' } }, host)).toMatchObject({
+  expect(
+    await run({ query, operationName: 'Echo', variables: { text: 'World' } }, host),
+  ).toMatchObject({
     phase: 'execution',
     operation: { name: 'Echo' },
-    result: { data: { echo: 'Hello World', failure: null }, errors: [{ message: 'example', path: ['failure'] }] },
+    result: {
+      data: { echo: 'Hello World', failure: null },
+      errors: [{ message: 'example', path: ['failure'] }],
+    },
   });
   for (const [input, phase] of [
     [[{ query }], 'request'],
@@ -53,10 +61,14 @@ test('labels decoded outcomes and passes the original resolver error to formatti
     [{ query: 'subscription { changes }' }, 'operation'],
   ] as const) {
     // @ts-expect-error
-    expect(await run(input, host)).toMatchObject({ phase, result: { errors: [expect.any(Object)] } });
+    expect(await run(input, host)).toMatchObject({
+      phase,
+      result: { errors: [expect.any(Object)] },
+    });
   }
   expect(await run({ query: 'mutation { change }' }, host)).toMatchObject({
-    phase: 'execution', result: { data: { change: 1 } },
+    phase: 'execution',
+    result: { data: { change: 1 } },
   });
   expect(format).toHaveBeenCalledTimes(8);
 });
@@ -72,14 +84,18 @@ test('runs additional checks on invalid documents and retries rejections', async
   const { runOperation: restricted } = createRunner({ schema, resolvers, additionalRules: rules });
   const { runOperation: ordinary } = createRunner({ schema, resolvers });
   const query = { query: '{ echo(text: "x") }' };
-  expect(await restricted({ query: '{ absent }' }, { context })).toMatchObject({ phase: 'validation' });
+  expect(await restricted({ query: '{ absent }' }, { context })).toMatchObject({
+    phase: 'validation',
+  });
   expect(policy).toHaveBeenCalledOnce();
   for (let i = 0; i < 2; i++) {
     expect(await restricted(query, { context })).toMatchObject({
-      phase: 'validation', result: { errors: [{ message: 'Request rejected by this policy.' }] },
+      phase: 'validation',
+      result: { errors: [{ message: 'Request rejected by this policy.' }] },
     });
     expect(await ordinary(query, { context })).toMatchObject({
-      phase: 'execution', result: { data: { echo: 'ok' } },
+      phase: 'execution',
+      result: { data: { echo: 'ok' } },
     });
   }
   expect(policy).toHaveBeenCalledTimes(3);
@@ -117,7 +133,10 @@ test('reuses the first parse of exact source in the shared FIFO without refreshi
   const run = createRunner({ schema, additionalRules: [rule] });
   const host = { context: undefined };
   const first = { query: '{ failure }' };
-  const request = () => new Request('http://localhost/graphql?' + new URLSearchParams(first), { headers: { 'GraphQL-Require-Preflight': '1' } });
+  const request = () =>
+    new Request('http://localhost/graphql?' + new URLSearchParams(first), {
+      headers: { 'GraphQL-Require-Preflight': '1' },
+    });
 
   await run.runOperation(first, host);
   const firstDocument = rule.mock.calls[0][0].document;
@@ -127,7 +146,9 @@ test('reuses the first parse of exact source in the shared FIFO without refreshi
   expect((await run.runOperation({ query: '{' }, host)).phase).toBe('parse');
   expect((await run(request())).status).toBe(200);
   expect(rule).toHaveBeenCalledTimes(256);
-  expect(Object.isFrozen(firstDocument.definitions[0])).toBe(process.env.NODE_ENV === 'development');
+  expect(Object.isFrozen(firstDocument.definitions[0])).toBe(
+    process.env.NODE_ENV === 'development',
+  );
 
   const differentText = { query: '  { failure }' };
   await run.runOperation(differentText, host);
@@ -158,20 +179,28 @@ test('propagates a host abort signal and lets formatter failures reject', async 
   const { runOperation: run } = createRunner({ schema, resolvers: { 'Query.failure': resolve } });
   const input = { query: '{ failure }' };
   expect(await run(input, { context: undefined, signal: controller.signal })).toMatchObject({
-    phase: 'execution', result: { data: null, errors: [{ message: 'Execution was aborted.' }] },
+    phase: 'execution',
+    result: { data: null, errors: [{ message: 'Execution was aborted.' }] },
   });
   expect(resolve).not.toHaveBeenCalled();
-  const formatResult = vi.fn(() => { throw new Error('formatter failed'); });
+  const formatResult = vi.fn(() => {
+    throw new Error('formatter failed');
+  });
   const { runOperation: formatting } = createRunner({ schema, formatResult });
-  await expect(formatting({ query: '{' }, { context: undefined })).rejects.toThrow('formatter failed');
+  await expect(formatting({ query: '{' }, { context: undefined })).rejects.toThrow(
+    'formatter failed',
+  );
   expect(formatResult).toHaveBeenCalledTimes(1);
 });
 
 test('returns one completed result for an incremental query on an enabled schema', async () => {
   const schema = withIncrementalDirectives(buildTestSchema('type Query { values: [Int!]! }'));
   const { runOperation: run } = createRunner({ schema, root: { values: [1, 2] } });
-  expect(await run({ query: '{ values @stream(initialCount: 1) }' }, { context: undefined })).toMatchObject({
-    phase: 'execution', result: { data: { values: [1, 2] } },
+  expect(
+    await run({ query: '{ values @stream(initialCount: 1) }' }, { context: undefined }),
+  ).toMatchObject({
+    phase: 'execution',
+    result: { data: { values: [1, 2] } },
   });
 });
 
@@ -195,12 +224,21 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
     }
     if (phase === 'validation') expect(['Denied', null]).toContain(operation?.name);
     if (!result.errors) return result;
-    return { ...result, errors: result.errors.map(error => markSafeError({ message: host.context!.requestId, path: error.path })) };
+    return {
+      ...result,
+      errors: result.errors.map(error =>
+        markSafeError({ message: host.context!.requestId, path: error.path }),
+      ),
+    };
   });
   const run = createRunner({
     schema,
     context: createContext,
-    resolvers: { 'Query.failure': () => { throw failure; } },
+    resolvers: {
+      'Query.failure': () => {
+        throw failure;
+      },
+    },
     additionalRules: [rule],
     formatResult,
   });
@@ -239,7 +277,9 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
     expect(createContext).toHaveBeenCalledTimes(14);
     expect(formatResult).toHaveBeenCalledTimes(21);
   } finally {
-    const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    const closed = new Promise<void>((resolve, reject) =>
+      server.close(error => (error ? reject(error) : resolve())),
+    );
     server.closeAllConnections();
     await closed;
   }
@@ -250,45 +290,72 @@ test('enforces trusted-document admission and policy for decoded requests', asyn
   const trustedDocuments = new Map([['allowed', query]]);
   const run = createRunner({ schema, trustedDocuments, root: { failure: 'ok' } });
   const host = { context: undefined };
-  expect(await run.runOperation({ documentId: 'allowed' }, host)).toMatchObject({ result: { data: { failure: 'ok' } } });
+  expect(await run.runOperation({ documentId: 'allowed' }, host)).toMatchObject({
+    result: { data: { failure: 'ok' } },
+  });
   for (const body of [{ query }, { documentId: 'unknown' }, { documentId: 'allowed', query }]) {
     // @ts-expect-error
-    expect(await run.runOperation(body, host)).toMatchObject({ phase: 'request', result: { errors: [expect.any(Object)] } });
+    expect(await run.runOperation(body, host)).toMatchObject({
+      phase: 'request',
+      result: { errors: [expect.any(Object)] },
+    });
   }
-  expect(() => createRunner({
-    schema,
-    trustedDocuments,
-    additionalRules: [context => {
-      context.report('Registration policy');
-      return {};
-    }],
-  })).toThrow('Registration policy');
+  expect(() =>
+    createRunner({
+      schema,
+      trustedDocuments,
+      additionalRules: [
+        context => {
+          context.report('Registration policy');
+          return {};
+        },
+      ],
+    }),
+  ).toThrow('Registration policy');
 });
 
 test('formats subscription events and later incremental errors', async () => {
-  const schema = withIncrementalDirectives(buildTestSchema(`
+  const schema = withIncrementalDirectives(
+    buildTestSchema(`
     type Query { greeting: String!, detail: Detail }
     type Detail { value: String }
     type Subscription { changes: String }
-  `));
+  `),
+  );
   const run = createRunner({
     schema,
     root: { greeting: 'hi', detail: {} },
     resolvers: {
-      'Detail.value': () => { throw new Error('private deferred error'); },
-      'Subscription.changes': () => { throw new Error('private event error'); },
+      'Detail.value': () => {
+        throw new Error('private deferred error');
+      },
+      'Subscription.changes': () => {
+        throw new Error('private event error');
+      },
     },
     subscribeResolvers: {
-      'Subscription.changes': async function* () { yield null; throw new Error('private source error'); },
+      'Subscription.changes': async function* () {
+        yield null;
+        throw new Error('private source error');
+      },
     },
-    formatResult: ({ result }) => result.errors ? {
-      ...result,
-      errors: result.errors.map(error => markSafeError({ message: 'masked', path: error.path })),
-    } : result,
+    formatResult: ({ result }) =>
+      result.errors
+        ? {
+            ...result,
+            errors: result.errors.map(error =>
+              markSafeError({ message: 'masked', path: error.path }),
+            ),
+          }
+        : result,
   });
   function request(query: string) {
     const url = 'http://localhost/graphql?' + new URLSearchParams({ query });
-    return run(new Request(url, { headers: { Accept: 'text/event-stream', 'GraphQL-Require-Preflight': '1' } }));
+    return run(
+      new Request(url, {
+        headers: { Accept: 'text/event-stream', 'GraphQL-Require-Preflight': '1' },
+      }),
+    );
   }
   const subscription = await (await request('subscription { changes }')).text();
   expect(subscription.match(/"message":"masked"/g)).toHaveLength(2);
@@ -301,13 +368,20 @@ test('formats subscription events and later incremental errors', async () => {
 });
 
 test('closes incremental work when formatting replaces the initial result with a request error', async () => {
-  const schema = withIncrementalDirectives(buildTestSchema(`
+  const schema = withIncrementalDirectives(
+    buildTestSchema(`
     type Query { values: [Int!]! }
-  `));
+  `),
+  );
   const close = vi.fn();
   const values = {
     *[Symbol.iterator]() {
-      try { yield 1; yield 2; } finally { close(); }
+      try {
+        yield 1;
+        yield 2;
+      } finally {
+        close();
+      }
     },
   };
   const run = createRunner({
@@ -315,10 +389,13 @@ test('closes incremental work when formatting replaces the initial result with a
     root: { values },
     formatResult: () => ({ errors: [markSafeError({ message: 'Replaced' })] }),
   });
-  const response = await run(new Request(
-    'http://localhost/graphql?' + new URLSearchParams({ query: '{ values @stream(initialCount: 1) }' }),
-    { headers: { Accept: 'multipart/mixed', 'GraphQL-Require-Preflight': '1' } },
-  ));
+  const response = await run(
+    new Request(
+      'http://localhost/graphql?' +
+        new URLSearchParams({ query: '{ values @stream(initialCount: 1) }' }),
+      { headers: { Accept: 'multipart/mixed', 'GraphQL-Require-Preflight': '1' } },
+    ),
+  );
   expect(response.status).toBe(422);
   const body = await response.text();
   expect(body).toContain('{"errors":[{"message":"Replaced"}]}');
@@ -334,13 +411,26 @@ test.each([2, 20])('masks only new unmarked errors in a reordered list of %i', a
     formatResult({ result }) {
       const errors = result.errors!;
       expect(errors).toHaveLength(count);
-      return { errors: [errors.at(-1)!, errors[0], errors[0], replacement, markSafeError({ message: 'safe' })] };
+      return {
+        errors: [
+          errors.at(-1)!,
+          errors[0],
+          errors[0],
+          replacement,
+          markSafeError({ message: 'safe' }),
+        ],
+      };
     },
   });
-  const { result: { errors } } = await run.runOperation({ query }, { context: undefined });
+  const {
+    result: { errors },
+  } = await run.runOperation({ query }, { context: undefined });
   expect(errors?.map(error => error.message)).toEqual([
-    expect.stringContaining('missing' + (count - 1)), expect.stringContaining('missing0'), expect.stringContaining('missing0'),
-    'Invalid GraphQL input.', 'safe',
+    expect.stringContaining('missing' + (count - 1)),
+    expect.stringContaining('missing0'),
+    expect.stringContaining('missing0'),
+    'Invalid GraphQL input.',
+    'safe',
   ]);
   expect(errors![3].path).toEqual(['field']);
   expect(responseErrorCause(errors![3])).toBe(replacement);

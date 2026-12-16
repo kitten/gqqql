@@ -9,7 +9,12 @@ import { parse } from '@gqqql/query-parser';
 import { extendSchema, schemaFromSDL } from '@gqqql/schema';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import {
-  bindNativeField, createNativeFieldTemplate, createNativeType, createNativeTypeRef, finishBuilderSchema, schemaValidationRequired,
+  bindNativeField,
+  createNativeFieldTemplate,
+  createNativeType,
+  createNativeTypeRef,
+  finishBuilderSchema,
+  schemaValidationRequired,
 } from '@gqqql/schema/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
@@ -43,16 +48,26 @@ test('accounts for the widest output before first visiting its parent scope', as
   const run = createRunner({ schema, security: { limits: { maxListDepth: 2 } } });
   for (const query of ['{ row { values } }', '{ row { alias: values } }']) {
     expect(await run.runOperation({ query }, host)).toMatchObject({
-      phase: 'validation', result: { errors: [{ message: 'GraphQL document exceeds maxListDepth.' }] },
+      phase: 'validation',
+      result: { errors: [{ message: 'GraphQL document exceeds maxListDepth.' }] },
     });
   }
 });
 
 test('keeps the first field definition for list admission when schema checks are disabled', async () => {
   const schema = buildTestSchema('type Query { values: [[[Int]]] values: Int }');
-  const run = createRunner({ schema, validateSchema: false, security: { limits: { maxListDepth: 2 } } });
+  const run = createRunner({
+    schema,
+    validateSchema: false,
+    security: { limits: { maxListDepth: 2 } },
+  });
   expect(await run.runOperation({ query: '{ values }' }, host)).toMatchObject({
-    phase: 'validation', result: { errors: [{ message: 'GraphQL document exceeds maxListDepth.', extensions: { code: limitCode } }] },
+    phase: 'validation',
+    result: {
+      errors: [
+        { message: 'GraphQL document exceeds maxListDepth.', extensions: { code: limitCode } },
+      ],
+    },
   });
 });
 
@@ -60,15 +75,36 @@ test('bounds ofType on open runners with structural and proven builder schemas',
   const int = createNativeTypeRef({}, Kind.NamedType, 'Int', 'scalar');
   const field = bindNativeField('x', createNativeFieldTemplate({}, int));
   const root = createNativeType(Kind.ObjectType, 'Query', undefined, [], [field]);
-  const proven = finishBuilderSchema(new Map([['Query', root]]), { query: 'Query' }, resolveFeatures(), null, undefined);
+  const proven = finishBuilderSchema(
+    new Map([['Query', root]]),
+    { query: 'Query' },
+    resolveFeatures(),
+    null,
+    undefined,
+  );
   expect(schemaValidationRequired(proven)).toBe(false);
-  const query = (n: number) => '{ __type(name: "Query") { ofType { ...Tail } } } fragment Tail on __Type { ' +
-    'ofType { '.repeat(n - 1) + 'name' + ' }'.repeat(n - 1) + ' }';
+  const query = (n: number) =>
+    '{ __type(name: "Query") { ofType { ...Tail } } } fragment Tail on __Type { ' +
+    'ofType { '.repeat(n - 1) +
+    'name' +
+    ' }'.repeat(n - 1) +
+    ' }';
   for (const options of [{ schema: { ...schema }, validateSchema: false }, { schema: proven }]) {
-    const run = createRunner({ ...options, security: { introspection: { maxSelfReferences: Infinity } } });
+    const run = createRunner({
+      ...options,
+      security: { introspection: { maxSelfReferences: Infinity } },
+    });
     expect((await run.runOperation({ query: query(10) }, host)).phase).toBe('execution');
     expect(await run.runOperation({ query: query(11) }, host)).toMatchObject({
-      phase: 'validation', result: { errors: [{ message: 'GraphQL document exceeds maxSelfReferences.', extensions: { code: limitCode } }] },
+      phase: 'validation',
+      result: {
+        errors: [
+          {
+            message: 'GraphQL document exceeds maxSelfReferences.',
+            extensions: { code: limitCode },
+          },
+        ],
+      },
     });
   }
 });
@@ -80,9 +116,14 @@ test('does not echo an operation selector supplied outside the parsed source', a
 });
 
 test('reports the containing input without echoing an unknown variable key', async () => {
-  const schema = buildTestSchema('input I { n: Int } input Pick @oneOf { n: Int } type Query { f(i: I p: Pick): Int }');
+  const schema = buildTestSchema(
+    'input I { n: Int } input Pick @oneOf { n: Int } type Query { f(i: I p: Pick): Int }',
+  );
   const runner = createRunner({ schema });
-  for (const [name, type] of [['i', 'I'], ['p', 'Pick']]) {
+  for (const [name, type] of [
+    ['i', 'I'],
+    ['p', 'Pick'],
+  ]) {
     const query = 'query($x:' + type + '){ f(' + name + ':$x) }';
     const variables = { x: { ['k'.repeat(10000)]: 0 } };
     const { result } = await runner.runOperation({ query, variables }, host);
@@ -92,7 +133,11 @@ test('reports the containing input without echoing an unknown variable key', asy
 });
 
 function post(query: string, accept = 'application/graphql-response+json'): Request {
-  return new Request(endpoint, { method: 'POST', headers: { ...bodyHeaders, Accept: accept }, body: JSON.stringify({ query }) });
+  return new Request(endpoint, {
+    method: 'POST',
+    headers: { ...bodyHeaders, Accept: accept },
+    body: JSON.stringify({ query }),
+  });
 }
 
 afterEach(() => {
@@ -101,11 +146,18 @@ afterEach(() => {
 });
 
 test('reports extreme nesting as a parse limit even when the configured ceiling is infinite', async () => {
-  const run = createRunner({ schema, security: { limits: { maxSyntaxNesting: Infinity, maxTokens: Infinity } } });
+  const run = createRunner({
+    schema,
+    security: { limits: { maxSyntaxNesting: Infinity, maxTokens: Infinity } },
+  });
   const query = '{ child '.repeat(8192) + 'value' + '}'.repeat(8192);
   expect(await run.runOperation({ query }, host)).toMatchObject({
     phase: 'parse',
-    result: { errors: [{ message: 'GraphQL source exceeds maxSyntaxNesting.', extensions: { code: limitCode } }] },
+    result: {
+      errors: [
+        { message: 'GraphQL source exceeds maxSyntaxNesting.', extensions: { code: limitCode } },
+      ],
+    },
   });
 });
 
@@ -116,28 +168,56 @@ test.each([
   ['maxSyntaxNesting', 2, '{ child { value } }', '{ child { child { value } } }', 'parse'],
   ['maxDepth', 2, '{ child { value } }', '{ child { child { value } } }', 'validation'],
   ['maxListDepth', 2, '{ list { list { value } } }', '{ list { deepList } }', 'validation'],
-  ['maxSelfReferences', 1, '{ child { child { child { value } } } }', '{ child { child { child { child { value } } } } }', 'validation'],
+  [
+    'maxSelfReferences',
+    1,
+    '{ child { child { child { value } } } }',
+    '{ child { child { child { child { value } } } } }',
+    'validation',
+  ],
   ['maxAliasesPerOperation', 1, '{ a: one two }', '{ a: one b: two }', 'validation'],
   ['maxDirectivesPerDocument', 1, '{ one @tag two }', '{ one @tag two @tag }', 'validation'],
   ['maxDirectivesPerLocation', 1, '{ one @tag two @tag }', '{ one @tag @tag }', 'validation'],
   ['maxQueryRootKeys', 1, '{ one one }', '{ one two }', 'validation'],
   ['maxMutationRootKeys', 1, 'mutation { one one }', 'mutation { one two }', 'validation'],
-  ['maxExpandedSelections', 4, '{ ...F ...F } fragment F on Query { one }', '{ ...F ...F ...F } fragment F on Query { one }', 'validation'],
+  [
+    'maxExpandedSelections',
+    4,
+    '{ ...F ...F } fragment F on Query { one }',
+    '{ ...F ...F ...F } fragment F on Query { one }',
+    'validation',
+  ],
   ['maxFieldMergeComparisons', 1, '{ one one }', '{ one one one }', 'validation'],
 ] as const)('%s accepts its boundary and rejects above it', async (name, value, ok, bad, phase) => {
   const run = createRunner({ schema, security: { limits: { [name]: value } } });
   expect((await run.runOperation({ query: ok }, host)).phase).toBe('execution');
   expect(await run.runOperation({ query: bad }, host)).toMatchObject({
-    phase, result: { errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }] },
+    phase,
+    result: {
+      errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }],
+    },
   });
   const response = await run(post(bad));
   expect(response.status).toBe(phase === 'parse' ? 400 : 422);
   expect(await response.json()).not.toHaveProperty('data');
-  expect((await createRunner({ schema, security: { limits: { [name]: Infinity } } }).runOperation({ query: bad }, host)).phase)
-    .toBe('execution');
-  const allowsZero = ['maxSelfReferences', 'maxAliasesPerOperation', 'maxDirectivesPerDocument', 'maxDirectivesPerLocation'].includes(name);
+  expect(
+    (
+      await createRunner({ schema, security: { limits: { [name]: Infinity } } }).runOperation(
+        { query: bad },
+        host,
+      )
+    ).phase,
+  ).toBe('execution');
+  const allowsZero = [
+    'maxSelfReferences',
+    'maxAliasesPerOperation',
+    'maxDirectivesPerDocument',
+    'maxDirectivesPerLocation',
+  ].includes(name);
   for (const invalid of allowsZero ? [-1] : [0, -1]) {
-    expect(() => createRunner({ schema, security: { limits: { [name]: invalid } } })).toThrow(RangeError);
+    expect(() => createRunner({ schema, security: { limits: { [name]: invalid } } })).toThrow(
+      RangeError,
+    );
   }
 });
 
@@ -145,52 +225,152 @@ test.each([
   ['maxSourceCodeUnits', 8, '{ one }', '{ one } ', '{ one }  ', 'parse'],
   ['maxTokens', 4, '{ one }', '{ one two }', '{ one two three }', 'parse'],
   ['maxNameCodeUnits', 3, '{ ab: one }', '{ abc: one }', '{ abcd: one }', 'parse'],
-  ['maxSyntaxNesting', 2, '{ one }', '{ child { value } }', '{ child { child { value } } }', 'parse'],
+  [
+    'maxSyntaxNesting',
+    2,
+    '{ one }',
+    '{ child { value } }',
+    '{ child { child { value } } }',
+    'parse',
+  ],
   ['maxDepth', 2, '{ one }', '{ child { value } }', '{ child { child { value } } }', 'validation'],
-  ['maxListDepth', 2, '{ list { value } }', '{ list { list { value } } }', '{ list { deepList } }', 'validation'],
-  ['maxSelfReferences', 2, '{ child { child { child { value } } } }', '{ child { child { child { child { value } } } } }',
-    '{ child { child { child { child { child { value } } } } } }', 'validation'],
-  ['maxAliasesPerOperation', 2, '{ a: one }', '{ a: one b: two }', '{ a: one b: two c: three }', 'validation'],
-  ['maxDirectivesPerDocument', 2, '{ one @tag }', '{ one @tag two @tag }', '{ one @tag two @tag three @tag }', 'validation'],
-  ['maxDirectivesPerLocation', 2, '{ one @tag }', '{ one @tag @tag }', '{ one @tag @tag @tag }', 'validation'],
+  [
+    'maxListDepth',
+    2,
+    '{ list { value } }',
+    '{ list { list { value } } }',
+    '{ list { deepList } }',
+    'validation',
+  ],
+  [
+    'maxSelfReferences',
+    2,
+    '{ child { child { child { value } } } }',
+    '{ child { child { child { child { value } } } } }',
+    '{ child { child { child { child { child { value } } } } } }',
+    'validation',
+  ],
+  [
+    'maxAliasesPerOperation',
+    2,
+    '{ a: one }',
+    '{ a: one b: two }',
+    '{ a: one b: two c: three }',
+    'validation',
+  ],
+  [
+    'maxDirectivesPerDocument',
+    2,
+    '{ one @tag }',
+    '{ one @tag two @tag }',
+    '{ one @tag two @tag three @tag }',
+    'validation',
+  ],
+  [
+    'maxDirectivesPerLocation',
+    2,
+    '{ one @tag }',
+    '{ one @tag @tag }',
+    '{ one @tag @tag @tag }',
+    'validation',
+  ],
   ['maxQueryRootKeys', 2, '{ one }', '{ one two }', '{ one two three }', 'validation'],
-  ['maxMutationRootKeys', 2, 'mutation { one }', 'mutation { one two }', 'mutation { one two three }', 'validation'],
+  [
+    'maxMutationRootKeys',
+    2,
+    'mutation { one }',
+    'mutation { one two }',
+    'mutation { one two three }',
+    'validation',
+  ],
   ['maxExpandedSelections', 2, '{ one }', '{ one two }', '{ one two three }', 'validation'],
-  ['maxFieldMergeComparisons', 2, '{ one one }', '{ one one two two }', '{ one one one }', 'validation'],
-] as const)('%s preserves the limit minus one, exact limit and limit plus one', async (name, limit, below, at, above, phase) => {
-  const run = createRunner({ schema, security: { limits: { [name]: limit } } });
-  for (const query of [below, at]) {
-    expect((await run.runOperation({ query }, host)).phase).toBe('execution');
-  }
-  expect(await run.runOperation({ query: above }, host)).toMatchObject({
-    phase, result: { errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }] },
-  });
-});
+  [
+    'maxFieldMergeComparisons',
+    2,
+    '{ one one }',
+    '{ one one two two }',
+    '{ one one one }',
+    'validation',
+  ],
+] as const)(
+  '%s preserves the limit minus one, exact limit and limit plus one',
+  async (name, limit, below, at, above, phase) => {
+    const run = createRunner({ schema, security: { limits: { [name]: limit } } });
+    for (const query of [below, at]) {
+      expect((await run.runOperation({ query }, host)).phase).toBe('execution');
+    }
+    expect(await run.runOperation({ query: above }, host)).toMatchObject({
+      phase,
+      result: {
+        errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }],
+      },
+    });
+  },
+);
 
 test.each([
-  ['maxDepth', 'Item.value', '{ child { value } }', '{ child { child { value } } }',
-    '{ child { child { child { value } } } }', 3],
-  ['maxListDepth', 'Item.value', '{ child { value } }', '{ list { value } }',
-    '{ list { list { value } } }', 1],
-  ['maxSelfReferences', 'Item.child', '{ child { child { value } } }', '{ child { child { child { value } } } }',
-    '{ child { child { child { child { value } } } } }', 1],
-] as const)('keeps stricter coordinate overrides at the %s boundary', async (name, coordinate, below, at, above, limit) => {
-  const run = createRunner({ schema, security: { limits: {
-    [name]: 8, coordinateOverrides: { [coordinate]: { [name]: limit } },
-  } } });
-  for (const query of [below, at]) {
-    expect((await run.runOperation({ query }, host)).phase).toBe('execution');
-  }
-  expect(await run.runOperation({ query: above }, host)).toMatchObject({
-    phase: 'validation', result: { errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }] },
-  });
-});
+  [
+    'maxDepth',
+    'Item.value',
+    '{ child { value } }',
+    '{ child { child { value } } }',
+    '{ child { child { child { value } } } }',
+    3,
+  ],
+  [
+    'maxListDepth',
+    'Item.value',
+    '{ child { value } }',
+    '{ list { value } }',
+    '{ list { list { value } } }',
+    1,
+  ],
+  [
+    'maxSelfReferences',
+    'Item.child',
+    '{ child { child { value } } }',
+    '{ child { child { child { value } } } }',
+    '{ child { child { child { child { value } } } } }',
+    1,
+  ],
+] as const)(
+  'keeps stricter coordinate overrides at the %s boundary',
+  async (name, coordinate, below, at, above, limit) => {
+    const run = createRunner({
+      schema,
+      security: {
+        limits: {
+          [name]: 8,
+          coordinateOverrides: { [coordinate]: { [name]: limit } },
+        },
+      },
+    });
+    for (const query of [below, at]) {
+      expect((await run.runOperation({ query }, host)).phase).toBe('execution');
+    }
+    expect(await run.runOperation({ query: above }, host)).toMatchObject({
+      phase: 'validation',
+      result: {
+        errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }],
+      },
+    });
+  },
+);
 
 const unlimited = {
-  maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity, maxDepth: Infinity,
-  maxListDepth: Infinity, maxSelfReferences: Infinity, maxAliasesPerOperation: Infinity,
-  maxDirectivesPerDocument: Infinity, maxDirectivesPerLocation: Infinity, maxQueryRootKeys: Infinity,
-  maxMutationRootKeys: Infinity, maxExpandedSelections: Infinity, maxFieldMergeComparisons: Infinity,
+  maxSourceCodeUnits: Infinity,
+  maxTokens: Infinity,
+  maxSyntaxNesting: Infinity,
+  maxDepth: Infinity,
+  maxListDepth: Infinity,
+  maxSelfReferences: Infinity,
+  maxAliasesPerOperation: Infinity,
+  maxDirectivesPerDocument: Infinity,
+  maxDirectivesPerLocation: Infinity,
+  maxQueryRootKeys: Infinity,
+  maxMutationRootKeys: Infinity,
+  maxExpandedSelections: Infinity,
+  maxFieldMergeComparisons: Infinity,
 };
 
 describe('maxVariableListDepth', () => {
@@ -206,31 +386,46 @@ describe('maxVariableListDepth', () => {
   const inList = (depth: number) => 'query($v: ' + wrapped(depth) + ') { events(after: [$v]) }';
   const rejection = {
     phase: 'validation',
-    result: { errors: [{ message: 'GraphQL document exceeds maxVariableListDepth.', extensions: { code: limitCode } }] },
+    result: {
+      errors: [
+        {
+          message: 'GraphQL document exceeds maxVariableListDepth.',
+          extensions: { code: limitCode },
+        },
+      ],
+    },
   };
 
   test.each([
     ['default policy', {}],
     ['configured rules', { additionalRules: [() => ({})] }],
     ['scalar hooks', { scalars: new Map([['JSON', { coerceLiteral: () => null }]]) }],
-  ] as const)('rejects variables nested beyond every schema input position with %s', async (_, options) => {
-    const run = createRunner({ schema: lists, ...options });
-    const variables = { v: [0, 0, 0] };
-    for (const query of [
-      inList(3), inList(127), 'query($v: [[[Int!]!]!]!) { events(after: { key: $v }) }',
-      'query($v: [[[Int]]] = [1]) { events(after: [$v]) }',
-    ]) {
-      const outcome = await run.runOperation({ query, variables }, host);
-      expect(outcome).toMatchObject(rejection);
-      expect(outcome.result).not.toHaveProperty('data');
-    }
-    const response = await run(new Request(endpoint, {
-      method: 'POST', headers: { ...bodyHeaders, Accept: 'application/graphql-response+json' },
-      body: JSON.stringify({ query: inList(127), variables }),
-    }));
-    expect(response.status).toBe(422);
-    expect(await response.json()).toEqual({ errors: rejection.result.errors });
-  });
+  ] as const)(
+    'rejects variables nested beyond every schema input position with %s',
+    async (_, options) => {
+      const run = createRunner({ schema: lists, ...options });
+      const variables = { v: [0, 0, 0] };
+      for (const query of [
+        inList(3),
+        inList(127),
+        'query($v: [[[Int!]!]!]!) { events(after: { key: $v }) }',
+        'query($v: [[[Int]]] = [1]) { events(after: [$v]) }',
+      ]) {
+        const outcome = await run.runOperation({ query, variables }, host);
+        expect(outcome).toMatchObject(rejection);
+        expect(outcome.result).not.toHaveProperty('data');
+      }
+      const response = await run(
+        new Request(endpoint, {
+          method: 'POST',
+          headers: { ...bodyHeaders, Accept: 'application/graphql-response+json' },
+          body: JSON.stringify({ query: inList(127), variables }),
+        }),
+      );
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({ errors: rejection.result.errors });
+    },
+  );
 
   test('admits variables at the deepest schema input list depth', async () => {
     const run = createRunner({ schema: lists });
@@ -244,28 +439,44 @@ describe('maxVariableListDepth', () => {
     }
     const seen: unknown[] = [];
     const hooked = createRunner({
-      schema: lists, scalars: new Map([['JSON', { coerceLiteral: (_, variables) => seen.push(variables.v) }]]),
+      schema: lists,
+      scalars: new Map([['JSON', { coerceLiteral: (_, variables) => seen.push(variables.v) }]]),
     });
     for (const query of ['query($v: [[Int!]!]!) { events(after: [$v]) }', inList(1)]) {
       const outcome = await hooked.runOperation({ query, variables: { v: [0, 0] } }, host);
       expect(outcome.phase).toBe('execution');
       expect(outcome.result.errors).toBeUndefined();
     }
-    expect(seen).toEqual([[[0], [0]], [0, 0]]);
+    expect(seen).toEqual([
+      [[0], [0]],
+      [0, 0],
+    ]);
   });
 
   test('admits one list wrapper when the schema has no list input position', async () => {
     const run = createRunner({ schema: flat });
-    expect((await run.runOperation({ query: inList(1), variables: { v: [0, 0] } }, host)).phase).toBe('execution');
-    expect(await run.runOperation({ query: inList(2), variables: { v: [0, 0] } }, host)).toMatchObject(rejection);
+    expect(
+      (await run.runOperation({ query: inList(1), variables: { v: [0, 0] } }, host)).phase,
+    ).toBe('execution');
+    expect(
+      await run.runOperation({ query: inList(2), variables: { v: [0, 0] } }, host),
+    ).toMatchObject(rejection);
   });
 
   test('accepts an explicit ceiling in place of the schema depth', async () => {
-    const limited = (maxVariableListDepth: number) => createRunner({ schema: lists, security: { limits: { maxVariableListDepth } } });
+    const limited = (maxVariableListDepth: number) =>
+      createRunner({ schema: lists, security: { limits: { maxVariableListDepth } } });
     for (const [limit, depth, phase] of [
-      [1, 1, 'execution'], [1, 2, 'validation'], [3, 3, 'execution'], [3, 4, 'validation'], [Infinity, 127, 'execution'],
+      [1, 1, 'execution'],
+      [1, 2, 'validation'],
+      [3, 3, 'execution'],
+      [3, 4, 'validation'],
+      [Infinity, 127, 'execution'],
     ] as const) {
-      expect((await limited(limit).runOperation({ query: inList(depth), variables: { v: [0] } }, host)).phase).toBe(phase);
+      expect(
+        (await limited(limit).runOperation({ query: inList(depth), variables: { v: [0] } }, host))
+          .phase,
+      ).toBe(phase);
     }
     for (const invalid of [0, -1, 1.5]) expect(() => limited(invalid)).toThrow(RangeError);
   });
@@ -275,7 +486,9 @@ describe('maxVariableListDepth', () => {
     'directive @tag(arg: [[[Int!]!]!]) on FIELD type Query { field: Int }',
     'input Filter { arg: [[[Int!]!]!] } type Query { field(filter: Filter): Int }',
   ])('derives the default from schema inputs in %s', source => {
-    expect(resolveSecurity(buildTestSchema(source), undefined, false).limits.maxVariableListDepth).toBe(3);
+    expect(
+      resolveSecurity(buildTestSchema(source), undefined, false).limits.maxVariableListDepth,
+    ).toBe(3);
   });
 
   test('skips schema input traversal for trusted runners and explicit overrides', () => {
@@ -292,19 +505,26 @@ describe('maxVariableListDepth', () => {
     const variables = { v: [1] };
     const parseCache = new Map();
     const strict = createRunner({ schema: lists, parseCache });
-    const lax = createRunner({ schema: lists, parseCache, security: { limits: { maxVariableListDepth: 3 } } });
+    const lax = createRunner({
+      schema: lists,
+      parseCache,
+      security: { limits: { maxVariableListDepth: 3 } },
+    });
     for (let i = 0; i < 2; i++) {
       expect((await lax.runOperation({ query, variables }, host)).phase).toBe('execution');
       expect(await strict.runOperation({ query, variables }, host)).toMatchObject(rejection);
     }
     const trusted = createRunner({ schema: lists, trustedDocuments: new Map([['deep', query]]) });
-    expect((await trusted.runOperation({ documentId: 'deep', variables }, host)).phase).toBe('execution');
+    expect((await trusted.runOperation({ documentId: 'deep', variables }, host)).phase).toBe(
+      'execution',
+    );
   });
 
   test('applies to fragment variable definitions', async () => {
     const schema = createGraphQL({ features: { fragmentArguments: true } }).schemaFromSDL(listSDL);
     const run = createRunner({ schema });
-    const query = (depth: number) => '{ ...F(a: [0, 0]) } fragment F($a: ' + wrapped(depth) + ') on Query { events(after: [$a]) }';
+    const query = (depth: number) =>
+      '{ ...F(a: [0, 0]) } fragment F($a: ' + wrapped(depth) + ') on Query { events(after: [$a]) }';
     expect((await run.runOperation({ query: query(2) }, host)).phase).toBe('execution');
     expect(await run.runOperation({ query: query(3) }, host)).toMatchObject(rejection);
   });
@@ -313,7 +533,9 @@ describe('maxVariableListDepth', () => {
     const security = {
       limits: unlimited,
       introspection: {
-        maxDepth: Infinity, maxListDepth: Infinity, maxSelfReferences: Infinity,
+        maxDepth: Infinity,
+        maxListDepth: Infinity,
+        maxSelfReferences: Infinity,
         coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
       },
     };
@@ -327,7 +549,9 @@ describe('maxVariableListDepth', () => {
     const terminal = deferredPromise<unknown>();
     const connection = run({
       protocol: graphqlTransportWs,
-      close() { terminal.reject(new Error('Unexpected protocol close')); },
+      close() {
+        terminal.reject(new Error('Unexpected protocol close'));
+      },
       send(text) {
         const frame = JSON.parse(text);
         if (frame.type !== 'connection_ack') terminal.resolve(frame);
@@ -335,10 +559,21 @@ describe('maxVariableListDepth', () => {
     });
     try {
       await connection.receive('{"type":"connection_init"}');
-      await connection.receive(JSON.stringify({
-        type: 'subscribe', id: '1', payload: { query: 'subscription($v: [[[Int]]]) { events(after: [$v]) }', variables: { v: [0, 0, 0] } },
-      }));
-      expect(await terminal.promise).toEqual({ type: 'error', id: '1', payload: rejection.result.errors });
+      await connection.receive(
+        JSON.stringify({
+          type: 'subscribe',
+          id: '1',
+          payload: {
+            query: 'subscription($v: [[[Int]]]) { events(after: [$v]) }',
+            variables: { v: [0, 0, 0] },
+          },
+        }),
+      );
+      expect(await terminal.promise).toEqual({
+        type: 'error',
+        id: '1',
+        payload: rejection.result.errors,
+      });
     } finally {
       connection.closed();
     }
@@ -348,9 +583,12 @@ describe('maxVariableListDepth', () => {
 test('does not use authored bounds for expanded fragments', async () => {
   const run = createRunner({ schema, security: { limits: { maxExpandedSelections: 4 } } });
   const fragment = ' fragment F on Query { one }';
-  expect((await run.runOperation({ query: '{ ...F ...F }' + fragment }, host)).phase).toBe('execution');
+  expect((await run.runOperation({ query: '{ ...F ...F }' + fragment }, host)).phase).toBe(
+    'execution',
+  );
   expect(await run.runOperation({ query: '{ ...F ...F ...F }' + fragment }, host)).toMatchObject({
-    phase: 'validation', result: { errors: [{ message: expect.stringContaining('maxExpandedSelections') }] },
+    phase: 'validation',
+    result: { errors: [{ message: expect.stringContaining('maxExpandedSelections') }] },
   });
 });
 
@@ -359,7 +597,8 @@ test('rechecks failed admission on each use of a cached parse', async () => {
   const body = { query: '{ a: one b: two }' };
   for (let i = 0; i < 3; i++) {
     expect(await run.runOperation(body, host)).toMatchObject({
-      phase: 'validation', result: { errors: [{ message: expect.stringContaining('maxAliasesPerOperation') }] },
+      phase: 'validation',
+      result: { errors: [{ message: expect.stringContaining('maxAliasesPerOperation') }] },
     });
   }
 });
@@ -367,7 +606,9 @@ test('rechecks failed admission on each use of a cached parse', async () => {
 test('rejects repeated expansion and merge overflows before publishing passes for fused visitors', async () => {
   const rule = vi.fn(() => ({}));
   const run = createRunner({
-    schema, additionalRules: [rule], security: { limits: { maxExpandedSelections: 4, maxFieldMergeComparisons: 1 } },
+    schema,
+    additionalRules: [rule],
+    security: { limits: { maxExpandedSelections: 4, maxFieldMergeComparisons: 1 } },
   });
   for (const [query, name] of [
     ['{ ...F ...F ...F } fragment F on Query { one }', 'maxExpandedSelections'],
@@ -384,67 +625,115 @@ test('codes fixed merge work exhaustion even without admission ceilings', async 
   const query = '{ ' + 'one '.repeat(708) + '}';
   const run = createRunner({ schema, security: { limits: unlimited } });
   expect(await run.runOperation({ query }, host)).toMatchObject({
-    phase: 'validation', result: { errors: [{ message: 'Validation aborted.', extensions: { code: limitCode } }] },
+    phase: 'validation',
+    result: { errors: [{ message: 'Validation aborted.', extensions: { code: limitCode } }] },
   });
   expect(validate(schema, parse(query))).toEqual([{ message: 'Validation aborted.' }]);
-  expect(() => createRunner({ schema, trustedDocuments: new Map([['wide', query]]) }))
-    .toThrow('Invalid trusted document: Validation aborted.');
+  expect(() => createRunner({ schema, trustedDocuments: new Map([['wide', query]]) })).toThrow(
+    'Invalid trusted document: Validation aborted.',
+  );
 });
 
 test('codes the text cutoff while retaining preceding validation errors', async () => {
-  const query = '{ ' + Array.from({ length: 400 }, (_, i) => 'missing' + i + 'x'.repeat(160)).join(' ') + ' }';
-  const run = createRunner({ schema, security: { limits: { ...unlimited, maxValidationErrors: Infinity } } });
+  const query =
+    '{ ' + Array.from({ length: 400 }, (_, i) => 'missing' + i + 'x'.repeat(160)).join(' ') + ' }';
+  const run = createRunner({
+    schema,
+    security: { limits: { ...unlimited, maxValidationErrors: Infinity } },
+  });
   const { phase, result } = await run.runOperation({ query }, host);
   expect(phase).toBe('validation');
   expect(result.errors?.[0].message).toContain('missing0');
-  expect(result.errors?.at(-1)).toEqual({ message: 'Validation aborted.', extensions: { code: limitCode } });
+  expect(result.errors?.at(-1)).toEqual({
+    message: 'Validation aborted.',
+    extensions: { code: limitCode },
+  });
 });
 
 test('the validation error cap still applies to a document proved below other budgets', async () => {
   const run = createRunner({ schema, security: { limits: { maxValidationErrors: 2 } } });
-  for (const [query, count] of [['{ missing }', 1], ['{ missing absent }', 2], ['{ missing absent nope }', 2]] as const) {
+  for (const [query, count] of [
+    ['{ missing }', 1],
+    ['{ missing absent }', 2],
+    ['{ missing absent nope }', 2],
+  ] as const) {
     expect((await run.runOperation({ query }, host)).result.errors).toHaveLength(count);
   }
 });
 
 test('counts distinct root keys across inline fragments when the outer set fits the ceiling', async () => {
   const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2 } } });
-  expect((await run.runOperation({ query: '{ one ... on Query { one two } }' }, host)).phase).toBe('execution');
-  expect(await run.runOperation({ query: '{ one ... on Query { two third: one } }' }, host)).toMatchObject({
+  expect((await run.runOperation({ query: '{ one ... on Query { one two } }' }, host)).phase).toBe(
+    'execution',
+  );
+  expect(
+    await run.runOperation({ query: '{ one ... on Query { two third: one } }' }, host),
+  ).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: 'GraphQL document exceeds maxQueryRootKeys.' }] },
   });
 });
 
 test.each([
-  ['limits', 'maxDepth'], ['introspection', 'maxListDepth'], ['deadlines', 'queryMs'], ['http', 'maxBodyBytes'],
+  ['limits', 'maxDepth'],
+  ['introspection', 'maxListDepth'],
+  ['deadlines', 'queryMs'],
+  ['http', 'maxBodyBytes'],
 ])('rejects null %s policies and numeric settings', (group, key) => {
-  expect(() => createRunner({ schema, security: { [group]: null } }))
-    .toThrow(new TypeError('Expected security.' + group + ' to be an object.'));
-  expect(() => createRunner({ schema, security: { [group]: { [key]: null } } }))
-    .toThrow(new RangeError(key + ' must be a ' + (group === 'deadlines' ? 'nonnegative' : 'positive') + ' safe integer or Infinity.'));
+  expect(() => createRunner({ schema, security: { [group]: null } })).toThrow(
+    new TypeError('Expected security.' + group + ' to be an object.'),
+  );
+  expect(() => createRunner({ schema, security: { [group]: { [key]: null } } })).toThrow(
+    new RangeError(
+      key +
+        ' must be a ' +
+        (group === 'deadlines' ? 'nonnegative' : 'positive') +
+        ' safe integer or Infinity.',
+    ),
+  );
 });
 
 test('snapshots policy settings, validates coordinate overrides and caps collected errors', async () => {
-  const config = { limits: { maxValidationErrors: 2, coordinateOverrides: { 'Item.child': { maxSelfReferences: 2 } } } };
+  const config = {
+    limits: {
+      maxValidationErrors: 2,
+      coordinateOverrides: { 'Item.child': { maxSelfReferences: 2 } },
+    },
+  };
   const runner = createRunner({ schema, security: config });
   config.limits.maxValidationErrors = 1;
   config.limits.coordinateOverrides['Item.child'].maxSelfReferences = 1;
   const issues = await runner.runOperation({ query: '{ missing absent nope }' }, host);
   expect(issues.phase).toBe('validation');
   expect(issues.result.errors).toHaveLength(2);
-  expect((await runner.runOperation({ query: '{ child { child { child { child { value } } } } }' }, host)).phase).toBe('execution');
-  expect(() => createRunner({ schema, security: { limits: { coordinateOverrides: { 'Item.unknown': { maxDepth: 2 } } } } })).toThrow(TypeError);
+  expect(
+    (
+      await runner.runOperation(
+        { query: '{ child { child { child { child { value } } } } }' },
+        host,
+      )
+    ).phase,
+  ).toBe('execution');
+  expect(() =>
+    createRunner({
+      schema,
+      security: { limits: { coordinateOverrides: { 'Item.unknown': { maxDepth: 2 } } } },
+    }),
+  ).toThrow(TypeError);
   expect(validate(schema, parse('{ missing absent nope }'))).toHaveLength(3);
 });
 
 test('trusted policies validate overrides without compiling open admission scopes', () => {
   expect(resolveSecurity(schema, undefined, false).validation.admission).toBeDefined();
   expect(resolveSecurity(schema, undefined, true).validation.admission).toBeUndefined();
-  expect(resolveSecurity(schema, { introspection: { mode: 'deny' } }, true).validation.admission).toBeUndefined();
+  expect(
+    resolveSecurity(schema, { introspection: { mode: 'deny' } }, true).validation.admission,
+  ).toBeUndefined();
   for (const group of ['limits', 'introspection']) {
     const security = { [group]: { coordinateOverrides: { 'Item.unknown': { maxDepth: 1 } } } };
-    expect(() => createRunner({ schema, trustedDocuments: new Map(), security })).toThrow(/Unknown security coordinate/);
+    expect(() => createRunner({ schema, trustedDocuments: new Map(), security })).toThrow(
+      /Unknown security coordinate/,
+    );
   }
 });
 
@@ -453,22 +742,36 @@ test('applies a meta field ceiling only on the constrained fragment parent', asy
     schema: buildTestSchema('type Query { a: A b: B } type A { n: Int } type B { n: Int }'),
     security: { limits: { coordinateOverrides: { 'A.__typename': { maxDepth: 1 } } } },
   });
-  const read = (key: string) => run.runOperation({
-    query: `{ ${key} { ...F } } fragment F on ${key.toUpperCase()} { __typename }`,
-  }, host);
-  expect(await read('a')).toMatchObject({ phase: 'validation', result: { errors: [{ extensions: { code: limitCode } }] } });
+  const read = (key: string) =>
+    run.runOperation(
+      {
+        query: `{ ${key} { ...F } } fragment F on ${key.toUpperCase()} { __typename }`,
+      },
+      host,
+    );
+  expect(await read('a')).toMatchObject({
+    phase: 'validation',
+    result: { errors: [{ extensions: { code: limitCode } }] },
+  });
   expect((await read('b')).phase).toBe('execution');
 });
 
 test('keeps overrides distinct when schema types share a meta field', async () => {
   const run = createRunner({
     schema,
-    security: { limits: { maxDepth: 1, coordinateOverrides: {
-      'Query.__typename': { maxDepth: 1 },
-      'Item.__typename': { maxDepth: 2 },
-    } } },
+    security: {
+      limits: {
+        maxDepth: 1,
+        coordinateOverrides: {
+          'Query.__typename': { maxDepth: 1 },
+          'Item.__typename': { maxDepth: 2 },
+        },
+      },
+    },
   });
-  expect((await run.runOperation({ query: '{ __typename child { __typename } }' }, host)).phase).toBe('execution');
+  expect(
+    (await run.runOperation({ query: '{ __typename child { __typename } }' }, host)).phase,
+  ).toBe('execution');
   expect(await run.runOperation({ query: '{ child { value } }' }, host)).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: 'GraphQL document exceeds maxDepth.' }] },
@@ -482,7 +785,10 @@ test('counts UTF-16 source and nested type and literal containers on the parse p
     expect(() => parse(query)).not.toThrow();
   }
   const query = '{ one } # 🚀';
-  const limited = createRunner({ schema, security: { limits: { maxSourceCodeUnits: query.length - 1 } } });
+  const limited = createRunner({
+    schema,
+    security: { limits: { maxSourceCodeUnits: query.length - 1 } },
+  });
   expect((await limited.runOperation({ query }, host)).phase).toBe('parse');
 });
 
@@ -496,7 +802,9 @@ test('does not trust a cached AST under a different policy or exact source', asy
   expect((await strict.runOperation({ query }, host)).phase).toBe('parse');
   const other = '{ one }';
   parseCache.set('2:' + other, document);
-  expect(await ordinary.runOperation({ query: other }, host)).toMatchObject({ result: { data: { one: null } } });
+  expect(await ordinary.runOperation({ query: other }, host)).toMatchObject({
+    result: { data: { one: null } },
+  });
   expect(parseCache.get('2:' + other)).not.toBe(document);
 });
 
@@ -504,14 +812,20 @@ test('bounds each name by default on every sighting without echoing it', async (
   const at = 'a'.repeat(256);
   const query = `{ one ${at}a: two }`;
   const rejection = {
-    message: 'GraphQL source exceeds maxNameCodeUnits.', locations: [{ line: 1, column: 7 }], extensions: { code: limitCode },
+    message: 'GraphQL source exceeds maxNameCodeUnits.',
+    locations: [{ line: 1, column: 7 }],
+    extensions: { code: limitCode },
   };
   const run = createRunner({ schema });
   for (let sighting = 0; sighting < 3; sighting++) {
     expect(await run.runOperation({ query: `{ ${at}: one }` }, host)).toMatchObject({
-      phase: 'execution', result: { data: { [at]: null } },
+      phase: 'execution',
+      result: { data: { [at]: null } },
     });
-    expect(await run.runOperation({ query }, host)).toEqual({ phase: 'parse', result: { errors: [rejection] } });
+    expect(await run.runOperation({ query }, host)).toEqual({
+      phase: 'parse',
+      result: { errors: [rejection] },
+    });
     expect((await run.runOperation({ query: `{ ${at}a }` }, host)).phase).toBe('parse');
   }
   const response = await run(post(query));
@@ -524,17 +838,34 @@ test('bounds each name by default on every sighting without echoing it', async (
 test('keeps the name ceiling when every other parser ceiling is disabled', async () => {
   const limits = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity };
   const query = `{ ${'a'.repeat(257)}: one }`;
-  expect((await createRunner({ schema, security: { limits } }).runOperation({ query }, host)).phase).toBe('parse');
-  expect((await createRunner({ schema, security: { limits: { ...limits, maxNameCodeUnits: 257 } } }).runOperation({ query }, host)).phase)
-    .toBe('execution');
-  const unbounded = createRunner({ schema, security: { limits: { ...limits, maxNameCodeUnits: Infinity } } });
-  expect((await unbounded.runOperation({ query: `{ ${'a'.repeat(4096)}: one }` }, host)).phase).toBe('execution');
+  expect(
+    (await createRunner({ schema, security: { limits } }).runOperation({ query }, host)).phase,
+  ).toBe('parse');
+  expect(
+    (
+      await createRunner({
+        schema,
+        security: { limits: { ...limits, maxNameCodeUnits: 257 } },
+      }).runOperation({ query }, host)
+    ).phase,
+  ).toBe('execution');
+  const unbounded = createRunner({
+    schema,
+    security: { limits: { ...limits, maxNameCodeUnits: Infinity } },
+  });
+  expect(
+    (await unbounded.runOperation({ query: `{ ${'a'.repeat(4096)}: one }` }, host)).phase,
+  ).toBe('execution');
 });
 
 test('does not reuse a host-cached AST admitted under a wider name ceiling', async () => {
   const parseCache = new Map();
   const query = `{ ${'a'.repeat(257)}: one }`;
-  const wide = createRunner({ schema, parseCache, security: { limits: { maxNameCodeUnits: Infinity } } });
+  const wide = createRunner({
+    schema,
+    parseCache,
+    security: { limits: { maxNameCodeUnits: Infinity } },
+  });
   const strict = createRunner({ schema, parseCache });
   for (let sighting = 0; sighting < 2; sighting++) {
     expect((await wide.runOperation({ query }, host)).phase).toBe('execution');
@@ -548,7 +879,9 @@ test('reports an over-long name as a WebSocket operation error and exempts regis
   const terminal = deferredPromise<unknown>();
   const connection = createWebSocketRunner({ schema })({
     protocol: graphqlTransportWs,
-    close() { terminal.reject(new Error('Unexpected protocol close')); },
+    close() {
+      terminal.reject(new Error('Unexpected protocol close'));
+    },
     send(text) {
       const frame = JSON.parse(text);
       if (frame.type !== 'connection_ack') terminal.resolve(frame);
@@ -557,9 +890,17 @@ test('reports an over-long name as a WebSocket operation error and exempts regis
   try {
     await connection.receive('{"type":"connection_init"}');
     await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
-    expect(await terminal.promise).toEqual({ type: 'error', id: '1', payload: [{
-      message: 'GraphQL source exceeds maxNameCodeUnits.', locations: [{ line: 1, column: 3 }], extensions: { code: limitCode },
-    }] });
+    expect(await terminal.promise).toEqual({
+      type: 'error',
+      id: '1',
+      payload: [
+        {
+          message: 'GraphQL source exceeds maxNameCodeUnits.',
+          locations: [{ line: 1, column: 3 }],
+          extensions: { code: limitCode },
+        },
+      ],
+    });
   } finally {
     connection.closed();
   }
@@ -570,103 +911,153 @@ test('reports an over-long name as a WebSocket operation error and exempts regis
 test('bounds introspection by mode and always allows typename', async () => {
   const query = '{ alias: __type(name: "Query") { fields { name } } }';
   const bounded = createRunner({ schema, security: { introspection: { maxDepth: 2 } } });
-  expect(await bounded.runOperation({ query }, host)).toMatchObject({ phase: 'validation', result: { errors: [{ extensions: { code: limitCode } }] } });
+  expect(await bounded.runOperation({ query }, host)).toMatchObject({
+    phase: 'validation',
+    result: { errors: [{ extensions: { code: limitCode } }] },
+  });
   const denied = createRunner({ schema, security: { introspection: { mode: 'deny' } } });
   expect(await denied.runOperation({ query }, host)).toMatchObject({
-    phase: 'validation', result: { errors: [{ extensions: { code: 'INTROSPECTION_DISABLED' } }] },
+    phase: 'validation',
+    result: { errors: [{ extensions: { code: 'INTROSPECTION_DISABLED' } }] },
   });
-  const trustedDocuments = new Map([['schema', query], ['typename', '{ __typename }']]);
-  const manifest = createRunner({ schema, trustedDocuments, security: { limits: { maxTokens: 1 } } });
+  const trustedDocuments = new Map([
+    ['schema', query],
+    ['typename', '{ __typename }'],
+  ]);
+  const manifest = createRunner({
+    schema,
+    trustedDocuments,
+    security: { limits: { maxTokens: 1 } },
+  });
   expect((await manifest.runOperation({ documentId: 'schema' }, host)).phase).toBe('execution');
-  expect(() => createRunner({ schema, trustedDocuments, security: { introspection: { mode: 'deny' } } })).toThrow(/introspection/);
-  expect(await denied.runOperation({ query: '{ __typename }' }, host)).toMatchObject({ result: { data: { __typename: 'Query' } } });
-  expect(await manifest.runOperation({ documentId: 'typename' }, host)).toMatchObject({ result: { data: { __typename: 'Query' } } });
+  expect(() =>
+    createRunner({ schema, trustedDocuments, security: { introspection: { mode: 'deny' } } }),
+  ).toThrow(/introspection/);
+  expect(await denied.runOperation({ query: '{ __typename }' }, host)).toMatchObject({
+    result: { data: { __typename: 'Query' } },
+  });
+  expect(await manifest.runOperation({ documentId: 'typename' }, host)).toMatchObject({
+    result: { data: { __typename: 'Query' } },
+  });
 });
 
-test.each(['GET', 'HEAD'])('requires the configured preflight header on %s for both admission modes', async method => {
-  const resolve = vi.fn(() => 8);
-  for (const trusted of [false, true]) {
-    const runner = createRunner({
-      schema, resolvers: { 'Query.one': resolve },
-      trustedDocuments: trusted ? new Map([['one', '{ one }']]) : undefined,
-      security: { http: { preflightHeader: 'X-Require-Preflight' } },
-    });
-    const url = endpoint + '?' + new URLSearchParams(trusted ? { documentId: 'one' } : { query: '{ one }' });
-    resolve.mockClear();
-    expect((await runner(new Request(url, { method, headers: preflight }))).status).toBe(400);
-    expect(resolve).not.toHaveBeenCalled();
-    const success = await runner(new Request(url, { method, headers: { 'X-Require-Preflight': '1' } }));
-    expect(success.status).toBe(200);
-    expect(await success.text()).toBe(method === 'HEAD' ? '' : '{"data":{"one":8}}');
-    expect(resolve).toHaveBeenCalledOnce();
-  }
-});
+test.each(['GET', 'HEAD'])(
+  'requires the configured preflight header on %s for both admission modes',
+  async method => {
+    const resolve = vi.fn(() => 8);
+    for (const trusted of [false, true]) {
+      const runner = createRunner({
+        schema,
+        resolvers: { 'Query.one': resolve },
+        trustedDocuments: trusted ? new Map([['one', '{ one }']]) : undefined,
+        security: { http: { preflightHeader: 'X-Require-Preflight' } },
+      });
+      const url =
+        endpoint +
+        '?' +
+        new URLSearchParams(trusted ? { documentId: 'one' } : { query: '{ one }' });
+      resolve.mockClear();
+      expect((await runner(new Request(url, { method, headers: preflight }))).status).toBe(400);
+      expect(resolve).not.toHaveBeenCalled();
+      const success = await runner(
+        new Request(url, { method, headers: { 'X-Require-Preflight': '1' } }),
+      );
+      expect(success.status).toBe(200);
+      expect(await success.text()).toBe(method === 'HEAD' ? '' : '{"data":{"one":8}}');
+      expect(resolve).toHaveBeenCalledOnce();
+    }
+  },
+);
 
-test.each(['GET', 'HEAD', 'POST'])('rejects a relative Fetch URL on %s before dispatch', async method => {
-  const context = vi.fn();
-  for (const maxRequestTargetBytes of [8192, Infinity]) {
-    const run = createRunner({ schema, context, security: { http: { maxRequestTargetBytes } } });
-    const request = new Request(endpoint, {
-      method, headers: { ...preflight, ...bodyHeaders, Accept: 'application/json' },
-      body: method === 'POST' ? JSON.stringify({ query: '{ one }' }) : undefined,
-    });
-    Object.defineProperty(request, 'url', { value: '/graphql?query=%7Bone%7D' });
-    const response = await run(request);
-    expect(response.status).toBe(400);
-    expect(response.headers.get('content-type')).toContain('text/plain');
-    expect(await response.text()).toBe(method === 'HEAD' ? '' : 'Invalid request URL.');
-  }
-  expect(context).not.toHaveBeenCalled();
-});
+test.each(['GET', 'HEAD', 'POST'])(
+  'rejects a relative Fetch URL on %s before dispatch',
+  async method => {
+    const context = vi.fn();
+    for (const maxRequestTargetBytes of [8192, Infinity]) {
+      const run = createRunner({ schema, context, security: { http: { maxRequestTargetBytes } } });
+      const request = new Request(endpoint, {
+        method,
+        headers: { ...preflight, ...bodyHeaders, Accept: 'application/json' },
+        body: method === 'POST' ? JSON.stringify({ query: '{ one }' }) : undefined,
+      });
+      Object.defineProperty(request, 'url', { value: '/graphql?query=%7Bone%7D' });
+      const response = await run(request);
+      expect(response.status).toBe(400);
+      expect(response.headers.get('content-type')).toContain('text/plain');
+      expect(await response.text()).toBe(method === 'HEAD' ? '' : 'Invalid request URL.');
+    }
+    expect(context).not.toHaveBeenCalled();
+  },
+);
 
 describe('byte ceilings', () => {
   const json = JSON.stringify({ query: '{ one }' });
   const url = endpoint + '?query=%7B+one+%7D';
   const maxRequestTargetBytes = new URL(url).pathname.length + new URL(url).search.length;
-  const run = createRunner({ schema, root: { one: 8 }, security: { http: { maxBodyBytes: json.length, maxRequestTargetBytes } } });
+  const run = createRunner({
+    schema,
+    root: { one: 8 },
+    security: { http: { maxBodyBytes: json.length, maxRequestTargetBytes } },
+  });
 
   test('Fetch counts the visible encoded target and reads the body only up to the rejection', async () => {
     expect((await run(new Request(url, { headers: preflight }))).status).toBe(200);
     expect((await run(new Request(url + '&', { headers: preflight }))).status).toBe(414);
     const cancelled = vi.fn();
     const chunks = [json.slice(0, 5), json.slice(5), ' ', ' extra'];
-    const body = new ReadableStream({
-      pull(controller) { controller.enqueue(new TextEncoder().encode(chunks.shift()!)); },
-      cancel: cancelled,
-    }, { highWaterMark: 0 });
+    const body = new ReadableStream(
+      {
+        pull(controller) {
+          controller.enqueue(new TextEncoder().encode(chunks.shift()!));
+        },
+        cancel: cancelled,
+      },
+      { highWaterMark: 0 },
+    );
     const headers = { ...bodyHeaders, 'Content-Length': String(json.length) };
-    const request = new Request(endpoint, { method: 'POST', headers, body, duplex: 'half' } as RequestInit);
+    const request = new Request(endpoint, {
+      method: 'POST',
+      headers,
+      body,
+      duplex: 'half',
+    } as RequestInit);
     expect((await run(request)).status).toBe(413);
     expect(cancelled).toHaveBeenCalledOnce();
     expect(chunks).toEqual([' extra']);
     expect((await run(post('{ one }'))).status).toBe(200);
   });
 
-  test.each([json.length - 1, json.length, json.length + 1])('checks Node fixed-length bodies with a declaration of %d bytes', async length => {
-    const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
-    try {
-      await once(server, 'listening');
-      const address = server.address();
-      if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
-      const request = nodeRequest('http://127.0.0.1:' + address.port + '/graphql', {
-        method: 'POST', headers: { ...bodyHeaders, 'Content-Length': String(length) },
-      });
-      const response = once(request, 'response');
-      if (length <= json.length) request.end(length === json.length ? json : JSON.stringify({ query: '{one }' }));
-      else request.flushHeaders();
-      const [reply] = await response;
-      expect(reply.statusCode).toBe(length <= json.length ? 200 : 413);
-      const chunks = [];
-      for await (const chunk of reply) chunks.push(chunk);
-      if (length <= json.length) expect(Buffer.concat(chunks).toString()).toBe('{"data":{"one":8}}');
-      request.destroy();
-    } finally {
-      const stopped = once(server, 'close');
-      server.close();
-      server.closeAllConnections();
-      await stopped;
-    }
-  });
+  test.each([json.length - 1, json.length, json.length + 1])(
+    'checks Node fixed-length bodies with a declaration of %d bytes',
+    async length => {
+      const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+      try {
+        await once(server, 'listening');
+        const address = server.address();
+        if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
+        const request = nodeRequest('http://127.0.0.1:' + address.port + '/graphql', {
+          method: 'POST',
+          headers: { ...bodyHeaders, 'Content-Length': String(length) },
+        });
+        const response = once(request, 'response');
+        if (length <= json.length)
+          request.end(length === json.length ? json : JSON.stringify({ query: '{one }' }));
+        else request.flushHeaders();
+        const [reply] = await response;
+        expect(reply.statusCode).toBe(length <= json.length ? 200 : 413);
+        const chunks = [];
+        for await (const chunk of reply) chunks.push(chunk);
+        if (length <= json.length)
+          expect(Buffer.concat(chunks).toString()).toBe('{"data":{"one":8}}');
+        request.destroy();
+      } finally {
+        const stopped = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await stopped;
+      }
+    },
+  );
 
   test('Node rejects an oversized chunked body before the upload ends and checks the raw target', async () => {
     const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
@@ -676,20 +1067,34 @@ describe('byte ceilings', () => {
       if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
       const base = 'http://127.0.0.1:' + address.port;
       const result = await new Promise<number>((resolve, reject) => {
-        const request = nodeRequest(base + '/graphql', {
-          method: 'POST', headers: { ...bodyHeaders, 'Transfer-Encoding': 'chunked' },
-        }, response => {
-          response.resume();
-          resolve(response.statusCode!);
-          request.end();
-        });
+        const request = nodeRequest(
+          base + '/graphql',
+          {
+            method: 'POST',
+            headers: { ...bodyHeaders, 'Transfer-Encoding': 'chunked' },
+          },
+          response => {
+            response.resume();
+            resolve(response.statusCode!);
+            request.end();
+          },
+        );
         request.once('error', reject);
         request.write(json);
         request.write(' ');
       });
       expect(result).toBe(413);
-      expect((await fetch(base + new URL(url).pathname + new URL(url).search, { headers: preflight })).status).toBe(200);
-      expect((await fetch(base + new URL(url).pathname + new URL(url).search + '&', { headers: preflight })).status).toBe(414);
+      expect(
+        (await fetch(base + new URL(url).pathname + new URL(url).search, { headers: preflight }))
+          .status,
+      ).toBe(200);
+      expect(
+        (
+          await fetch(base + new URL(url).pathname + new URL(url).search + '&', {
+            headers: preflight,
+          })
+        ).status,
+      ).toBe(414);
     } finally {
       const stopped = once(server, 'close');
       server.close();
@@ -701,18 +1106,28 @@ describe('byte ceilings', () => {
 
 test('masks unexpected failures by default while retaining paths, partial data and causes', async () => {
   const cause = new Error('private downstream message');
-  const safe = markSafeError(Object.assign(new Error('Try again after signing in.'), { extensions: { action: 'sign-in' } }));
+  const safe = markSafeError(
+    Object.assign(new Error('Try again after signing in.'), { extensions: { action: 'sign-in' } }),
+  );
   const run = createRunner({
-    schema, resolvers: {
-      'Query.one': () => { throw cause; },
-      'Query.two': () => { throw safe; },
+    schema,
+    resolvers: {
+      'Query.one': () => {
+        throw cause;
+      },
+      'Query.two': () => {
+        throw safe;
+      },
     },
   });
   const query = '{ one two __typename }';
   const decoded = await run.runOperation({ query }, host);
   expect(decoded.result).toEqual({
     data: { one: null, two: null, __typename: 'Query' },
-    errors: [{ ...masked, path: ['one'] }, { message: safe.message, extensions: safe.extensions, path: ['two'] }],
+    errors: [
+      { ...masked, path: ['one'] },
+      { message: safe.message, extensions: safe.extensions, path: ['two'] },
+    ],
   });
   expect(responseErrorCause(decoded.result.errors![0])).toBe(cause);
   expect(await (await run(post(query))).json()).toEqual(decoded.result);
@@ -722,7 +1137,9 @@ test('masks unexpected failures by default while retaining paths, partial data a
     const address = port.address();
     if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
     const response = await fetch('http://127.0.0.1:' + address.port, {
-      method: 'POST', headers: bodyHeaders, body: JSON.stringify({ query }),
+      method: 'POST',
+      headers: bodyHeaders,
+      body: JSON.stringify({ query }),
     });
     expect(response.status).toBe(294);
     expect(await response.json()).toEqual(decoded.result);
@@ -734,83 +1151,143 @@ test('masks unexpected failures by default while retaining paths, partial data a
   }
 });
 
-test.each(['input', 'execution'])('masks subscription %s failures consistently over SSE and WebSocket', async phase => {
-  const cause = new Error('private details');
-  const options = {
-    schema: buildTestSchema('scalar Key type Query { one: Int } type Subscription { event(key: Key): Int }'),
-    scalars: new Map([['Key', { coerceInput: () => { throw cause; } }]]),
-    subscribeResolvers: { 'Subscription.event': () => { throw cause; } },
-  };
-  const payload = phase === 'input'
-    ? { query: 'subscription($key: Key) { event(key: $key) }', variables: { key: 'bad' } }
-    : { query: 'subscription { event }' };
-  const errors = [phase === 'input' ? { ...masked, message: 'Invalid GraphQL input.' } : masked];
-  const frames: unknown[] = [];
-  const connection = createWebSocketRunner(options)({
-    protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); },
-  });
-  await connection.receive('{"type":"connection_init"}');
-  await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload }));
-  connection.closed();
-  expect(frames).toEqual([{ type: 'connection_ack' }, { type: 'error', id: '1', payload: errors }]);
-
-  for (const format of [false, true]) {
-    const observed = vi.fn();
-    const run = createRunner({
-      ...options,
-      formatResult: format ? outcome => {
-        observed(outcome.phase, responseErrorCause(outcome.result.errors![0]));
-        return outcome.result;
-      } : undefined,
+test.each(['input', 'execution'])(
+  'masks subscription %s failures consistently over SSE and WebSocket',
+  async phase => {
+    const cause = new Error('private details');
+    const options = {
+      schema: buildTestSchema(
+        'scalar Key type Query { one: Int } type Subscription { event(key: Key): Int }',
+      ),
+      scalars: new Map([
+        [
+          'Key',
+          {
+            coerceInput: () => {
+              throw cause;
+            },
+          },
+        ],
+      ]),
+      subscribeResolvers: {
+        'Subscription.event': () => {
+          throw cause;
+        },
+      },
+    };
+    const payload =
+      phase === 'input'
+        ? { query: 'subscription($key: Key) { event(key: $key) }', variables: { key: 'bad' } }
+        : { query: 'subscription { event }' };
+    const errors = [phase === 'input' ? { ...masked, message: 'Invalid GraphQL input.' } : masked];
+    const frames: unknown[] = [];
+    const connection = createWebSocketRunner(options)({
+      protocol: graphqlTransportWs,
+      close: vi.fn(),
+      send(text) {
+        frames.push(JSON.parse(text));
+      },
     });
-    const response = await run(new Request(endpoint, {
-      method: 'POST', headers: { ...bodyHeaders, Accept: 'text/event-stream' }, body: JSON.stringify(payload),
-    }));
-    if (format) expect(observed).toHaveBeenCalledWith(phase, cause);
-    expect(await response.text()).toBe('event: next\ndata: ' + JSON.stringify({ errors }) + '\n\nevent: complete\ndata:\n\n');
-  }
-});
+    await connection.receive('{"type":"connection_init"}');
+    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload }));
+    connection.closed();
+    expect(frames).toEqual([
+      { type: 'connection_ack' },
+      { type: 'error', id: '1', payload: errors },
+    ]);
 
-test.each(['sse', 'ws'])('expires subscription policy traversal before opening the %s source', async transport => {
-  const api = createGraphQL({ features: { fragmentArguments: true } });
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const policy = { get pagination() { clock.mockReturnValue(10); return { sizeArgument: 'n' }; } };
-  const schema = api.schemaFromSDL(api.parseSchema(`
+    for (const format of [false, true]) {
+      const observed = vi.fn();
+      const run = createRunner({
+        ...options,
+        formatResult: format
+          ? outcome => {
+              observed(outcome.phase, responseErrorCause(outcome.result.errors![0]));
+              return outcome.result;
+            }
+          : undefined,
+      });
+      const response = await run(
+        new Request(endpoint, {
+          method: 'POST',
+          headers: { ...bodyHeaders, Accept: 'text/event-stream' },
+          body: JSON.stringify(payload),
+        }),
+      );
+      if (format) expect(observed).toHaveBeenCalledWith(phase, cause);
+      expect(await response.text()).toBe(
+        'event: next\ndata: ' + JSON.stringify({ errors }) + '\n\nevent: complete\ndata:\n\n',
+      );
+    }
+  },
+);
+
+test.each(['sse', 'ws'])(
+  'expires subscription policy traversal before opening the %s source',
+  async transport => {
+    const api = createGraphQL({ features: { fragmentArguments: true } });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const policy = {
+      get pagination() {
+        clock.mockReturnValue(10);
+        return { sizeArgument: 'n' };
+      },
+    };
+    const schema = api.schemaFromSDL(
+      api.parseSchema(`
     type Query { one: Int }
     type Subscription { item: Item }
     type Item { page(n: Int): [Item] value: Int }
-  `), { fieldPolicies: { 'Item.page': policy } });
-  const source = vi.fn();
-  const options = { schema, security: { deadlines: { subscriptionEventMs: 10 } }, fallbackSubscribeResolver: source };
-  const query = 'subscription { item { ...F(n: 1) } } fragment F($n: Int!) on Item { page(n: $n) { value } }';
-  if (transport === 'ws') {
-    const frames: unknown[] = [];
-    const connection = api.createWebSocketRunner(options)({
-      protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); },
-    });
-    await connection.receive('{"type":"connection_init"}');
-    clock.mockReturnValue(0);
-    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
-    connection.closed();
-    expect(frames.at(-1)).toMatchObject({ type: 'error', payload: [timeout] });
-  } else {
-    const run = api.createRunner(options);
-    clock.mockReturnValue(0);
-    const response = await run(post(query, 'text/event-stream'));
-    expect(response.status).toBe(200);
-    expect(await response.text()).toMatch(/event: next.*OPERATION_TIMEOUT.*event: complete/s);
-  }
-  expect(source).not.toHaveBeenCalled();
-});
+  `),
+      { fieldPolicies: { 'Item.page': policy } },
+    );
+    const source = vi.fn();
+    const options = {
+      schema,
+      security: { deadlines: { subscriptionEventMs: 10 } },
+      fallbackSubscribeResolver: source,
+    };
+    const query =
+      'subscription { item { ...F(n: 1) } } fragment F($n: Int!) on Item { page(n: $n) { value } }';
+    if (transport === 'ws') {
+      const frames: unknown[] = [];
+      const connection = api.createWebSocketRunner(options)({
+        protocol: graphqlTransportWs,
+        close: vi.fn(),
+        send(text) {
+          frames.push(JSON.parse(text));
+        },
+      });
+      await connection.receive('{"type":"connection_init"}');
+      clock.mockReturnValue(0);
+      await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
+      connection.closed();
+      expect(frames.at(-1)).toMatchObject({ type: 'error', payload: [timeout] });
+    } else {
+      const run = api.createRunner(options);
+      clock.mockReturnValue(0);
+      const response = await run(post(query, 'text/event-stream'));
+      expect(response.status).toBe(200);
+      expect(await response.text()).toMatch(/event: next.*OPERATION_TIMEOUT.*event: complete/s);
+    }
+    expect(source).not.toHaveBeenCalled();
+  },
+);
 
 test('masks WebSocket subscription execution errors and bounds each event after it is yielded', async () => {
   const closeSource = vi.fn();
   let signal: AbortSignal | undefined;
   const attached = createWebSocketRunner({
-    schema, security: { deadlines: { subscriptionEventMs: 20 } },
+    schema,
+    security: { deadlines: { subscriptionEventMs: 20 } },
     subscribeResolvers: {
       'Subscription.one': async function* () {
-        try { yield 'first'; yield 'second'; } finally { closeSource(); }
+        try {
+          yield 'first';
+          yield 'second';
+        } finally {
+          closeSource();
+        }
       },
     },
     resolvers: {
@@ -825,7 +1302,9 @@ test('masks WebSocket subscription execution errors and bounds each event after 
   const finished = deferredPromise<void>();
   const connection = attached({
     protocol: graphqlTransportWs,
-    close() { finished.reject(new Error('Unexpected protocol close')); },
+    close() {
+      finished.reject(new Error('Unexpected protocol close'));
+    },
     send(text) {
       const frame = JSON.parse(text);
       frames.push(frame);
@@ -833,12 +1312,25 @@ test('masks WebSocket subscription execution errors and bounds each event after 
     },
   });
   await connection.receive('{"type":"connection_init"}');
-  await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query: 'subscription { one }' } }));
+  await connection.receive(
+    JSON.stringify({ type: 'subscribe', id: '1', payload: { query: 'subscription { one }' } }),
+  );
   await finished.promise;
   expect(frames).toEqual([
     { type: 'connection_ack' },
-    { type: 'next', id: '1', payload: { data: { one: null }, errors: [{ ...masked, path: ['one'] }] } },
-    { type: 'next', id: '1', payload: { data: { one: null }, errors: [expect.objectContaining({ ...timeout, path: ['one'] })] } },
+    {
+      type: 'next',
+      id: '1',
+      payload: { data: { one: null }, errors: [{ ...masked, path: ['one'] }] },
+    },
+    {
+      type: 'next',
+      id: '1',
+      payload: {
+        data: { one: null },
+        errors: [expect.objectContaining({ ...timeout, path: ['one'] })],
+      },
+    },
     { type: 'complete', id: '1' },
   ]);
   expect(signal?.aborted).toBe(true);
@@ -846,49 +1338,85 @@ test('masks WebSocket subscription execution errors and bounds each event after 
   connection.closed();
 });
 
-test.each([undefined, () => false])('keeps the originating deadline through defer and stream and closes list work %#', async context => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
-  const defers = vi.fn<() => never>(() => { throw new Error('private patch failure'); });
-  const returned = vi.fn(async () => ({ done: true as const, value: undefined }));
-  const run = createRunner<false | undefined>({
-    schema: withIncrementalDirectives(schema), context, security: { deadlines: { queryMs: 15 } },
-    root: { one: 1, child: {}, list: {
-      [Symbol.asyncIterator]() {
-        let index = 0;
-        return { next: async () => index++ === 0 ? { done: false, value: { value: 1 } } : new Promise<never>(() => {}), return: returned };
+test.each([undefined, () => false])(
+  'keeps the originating deadline through defer and stream and closes list work %#',
+  async context => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
+    const defers = vi.fn<() => never>(() => {
+      throw new Error('private patch failure');
+    });
+    const returned = vi.fn(async () => ({ done: true as const, value: undefined }));
+    const run = createRunner<false | undefined>({
+      schema: withIncrementalDirectives(schema),
+      context,
+      security: { deadlines: { queryMs: 15 } },
+      root: {
+        one: 1,
+        child: {},
+        list: {
+          [Symbol.asyncIterator]() {
+            let index = 0;
+            return {
+              next: async () =>
+                index++ === 0 ? { done: false, value: { value: 1 } } : new Promise<never>(() => {}),
+              return: returned,
+            };
+          },
+        },
       },
-    } },
-    resolvers: { 'Item.value': (value) => value && Object.hasOwn(value, 'value') ? (value as { value: number }).value : defers() },
-  });
-  const response = await run(post('{ one child { ... @defer { value } } list @stream(initialCount: 1) { value } }', 'multipart/mixed'));
-  expect(response.status).toBe(200);
-  const reading = response.text();
-  await vi.advanceTimersByTimeAsync(20);
-  const text = await reading;
-  expect(text).toContain('"data":{"one":1');
-  expect(text).toContain('Internal server error.');
-  expect(text).not.toContain('private patch failure');
-  expect(text).toContain('OPERATION_TIMEOUT');
-  expect(text).toContain('"hasNext":false');
-  expect(returned).toHaveBeenCalledOnce();
-});
+      resolvers: {
+        'Item.value': value =>
+          value && Object.hasOwn(value, 'value') ? (value as { value: number }).value : defers(),
+      },
+    });
+    const response = await run(
+      post(
+        '{ one child { ... @defer { value } } list @stream(initialCount: 1) { value } }',
+        'multipart/mixed',
+      ),
+    );
+    expect(response.status).toBe(200);
+    const reading = response.text();
+    await vi.advanceTimersByTimeAsync(20);
+    const text = await reading;
+    expect(text).toContain('"data":{"one":1');
+    expect(text).toContain('Internal server error.');
+    expect(text).not.toContain('private patch failure');
+    expect(text).toContain('OPERATION_TIMEOUT');
+    expect(text).toContain('"hasNext":false');
+    expect(returned).toHaveBeenCalledOnce();
+  },
+);
 
 test('counts input preparation in the deadline and propagates an abort to a pending mutation', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const stalled = new Promise<never>(() => {});
-  const run = createRunner({ schema, security: { deadlines: { queryMs: 10, mutationMs: 20 } }, context: () => stalled });
+  const run = createRunner({
+    schema,
+    security: { deadlines: { queryMs: 10, mutationMs: 20 } },
+    context: () => stalled,
+  });
   const request = run(post('{ one }'));
   await vi.advanceTimersByTimeAsync(10);
   expect((await request).status).toBe(408);
   let signal: AbortSignal | undefined;
   const mutation = createRunner({
-    schema, security: { deadlines: { mutationMs: 20 } },
-    resolvers: { 'Mutation.one': (_, __, ___, info) => { signal = info.signal; return stalled; } },
+    schema,
+    security: { deadlines: { mutationMs: 20 } },
+    resolvers: {
+      'Mutation.one': (_, __, ___, info) => {
+        signal = info.signal;
+        return stalled;
+      },
+    },
   });
   const result = mutation.runOperation({ query: 'mutation { one }' }, host);
   await vi.advanceTimersByTimeAsync(20);
-  expect(await result).toMatchObject({ phase: 'execution', result: { data: { one: null }, errors: [{ ...timeout, path: ['one'] }] } });
+  expect(await result).toMatchObject({
+    phase: 'execution',
+    result: { data: { one: null }, errors: [{ ...timeout, path: ['one'] }] },
+  });
   expect(signal?.aborted).toBe(true);
 });
 
@@ -900,25 +1428,43 @@ test('clamps declared page sizes and rejects oversized bulk IDs or cost before a
   const policySchema = schemaFromSDL(input, { fieldPolicies });
   const load = vi.fn<FieldResolver>(() => []);
   const resolve = vi.fn(() => 1);
-  const run = createRunner({ schema: policySchema, resolvers: { 'Query.page': load, 'Query.bulk': resolve, 'Query.one': resolve } });
-  for (const [input, effective] of [['', 20], ['(n: 200)', 100], ['(n: 0)', 0]] as const) {
-    expect((await run.runOperation({ query: '{ page' + input + ' { value } }' }, host)).phase).toBe('execution');
+  const run = createRunner({
+    schema: policySchema,
+    resolvers: { 'Query.page': load, 'Query.bulk': resolve, 'Query.one': resolve },
+  });
+  for (const [input, effective] of [
+    ['', 20],
+    ['(n: 200)', 100],
+    ['(n: 0)', 0],
+  ] as const) {
+    expect((await run.runOperation({ query: '{ page' + input + ' { value } }' }, host)).phase).toBe(
+      'execution',
+    );
     expect(load.mock.lastCall?.[1]).toEqual({ n: effective });
   }
-  expect((await run.runOperation({ query: '{ bulk(ids: ["a", "b"]) }' }, host)).phase).toBe('execution');
+  expect((await run.runOperation({ query: '{ bulk(ids: ["a", "b"]) }' }, host)).phase).toBe(
+    'execution',
+  );
   resolve.mockClear();
   const invalid = await run.runOperation({ query: '{ one bulk(ids: ["a", "b", "c"]) }' }, host);
-  expect(invalid).toMatchObject({ phase: 'input', result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] } });
+  expect(invalid).toMatchObject({
+    phase: 'input',
+    result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
+  });
   expect(resolve).not.toHaveBeenCalled();
   load.mockClear();
   const costed = createRunner({
-    schema: policySchema, resolvers: { 'Query.page': load, 'Query.one': resolve },
+    schema: policySchema,
+    resolvers: { 'Query.page': load, 'Query.one': resolve },
     security: { limits: { maxOperationCost: 6 } } satisfies RunnerSecurityPolicy,
   });
-  expect((await costed.runOperation({ query: '{ page(n: 2) { value } }' }, host)).phase).toBe('execution');
+  expect((await costed.runOperation({ query: '{ page(n: 2) { value } }' }, host)).phase).toBe(
+    'execution',
+  );
   load.mockClear();
   expect(await costed.runOperation({ query: '{ one page(n: 2) { value } }' }, host)).toMatchObject({
-    phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+    phase: 'input',
+    result: { errors: [{ extensions: { code: limitCode } }] },
   });
   expect(load).not.toHaveBeenCalled();
   expect(resolve).not.toHaveBeenCalled();
@@ -927,14 +1473,21 @@ test('clamps declared page sizes and rejects oversized bulk IDs or cost before a
 test('masks an incremental WebSocket patch and retains its response path', async () => {
   const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const attach = createWebSocketRunner({
-    schema: withIncrementalDirectives(schema), root: { one: 1, child: {} },
-    resolvers: { 'Item.value': () => { throw new Error('private patch failure'); } },
+    schema: withIncrementalDirectives(schema),
+    root: { one: 1, child: {} },
+    resolvers: {
+      'Item.value': () => {
+        throw new Error('private patch failure');
+      },
+    },
   });
   const frames: unknown[] = [];
   const finished = deferredPromise<void>();
   const connection = attach({
     protocol: graphqlTransportWs,
-    close() { finished.reject(new Error('Unexpected protocol close')); },
+    close() {
+      finished.reject(new Error('Unexpected protocol close'));
+    },
     send(text) {
       const frame = JSON.parse(text);
       frames.push(frame);
@@ -942,15 +1495,24 @@ test('masks an incremental WebSocket patch and retains its response path', async
     },
   });
   await connection.receive('{"type":"connection_init"}');
-  await connection.receive(JSON.stringify({
-    type: 'subscribe', id: '1', payload: { query: '{ one child { ... @defer { value } } }' },
-  }));
-  await finished.promise;
-  expect(frames).toContainEqual(expect.objectContaining({
-    type: 'next', payload: expect.objectContaining({
-      incremental: [expect.objectContaining({ errors: [{ ...masked, path: ['child', 'value'] }] })],
+  await connection.receive(
+    JSON.stringify({
+      type: 'subscribe',
+      id: '1',
+      payload: { query: '{ one child { ... @defer { value } } }' },
     }),
-  }));
+  );
+  await finished.promise;
+  expect(frames).toContainEqual(
+    expect.objectContaining({
+      type: 'next',
+      payload: expect.objectContaining({
+        incremental: [
+          expect.objectContaining({ errors: [{ ...masked, path: ['child', 'value'] }] }),
+        ],
+      }),
+    }),
+  );
   expect(JSON.stringify(frames)).not.toContain('private patch failure');
   connection.closed();
 });
@@ -962,30 +1524,45 @@ test('allows four list wrappers by default and rejects the fifth', async () => {
   expect((await run.runOperation({ query: boundary }, host)).phase).toBe('execution');
   expect(await run.runOperation({ query: over }, host)).toMatchObject({
     phase: 'validation',
-    result: { errors: [{ message: expect.stringContaining('maxListDepth'), extensions: { code: limitCode } }] },
+    result: {
+      errors: [
+        { message: expect.stringContaining('maxListDepth'), extensions: { code: limitCode } },
+      ],
+    },
   });
 });
 
 test('checks recursive coordinates and cumulative list depth across named fragment boundaries', async () => {
   const run = createRunner({ schema, security: { limits: { maxListDepth: 2 } } });
-  const listQuery = '{ list { ...L } } fragment L on Item { list { ...M } } fragment M on Item { list { value } }';
+  const listQuery =
+    '{ list { ...L } } fragment L on Item { list { ...M } } fragment M on Item { list { value } }';
   expect(await run.runOperation({ query: listQuery }, host)).toMatchObject({
-    phase: 'validation', result: { errors: [{ message: expect.stringContaining('maxListDepth') }] },
+    phase: 'validation',
+    result: { errors: [{ message: expect.stringContaining('maxListDepth') }] },
   });
-  const recursive = '{ child { ...A } } fragment A on Item { child { ...B } } ' +
+  const recursive =
+    '{ child { ...A } } fragment A on Item { child { ...B } } ' +
     'fragment B on Item { child { ...C } } fragment C on Item { child { value } }';
   expect(await run.runOperation({ query: recursive }, host)).toMatchObject({
-    phase: 'validation', result: { errors: [{ message: expect.stringContaining('maxSelfReferences') }] },
+    phase: 'validation',
+    result: { errors: [{ message: expect.stringContaining('maxSelfReferences') }] },
   });
-  const allowed = createRunner({ schema, security: { limits: { coordinateOverrides: { 'Item.child': { maxSelfReferences: 2 } } } } });
+  const allowed = createRunner({
+    schema,
+    security: { limits: { coordinateOverrides: { 'Item.child': { maxSelfReferences: 2 } } } },
+  });
   expect((await allowed.runOperation({ query: recursive }, host)).phase).toBe('execution');
 });
 
 test('replays an authored fragment under each caller’s list depth', async () => {
   const run = createRunner({ schema, security: { limits: { maxListDepth: 1 } } });
   const fragment = ' fragment F on Item { list { value } }';
-  expect((await run.runOperation({ query: '{ child { ...F } }' + fragment }, host)).phase).toBe('execution');
-  expect(await run.runOperation({ query: '{ child { ...F } list { ...F } }' + fragment }, host)).toMatchObject({
+  expect((await run.runOperation({ query: '{ child { ...F } }' + fragment }, host)).phase).toBe(
+    'execution',
+  );
+  expect(
+    await run.runOperation({ query: '{ child { ...F } list { ...F } }' + fragment }, host),
+  ).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: 'GraphQL document exceeds maxListDepth.' }] },
   });
@@ -996,77 +1573,138 @@ test('synchronous decoded and HTTP results still observe the absolute deadline',
   const run = createRunner({
     schema,
     security: { deadlines: { queryMs: 10 } },
-    plainResolvers: { 'Query.one': () => { vi.advanceTimersByTime(11); return 1; } },
+    plainResolvers: {
+      'Query.one': () => {
+        vi.advanceTimersByTime(11);
+        return 1;
+      },
+    },
   });
   expect(await run.runOperation({ query: '{ one }' }, host)).toMatchObject({
-    phase: 'execution', result: { data: { one: null }, errors: [{ ...timeout, path: ['one'] }] },
+    phase: 'execution',
+    result: { data: { one: null }, errors: [{ ...timeout, path: ['one'] }] },
   });
   const response = await run(post('{ one }'));
   expect(response.status).toBe(294);
-  expect(await response.json()).toMatchObject({ data: { one: null }, errors: [{ ...timeout, path: ['one'] }] });
-
+  expect(await response.json()).toMatchObject({
+    data: { one: null },
+    errors: [{ ...timeout, path: ['one'] }],
+  });
 });
 
 test('named-fragment admission shares authored paths across operations without changing the operation budget', async () => {
-  const fragments = Array.from({ length: 19 }, (_, i) =>
-    'fragment F' + i + ' on Query { ...F' + (i + 1) + ' ...F' + (i + 1) + ' }').join(' ');
+  const fragments = Array.from(
+    { length: 19 },
+    (_, i) => 'fragment F' + i + ' on Query { ...F' + (i + 1) + ' ...F' + (i + 1) + ' }',
+  ).join(' ');
   const leaf = ' fragment F19 on Query { one }';
   const operations = Array.from({ length: 100 }, (_, i) => 'query Q' + i + ' { ...F0 }').join(' ');
   const query = operations + ' ' + fragments + leaf;
   const params = { query, operationName: 'Q0' };
   const bounded = createRunner({ schema });
-  expect((await bounded.runOperation(params, host)).result.errors?.[0].message).toContain('maxExpandedSelections');
-  const enabled = createRunner({ schema, security: { limits: { maxExpandedSelections: Infinity } } });
+  expect((await bounded.runOperation(params, host)).result.errors?.[0].message).toContain(
+    'maxExpandedSelections',
+  );
+  const enabled = createRunner({
+    schema,
+    security: { limits: { maxExpandedSelections: Infinity } },
+  });
   expect((await enabled.runOperation(params, host)).result).toEqual({ data: { one: null } });
 
   const perOperation = createRunner({ schema, security: { limits: { maxExpandedSelections: 3 } } });
-  expect((await perOperation.runOperation({
-    query: 'query A { ...F two } query B { ...F three } fragment F on Query { one }', operationName: 'A',
-  }, host)).phase).toBe('execution');
+  expect(
+    (
+      await perOperation.runOperation(
+        {
+          query: 'query A { ...F two } query B { ...F three } fragment F on Query { one }',
+          operationName: 'A',
+        },
+        host,
+      )
+    ).phase,
+  ).toBe('execution');
 });
 
 test('a named fragment retains independent coordinate and depth checks through each caller', async () => {
-  const query = 'query A { child { ...F } } query B { list { ...G } } ' +
+  const query =
+    'query A { child { ...F } } query B { list { ...G } } ' +
     'fragment F on Item { child { ...G } } fragment G on Item { list { value } }';
-  const runner = createRunner({ schema, security: { limits: { maxExpandedSelections: Infinity, maxListDepth: 1 } } });
-  expect((await runner.runOperation({ query, operationName: 'A' }, host)).result.errors?.[0].message).toContain('maxListDepth');
+  const runner = createRunner({
+    schema,
+    security: { limits: { maxExpandedSelections: Infinity, maxListDepth: 1 } },
+  });
+  expect(
+    (await runner.runOperation({ query, operationName: 'A' }, host)).result.errors?.[0].message,
+  ).toContain('maxListDepth');
 
-  const allowed = createRunner({ schema, security: { limits: {
-    maxExpandedSelections: Infinity, maxListDepth: 1,
-    coordinateOverrides: { 'Item.list': { maxListDepth: 2 }, 'Item.value': { maxListDepth: 2 } },
-  } } });
+  const allowed = createRunner({
+    schema,
+    security: {
+      limits: {
+        maxExpandedSelections: Infinity,
+        maxListDepth: 1,
+        coordinateOverrides: {
+          'Item.list': { maxListDepth: 2 },
+          'Item.value': { maxListDepth: 2 },
+        },
+      },
+    },
+  });
   expect((await allowed.runOperation({ query, operationName: 'A' }, host)).phase).toBe('execution');
 
-  const strict = createRunner({ schema, security: { limits: {
-    coordinateOverrides: { 'Item.child': { maxSelfReferences: 1 } },
-  } } });
-  const recurse = '{ child { child { ...F ...G } } } fragment F on Item { child { value } } ' +
+  const strict = createRunner({
+    schema,
+    security: {
+      limits: {
+        coordinateOverrides: { 'Item.child': { maxSelfReferences: 1 } },
+      },
+    },
+  });
+  const recurse =
+    '{ child { child { ...F ...G } } } fragment F on Item { child { value } } ' +
     'fragment G on Item { child { ...F } }';
-  expect((await strict.runOperation({ query: recurse }, host)).result.errors?.[0].message).toContain('maxSelfReferences');
+  expect(
+    (await strict.runOperation({ query: recurse }, host)).result.errors?.[0].message,
+  ).toContain('maxSelfReferences');
 });
 
 test('counts cached root-key unions beyond the limit even when the last spread overflows', async () => {
-  const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 1, maxMutationRootKeys: 1 } } });
-  expect((await run.runOperation({ query: '{ ...F ...F } fragment F on Query { one }' }, host)).phase).toBe('execution');
-  expect((await run.runOperation({ query: '{ ...F } fragment F on Query { one two }' }, host)).result.errors?.[0].message)
-    .toContain('maxQueryRootKeys');
+  const run = createRunner({
+    schema,
+    security: { limits: { maxQueryRootKeys: 1, maxMutationRootKeys: 1 } },
+  });
+  expect(
+    (await run.runOperation({ query: '{ ...F ...F } fragment F on Query { one }' }, host)).phase,
+  ).toBe('execution');
+  expect(
+    (await run.runOperation({ query: '{ ...F } fragment F on Query { one two }' }, host)).result
+      .errors?.[0].message,
+  ).toContain('maxQueryRootKeys');
 });
 
 test.each([
   ['{ nope ...Missing @skip(if: true) }', 'Unknown fragment Missing.'],
-  ['{ nope ...F } fragment F on Query { ...F @skip(if: true) }', 'Fragment F is part of a fragment spread cycle.'],
-])('keeps independent diagnostics when rejecting an invalid named-fragment graph', async (query, fragmentDiagnostic) => {
-  const run = createRunner({ schema });
-  expect((await run.runOperation({ query }, host)).result.errors?.map(issue => issue.message)).toEqual([
-    'Field nope is not defined on Query.', fragmentDiagnostic,
-  ]);
-});
+  [
+    '{ nope ...F } fragment F on Query { ...F @skip(if: true) }',
+    'Fragment F is part of a fragment spread cycle.',
+  ],
+])(
+  'keeps independent diagnostics when rejecting an invalid named-fragment graph',
+  async (query, fragmentDiagnostic) => {
+    const run = createRunner({ schema });
+    expect(
+      (await run.runOperation({ query }, host)).result.errors?.map(issue => issue.message),
+    ).toEqual(['Field nope is not defined on Query.', fragmentDiagnostic]);
+  },
+);
 
 test('uses the absolute deadline for a pending input rejection even before its timer fires', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   let reject!: (cause: Error) => void;
-  const failing = new Promise<never>((_, fail) => { reject = fail; });
+  const failing = new Promise<never>((_, fail) => {
+    reject = fail;
+  });
   const context = vi.fn(() => failing);
   const run = createRunner({ schema, security: { deadlines: { queryMs: 10 } }, context });
   const pending = run(post('{ one }'));
@@ -1085,7 +1723,12 @@ test.each([
   { kind: 'syntax', source: 'secret', offset: 0, message: 'private context details' },
   { [Symbol.for('@gqqql/runtime/bodyLimit')]: true, message: 'private context details' },
 ])('does not expose context exceptions shaped like engine or adapter diagnostics', async cause => {
-  const run = createRunner({ schema, context: () => { throw cause; } });
+  const run = createRunner({
+    schema,
+    context: () => {
+      throw cause;
+    },
+  });
   const response = await run(post('{ one }'));
   expect(response.status).toBe(422);
   expect(await response.json()).toEqual({ errors: [masked] });
@@ -1094,9 +1737,18 @@ test.each([
 test('does not report parse observer and host cache exceptions as client syntax errors', async () => {
   const cause = { kind: 'syntax', source: 'secret', offset: 0, message: 'private host details' };
   class FailingCache extends Map<string, ReturnType<typeof parse>> {
-    override get(): never { throw cause; }
+    override get(): never {
+      throw cause;
+    }
   }
-  for (const options of [{ onPhase: () => { throw cause; } }, { parseCache: new FailingCache() }]) {
+  for (const options of [
+    {
+      onPhase: () => {
+        throw cause;
+      },
+    },
+    { parseCache: new FailingCache() },
+  ]) {
     const run = createRunner({ schema, ...options });
     await expect(run.runOperation({ query: '{ one }' }, host)).rejects.toBe(cause);
     const response = await run(post('{ one }'));
@@ -1105,108 +1757,187 @@ test('does not report parse observer and host cache exceptions as client syntax 
   }
 });
 
-test.each([false, true])('shares abstract policy work across paths with fragment arguments %s', async fragmentArguments => {
-  const api = createGraphQL({ features: { fragmentArguments } });
-  const read = vi.fn(() => undefined);
-  const policy = { get pagination() { return read(); }, costWeight: 1 };
-  const schema = api.schemaFromSDL(api.parseSchema(`
+test.each([false, true])(
+  'shares abstract policy work across paths with fragment arguments %s',
+  async fragmentArguments => {
+    const api = createGraphQL({ features: { fragmentArguments } });
+    const read = vi.fn(() => undefined);
+    const policy = {
+      get pagination() {
+        return read();
+      },
+      costWeight: 1,
+    };
+    const schema = api.schemaFromSDL(
+      api.parseSchema(`
     interface Entry { next: Entry count(ids: [ID]): Int }
     type A implements Entry { next: Entry count(ids: [ID]): Int }
     type B implements Entry { next: Entry count(ids: [ID]): Int }
     type Query { entry: Entry }
-  `), { fieldPolicies: { 'Entry.count': policy } });
-  const run = api.createRunner({ schema, root: { entry: null },
-    security: { limits: { maxOperationCost: fragmentArguments ? Infinity : 15 } } });
-  read.mockClear();
-  const query = fragmentArguments
-    ? '{ entry { ...F(ids: [1]) } } fragment F($ids: [ID]) on Entry { next { next { count(ids: $ids) } } }'
-    : '{ entry { next { next { count(ids: [1]) } } } }';
-  expect((await run.runOperation({ query }, host)).phase).toBe('execution');
-  expect(read).toHaveBeenCalledTimes(2);
-  if (!fragmentArguments) {
-    const lower = api.createRunner({ schema, security: { limits: { maxOperationCost: 14 } } });
-    expect(await lower.runOperation({ query }, host)).toMatchObject({
-      phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+  `),
+      { fieldPolicies: { 'Entry.count': policy } },
+    );
+    const run = api.createRunner({
+      schema,
+      root: { entry: null },
+      security: { limits: { maxOperationCost: fragmentArguments ? Infinity : 15 } },
     });
-  }
-});
+    read.mockClear();
+    const query = fragmentArguments
+      ? '{ entry { ...F(ids: [1]) } } fragment F($ids: [ID]) on Entry { next { next { count(ids: $ids) } } }'
+      : '{ entry { next { next { count(ids: [1]) } } } }';
+    expect((await run.runOperation({ query }, host)).phase).toBe('execution');
+    expect(read).toHaveBeenCalledTimes(2);
+    if (!fragmentArguments) {
+      const lower = api.createRunner({ schema, security: { limits: { maxOperationCost: 14 } } });
+      expect(await lower.runOperation({ query }, host)).toMatchObject({
+        phase: 'input',
+        result: { errors: [{ extensions: { code: limitCode } }] },
+      });
+    }
+  },
+);
 
 test('charges a shared subtree at each effective page size, including zero', async () => {
-  const schema = schemaFromSDL(input, { fieldPolicies: { 'Query.page': { pagination: { sizeArgument: 'n' } } } });
+  const schema = schemaFromSDL(input, {
+    fieldPolicies: { 'Query.page': { pagination: { sizeArgument: 'n' } } },
+  });
   const run = createRunner({ schema, security: { limits: { maxOperationCost: 7 } } });
-  const query = 'query($n: Int) { page(n: 2) { ...F } other: page(n: $n) { ...F } } fragment F on Item { child { value } }';
+  const query =
+    'query($n: Int) { page(n: 2) { ...F } other: page(n: $n) { ...F } } fragment F on Item { child { value } }';
   expect((await run.runOperation({ query, variables: { n: 0 } }, host)).phase).toBe('execution');
   expect(await run.runOperation({ query, variables: { n: 1 } }, host)).toMatchObject({
-    phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+    phase: 'input',
+    result: { errors: [{ extensions: { code: limitCode } }] },
   });
 });
 
 test('charges nested pages under every implementation of an abstract type', async () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = schemaFromSDL(
+    parseSchema(`
     interface Entry { list(n: Int): [Entry] value: Int }
     type A implements Entry { list(n: Int): [Entry] value: Int }
     type B implements Entry { list(n: Int): [Entry] value: Int }
     type Query { entry: Entry }
-  `), { fieldPolicies: { 'Entry.list': { pagination: { sizeArgument: 'n' } }, 'B.value': { costWeight: 2 } } });
+  `),
+    {
+      fieldPolicies: {
+        'Entry.list': { pagination: { sizeArgument: 'n' } },
+        'B.value': { costWeight: 2 },
+      },
+    },
+  );
   const query = '{ entry { list(n: 2) { list(n: 3) { value } } } }';
   // NOTE(@kitten): 1 + 2 * 2 + 2 * 2 * 2 * 3 + 2 * 2 * 6 * (1 + 2)
   const accepted = createRunner({ schema, security: { limits: { maxOperationCost: 101 } } });
   expect((await accepted.runOperation({ query }, host)).phase).toBe('execution');
   const rejected = createRunner({ schema, security: { limits: { maxOperationCost: 100 } } });
   expect(await rejected.runOperation({ query }, host)).toMatchObject({
-    phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+    phase: 'input',
+    result: { errors: [{ extensions: { code: limitCode } }] },
   });
 });
 
 test('stops policy preparation when the operation deadline expires', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const later = vi.fn(() => 1);
-  const first = { get costWeight() { clock.mockReturnValue(10); return 1; } };
-  const second = { get costWeight() { return later(); } };
-  const schema = schemaFromSDL(input, { fieldPolicies: { 'Query.one': first, 'Item.value': second } });
-  const run = createRunner({ schema, security: { deadlines: { queryMs: 10 }, limits: { maxOperationCost: 10 } } });
+  const first = {
+    get costWeight() {
+      clock.mockReturnValue(10);
+      return 1;
+    },
+  };
+  const second = {
+    get costWeight() {
+      return later();
+    },
+  };
+  const schema = schemaFromSDL(input, {
+    fieldPolicies: { 'Query.one': first, 'Item.value': second },
+  });
+  const run = createRunner({
+    schema,
+    security: { deadlines: { queryMs: 10 }, limits: { maxOperationCost: 10 } },
+  });
   clock.mockReturnValue(0);
   later.mockClear();
   expect(await run.runOperation({ query: '{ one child { value } }' }, host)).toMatchObject({
-    phase: 'input', result: { errors: [timeout] },
+    phase: 'input',
+    result: { errors: [timeout] },
   });
   expect(later).not.toHaveBeenCalled();
 });
 
 test('input-only policy checks distinguish concrete types when abstract paths reuse a scope', async () => {
-  const abstractSchema = schemaFromSDL(parseSchema(`
+  const abstractSchema = schemaFromSDL(
+    parseSchema(`
     interface Entry { next: Entry count(ids: [ID]): Int }
     type A implements Entry { next: Entry count(ids: [ID]): Int }
     type B implements Entry { next: Entry count(ids: [ID]): Int }
     type Query { entry: Entry }
-  `), { fieldPolicies: {
-    'A.count': { bulkIds: { argument: 'ids', maxIds: 2 } },
-    'B.count': { bulkIds: { argument: 'ids', maxIds: 1 } },
-  } });
+  `),
+    {
+      fieldPolicies: {
+        'A.count': { bulkIds: { argument: 'ids', maxIds: 2 } },
+        'B.count': { bulkIds: { argument: 'ids', maxIds: 1 } },
+      },
+    },
+  );
   const load = vi.fn(() => null);
   const run = createRunner({ schema: abstractSchema, plainResolvers: { 'Query.entry': load } });
   const query = '{ entry { next { count(ids: ["a","b"]) } } }';
   expect(await run.runOperation({ query }, host)).toMatchObject({
-    phase: 'input', result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
+    phase: 'input',
+    result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
   });
   expect(load).not.toHaveBeenCalled();
 });
 
 // NOTE(@kitten): Each level merges the next level with a marker chain per type condition, so merged scopes record every earlier type.
 function typeConditionedChains(
-  types: readonly string[], levels: number, root: string,
+  types: readonly string[],
+  levels: number,
+  root: string,
 ): { readonly sdl: string; readonly query: string } {
-  const fields = Array.from({ length: levels }, (_, i) => 'g' + i + ': Node').join(' ') + ' leaf: Int list(n: Int): [Node]';
-  const sdl = 'interface Node { ' + fields + ' } ' +
+  const fields =
+    Array.from({ length: levels }, (_, i) => 'g' + i + ': Node').join(' ') +
+    ' leaf: Int list(n: Int): [Node]';
+  const sdl =
+    'interface Node { ' +
+    fields +
+    ' } ' +
     types.map(type => 'type ' + type + ' implements Node { ' + fields + ' }').join(' ') +
     ' type Query { node: Node } type Subscription { node: Node }';
-  const next = (prefix: string, level: number) => level < levels ? '{ ...' + prefix + level + ' }' : '{ leaf }';
+  const next = (prefix: string, level: number) =>
+    level < levels ? '{ ...' + prefix + level + ' }' : '{ leaf }';
   let query = 'subscription { node { ' + root + ' } }';
   for (let i = 0; i < levels; i++) {
-    query += ' fragment L' + i + ' on Node { g' + i + ' ' + next('L', i + 1) +
-      types.map(type => ' ... on ' + type + ' { g' + i + ' ' + next('M' + type + i + '_', i + 1) + ' }').join('') + ' }';
+    query +=
+      ' fragment L' +
+      i +
+      ' on Node { g' +
+      i +
+      ' ' +
+      next('L', i + 1) +
+      types
+        .map(
+          type => ' ... on ' + type + ' { g' + i + ' ' + next('M' + type + i + '_', i + 1) + ' }',
+        )
+        .join('') +
+      ' }';
     for (const type of types) {
-      for (let j = i + 1; j < levels; j++) query += ' fragment M' + type + i + '_' + j + ' on Node { g' + j + ' ' + next('M' + type + i + '_', j + 1) + ' }';
+      for (let j = i + 1; j < levels; j++)
+        query +=
+          ' fragment M' +
+          type +
+          i +
+          '_' +
+          j +
+          ' on Node { g' +
+          j +
+          ' ' +
+          next('M' + type + i + '_', j + 1) +
+          ' }';
     }
   }
   return { sdl, query };
@@ -1215,60 +1946,89 @@ function typeConditionedChains(
 test.each([
   ['', Infinity, '...L0'],
   [' below a zero page under a finite ceiling', 100, 'list(n: 0) { ...L0 }'],
-])('bounds the subscription policy walk over type-conditioned merged scopes%s without a deadline', async (_, ceiling, root) => {
-  let reads = 0;
-  const policy = { get bulkIds() { reads++; return undefined; } };
-  const types = ['A', 'B', 'C', 'D'];
-  async function subscribe(levels: number) {
-    const { sdl, query } = typeConditionedChains(types, levels, root);
-    const policies = Object.fromEntries([
-      ...Array.from({ length: levels }, (_, i) => ['Node.g' + i, policy]),
-      ['Node.list', { pagination: { sizeArgument: 'n' } }],
-    ]);
-    const run = createWebSocketRunner({
-      schema: schemaFromSDL(parseSchema(sdl), { fieldPolicies: policies }),
-      security: { limits: { maxOperationCost: ceiling } },
-      subscribeResolvers: { 'Subscription.node': async function* () { yield { node: null }; } },
-    });
-    const frames: unknown[] = [];
-    const finished = deferredPromise<void>();
-    const connection = run({
-      protocol: graphqlTransportWs,
-      close() { finished.reject(new Error('Unexpected protocol close')); },
-      send(text) {
-        const frame = JSON.parse(text);
-        frames.push(frame);
-        if (frame.type === 'complete' || frame.type === 'error') finished.resolve();
+])(
+  'bounds the subscription policy walk over type-conditioned merged scopes%s without a deadline',
+  async (_, ceiling, root) => {
+    let reads = 0;
+    const policy = {
+      get bulkIds() {
+        reads++;
+        return undefined;
       },
-    });
-    await connection.receive('{"type":"connection_init"}');
-    reads = 0;
-    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
-    await finished.promise;
-    connection.closed();
-    expect(frames.slice(1)).toEqual([{ type: 'next', id: '1', payload: { data: { node: null } } }, { type: 'complete', id: '1' }]);
-    return { reads, size: query.length };
-  }
-  // NOTE(@kitten): Policy reads count opened fields. They stay linear in the document, not in the merged scope paths.
-  for (const levels of [3, 5, 7, 9]) {
-    const { reads, size } = await subscribe(levels);
-    expect(reads).toBeLessThan(size / 8);
-  }
-});
+    };
+    const types = ['A', 'B', 'C', 'D'];
+    async function subscribe(levels: number) {
+      const { sdl, query } = typeConditionedChains(types, levels, root);
+      const policies = Object.fromEntries([
+        ...Array.from({ length: levels }, (_, i) => ['Node.g' + i, policy]),
+        ['Node.list', { pagination: { sizeArgument: 'n' } }],
+      ]);
+      const run = createWebSocketRunner({
+        schema: schemaFromSDL(parseSchema(sdl), { fieldPolicies: policies }),
+        security: { limits: { maxOperationCost: ceiling } },
+        subscribeResolvers: {
+          'Subscription.node': async function* () {
+            yield { node: null };
+          },
+        },
+      });
+      const frames: unknown[] = [];
+      const finished = deferredPromise<void>();
+      const connection = run({
+        protocol: graphqlTransportWs,
+        close() {
+          finished.reject(new Error('Unexpected protocol close'));
+        },
+        send(text) {
+          const frame = JSON.parse(text);
+          frames.push(frame);
+          if (frame.type === 'complete' || frame.type === 'error') finished.resolve();
+        },
+      });
+      await connection.receive('{"type":"connection_init"}');
+      reads = 0;
+      await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
+      await finished.promise;
+      connection.closed();
+      expect(frames.slice(1)).toEqual([
+        { type: 'next', id: '1', payload: { data: { node: null } } },
+        { type: 'complete', id: '1' },
+      ]);
+      return { reads, size: query.length };
+    }
+    // NOTE(@kitten): Policy reads count opened fields. They stay linear in the document, not in the merged scope paths.
+    for (const levels of [3, 5, 7, 9]) {
+      const { reads, size } = await subscribe(levels);
+      expect(reads).toBeLessThan(size / 8);
+    }
+  },
+);
 
 test('rejects a charged subscription policy walk over type-conditioned merged scopes at the ceiling', async () => {
   let reads = 0;
-  const policy = { get bulkIds() { reads++; return undefined; } };
+  const policy = {
+    get bulkIds() {
+      reads++;
+      return undefined;
+    },
+  };
   const { sdl, query } = typeConditionedChains(['A', 'B', 'C', 'D'], 9, '...L0');
   const policies = Object.fromEntries(Array.from({ length: 9 }, (_, i) => ['Node.g' + i, policy]));
   const run = createWebSocketRunner({
-    schema: schemaFromSDL(parseSchema(sdl), { fieldPolicies: policies }), security: { limits: { maxOperationCost: 1000 } },
-    subscribeResolvers: { 'Subscription.node': async function* () { yield { node: null }; } },
+    schema: schemaFromSDL(parseSchema(sdl), { fieldPolicies: policies }),
+    security: { limits: { maxOperationCost: 1000 } },
+    subscribeResolvers: {
+      'Subscription.node': async function* () {
+        yield { node: null };
+      },
+    },
   });
   const terminal = deferredPromise<unknown>();
   const connection = run({
     protocol: graphqlTransportWs,
-    close() { terminal.reject(new Error('Unexpected protocol close')); },
+    close() {
+      terminal.reject(new Error('Unexpected protocol close'));
+    },
     send(text) {
       const frame = JSON.parse(text);
       if (frame.type !== 'connection_ack') terminal.resolve(frame);
@@ -1277,7 +2037,11 @@ test('rejects a charged subscription policy walk over type-conditioned merged sc
   await connection.receive('{"type":"connection_init"}');
   reads = 0;
   await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
-  expect(await terminal.promise).toMatchObject({ type: 'error', id: '1', payload: [{ extensions: { code: limitCode } }] });
+  expect(await terminal.promise).toMatchObject({
+    type: 'error',
+    id: '1',
+    payload: [{ extensions: { code: limitCode } }],
+  });
   connection.closed();
   // NOTE(@kitten): Each read field adds at least one cost unit, so the ceiling bounds the charged walk.
   expect(reads).toBeLessThanOrEqual(1000);
@@ -1285,11 +2049,20 @@ test('rejects a charged subscription policy walk over type-conditioned merged sc
 
 test('masks WebSocket validation callback exceptions that resemble syntax diagnostics', async () => {
   const cause = { kind: 'syntax', source: 'secret', offset: 0, message: 'private rule details' };
-  const run = createWebSocketRunner({ schema, additionalRules: [() => { throw cause; }] });
+  const run = createWebSocketRunner({
+    schema,
+    additionalRules: [
+      () => {
+        throw cause;
+      },
+    ],
+  });
   const terminal = deferredPromise<unknown>();
   const connection = run({
     protocol: graphqlTransportWs,
-    close() { terminal.reject(new Error('Unexpected protocol close')); },
+    close() {
+      terminal.reject(new Error('Unexpected protocol close'));
+    },
     send(text) {
       const frame = JSON.parse(text);
       if (frame.type === 'error') terminal.resolve(frame);
@@ -1297,33 +2070,48 @@ test('masks WebSocket validation callback exceptions that resemble syntax diagno
   });
   try {
     await connection.receive('{"type":"connection_init"}');
-    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query: '{ one }' } }));
+    await connection.receive(
+      JSON.stringify({ type: 'subscribe', id: '1', payload: { query: '{ one }' } }),
+    );
     expect(await terminal.promise).toEqual({ type: 'error', id: '1', payload: [masked] });
   } finally {
     connection.closed();
   }
 });
 
-
 test('does not count selections under an unresolved field as root keys', async () => {
   const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2 } } });
   const query = '{ ... on Query { one } nope { ... on Query { two three } } }';
-  expect((await run.runOperation({ query }, host)).result.errors?.map(issue => issue.message)).toContain(
-    'Field nope is not defined on Query.',
-  );
+  expect(
+    (await run.runOperation({ query }, host)).result.errors?.map(issue => issue.message),
+  ).toContain('Field nope is not defined on Query.');
 });
-
 
 test('preserves synchronous siblings at the cutoff and never invokes later resolvers', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const unseen = vi.fn(() => 3);
-  const run = createRunner({ schema, security: { deadlines: { queryMs: 10 } },
-    plainResolvers: { 'Query.one': () => 1, 'Query.two': () => { vi.advanceTimersByTime(10); return 2; }, 'Query.three': unseen },
+  const run = createRunner({
+    schema,
+    security: { deadlines: { queryMs: 10 } },
+    plainResolvers: {
+      'Query.one': () => 1,
+      'Query.two': () => {
+        vi.advanceTimersByTime(10);
+        return 2;
+      },
+      'Query.three': unseen,
+    },
   });
   const query = '{ completed: one late: two untouched: three }';
   expect(await run.runOperation({ query }, host)).toMatchObject({
-    phase: 'execution', result: { data: { completed: 1, late: null, untouched: null },
-      errors: [{ ...timeout, path: ['late'] }, { ...timeout, path: ['untouched'] }] },
+    phase: 'execution',
+    result: {
+      data: { completed: 1, late: null, untouched: null },
+      errors: [
+        { ...timeout, path: ['late'] },
+        { ...timeout, path: ['untouched'] },
+      ],
+    },
   });
   expect(unseen).not.toHaveBeenCalled();
 });
@@ -1333,19 +2121,32 @@ test('keeps completed nested fields and reports all still-pending paths exactly 
   const late = deferredPromise<number>();
   const controls: AbortSignal[] = [];
   const run = createRunner({
-    schema, security: { deadlines: { queryMs: 10 } }, root: { one: 1, child: { child: { value: 3 } } },
-    resolvers: { 'Item.value': (_source, _args, _context, info) => {
-      controls.push(info.signal);
-      return info.path().length === 2 ? late.promise : 3;
-    } },
+    schema,
+    security: { deadlines: { queryMs: 10 } },
+    root: { one: 1, child: { child: { value: 3 } } },
+    resolvers: {
+      'Item.value': (_source, _args, _context, info) => {
+        controls.push(info.signal);
+        return info.path().length === 2 ? late.promise : 3;
+      },
+    },
   });
-  const result = run.runOperation({ query: '{ one child { a: value b: value child { value } } }' }, host);
+  const result = run.runOperation(
+    { query: '{ one child { a: value b: value child { value } } }' },
+    host,
+  );
   await vi.advanceTimersByTimeAsync(10);
   const outcome = await result;
-  expect(outcome).toMatchObject({ phase: 'execution', result: {
-    data: { one: 1, child: { a: null, b: null, child: { value: 3 } } },
-    errors: [{ ...timeout, path: ['child', 'a'] }, { ...timeout, path: ['child', 'b'] }],
-  } });
+  expect(outcome).toMatchObject({
+    phase: 'execution',
+    result: {
+      data: { one: 1, child: { a: null, b: null, child: { value: 3 } } },
+      errors: [
+        { ...timeout, path: ['child', 'a'] },
+        { ...timeout, path: ['child', 'b'] },
+      ],
+    },
+  });
   expect(controls.slice(0, 2).every(signal => signal.aborted)).toBe(true);
   late.resolve(99);
   await Promise.resolve();
@@ -1358,15 +2159,21 @@ test('reports late promise fulfillment as a partial timeout before the timer can
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const late = deferredPromise<number>();
   const run = createRunner({
-    schema, security: { deadlines: { queryMs: 10 } }, root: { one: 1 },
+    schema,
+    security: { deadlines: { queryMs: 10 } },
+    root: { one: 1 },
     plainResolvers: { 'Query.two': () => late.promise },
   });
   const result = run.runOperation({ query: '{ one two }' }, host);
   clock.mockReturnValue(10);
   late.resolve(2);
-  expect(await result).toMatchObject({ phase: 'execution', result: {
-    data: { one: 1, two: null }, errors: [{ ...timeout, path: ['two'] }],
-  } });
+  expect(await result).toMatchObject({
+    phase: 'execution',
+    result: {
+      data: { one: 1, two: null },
+      errors: [{ ...timeout, path: ['two'] }],
+    },
+  });
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -1374,21 +2181,39 @@ test('classifies variable coercion crossing the deadline as input on decoded, HT
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const dataSchema = buildTestSchema('scalar Key type Query { lookup(id: Key!): Int }');
   const resolve = vi.fn(() => 1);
-  const coerceInput = vi.fn((value: unknown) => { vi.advanceTimersByTime(10); return value; });
+  const coerceInput = vi.fn((value: unknown) => {
+    vi.advanceTimersByTime(10);
+    return value;
+  });
   const run = createRunner({
-    schema: dataSchema, security: { deadlines: { queryMs: 10 } },
-    scalars: new Map([['Key', { coerceInput }]]), plainResolvers: { 'Query.lookup': resolve },
+    schema: dataSchema,
+    security: { deadlines: { queryMs: 10 } },
+    scalars: new Map([['Key', { coerceInput }]]),
+    plainResolvers: { 'Query.lookup': resolve },
   });
   const params = { query: 'query($key: Key!) { lookup(id: $key) }', variables: { key: 'value' } };
-  expect(await run.runOperation(params, host)).toMatchObject({ phase: 'input', result: { errors: [timeout] } });
-  const response = await run(new Request(endpoint, { method: 'POST', headers: bodyHeaders, body: JSON.stringify(params) }));
+  expect(await run.runOperation(params, host)).toMatchObject({
+    phase: 'input',
+    result: { errors: [timeout] },
+  });
+  const response = await run(
+    new Request(endpoint, { method: 'POST', headers: bodyHeaders, body: JSON.stringify(params) }),
+  );
   expect(response.status).toBe(408);
   expect(await response.json()).toEqual({ errors: [{ message: expect.any(String), ...timeout }] });
   const frames: unknown[] = [];
   const connection = createWebSocketRunner({
-    schema: dataSchema, security: { deadlines: { queryMs: 10 } },
-    scalars: new Map([['Key', { coerceInput }]]), plainResolvers: { 'Query.lookup': resolve },
-  })({ protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); } });
+    schema: dataSchema,
+    security: { deadlines: { queryMs: 10 } },
+    scalars: new Map([['Key', { coerceInput }]]),
+    plainResolvers: { 'Query.lookup': resolve },
+  })({
+    protocol: graphqlTransportWs,
+    close: vi.fn(),
+    send(text) {
+      frames.push(JSON.parse(text));
+    },
+  });
   await connection.receive('{"type":"connection_init"}');
   for (let i = 0; i < 3; i++) {
     await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: params }));
@@ -1404,87 +2229,145 @@ test('classifies variable coercion crossing the deadline as input on decoded, HT
 
 const argumentTimeout = { ...timeout, message: 'The GraphQL operation deadline was exceeded.' };
 
-test.each(['query', 'mutation'])('keeps completed %s fields when argument coercion expires', async operation => {
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const dataSchema = buildTestSchema(`
+test.each(['query', 'mutation'])(
+  'keeps completed %s fields when argument coercion expires',
+  async operation => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const dataSchema = buildTestSchema(`
     scalar Key
     type Query { one: Int lookup(id: Key!): Int }
     type Mutation { write: Int lookup(id: Key!): Int }
   `);
-  const lookup = vi.fn(() => 2);
-  let writes = 0;
-  const run = createRunner({
-    schema: dataSchema, security: { deadlines: { queryMs: 10, mutationMs: 10 } },
-    scalars: new Map([['Key', { coerceLiteral: (_, variables) => {
-      clock.mockReturnValue(10);
-      return variables.key;
-    } }]]),
-    plainResolvers: {
-      'Query.one': () => 1, 'Query.lookup': lookup,
-      'Mutation.write': async () => ++writes, 'Mutation.lookup': lookup,
-    },
-  });
-  const first = operation === 'query' ? 'one' : 'write';
-  const params = {
-    query: `${operation}($key: Int!) { ${first} late: lookup(id: { key: $key }) }`,
-    variables: { key: 7 },
-  };
-  const expected = { data: { [first]: 1, late: null }, errors: [{ ...argumentTimeout, path: ['late'] }] };
-  if (operation === 'query') {
-    expect(await run.runOperation(params, host)).toEqual({
-      phase: 'execution', operation: parse(params.query).definitions[0], result: expected,
+    const lookup = vi.fn(() => 2);
+    let writes = 0;
+    const run = createRunner({
+      schema: dataSchema,
+      security: { deadlines: { queryMs: 10, mutationMs: 10 } },
+      scalars: new Map([
+        [
+          'Key',
+          {
+            coerceLiteral: (_, variables) => {
+              clock.mockReturnValue(10);
+              return variables.key;
+            },
+          },
+        ],
+      ]),
+      plainResolvers: {
+        'Query.one': () => 1,
+        'Query.lookup': lookup,
+        'Mutation.write': async () => ++writes,
+        'Mutation.lookup': lookup,
+      },
     });
-  } else {
-    const response = await run(new Request(endpoint, { method: 'POST', headers: {
-      ...bodyHeaders, Accept: 'application/graphql-response+json',
-    }, body: JSON.stringify(params) }));
-    expect(writes).toBe(1);
-    expect(response.status).toBe(294);
-    expect(await response.json()).toEqual(expected);
-  }
-  expect(lookup).not.toHaveBeenCalled();
-});
+    const first = operation === 'query' ? 'one' : 'write';
+    const params = {
+      query: `${operation}($key: Int!) { ${first} late: lookup(id: { key: $key }) }`,
+      variables: { key: 7 },
+    };
+    const expected = {
+      data: { [first]: 1, late: null },
+      errors: [{ ...argumentTimeout, path: ['late'] }],
+    };
+    if (operation === 'query') {
+      expect(await run.runOperation(params, host)).toEqual({
+        phase: 'execution',
+        operation: parse(params.query).definitions[0],
+        result: expected,
+      });
+    } else {
+      const response = await run(
+        new Request(endpoint, {
+          method: 'POST',
+          headers: {
+            ...bodyHeaders,
+            Accept: 'application/graphql-response+json',
+          },
+          body: JSON.stringify(params),
+        }),
+      );
+      expect(writes).toBe(1);
+      expect(response.status).toBe(294);
+      expect(await response.json()).toEqual(expected);
+    }
+    expect(lookup).not.toHaveBeenCalled();
+  },
+);
 
 test('publishes a late synchronous scalar as a timeout in its deferred payload', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const run = createRunner({
-    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
+    schema: withIncrementalDirectives(schema),
+    security: { deadlines: { queryMs: 10 } },
     root: { one: 1, child: {} },
-    resolvers: { 'Item.value': () => { clock.mockReturnValue(10); return 1; } },
+    resolvers: {
+      'Item.value': () => {
+        clock.mockReturnValue(10);
+        return 1;
+      },
+    },
   });
   const response = await run(post('{ one ... @defer { child { value } } }', 'text/event-stream'));
   expect(response.status).toBe(200);
-  const events = (await response.text()).trim().split('\n\n').map(event => JSON.parse(event.slice('data: '.length)));
+  const events = (await response.text())
+    .trim()
+    .split('\n\n')
+    .map(event => JSON.parse(event.slice('data: '.length)));
   expect(events).toEqual([
     { data: { one: 1 }, pending: [{ id: '0', path: [] }], hasNext: true },
     {
-      incremental: [{ id: '0', data: { child: { value: null } }, errors: [{ ...argumentTimeout, path: ['child', 'value'] }] }],
-      completed: [{ id: '0' }], hasNext: false,
+      incremental: [
+        {
+          id: '0',
+          data: { child: { value: null } },
+          errors: [{ ...argumentTimeout, path: ['child', 'value'] }],
+        },
+      ],
+      completed: [{ id: '0' }],
+      hasNext: false,
     },
   ]);
 });
 
 test('keeps completed deferred fields when argument coercion expires', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const dataSchema = buildTestSchema('scalar Key type Query { one: Int two: Int lookup(id: Key!): Int }');
+  const dataSchema = buildTestSchema(
+    'scalar Key type Query { one: Int two: Int lookup(id: Key!): Int }',
+  );
   const lookup = vi.fn(() => 3);
   const run = createRunner({
-    schema: withIncrementalDirectives(dataSchema), security: { deadlines: { queryMs: 10 } },
-    root: { one: 1, two: 2 }, plainResolvers: { 'Query.lookup': lookup },
-    scalars: new Map([['Key', { coerceLiteral: (_, variables) => {
-      clock.mockReturnValue(10);
-      return variables.key;
-    } }]]),
+    schema: withIncrementalDirectives(dataSchema),
+    security: { deadlines: { queryMs: 10 } },
+    root: { one: 1, two: 2 },
+    plainResolvers: { 'Query.lookup': lookup },
+    scalars: new Map([
+      [
+        'Key',
+        {
+          coerceLiteral: (_, variables) => {
+            clock.mockReturnValue(10);
+            return variables.key;
+          },
+        },
+      ],
+    ]),
   });
   const query = 'query($key: Int! = 7) { one ... @defer { two late: lookup(id: { key: $key }) } }';
   const response = await run(post(query, 'text/event-stream'));
   expect(response.status).toBe(200);
-  const events = (await response.text()).trim().split('\n\n').map(event => JSON.parse(event.slice('data: '.length)));
+  const events = (await response.text())
+    .trim()
+    .split('\n\n')
+    .map(event => JSON.parse(event.slice('data: '.length)));
   expect(events).toEqual([
     { data: { one: 1 }, pending: [{ id: '0', path: [] }], hasNext: true },
     {
-      incremental: [{ id: '0', data: { two: 2, late: null }, errors: [{ ...argumentTimeout, path: ['late'] }] }],
-      completed: [{ id: '0' }], hasNext: false,
+      incremental: [
+        { id: '0', data: { two: 2, late: null }, errors: [{ ...argumentTimeout, path: ['late'] }] },
+      ],
+      completed: [{ id: '0' }],
+      hasNext: false,
     },
   ]);
   expect(lookup).not.toHaveBeenCalled();
@@ -1495,13 +2378,18 @@ test('classifies shared argument binding at field dispatch as execution', async 
   const dataSchema = buildTestSchema('type Query { lookup(id: Int! = 9): Int }');
   const resolve = vi.fn(() => 1);
   const run = createRunner({
-    schema: dataSchema, security: { deadlines: { queryMs: 10 } },
+    schema: dataSchema,
+    security: { deadlines: { queryMs: 10 } },
     plainResolvers: { 'Query.lookup': resolve },
   });
   const params = { query: 'query($key: Int!) { lookup(id: $key) }', variables: { key: 7 } };
   const operation = parse(params.query).definitions[0];
   for (let i = 0; i < 6; i++) {
-    expect(await run.runOperation(params, host)).toEqual({ phase: 'execution', operation, result: { data: { lookup: 1 } } });
+    expect(await run.runOperation(params, host)).toEqual({
+      phase: 'execution',
+      operation,
+      result: { data: { lookup: 1 } },
+    });
   }
   resolve.mockClear();
   let insideField = 0;
@@ -1509,9 +2397,14 @@ test('classifies shared argument binding at field dispatch as execution', async 
     if (new Error().stack?.includes('Engine.resolveField') && ++insideField === 2) return 10;
     return 0;
   });
-  expect(await run.runOperation(params, host)).toEqual({ phase: 'execution', operation, result: {
-    data: { lookup: null }, errors: [{ ...argumentTimeout, path: ['lookup'] }],
-  } });
+  expect(await run.runOperation(params, host)).toEqual({
+    phase: 'execution',
+    operation,
+    result: {
+      data: { lookup: null },
+      errors: [{ ...argumentTimeout, path: ['lookup'] }],
+    },
+  });
   expect(resolve).not.toHaveBeenCalled();
 });
 
@@ -1522,11 +2415,20 @@ test('keeps the first partial result and nulls deferred fields even before the f
   const started = deferredPromise<void>();
   const lateDefer = vi.fn(() => 3);
   const run = createRunner({
-    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
+    schema: withIncrementalDirectives(schema),
+    security: { deadlines: { queryMs: 10 } },
     root: { one: 1, child: {} },
-    plainResolvers: { 'Query.two': () => { started.resolve(); return stalled.promise; }, 'Item.value': lateDefer },
+    plainResolvers: {
+      'Query.two': () => {
+        started.resolve();
+        return stalled.promise;
+      },
+      'Item.value': lateDefer,
+    },
   });
-  const pendingResponse = run(post('{ one two child { ... @defer { value } } }', 'text/event-stream'));
+  const pendingResponse = run(
+    post('{ one two child { ... @defer { value } } }', 'text/event-stream'),
+  );
   await started.promise;
   await vi.advanceTimersByTimeAsync(10);
   const response = await pendingResponse;
@@ -1541,53 +2443,78 @@ test.each(['GET', 'HEAD'])('Fetch cannot create a %s Request with a body', metho
   expect(() => new Request(endpoint, { method, body: 'not representable' })).toThrow(TypeError);
 });
 
-test.each(['GET', 'HEAD', 'PUT', 'TRACE'])('counts every framed Node %s body before dispatch', async method => {
-  const resolve = vi.fn(() => 1);
-  const run = createRunner({ schema, security: { http: { maxBodyBytes: 8 } }, plainResolvers: { 'Query.one': resolve } });
-  const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw Error('Expected a TCP address');
-  const { port } = address;
-  function send(body: string, chunked: boolean): Promise<{ status?: number; text: string }> {
-    return new Promise((yes, no) => {
-      const request = nodeRequest('http://127.0.0.1:' + port + '/graphql?query=%7B%20one%20%7D', {
-        method, headers: { ...preflight, ...(chunked ? { 'Transfer-Encoding': 'chunked' } : { 'Content-Length': body.length }) },
-      }, response => {
-        let text = '';
-        response.setEncoding('utf8').on('data', chunk => { text += chunk; });
-        response.on('end', () => yes({ status: response.statusCode, text }));
-        response.on('error', no);
-      });
-      request.on('error', no);
-      request.write(body.slice(0, 4));
-      request.end(body.slice(4));
+test.each(['GET', 'HEAD', 'PUT', 'TRACE'])(
+  'counts every framed Node %s body before dispatch',
+  async method => {
+    const resolve = vi.fn(() => 1);
+    const run = createRunner({
+      schema,
+      security: { http: { maxBodyBytes: 8 } },
+      plainResolvers: { 'Query.one': resolve },
     });
-  }
-  try {
-    for (const chunked of [false, true]) {
-      const over = await send('123456789', chunked);
-      expect(over.status).toBe(413);
-      expect(over.text).toBe(method === 'HEAD' ? '' : 'The request body is too large.');
-      expect(resolve).not.toHaveBeenCalled();
-      const at = await send('12345678', chunked);
-      expect(at.status).toBe(method === 'TRACE' ? 400 : method === 'PUT' ? 405 : 200);
-      resolve.mockClear();
+    const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('Expected a TCP address');
+    const { port } = address;
+    function send(body: string, chunked: boolean): Promise<{ status?: number; text: string }> {
+      return new Promise((yes, no) => {
+        const request = nodeRequest(
+          'http://127.0.0.1:' + port + '/graphql?query=%7B%20one%20%7D',
+          {
+            method,
+            headers: {
+              ...preflight,
+              ...(chunked ? { 'Transfer-Encoding': 'chunked' } : { 'Content-Length': body.length }),
+            },
+          },
+          response => {
+            let text = '';
+            response.setEncoding('utf8').on('data', chunk => {
+              text += chunk;
+            });
+            response.on('end', () => yes({ status: response.statusCode, text }));
+            response.on('error', no);
+          },
+        );
+        request.on('error', no);
+        request.write(body.slice(0, 4));
+        request.end(body.slice(4));
+      });
     }
-  } finally {
-    const closed = once(server, 'close');
-    server.close();
-    server.closeAllConnections();
-    await closed;
-  }
-});
+    try {
+      for (const chunked of [false, true]) {
+        const over = await send('123456789', chunked);
+        expect(over.status).toBe(413);
+        expect(over.text).toBe(method === 'HEAD' ? '' : 'The request body is too large.');
+        expect(resolve).not.toHaveBeenCalled();
+        const at = await send('12345678', chunked);
+        expect(at.status).toBe(method === 'TRACE' ? 400 : method === 'PUT' ? 405 : 200);
+        resolve.mockClear();
+      }
+    } finally {
+      const closed = once(server, 'close');
+      server.close();
+      server.closeAllConnections();
+      await closed;
+    }
+  },
+);
 
 test('enforces the Fetch body ceiling even when the method is not a GraphQL method', async () => {
   const run = createRunner({ schema, security: { http: { maxBodyBytes: 8 } } });
   expect((await run(new Request(endpoint, { method: 'PUT', body: '12345678' }))).status).toBe(405);
-  expect((await run(new Request(endpoint, {
-    method: 'PUT', body: '123456789', headers: { 'Content-Length': '8' },
-  }))).status).toBe(413);
+  expect(
+    (
+      await run(
+        new Request(endpoint, {
+          method: 'PUT',
+          body: '123456789',
+          headers: { 'Content-Length': '8' },
+        }),
+      )
+    ).status,
+  ).toBe(413);
 });
 
 test('sends completed deferred fields with a null and path for the late field', async () => {
@@ -1595,7 +2522,8 @@ test('sends completed deferred fields with a null and path for the late field', 
   const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const started = deferredPromise<void>();
   const run = createRunner({
-    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
+    schema: withIncrementalDirectives(schema),
+    security: { deadlines: { queryMs: 10 } },
     root: { one: 1, child: {} },
     resolvers: {
       'Item.value': (_source, _args, _context, info) => {
@@ -1605,7 +2533,9 @@ test('sends completed deferred fields with a null and path for the late field', 
       },
     },
   });
-  const response = await run(post('{ one child { ... @defer { kept: value late: value } } }', 'text/event-stream'));
+  const response = await run(
+    post('{ one child { ... @defer { kept: value late: value } } }', 'text/event-stream'),
+  );
   const reader = response.body!.getReader();
   const text = new TextDecoder();
   expect(text.decode((await reader.read()).value)).toContain('"data":{"one":1,"child":{}}');
@@ -1625,16 +2555,18 @@ test('Fetch cancellation aborts a blocked subscription without waiting for gener
   const closed = deferredPromise<void>();
   const run = createRunner({
     schema,
-    subscribeResolvers: { 'Subscription.one': async function* (_root, _args, _context, field) {
-      try {
-        yield { one: 1 };
-        pulling.resolve(field.signal);
-        await once(field.signal, 'abort');
-      } finally {
-        await cleanup.promise;
-        closed.resolve();
-      }
-    } },
+    subscribeResolvers: {
+      'Subscription.one': async function* (_root, _args, _context, field) {
+        try {
+          yield { one: 1 };
+          pulling.resolve(field.signal);
+          await once(field.signal, 'abort');
+        } finally {
+          await cleanup.promise;
+          closed.resolve();
+        }
+      },
+    },
   });
   const request = post('subscription { one }', 'text/event-stream');
   const reader = (await run(request)).body!.getReader();
@@ -1658,18 +2590,22 @@ test('subscription cancellation clears the event deadline and observes late clea
   const cleanup = vi.fn();
   const run = createRunner({
     schema,
-    subscribeResolvers: { 'Subscription.one': async function* () {
-      try {
-        yield 1;
-      } finally {
-        cleanup();
-        throw new Error('cleanup failed');
-      }
-    } },
-    resolvers: { 'Subscription.one': (_root, _args, _context, field) => {
-      active.resolve(field.signal);
-      return new Promise<never>(() => {});
-    } },
+    subscribeResolvers: {
+      'Subscription.one': async function* () {
+        try {
+          yield 1;
+        } finally {
+          cleanup();
+          throw new Error('cleanup failed');
+        }
+      },
+    },
+    resolvers: {
+      'Subscription.one': (_root, _args, _context, field) => {
+        active.resolve(field.signal);
+        return new Promise<never>(() => {});
+      },
+    },
   });
   const reader = (await run(post('subscription { one }', 'text/event-stream'))).body!.getReader();
   const pending = reader.read();
@@ -1687,14 +2623,18 @@ test('forwards a request abort while opening a subscription', async () => {
   const opening = deferredPromise<AbortSignal>();
   const run = createRunner({
     schema,
-    subscribeResolvers: { 'Subscription.one': async (_root, _args, _context, field) => {
-      opening.resolve(field.signal);
-      await once(field.signal, 'abort');
-      throw field.signal.reason;
-    } },
+    subscribeResolvers: {
+      'Subscription.one': async (_root, _args, _context, field) => {
+        opening.resolve(field.signal);
+        await once(field.signal, 'abort');
+        throw field.signal.reason;
+      },
+    },
   });
   const controller = new AbortController();
-  const request = new Request(post('subscription { one }', 'text/event-stream'), { signal: controller.signal });
+  const request = new Request(post('subscription { one }', 'text/event-stream'), {
+    signal: controller.signal,
+  });
   const response = run(request);
   const signal = await opening.promise;
   controller.abort(new Error('disconnected'));
@@ -1707,13 +2647,16 @@ test('canceling a timed incremental reply still aborts its active resolver', asy
   const started = deferredPromise<void>();
   const aborted = deferredPromise<void>();
   const run = createRunner({
-    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 1000 } },
+    schema: withIncrementalDirectives(schema),
+    security: { deadlines: { queryMs: 1000 } },
     root: { one: 1, child: {} },
-    resolvers: { 'Item.value': (_source, _args, _context, info) => {
-      info.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
-      started.resolve();
-      return new Promise<never>(() => {});
-    } },
+    resolvers: {
+      'Item.value': (_source, _args, _context, info) => {
+        info.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+        started.resolve();
+        return new Promise<never>(() => {});
+      },
+    },
   });
   const response = await run(post('{ one child { ... @defer { value } } }', 'text/event-stream'));
   const reader = response.body!.getReader();
@@ -1727,9 +2670,13 @@ test('canceling a timed incremental reply still aborts its active resolver', asy
 
 test('retains siblings outside the nearest nullable boundary on timeout', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const strictSchema = buildTestSchema('type Query { keep: Int child: Child } type Child { required: Int! optional: Int }');
+  const strictSchema = buildTestSchema(
+    'type Query { keep: Int child: Child } type Child { required: Int! optional: Int }',
+  );
   const run = createRunner({
-    schema: strictSchema, root: { keep: 1, child: {} }, security: { deadlines: { queryMs: 10 } },
+    schema: strictSchema,
+    root: { keep: 1, child: {} },
+    security: { deadlines: { queryMs: 10 } },
     plainResolvers: {
       'Child.required': () => new Promise<never>(() => {}),
       'Child.optional': () => new Promise<never>(() => {}),
@@ -1737,10 +2684,16 @@ test('retains siblings outside the nearest nullable boundary on timeout', async 
   });
   const result = run.runOperation({ query: '{ keep child { required optional } }' }, host);
   await vi.advanceTimersByTimeAsync(10);
-  expect(await result).toMatchObject({ phase: 'execution', result: {
-    data: { keep: 1, child: null },
-    errors: [{ ...timeout, path: ['child', 'required'] }, { ...timeout, path: ['child', 'optional'] }],
-  } });
+  expect(await result).toMatchObject({
+    phase: 'execution',
+    result: {
+      data: { keep: 1, child: null },
+      errors: [
+        { ...timeout, path: ['child', 'required'] },
+        { ...timeout, path: ['child', 'optional'] },
+      ],
+    },
+  });
 });
 
 test('rejects an oversized chunked Node GET before the client ends its upload', async () => {
@@ -1749,9 +2702,12 @@ test('rejects an oversized chunked Node GET before the client ends its upload', 
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') throw Error('Expected a TCP address');
-  const request = nodeRequest('http://127.0.0.1:' + address.port + '/graphql?query=%7B%20one%20%7D', {
-    headers: { ...preflight, 'Transfer-Encoding': 'chunked', Connection: 'close' },
-  });
+  const request = nodeRequest(
+    'http://127.0.0.1:' + address.port + '/graphql?query=%7B%20one%20%7D',
+    {
+      headers: { ...preflight, 'Transfer-Encoding': 'chunked', Connection: 'close' },
+    },
+  );
   try {
     const response = once(request, 'response');
     request.write('123456789');
@@ -1770,48 +2726,69 @@ test('rejects an oversized chunked Node GET before the client ends its upload', 
 
 test('rejects an oversized Fetch POST body before a media rejection', async () => {
   const run = createRunner({ schema, security: { http: { maxBodyBytes: 8 } } });
-  for (const headers of [{ 'Content-Type': 'text/plain' }, { ...bodyHeaders, Accept: 'image/png' }]) {
-    expect((await run(new Request(endpoint, { method: 'POST', headers, body: '123456789' }))).status).toBe(413);
+  for (const headers of [
+    { 'Content-Type': 'text/plain' },
+    { ...bodyHeaders, Accept: 'image/png' },
+  ]) {
+    expect(
+      (await run(new Request(endpoint, { method: 'POST', headers, body: '123456789' }))).status,
+    ).toBe(413);
   }
 });
 
 test('profile binding never promotes inherited field policies to explicit overrides', () => {
-  const source = 'interface A { x:Int } interface B { x:Int } type Item implements A { x:Int } type Query { item:Item }';
+  const source =
+    'interface A { x:Int } interface B { x:Int } type Item implements A { x:Int } type Query { item:Item }';
   const base = schemaFromSDL(parseSchema(source), {
     fieldPolicies: { 'A.x': { costWeight: 1 }, 'B.x': { costWeight: 2 } },
   });
   const before = { ...base.fieldPolicies };
   for (const api of [createGraphQL(), createGraphQL({ features: { incrementalDelivery: true } })]) {
-    expect(() => api.extendSchema(base, 'extend type Item implements B'))
-      .toThrow('Multiple interface field policies apply to Item.x.');
+    expect(() => api.extendSchema(base, 'extend type Item implements B')).toThrow(
+      'Multiple interface field policies apply to Item.x.',
+    );
   }
   expect(base.fieldPolicies).toEqual(before);
 });
 
 test('enforces inherited costs on a new implementor without disturbing a warm parent runner', async () => {
-  const base = schemaFromSDL(parseSchema('interface A { x:Int } type Item implements A { x:Int } type Query { item:Item }'),
-    { fieldPolicies: { 'A.x': { costWeight: 2 } } });
+  const base = schemaFromSDL(
+    parseSchema('interface A { x:Int } type Item implements A { x:Int } type Query { item:Item }'),
+    { fieldPolicies: { 'A.x': { costWeight: 2 } } },
+  );
   const api = createGraphQL({ features: { incrementalDelivery: true } });
   for (const makeRunner of [createRunner, api.createRunner]) {
-    const parent = makeRunner({ schema: base, root: { item: { x: 5 } }, security: { limits: { maxOperationCost: 3 } } });
+    const parent = makeRunner({
+      schema: base,
+      root: { item: { x: 5 } },
+      security: { limits: { maxOperationCost: 3 } },
+    });
     const runParent = () => parent.runOperation({ query: '{item{x}}' }, host);
     const expected = { phase: 'execution', result: { data: { item: { x: 5 } } } };
     expect(await runParent()).toMatchObject(expected);
     expect(await runParent()).toMatchObject(expected);
 
-    const extended = extendSchema(base, parseSchemaExtension('type Other implements A { x:Int } extend type Query { other:Other }'));
+    const extended = extendSchema(
+      base,
+      parseSchemaExtension('type Other implements A { x:Int } extend type Query { other:Other }'),
+    );
     const load = vi.fn(() => ({ x: 7 }));
-    const options = { schema: extended, plainResolvers: { 'Query.item': load, 'Query.other': load } };
+    const options = {
+      schema: extended,
+      plainResolvers: { 'Query.item': load, 'Query.other': load },
+    };
     const rejected = makeRunner({ ...options, security: { limits: { maxOperationCost: 2 } } });
     const accepted = makeRunner({ ...options, security: { limits: { maxOperationCost: 3 } } });
     for (const field of ['item', 'other']) {
       const query = '{' + field + '{x}}';
       expect(await rejected.runOperation({ query }, host)).toMatchObject({
-        phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+        phase: 'input',
+        result: { errors: [{ extensions: { code: limitCode } }] },
       });
       expect(load).not.toHaveBeenCalled();
       expect(await accepted.runOperation({ query }, host)).toMatchObject({
-        phase: 'execution', result: { data: { [field]: { x: 7 } } },
+        phase: 'execution',
+        result: { data: { [field]: { x: 7 } } },
       });
       expect(load).toHaveBeenCalledOnce();
       load.mockClear();
@@ -1825,7 +2802,9 @@ test('rebinds structural policy and type replacements before enforcing inherited
   const input = parseSchema('interface A { x: Int } type Query implements A { x: Int }');
   const declarations = { 'A.x': { costWeight: 5 } };
   for (const api of [createGraphQL(), createGraphQL({ features: { incrementalDelivery: true } })]) {
-    const other = schemaFromSDL(parseSchema('interface A { x: Int } type Query { x: Int }'), { fieldPolicies: declarations });
+    const other = schemaFromSDL(parseSchema('interface A { x: Int } type Query { x: Int }'), {
+      fieldPolicies: declarations,
+    });
     const base = schemaFromSDL(input);
     for (const schema of [
       { ...base, fieldPolicies: declarations },
@@ -1834,12 +2813,19 @@ test('rebinds structural policy and type replacements before enforcing inherited
       { ...base, fieldPolicies: other.fieldPolicies },
     ]) {
       const resolve = vi.fn(() => 42);
-      const runner = api.createRunner({ schema, plainResolvers: { 'Query.x': resolve }, security: { limits: { maxOperationCost: 2 } } });
+      const runner = api.createRunner({
+        schema,
+        plainResolvers: { 'Query.x': resolve },
+        security: { limits: { maxOperationCost: 2 } },
+      });
       expect(await runner.runOperation({ query: '{ x }' }, host)).toMatchObject({
-        phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+        phase: 'input',
+        result: { errors: [{ extensions: { code: limitCode } }] },
       });
       expect(resolve).not.toHaveBeenCalled();
-      expect(api.plan(schema, api.parse('{ x }')).schema.fieldPolicies?.['Query.x']).toBe(declarations['A.x']);
+      expect(api.plan(schema, api.parse('{ x }')).schema.fieldPolicies?.['Query.x']).toBe(
+        declarations['A.x'],
+      );
     }
     expect(other.fieldPolicies?.['Query.x']).toBeUndefined();
   }
@@ -1861,101 +2847,155 @@ describe('incremental label ceiling', () => {
   const incremental = withIncrementalDirectives(schema);
   const rejection = {
     phase: 'validation',
-    result: { errors: [{ message: 'GraphQL document exceeds ' + name + '.', extensions: { code: limitCode } }] },
+    result: {
+      errors: [
+        { message: 'GraphQL document exceeds ' + name + '.', extensions: { code: limitCode } },
+      ],
+    },
   };
   const documents = {
-    'stream': (label: string) => '{ list @stream(label: "' + label + '") { value } }',
+    stream: (label: string) => '{ list @stream(label: "' + label + '") { value } }',
     'inline defer': (label: string) => '{ child { ... @defer(label: "' + label + '") { value } } }',
-    'named defer': (label: string) => '{ child { ...F @defer(label: "' + label + '") } } fragment F on Item { value }',
+    'named defer': (label: string) =>
+      '{ child { ...F @defer(label: "' + label + '") } } fragment F on Item { value }',
   };
-  test.each(Object.entries(documents))('rejects an over-long %s label before any resolver runs', async (_, document) => {
-    const resolve = vi.fn(() => 1);
-    const run = createRunner({ schema: incremental, root: { child: {}, list: [{}] }, resolvers: { 'Item.value': resolve } });
-    const query = document('a'.repeat(257));
-    for (let sighting = 0; sighting < 3; sighting++) {
-      expect(await run.runOperation({ query }, host)).toMatchObject(rejection);
-    }
-    for (const accept of ['application/graphql-response+json', 'multipart/mixed', 'text/event-stream']) {
-      const response = await run(post(query, accept));
-      expect(response.status).toBe(accept === 'text/event-stream' ? 200 : 422);
-      const text = await response.text();
-      expect(text).toContain(limitCode);
-      expect(text).not.toContain('"data"');
-      expect(text).not.toContain('aaaa');
-    }
-    expect(resolve).not.toHaveBeenCalled();
+  test.each(Object.entries(documents))(
+    'rejects an over-long %s label before any resolver runs',
+    async (_, document) => {
+      const resolve = vi.fn(() => 1);
+      const run = createRunner({
+        schema: incremental,
+        root: { child: {}, list: [{}] },
+        resolvers: { 'Item.value': resolve },
+      });
+      const query = document('a'.repeat(257));
+      for (let sighting = 0; sighting < 3; sighting++) {
+        expect(await run.runOperation({ query }, host)).toMatchObject(rejection);
+      }
+      for (const accept of [
+        'application/graphql-response+json',
+        'multipart/mixed',
+        'text/event-stream',
+      ]) {
+        const response = await run(post(query, accept));
+        expect(response.status).toBe(accept === 'text/event-stream' ? 200 : 422);
+        const text = await response.text();
+        expect(text).toContain(limitCode);
+        expect(text).not.toContain('"data"');
+        expect(text).not.toContain('aaaa');
+      }
+      expect(resolve).not.toHaveBeenCalled();
 
-    const boundary = 'a'.repeat(256);
-    for (let sighting = 0; sighting < 3; sighting++) {
-      const response = await run(post(document(boundary), 'multipart/mixed'));
-      expect(response.status).toBe(200);
-      expect(await response.text()).toContain('"label":"' + boundary + '"');
-    }
-    expect(resolve).toHaveBeenCalled();
-  });
+      const boundary = 'a'.repeat(256);
+      for (let sighting = 0; sighting < 3; sighting++) {
+        const response = await run(post(document(boundary), 'multipart/mixed'));
+        expect(response.status).toBe(200);
+        expect(await response.text()).toContain('"label":"' + boundary + '"');
+      }
+      expect(resolve).toHaveBeenCalled();
+    },
+  );
 
   test('is overridable and counts decoded UTF-16 code units', async () => {
     const strict = createRunner({ schema: incremental, security: { limits: { [name]: 4 } } });
     for (const label of ['\\u00e9é🚀', '\\u0061\\u0061\\u0061\\u0061']) {
       for (const document of Object.values(documents)) {
-        expect((await strict.runOperation({ query: document(label) }, host)).phase).toBe('execution');
-        expect(await strict.runOperation({ query: document(label + 'a') }, host)).toMatchObject(rejection);
+        expect((await strict.runOperation({ query: document(label) }, host)).phase).toBe(
+          'execution',
+        );
+        expect(await strict.runOperation({ query: document(label + 'a') }, host)).toMatchObject(
+          rejection,
+        );
       }
     }
-    expect(await strict.runOperation({ query: '{ list @stream(label: """abcde""") { value } }' }, host)).toMatchObject(rejection);
-    const disabled = createRunner({ schema: incremental, security: { limits: { [name]: Infinity } } });
+    expect(
+      await strict.runOperation({ query: '{ list @stream(label: """abcde""") { value } }' }, host),
+    ).toMatchObject(rejection);
+    const disabled = createRunner({
+      schema: incremental,
+      security: { limits: { [name]: Infinity } },
+    });
     for (const document of Object.values(documents)) {
-      expect((await disabled.runOperation({ query: document('a'.repeat(257)) }, host)).phase).toBe('execution');
+      expect((await disabled.runOperation({ query: document('a'.repeat(257)) }, host)).phase).toBe(
+        'execution',
+      );
     }
     for (const invalid of [0, -1, 1.5]) {
-      expect(() => createRunner({ schema: incremental, security: { limits: { [name]: invalid } } })).toThrow(RangeError);
+      expect(() =>
+        createRunner({ schema: incremental, security: { limits: { [name]: invalid } } }),
+      ).toThrow(RangeError);
     }
     expect(validate(incremental, parse(documents.stream('a'.repeat(257))))).toEqual([]);
   });
 
-  test.each(['stream', 'inline defer'] as const)('checks inactive and unreachable %s labels', async directive => {
-    const run = createRunner({ schema: incremental, security: { limits: { [name]: 4 } } });
-    const selection = documents[directive]('abcd\\u0065');
-    for (const query of [
-      'query Selected ' + selection.replace('label:', 'if: false, label:'),
-      'query Selected { one } query Other ' + selection,
-      'query Selected { one } fragment Unused on Query ' + selection,
-    ]) {
-      expect(await run.runOperation({ query, operationName: 'Selected' }, host)).toMatchObject(rejection);
-    }
-  });
+  test.each(['stream', 'inline defer'] as const)(
+    'checks inactive and unreachable %s labels',
+    async directive => {
+      const run = createRunner({ schema: incremental, security: { limits: { [name]: 4 } } });
+      const selection = documents[directive]('abcd\\u0065');
+      for (const query of [
+        'query Selected ' + selection.replace('label:', 'if: false, label:'),
+        'query Selected { one } query Other ' + selection,
+        'query Selected { one } fragment Unused on Query ' + selection,
+      ]) {
+        expect(await run.runOperation({ query, operationName: 'Selected' }, host)).toMatchObject(
+          rejection,
+        );
+      }
+    },
+  );
 
   test('leaves application directives outside the incremental profile alone', async () => {
-    const ordinary = schemaFromSDL(parseSchema('directive @stream(label: String) on FIELD type Query { one: Int }'));
+    const ordinary = schemaFromSDL(
+      parseSchema('directive @stream(label: String) on FIELD type Query { one: Int }'),
+    );
     const run = createRunner({ schema: ordinary, security: { limits: { [name]: 4 } } });
-    expect((await run.runOperation({ query: '{ one @stream(label: "abcde") }' }, host)).phase).toBe('execution');
+    expect((await run.runOperation({ query: '{ one @stream(label: "abcde") }' }, host)).phase).toBe(
+      'execution',
+    );
   });
 
   test('holds across parse caches, validation routes and policies without other static ceilings', async () => {
     const parseCache = new Map();
     const lax = createRunner({ schema: incremental, parseCache });
-    const strict = createRunner({ schema: incremental, parseCache, security: { limits: { [name]: 4 } } });
-    const alone = createRunner({ schema: incremental, security: {
-      limits: { ...unlimited, maxVariableListDepth: Infinity, [name]: 4 },
-      introspection: {
-        maxDepth: Infinity, maxListDepth: Infinity, maxSelfReferences: Infinity,
-        coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
+    const strict = createRunner({
+      schema: incremental,
+      parseCache,
+      security: { limits: { [name]: 4 } },
+    });
+    const alone = createRunner({
+      schema: incremental,
+      security: {
+        limits: { ...unlimited, maxVariableListDepth: Infinity, [name]: 4 },
+        introspection: {
+          maxDepth: Infinity,
+          maxListDepth: Infinity,
+          maxSelfReferences: Infinity,
+          coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
+        },
       },
-    } });
+    });
     const security = { limits: { [name]: 4 } };
     const configured = [
-      strict, alone,
+      strict,
+      alone,
       createRunner({ schema: incremental, security, parseCache: false }),
       createRunner({ schema: incremental, security, additionalRules: [() => ({})] }),
-      createRunner({ schema: incremental, security, scalars: new Map([['Int', { coerceLiteral: () => 1 }]]) }),
+      createRunner({
+        schema: incremental,
+        security,
+        scalars: new Map([['Int', { coerceLiteral: () => 1 }]]),
+      }),
     ];
     for (const document of Object.values(documents)) {
       const query = document('abcde');
       for (let sighting = 0; sighting < 3; sighting++) {
         expect((await lax.runOperation({ query }, host)).phase).toBe('execution');
-        for (const run of configured) expect(await run.runOperation({ query }, host)).toMatchObject(rejection);
+        for (const run of configured)
+          expect(await run.runOperation({ query }, host)).toMatchObject(rejection);
       }
-      for (const run of configured) expect((await run.runOperation({ query: document('abcd') }, host)).phase).toBe('execution');
+      for (const run of configured)
+        expect((await run.runOperation({ query: document('abcd') }, host)).phase).toBe('execution');
     }
   });
 
@@ -1967,21 +3007,33 @@ describe('incremental label ceiling', () => {
       'query ($label: String) { child { ... @defer(label: $label) { value } } }',
     ]) {
       expect(await run.runOperation({ query, variables }, host)).toMatchObject({
-        phase: 'validation', result: { errors: [{ message: 'An incremental directive label must be a string literal.' }] },
+        phase: 'validation',
+        result: {
+          errors: [{ message: 'An incremental directive label must be a string literal.' }],
+        },
       });
     }
-    const trusted = createRunner({ schema: incremental, trustedDocuments: new Map([['long', documents.stream(variables.label)]]) });
+    const trusted = createRunner({
+      schema: incremental,
+      trustedDocuments: new Map([['long', documents.stream(variables.label)]]),
+    });
     expect((await trusted.runOperation({ documentId: 'long' }, host)).phase).toBe('execution');
   });
 
   test('rejects an over-long label as a WebSocket operation error', async () => {
     const resolve = vi.fn(() => 1);
-    const attach = createWebSocketRunner({ schema: incremental, root: { list: [{}] }, resolvers: { 'Item.value': resolve } });
+    const attach = createWebSocketRunner({
+      schema: incremental,
+      root: { list: [{}] },
+      resolvers: { 'Item.value': resolve },
+    });
     const frames: unknown[] = [];
     const finished = deferredPromise<void>();
     const connection = attach({
       protocol: graphqlTransportWs,
-      close() { finished.reject(new Error('Unexpected protocol close')); },
+      close() {
+        finished.reject(new Error('Unexpected protocol close'));
+      },
       send(text) {
         const frame = JSON.parse(text);
         frames.push(frame);
@@ -1989,9 +3041,18 @@ describe('incremental label ceiling', () => {
       },
     });
     await connection.receive('{"type":"connection_init"}');
-    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query: documents.stream('a'.repeat(257)) } }));
+    await connection.receive(
+      JSON.stringify({
+        type: 'subscribe',
+        id: '1',
+        payload: { query: documents.stream('a'.repeat(257)) },
+      }),
+    );
     await finished.promise;
-    expect(frames).toEqual([{ type: 'connection_ack' }, { type: 'error', id: '1', payload: rejection.result.errors }]);
+    expect(frames).toEqual([
+      { type: 'connection_ack' },
+      { type: 'error', id: '1', payload: rejection.result.errors },
+    ]);
     expect(resolve).not.toHaveBeenCalled();
     connection.closed();
   });
@@ -2004,72 +3065,120 @@ test('an unresolved root starts its own admission path after a resolved sibling'
   expect(result.errors?.[0].message).toContain('missing');
 });
 
-test.each([5, 6])('preserves the deadline after a warmed abstract list discriminator at sample %i', async cutoff => {
-  const schema = buildTestSchema(`
+test.each([5, 6])(
+  'preserves the deadline after a warmed abstract list discriminator at sample %i',
+  async cutoff => {
+    const schema = buildTestSchema(`
     type Query { box: Box } type Box { rows: [Item] }
     interface Item { n: Int } type Row implements Item { n: Int }
   `);
-  let samples: number | undefined;
-  let limit = Infinity;
-  vi.spyOn(performance, 'now').mockImplementation(() => samples !== undefined && ++samples >= limit ? 10 : 0);
-  const run = createRunner({
-    schema, root: { box: { rows: [{}] } }, security: { deadlines: { queryMs: 10 } },
-    abstractResolvers: { Item: () => { samples = 0; return 'Row'; } },
-    resolvers: { 'Row.n': () => 3 },
-  });
-  const query = '{ box { rows { n } } }';
-  for (let i = 0; i < 5; i++) expect((await run(post(query))).status).toBe(200);
-  expect(samples).toBe(6);
-  samples = undefined;
-  limit = cutoff;
-  const response = await run(post(query));
-  expect(response.status).toBe(294);
-  expect(await response.json()).toEqual({
-    data: { box: { rows: [{ n: cutoff === 5 ? null : 3 }] } },
-    errors: [cutoff === 5 ? { ...argumentTimeout, path: ['box', 'rows', 0, 'n'] } : argumentTimeout],
-  });
-});
+    let samples: number | undefined;
+    let limit = Infinity;
+    vi.spyOn(performance, 'now').mockImplementation(() =>
+      samples !== undefined && ++samples >= limit ? 10 : 0,
+    );
+    const run = createRunner({
+      schema,
+      root: { box: { rows: [{}] } },
+      security: { deadlines: { queryMs: 10 } },
+      abstractResolvers: {
+        Item: () => {
+          samples = 0;
+          return 'Row';
+        },
+      },
+      resolvers: { 'Row.n': () => 3 },
+    });
+    const query = '{ box { rows { n } } }';
+    for (let i = 0; i < 5; i++) expect((await run(post(query))).status).toBe(200);
+    expect(samples).toBe(6);
+    samples = undefined;
+    limit = cutoff;
+    const response = await run(post(query));
+    expect(response.status).toBe(294);
+    expect(await response.json()).toEqual({
+      data: { box: { rows: [{ n: cutoff === 5 ? null : 3 }] } },
+      errors: [
+        cutoff === 5 ? { ...argumentTimeout, path: ['box', 'rows', 0, 'n'] } : argumentTimeout,
+      ],
+    });
+  },
+);
 
-test.each([1, 2])('preserves the abstract column deadline after a sibling list fails at sample %i', async cutoff => {
-  const schema = buildTestSchema(`
+test.each([1, 2])(
+  'preserves the abstract column deadline after a sibling list fails at sample %i',
+  async cutoff => {
+    const schema = buildTestSchema(`
     type Query { boxes: [Box] } type Box { rows: [Item!] }
     interface Item { n: Int } type A implements Item { n: Int }
   `);
-  let samples: number | undefined;
-  vi.spyOn(performance, 'now').mockImplementation(() => samples !== undefined && ++samples >= cutoff ? 10 : 0);
-  const run = createRunner({
-    schema, root: { boxes: [{ rows: [{}, null] }, { rows: [{}] }] }, security: { deadlines: { queryMs: 10 } },
-    abstractResolvers: { Item: () => 'A' },
-    resolvers: { 'A.n': () => { samples = 0; return 3; } },
-  });
-  const response = await run(post('{ boxes { rows { n } } }'));
-  expect(response.status).toBe(294);
-  expect(await response.json()).toEqual({
-    data: { boxes: [{ rows: null }, { rows: [{ n: cutoff === 1 ? null : 3 }] }] },
-    errors: [
-      { ...masked, path: ['boxes', 0, 'rows', 1] },
-      cutoff === 1 ? { ...argumentTimeout, path: ['boxes', 1, 'rows', 0, 'n'] } : argumentTimeout,
-    ],
-  });
-  expect(samples).toBe(2);
-});
+    let samples: number | undefined;
+    vi.spyOn(performance, 'now').mockImplementation(() =>
+      samples !== undefined && ++samples >= cutoff ? 10 : 0,
+    );
+    const run = createRunner({
+      schema,
+      root: { boxes: [{ rows: [{}, null] }, { rows: [{}] }] },
+      security: { deadlines: { queryMs: 10 } },
+      abstractResolvers: { Item: () => 'A' },
+      resolvers: {
+        'A.n': () => {
+          samples = 0;
+          return 3;
+        },
+      },
+    });
+    const response = await run(post('{ boxes { rows { n } } }'));
+    expect(response.status).toBe(294);
+    expect(await response.json()).toEqual({
+      data: { boxes: [{ rows: null }, { rows: [{ n: cutoff === 1 ? null : 3 }] }] },
+      errors: [
+        { ...masked, path: ['boxes', 0, 'rows', 1] },
+        cutoff === 1 ? { ...argumentTimeout, path: ['boxes', 1, 'rows', 0, 'n'] } : argumentTimeout,
+      ],
+    });
+    expect(samples).toBe(2);
+  },
+);
 
-test.each(['query', 'mutation'])('checks the deadline on both sides of rich Float coercion in a %s', async operation => {
-  const schema = buildTestSchema('type Query { rows: [Row] } type Mutation { rows: [Row] } type Row { f: Float }');
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const run = createRunner({
-    schema, root: { rows: [{}, {}] }, security: { deadlines: { queryMs: 10, mutationMs: 10 } },
-    resolvers: { 'Row.f': () => { clock.mockReturnValueOnce(0).mockReturnValue(10); return 1; } },
-  });
-  const response = await run(post(operation + ' { rows { kind: __typename f } }'));
-  expect(response.status).toBe(294);
-  expect(await response.json()).toEqual({
-    data: { rows: [{ kind: 'Row', f: null }, { kind: 'Row', f: null }] },
-    errors: [0, 1].map(index => ({ ...argumentTimeout, path: ['rows', index, 'f'] })),
-  });
-});
+test.each(['query', 'mutation'])(
+  'checks the deadline on both sides of rich Float coercion in a %s',
+  async operation => {
+    const schema = buildTestSchema(
+      'type Query { rows: [Row] } type Mutation { rows: [Row] } type Row { f: Float }',
+    );
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const run = createRunner({
+      schema,
+      root: { rows: [{}, {}] },
+      security: { deadlines: { queryMs: 10, mutationMs: 10 } },
+      resolvers: {
+        'Row.f': () => {
+          clock.mockReturnValueOnce(0).mockReturnValue(10);
+          return 1;
+        },
+      },
+    });
+    const response = await run(post(operation + ' { rows { kind: __typename f } }'));
+    expect(response.status).toBe(294);
+    expect(await response.json()).toEqual({
+      data: {
+        rows: [
+          { kind: 'Row', f: null },
+          { kind: 'Row', f: null },
+        ],
+      },
+      errors: [0, 1].map(index => ({ ...argumentTimeout, path: ['rows', index, 'f'] })),
+    });
+  },
+);
 
-test.each([[false, false], [false, true], [true, false], [true, true]])('enforces warm deadlines (trusted %s, incremental %s)', async (trusted, incremental) => {
+test.each([
+  [false, false],
+  [false, true],
+  [true, false],
+  [true, true],
+])('enforces warm deadlines (trusted %s, incremental %s)', async (trusted, incremental) => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const source = parseSchema(`
     scalar Key
@@ -2079,7 +3188,9 @@ test.each([[false, false], [false, true], [true, false], [true, true]])('enforce
     type Row implements Item { value: Int }
   `);
   const schema = schemaFromSDL(source);
-  const unrelated = schemaFromSDL(source, { fieldPolicies: { 'Query.other': { pagination: { sizeArgument: 'n' } } } });
+  const unrelated = schemaFromSDL(source, {
+    fieldPolicies: { 'Query.other': { pagination: { sizeArgument: 'n' } } },
+  });
   for (const [query, data, path] of [
     ['{ one }', { one: null }, ['one']],
     ['mutation { one }', { one: null }, ['one']],
@@ -2093,24 +3204,35 @@ test.each([[false, false], [false, true], [true, false], [true, true]])('enforce
       return 1;
     };
     const options = {
-      schema: incremental ? withIncrementalDirectives(schema) : schema, security: { deadlines: { queryMs: 10, mutationMs: 10 } },
+      schema: incremental ? withIncrementalDirectives(schema) : schema,
+      security: { deadlines: { queryMs: 10, mutationMs: 10 } },
       trustedDocuments: trusted ? new Map([['id', query]]) : undefined,
       scalars: new Map([['Key', { coerceInput: String }]]),
-      root: { row: {}, list: [{}], item: {} }, abstractResolvers: { Item: () => 'Row' },
+      root: { row: {}, list: [{}], item: {} },
+      abstractResolvers: { Item: () => 'Row' },
       resolvers: { 'Query.one': resolve, 'Mutation.one': resolve, 'Row.value': resolve },
     };
     const runners = [
-      createRunner(options), createRunner({ ...options, context: () => undefined }),
-      createRunner({ ...options, schema: incremental ? withIncrementalDirectives(unrelated) : unrelated }),
+      createRunner(options),
+      createRunner({ ...options, context: () => undefined }),
+      createRunner({
+        ...options,
+        schema: incremental ? withIncrementalDirectives(unrelated) : unrelated,
+      }),
     ];
     if (trusted) runners.push(createRunner({ ...options, parseCache: new Map() }));
     const params = trusted ? { documentId: 'id' } : { query };
     for (const run of runners) {
-      for (let i = 0; i < 5; i++) expect((await run.runOperation(params, host)).result.errors).toBeUndefined();
+      for (let i = 0; i < 5; i++)
+        expect((await run.runOperation(params, host)).result.errors).toBeUndefined();
     }
     const frames: unknown[] = [];
     const connection = createWebSocketRunner(options)({
-      protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); },
+      protocol: graphqlTransportWs,
+      close: vi.fn(),
+      send(text) {
+        frames.push(JSON.parse(text));
+      },
     });
     await connection.receive('{"type":"connection_init"}');
     const subscribe = JSON.stringify({ type: 'subscribe', id: '1', payload: params });
@@ -2125,7 +3247,13 @@ test.each([[false, false], [false, true], [true, false], [true, true]])('enforce
     ]);
     connection.closed();
     for (const run of runners) {
-      const response = await run(new Request(endpoint, { method: 'POST', headers: bodyHeaders, body: JSON.stringify(params) }));
+      const response = await run(
+        new Request(endpoint, {
+          method: 'POST',
+          headers: bodyHeaders,
+          body: JSON.stringify(params),
+        }),
+      );
       expect(response.status).toBe(294);
       expect(await response.json()).toEqual({ data, errors: [{ ...argumentTimeout, path }] });
     }
@@ -2133,7 +3261,8 @@ test.each([[false, false], [false, true], [true, false], [true, true]])('enforce
 });
 
 test.each(['{ one }', 'mutation { one }', '{ one ... @defer { two } }'])(
-  'keeps the WebSocket operation deadline through %s', async query => {
+  'keeps the WebSocket operation deadline through %s',
+  async query => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const deferred = query.includes('@defer');
     let signal: AbortSignal | undefined;
@@ -2144,11 +3273,19 @@ test.each(['{ one }', 'mutation { one }', '{ one ... @defer { two } }'])(
     const attach = createWebSocketRunner({
       schema: deferred ? withIncrementalDirectives(schema) : schema,
       security: { deadlines: { queryMs: 10, mutationMs: 10 } },
-      resolvers: { 'Query.one': deferred ? () => 1 : stall, 'Query.two': stall, 'Mutation.one': stall },
+      resolvers: {
+        'Query.one': deferred ? () => 1 : stall,
+        'Query.two': stall,
+        'Mutation.one': stall,
+      },
     });
     const frames: unknown[] = [];
     const connection = attach({
-      protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); },
+      protocol: graphqlTransportWs,
+      close: vi.fn(),
+      send(text) {
+        frames.push(JSON.parse(text));
+      },
     });
     await connection.receive('{"type":"connection_init"}');
     await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
@@ -2159,10 +3296,16 @@ test.each(['{ one }', 'mutation { one }', '{ one ... @defer { two } }'])(
     const next = (payload: unknown) => ({ type: 'next', id: '1', payload });
     expect(frames).toEqual([
       { type: 'connection_ack' },
-      ...(deferred ? [
-        next({ data: { one: 1 }, pending: [{ id: '0', path: [] }], hasNext: true }),
-        next({ incremental: [{ id: '0', ...partial }], completed: [{ id: '0' }], hasNext: false }),
-      ] : [next(partial)]),
+      ...(deferred
+        ? [
+            next({ data: { one: 1 }, pending: [{ id: '0', path: [] }], hasNext: true }),
+            next({
+              incremental: [{ id: '0', ...partial }],
+              completed: [{ id: '0' }],
+              hasNext: false,
+            }),
+          ]
+        : [next(partial)]),
       { type: 'complete', id: '1' },
     ]);
     connection.closed();
@@ -2174,118 +3317,173 @@ test('expires a pending WebSocket list stream against the original query deadlin
   const returned = vi.fn(async () => ({ done: true as const, value: undefined }));
   const frames: unknown[] = [];
   const connection = createWebSocketRunner({
-    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
-    root: { list: {
-      [Symbol.asyncIterator]() {
-        let first = true;
-        return {
-          async next() {
-            if (!first) return new Promise<never>(() => {});
-            first = false;
-            return { done: false, value: { value: 1 } };
-          },
-          return: returned,
-        };
+    schema: withIncrementalDirectives(schema),
+    security: { deadlines: { queryMs: 10 } },
+    root: {
+      list: {
+        [Symbol.asyncIterator]() {
+          let first = true;
+          return {
+            async next() {
+              if (!first) return new Promise<never>(() => {});
+              first = false;
+              return { done: false, value: { value: 1 } };
+            },
+            return: returned,
+          };
+        },
       },
-    } },
-  })({ protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); } });
+    },
+  })({
+    protocol: graphqlTransportWs,
+    close: vi.fn(),
+    send(text) {
+      frames.push(JSON.parse(text));
+    },
+  });
   await connection.receive('{"type":"connection_init"}');
   const query = '{ list @stream(initialCount: 1) { value } }';
   await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
   await vi.advanceTimersByTimeAsync(10);
   expect(frames).toEqual([
     { type: 'connection_ack' },
-    { type: 'next', id: '1', payload: {
-      data: { list: [{ value: 1 }] }, pending: [{ id: '0', path: ['list'] }], hasNext: true,
-    } },
-    { type: 'next', id: '1', payload: {
-      completed: [{ id: '0', errors: [{ ...argumentTimeout, path: ['list', 1] }] }], hasNext: false,
-    } },
+    {
+      type: 'next',
+      id: '1',
+      payload: {
+        data: { list: [{ value: 1 }] },
+        pending: [{ id: '0', path: ['list'] }],
+        hasNext: true,
+      },
+    },
+    {
+      type: 'next',
+      id: '1',
+      payload: {
+        completed: [{ id: '0', errors: [{ ...argumentTimeout, path: ['list', 1] }] }],
+        hasNext: false,
+      },
+    },
     { type: 'complete', id: '1' },
   ]);
   expect(returned).toHaveBeenCalledOnce();
   connection.closed();
 });
 
-test.each(['list', 'stream', 'subscription'])('keeps completed WebSocket %s items when a later item expires', async mode => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const stream = mode === 'stream';
-  const subscription = mode === 'subscription';
-  const dataSchema = buildTestSchema('type Query { list: [Row] } type Subscription { row: Row } type Row { value: Int }');
-  const query = subscription ? 'subscription { row { value } }' :
-    stream ? '{ list @stream(initialCount: 1) { value } }' : '{ list { value } }';
-  const frames: unknown[] = [];
-  const returned = vi.fn();
-  let late = false;
-  let signal: AbortSignal | undefined;
-  const connection = createWebSocketRunner({
-    schema: stream ? withIncrementalDirectives(dataSchema) : dataSchema,
-    security: { deadlines: { queryMs: 10, subscriptionEventMs: 10 } },
-    root: { list: [1, 2, 3] },
-    subscribeResolvers: {
-      'Subscription.row': async function* () {
-        try {
-          for (const row of [1, 2, 3, 4]) yield { row };
-        } finally {
-          returned();
-        }
+test.each(['list', 'stream', 'subscription'])(
+  'keeps completed WebSocket %s items when a later item expires',
+  async mode => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const stream = mode === 'stream';
+    const subscription = mode === 'subscription';
+    const dataSchema = buildTestSchema(
+      'type Query { list: [Row] } type Subscription { row: Row } type Row { value: Int }',
+    );
+    const query = subscription
+      ? 'subscription { row { value } }'
+      : stream
+        ? '{ list @stream(initialCount: 1) { value } }'
+        : '{ list { value } }';
+    const frames: unknown[] = [];
+    const returned = vi.fn();
+    let late = false;
+    let signal: AbortSignal | undefined;
+    const connection = createWebSocketRunner({
+      schema: stream ? withIncrementalDirectives(dataSchema) : dataSchema,
+      security: { deadlines: { queryMs: 10, subscriptionEventMs: 10 } },
+      root: { list: [1, 2, 3] },
+      subscribeResolvers: {
+        'Subscription.row': async function* () {
+          try {
+            for (const row of [1, 2, 3, 4]) yield { row };
+          } finally {
+            returned();
+          }
+        },
       },
-    },
-    resolvers: {
-      'Row.value': (item, _, __, field) => {
-        if (late && item === 3) {
-          signal = field.signal;
-          return new Promise(() => {});
-        }
-        return item;
+      resolvers: {
+        'Row.value': (item, _, __, field) => {
+          if (late && item === 3) {
+            signal = field.signal;
+            return new Promise(() => {});
+          }
+          return item;
+        },
       },
-    },
-  })({ protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); } });
-  await connection.receive('{"type":"connection_init"}');
-  const subscribe = JSON.stringify({ type: 'subscribe', id: '1', payload: { query } });
-  const complete = { type: 'complete', id: '1' };
-  for (let i = 0; i < 3; i++) {
+    })({
+      protocol: graphqlTransportWs,
+      close: vi.fn(),
+      send(text) {
+        frames.push(JSON.parse(text));
+      },
+    });
+    await connection.receive('{"type":"connection_init"}');
+    const subscribe = JSON.stringify({ type: 'subscribe', id: '1', payload: { query } });
+    const complete = { type: 'complete', id: '1' };
+    for (let i = 0; i < 3; i++) {
+      await connection.receive(subscribe);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(frames.at(-1)).toEqual(complete);
+      frames.length = 0;
+    }
+    returned.mockClear();
+    late = true;
     await connection.receive(subscribe);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(frames.at(-1)).toEqual(complete);
-    frames.length = 0;
-  }
-  returned.mockClear();
-  late = true;
-  await connection.receive(subscribe);
-  await vi.advanceTimersByTimeAsync(10);
-  const errors = [{ ...argumentTimeout, path: subscription ? ['row', 'value'] : ['list', 2, 'value'] }];
-  const next = (payload: unknown) => ({ type: 'next', id: '1', payload });
-  expect(frames).toEqual([
-    ...(subscription ? [
-      next({ data: { row: { value: 1 } } }),
-      next({ data: { row: { value: 2 } } }),
-      next({ data: { row: { value: null } }, errors }),
-    ] : stream ? [
-      next({ data: { list: [{ value: 1 }] }, pending: [{ id: '0', path: ['list'] }], hasNext: true }),
-      next({ incremental: [{ id: '0', subPath: [1], items: [{ value: 2 }] }], hasNext: true }),
-      next({ incremental: [{ id: '0', subPath: [2], items: [{ value: null }], errors }], completed: [{ id: '0' }], hasNext: false }),
-    ] : [next({ data: { list: [{ value: 1 }, { value: 2 }, { value: null }] }, errors })]),
-    complete,
-  ]);
-  expect(signal?.aborted).toBe(true);
-  if (subscription) expect(returned).toHaveBeenCalledOnce();
-  connection.closed();
-});
+    await vi.advanceTimersByTimeAsync(10);
+    const errors = [
+      { ...argumentTimeout, path: subscription ? ['row', 'value'] : ['list', 2, 'value'] },
+    ];
+    const next = (payload: unknown) => ({ type: 'next', id: '1', payload });
+    expect(frames).toEqual([
+      ...(subscription
+        ? [
+            next({ data: { row: { value: 1 } } }),
+            next({ data: { row: { value: 2 } } }),
+            next({ data: { row: { value: null } }, errors }),
+          ]
+        : stream
+          ? [
+              next({
+                data: { list: [{ value: 1 }] },
+                pending: [{ id: '0', path: ['list'] }],
+                hasNext: true,
+              }),
+              next({
+                incremental: [{ id: '0', subPath: [1], items: [{ value: 2 }] }],
+                hasNext: true,
+              }),
+              next({
+                incremental: [{ id: '0', subPath: [2], items: [{ value: null }], errors }],
+                completed: [{ id: '0' }],
+                hasNext: false,
+              }),
+            ]
+          : [next({ data: { list: [{ value: 1 }, { value: 2 }, { value: null }] }, errors })]),
+      complete,
+    ]);
+    expect(signal?.aborted).toBe(true);
+    if (subscription) expect(returned).toHaveBeenCalledOnce();
+    connection.closed();
+  },
+);
 
 test('stops a warm incremental-profile plain resolver when planning consumed the deadline', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   let expire = false;
   const one = vi.fn(() => 1);
   const run = createRunner({
-    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
+    schema: withIncrementalDirectives(schema),
+    security: { deadlines: { queryMs: 10 } },
     plainResolvers: { 'Query.one': one },
-    onPhase(phase) { if (expire && phase === 'plan') clock.mockReturnValue(10); },
+    onPhase(phase) {
+      if (expire && phase === 'plan') clock.mockReturnValue(10);
+    },
   });
   for (let i = 0; i < 5; i++) await run.runOperation({ query: '{ one }' }, host);
   expire = true;
   expect((await run.runOperation({ query: '{ one }' }, host)).result).toEqual({
-    data: { one: null }, errors: [{ ...argumentTimeout, path: ['one'] }],
+    data: { one: null },
+    errors: [{ ...argumentTimeout, path: ['one'] }],
   });
   expect(one).toHaveBeenCalledTimes(5);
 });
@@ -2296,18 +3494,31 @@ test('expires a warm inline async list and closes its pending read exactly once'
   const closed = vi.fn();
   const query = '{ one list { value } }';
   const root = { one: 1, list: [] as unknown };
-  const run = createRunner({ schema: withIncrementalDirectives(schema), root, security: { deadlines: { queryMs: 10 } } });
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema),
+    root,
+    security: { deadlines: { queryMs: 10 } },
+  });
   for (let i = 0; i < 5; i++) await run.runOperation({ query }, host);
-  root.list = { [Symbol.asyncIterator]() {
-    return { next() { started.resolve(); return new Promise(() => {}); }, return: closed };
-  } };
+  root.list = {
+    [Symbol.asyncIterator]() {
+      return {
+        next() {
+          started.resolve();
+          return new Promise(() => {});
+        },
+        return: closed,
+      };
+    },
+  };
   const pending = run(post(query));
   await started.promise;
   await vi.advanceTimersByTimeAsync(10);
   const response = await pending;
   expect(response.status).toBe(294);
   expect(await response.json()).toEqual({
-    data: { one: 1, list: null }, errors: [{ ...argumentTimeout, path: ['list'] }],
+    data: { one: 1, list: null },
+    errors: [{ ...argumentTimeout, path: ['list'] }],
   });
   expect(closed).toHaveBeenCalledOnce();
 });
@@ -2315,15 +3526,30 @@ test('expires a warm inline async list and closes its pending read exactly once'
 test('keeps the completed sibling and list item path on incremental-profile property expiry', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   let expire = false;
-  const root = { list: [{ value: 1 }, { get value() { if (expire) clock.mockReturnValue(10); return 2; } }] };
-  const run = createRunner({ schema: withIncrementalDirectives(schema), root, security: { deadlines: { queryMs: 10 } } });
+  const root = {
+    list: [
+      { value: 1 },
+      {
+        get value() {
+          if (expire) clock.mockReturnValue(10);
+          return 2;
+        },
+      },
+    ],
+  };
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema),
+    root,
+    security: { deadlines: { queryMs: 10 } },
+  });
   const query = '{ list { value } }';
   for (let i = 0; i < 5; i++) await run.runOperation({ query }, host);
   expire = true;
   const response = await run(post(query));
   expect(response.status).toBe(294);
   expect(await response.json()).toEqual({
-    data: { list: [{ value: 1 }, { value: null }] }, errors: [{ ...argumentTimeout, path: ['list', 1, 'value'] }],
+    data: { list: [{ value: 1 }, { value: null }] },
+    errors: [{ ...argumentTimeout, path: ['list', 1, 'value'] }],
   });
 });
 
@@ -2331,23 +3557,33 @@ test('reports expiry after completing a warm incremental-profile scalar root', a
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   let expire = false;
   const run = createRunner({
-    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
-    plainResolvers: { 'Query.one': () => {
-      if (expire) clock.mockReturnValueOnce(0).mockReturnValue(10);
-      return 1;
-    } },
+    schema: withIncrementalDirectives(schema),
+    security: { deadlines: { queryMs: 10 } },
+    plainResolvers: {
+      'Query.one': () => {
+        if (expire) clock.mockReturnValueOnce(0).mockReturnValue(10);
+        return 1;
+      },
+    },
   });
   for (let i = 0; i < 5; i++) await run.runOperation({ query: '{ one }' }, host);
   expire = true;
   expect((await run.runOperation({ query: '{ one }' }, host)).result).toEqual({
-    data: { one: 1 }, errors: [argumentTimeout],
+    data: { one: 1 },
+    errors: [argumentTimeout],
   });
 });
 
 test('retains input deadline checks for each fixed policy-free scope and at handoff', async () => {
-  const schema = schemaFromSDL(input, { fieldPolicies: { 'Query.page': { pagination: { sizeArgument: 'n' } } } });
+  const schema = schemaFromSDL(input, {
+    fieldPolicies: { 'Query.page': { pagination: { sizeArgument: 'n' } } },
+  });
   const child = vi.fn(() => ({ value: 1 }));
-  const run = createRunner({ schema, security: { deadlines: { queryMs: 10 } }, plainResolvers: { 'Query.child': child } });
+  const run = createRunner({
+    schema,
+    security: { deadlines: { queryMs: 10 } },
+    plainResolvers: { 'Query.child': child },
+  });
   const query = '{ child { value } }';
   for (let i = 0; i < 6; i++) await run.runOperation({ query }, host);
   child.mockClear();
@@ -2355,7 +3591,7 @@ test('retains input deadline checks for each fixed policy-free scope and at hand
   for (const cutoff of [2, 3, 4]) {
     const request = post(query);
     let count = 0;
-    clock.mockImplementation(() => ++count >= cutoff ? 10 : 0);
+    clock.mockImplementation(() => (++count >= cutoff ? 10 : 0));
     const response = await run(request);
     expect(response.status).toBe(408);
     expect(await response.json()).toEqual({ errors: [argumentTimeout] });
@@ -2363,23 +3599,38 @@ test('retains input deadline checks for each fixed policy-free scope and at hand
   expect(child).not.toHaveBeenCalled();
 });
 
-test.each([true, false])('checks an inherited policy on a warm abstract selection (conditional %s)', async conditional => {
-  const schema = schemaFromSDL(parseSchema(`
+test.each([true, false])(
+  'checks an inherited policy on a warm abstract selection (conditional %s)',
+  async conditional => {
+    const schema = schemaFromSDL(
+      parseSchema(`
     type Query { entry: Entry }
     interface Entry { page(n: Int): [Int] }
     type Row implements Entry { page(n: Int): [Int] }
-  `), { fieldPolicies: { 'Entry.page': { pagination: { sizeArgument: 'n' } } } });
-  const entry = vi.fn(() => ({ __typename: 'Row', page: [] }));
-  const run = createRunner({ schema, plainResolvers: { 'Query.entry': entry }, security: { deadlines: { queryMs: Infinity } } });
-  const query = conditional ? 'query($show: Boolean!, $n: Int) { entry { page(n: $n) @include(if: $show) } }'
-    : 'query($n: Int) { entry { page(n: $n) } }';
-  for (let i = 0; i < 6; i++) await run.runOperation({ query, variables: { show: false, n: 1 } }, host);
-  entry.mockClear();
-  expect(await run.runOperation({ query, variables: { show: true, n: -1 } }, host)).toMatchObject({
-    phase: 'input', result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
-  });
-  expect(entry).not.toHaveBeenCalled();
-});
+  `),
+      { fieldPolicies: { 'Entry.page': { pagination: { sizeArgument: 'n' } } } },
+    );
+    const entry = vi.fn(() => ({ __typename: 'Row', page: [] }));
+    const run = createRunner({
+      schema,
+      plainResolvers: { 'Query.entry': entry },
+      security: { deadlines: { queryMs: Infinity } },
+    });
+    const query = conditional
+      ? 'query($show: Boolean!, $n: Int) { entry { page(n: $n) @include(if: $show) } }'
+      : 'query($n: Int) { entry { page(n: $n) } }';
+    for (let i = 0; i < 6; i++)
+      await run.runOperation({ query, variables: { show: false, n: 1 } }, host);
+    entry.mockClear();
+    expect(await run.runOperation({ query, variables: { show: true, n: -1 } }, host)).toMatchObject(
+      {
+        phase: 'input',
+        result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
+      },
+    );
+    expect(entry).not.toHaveBeenCalled();
+  },
+);
 
 test.each([
   ['maxAliasesPerOperation', '{ a: one }'],
@@ -2388,16 +3639,21 @@ test.each([
   ['maxSelfReferences', '{ child { child { child { value } } } }'],
 ])('zero forbids %s without forbidding an ordinary selection', async (name, query) => {
   const runner = createRunner({ schema, security: { limits: { [name]: 0 } } });
-  expect((await runner.runOperation({ query: '{ child { child { value } } }' }, host)).phase).toBe('execution');
+  expect((await runner.runOperation({ query: '{ child { child { value } } }' }, host)).phase).toBe(
+    'execution',
+  );
   expect(await runner.runOperation({ query }, host)).toMatchObject({
-    phase: 'validation', result: { errors: [{ message: expect.stringContaining(name) }] },
+    phase: 'validation',
+    result: { errors: [{ message: expect.stringContaining(name) }] },
   });
 });
 
 test('zero disables each deadline independently', () => {
   const deadlines = { queryMs: 0, mutationMs: 0, subscriptionEventMs: 0 };
   expect(resolveSecurity(schema, { deadlines }, false).deadlines).toEqual({
-    queryMs: Infinity, mutationMs: Infinity, subscriptionEventMs: Infinity,
+    queryMs: Infinity,
+    mutationMs: Infinity,
+    subscriptionEventMs: Infinity,
   });
 });
 

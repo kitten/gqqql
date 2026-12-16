@@ -1,6 +1,12 @@
 import { Kind, type FieldDefinition, type TypeSystemDefinition } from '@gqqql/ast';
 import { sharedArray } from '@gqqql/ast/internal';
-import { profileSchemaFromSDL, schemaDefinition, schemaDocumentDefinitions, schemaProfile, selectDirectives } from '@gqqql/schema/internal';
+import {
+  profileSchemaFromSDL,
+  schemaDefinition,
+  schemaDocumentDefinitions,
+  schemaProfile,
+  selectDirectives,
+} from '@gqqql/schema/internal';
 import { toNativeSchema, wrapExtendedSchema, type GraphQLSchema } from './schema';
 import type { IntrospectionOptions } from './index';
 
@@ -9,14 +15,21 @@ function byName<T extends { readonly name: string }>(first: T, second: T): numbe
 }
 
 function byDefinition(first: TypeSystemDefinition, second: TypeSystemDefinition): number {
-  return compare(first.kind === Kind.Schema ? '' : first.name, second.kind === Kind.Schema ? '' : second.name);
+  return compare(
+    first.kind === Kind.Schema ? '' : first.name,
+    second.kind === Kind.Schema ? '' : second.name,
+  );
 }
 
 function compare(first: string, second: string): number {
   return first < second ? -1 : first > second ? 1 : 0;
 }
 
-function ordered<T>(items: readonly T[], order: (a: T, b: T) => number, project?: (item: T) => T): readonly T[] {
+function ordered<T>(
+  items: readonly T[],
+  order: (a: T, b: T) => number,
+  project?: (item: T) => T,
+): readonly T[] {
   let copy: T[] | undefined;
   for (let i = 1; i < items.length; i++) {
     if (order(items[i - 1], items[i]) > 0) {
@@ -45,7 +58,9 @@ function sortDefinition(node: TypeSystemDefinition): TypeSystemDefinition {
     case Kind.InterfaceType: {
       const interfaces = ordered(node.interfaces, compare);
       const fields = ordered(node.fields, byName, sortField);
-      return interfaces === node.interfaces && fields === node.fields ? node : { ...node, interfaces, fields };
+      return interfaces === node.interfaces && fields === node.fields
+        ? node
+        : { ...node, interfaces, fields };
     }
     case Kind.InputObjectType: {
       const fields = ordered(node.fields, byName);
@@ -63,9 +78,14 @@ function sortDefinition(node: TypeSystemDefinition): TypeSystemDefinition {
       const locations = ordered(node.locations, compare);
       const args = ordered(node.arguments, byName);
       if (locations === node.locations && args === node.arguments) return node;
-      return { ...node, locations: locations === node.locations ? locations : sharedArray(locations), arguments: args };
+      return {
+        ...node,
+        locations: locations === node.locations ? locations : sharedArray(locations),
+        arguments: args,
+      };
     }
-    default: return node;
+    default:
+      return node;
   }
 }
 
@@ -73,10 +93,18 @@ function sortDefinition(node: TypeSystemDefinition): TypeSystemDefinition {
 export function lexicographicSortSchema(schema: GraphQLSchema): GraphQLSchema {
   const native = toNativeSchema(schema);
   const facts = schemaDocumentDefinitions(native);
-  const root = facts.some(node => node.kind === Kind.Schema && !node.extension) ? undefined : schemaDefinition(native);
+  const root = facts.some(node => node.kind === Kind.Schema && !node.extension)
+    ? undefined
+    : schemaDefinition(native);
   const definitions = ordered(root ? [root, ...facts] : facts, byDefinition, sortDefinition);
-  const sorted = profileSchemaFromSDL({ kind: Kind.SchemaDocument, definitions }, schemaProfile(native));
-  return wrapExtendedSchema(selectDirectives(sorted, [...native.directives.keys()].sort(compare)), schema);
+  const sorted = profileSchemaFromSDL(
+    { kind: Kind.SchemaDocument, definitions },
+    schemaProfile(native),
+  );
+  return wrapExtendedSchema(
+    selectDirectives(sorted, [...native.directives.keys()].sort(compare)),
+    schema,
+  );
 }
 
 /** Builds an introspection query with the requested optional fields. */

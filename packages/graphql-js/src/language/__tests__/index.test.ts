@@ -3,19 +3,41 @@ import { maxParserNesting } from '@gqqql/ast/internal';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  BREAK, fromNativeDocument, fromNativeNode, getOperationAST, isTypeDefinitionNode, Kind, Lexer, parse, parseConstValue,
-  parseSchemaCoordinate, parseType, parseValue, print, Source, toNativeDocument, toNativeNode,
-  separateOperations, stripIgnoredCharacters, TokenKind, visit, visitInParallel,
+  BREAK,
+  fromNativeDocument,
+  fromNativeNode,
+  getOperationAST,
+  isTypeDefinitionNode,
+  Kind,
+  Lexer,
+  parse,
+  parseConstValue,
+  parseSchemaCoordinate,
+  parseType,
+  parseValue,
+  print,
+  Source,
+  toNativeDocument,
+  toNativeNode,
+  separateOperations,
+  stripIgnoredCharacters,
+  TokenKind,
+  visit,
+  visitInParallel,
 } from '../index';
 import { Parser } from '../parser';
 import type { FragmentDefinitionNode } from '../ast';
 
 it('compacts ignored tokens without merging lexical tokens or altering string values', () => {
-  const source = new Source('\uFEFF query Q { # comment\n value(items: [1, 2, "a # , b", "c"])\n ...F }\n' +
-    'fragment F on Query { field(value: """\n  first\n  second\n""") }');
+  const source = new Source(
+    '\uFEFF query Q { # comment\n value(items: [1, 2, "a # , b", "c"])\n ...F }\n' +
+      'fragment F on Query { field(value: """\n  first\n  second\n""") }',
+  );
   const compact = stripIgnoredCharacters(source);
-  expect(compact).toBe('query Q{value(items:[1 2 "a # , b" "c"])...F}' +
-    'fragment F on Query{field(value:"""first\nsecond\n""")}');
+  expect(compact).toBe(
+    'query Q{value(items:[1 2 "a # , b" "c"])...F}' +
+      'fragment F on Query{field(value:"""first\nsecond\n""")}',
+  );
   expect(toNativeDocument(parse(compact))).toEqual(toNativeDocument(parse(source)));
   expect(stripIgnoredCharacters(compact)).toBe(compact);
   expect(() => stripIgnoredCharacters(new Source('1...F'))).toThrow(/numeric literal/);
@@ -23,7 +45,9 @@ it('compacts ignored tokens without merging lexical tokens or altering string va
 });
 
 it('keeps escaped strings, comments and lexical diagnostics intact during compaction', () => {
-  expect(stripIgnoredCharacters('a_1 # 🌍\r\n "a\\"b" -2.3e+4 ...X .')).toBe('a_1 "a\\"b" -2.3e+4 ...X.');
+  expect(stripIgnoredCharacters('a_1 # 🌍\r\n "a\\"b" -2.3e+4 ...X .')).toBe(
+    'a_1 "a\\"b" -2.3e+4 ...X.',
+  );
   for (const text of ['# bad\ud800', '"bad\\uDEAD"', '"unterminated', '01', '?']) {
     const input = new Source('query Q {\n ' + text);
     const lexer = new Lexer(input);
@@ -32,7 +56,9 @@ it('keeps escaped strings, comments and lexical diagnostics intact during compac
       expect.unreachable();
     } catch (cause) {
       const { message, positions } = cause as { message: string; positions: number[] };
-      expect(() => stripIgnoredCharacters(input)).toThrow(expect.objectContaining({ message, positions, source: input }));
+      expect(() => stripIgnoredCharacters(input)).toThrow(
+        expect.objectContaining({ message, positions, source: input }),
+      );
     }
   }
 });
@@ -49,12 +75,16 @@ it('keeps SDL nesting and token limits across definitions, arguments and literal
 });
 
 it('separates each operation with its reachable fragments in source order', () => {
-  const document = parse('type Query { value: Int } fragment A on Query { ...B } ' +
-    'query __proto__ { ...A } fragment B on Query { ...A value } query Other { value }');
+  const document = parse(
+    'type Query { value: Int } fragment A on Query { ...B } ' +
+      'query __proto__ { ...A } fragment B on Query { ...A value } query Other { value }',
+  );
   const separated = separateOperations(document);
   expect(Object.keys(separated)).toEqual(['__proto__', 'Other']);
   expect(separated.__proto__.definitions).toEqual([
-    document.definitions[1], document.definitions[2], document.definitions[3],
+    document.definitions[1],
+    document.definitions[2],
+    document.definitions[3],
   ]);
   for (const source of [document, structuredClone(document)]) {
     const result = separateOperations(source);
@@ -66,7 +96,9 @@ it('separates each operation with its reachable fragments in source order', () =
   expect(separateOperations(parse('{ value }'))[''].definitions).toHaveLength(1);
   expect(isTypeDefinitionNode(document.definitions[0])).toBe(true);
   expect(isTypeDefinitionNode(document.definitions[1])).toBe(false);
-  expect(isTypeDefinitionNode(parse('extend type Query { extra: Int }').definitions[0])).toBe(false);
+  expect(isTypeDefinitionNode(parse('extend type Query { extra: Int }').definitions[0])).toBe(
+    false,
+  );
 });
 
 describe('AST compatibility', () => {
@@ -78,8 +110,12 @@ describe('AST compatibility', () => {
     const definition = getOperationAST(document);
     expect(definition).toBe(document.definitions[0]);
     expect(definition?.name).toBe(definition?.name);
-    expect(Object.getOwnPropertyDescriptor(definition!.selectionSet.selections, '0')?.get).toBeTypeOf('function');
-    expect(Object.getOwnPropertyDescriptor(definition!.variableDefinitions![0].variable, 'name')?.get).toBeTypeOf('function');
+    expect(
+      Object.getOwnPropertyDescriptor(definition!.selectionSet.selections, '0')?.get,
+    ).toBeTypeOf('function');
+    expect(
+      Object.getOwnPropertyDescriptor(definition!.variableDefinitions![0].variable, 'name')?.get,
+    ).toBeTypeOf('function');
     expect(document).not.toHaveProperty('loc');
     expect(definition).not.toHaveProperty('loc');
     expect(toNativeDocument(document)).toBe(native);
@@ -103,7 +139,9 @@ describe('AST compatibility', () => {
     const original = parse('query Old { one }');
     const editable = structuredClone(original);
     expect(getOperationAST(editable, 'Old')).toBe(editable.definitions[0]);
-    const replacement = visit(editable, { Name: node => node.value === 'Old' ? { ...node, value: 'New' } : undefined });
+    const replacement = visit(editable, {
+      Name: node => (node.value === 'Old' ? { ...node, value: 'New' } : undefined),
+    });
     expect(getOperationAST(replacement, 'Old')).toBeNull();
     expect(getOperationAST(replacement, 'New')).toBe(replacement.definitions[0]);
     expect(getOperationAST(editable, 'Old')).toBe(editable.definitions[0]);
@@ -111,7 +149,8 @@ describe('AST compatibility', () => {
   });
 
   it('round-trips mixed documents, including SDL definition and extension variants', () => {
-    const native = toNativeDocument(parse(`
+    const native = toNativeDocument(
+      parse(`
       "description" schema @tag { query: Query }
       extend schema @tag
       scalar S
@@ -131,7 +170,8 @@ describe('AST compatibility', () => {
       type Bodyless
       query { f }
       "fragment" fragment Part on Query { f }
-    `));
+    `),
+    );
     const eager = fromNativeDocument(native);
     expect(Object.getOwnPropertyDescriptor(eager, 'definitions')?.get).toBeUndefined();
     expect(toNativeDocument(eager)).toEqual(native);
@@ -146,7 +186,10 @@ describe('AST compatibility', () => {
     expect(fromNativeNode(toNativeNode(value))).toEqual(value);
     expect(print(parseConstValue('[true, false, null]'))).toBe('[true, false, null]');
     expect(print(parseType('[Foo!]!'))).toBe('[Foo!]!');
-    expect(fromNativeNode(toNativeNode({ kind: Kind.NAME, value: 'Foo' }))).toEqual({ kind: Kind.NAME, value: 'Foo' });
+    expect(fromNativeNode(toNativeNode({ kind: Kind.NAME, value: 'Foo' }))).toEqual({
+      kind: Kind.NAME,
+      value: 'Foo',
+    });
     for (const coordinate of ['Foo', 'Foo.field', 'Foo.field(arg:)', '@foo', '@foo(arg:)']) {
       const node = parseSchemaCoordinate(coordinate);
       expect(print(node)).toBe(coordinate);
@@ -176,15 +219,22 @@ describe('token-based compatibility', () => {
         return { ...fragment, name: { ...fragment.name, value: 'Overridden' } };
       }
     }
-    const input = '{ ...F(x: 1) } fragment F($x: Int) on Query { field(x: $x) } type Query { field(x: Int): Int }';
+    const input =
+      '{ ...F(x: 1) } fragment F($x: Int) on Query { field(x: $x) } type Query { field(x: Int): Int }';
     const parsed = parse(input, { fragmentArguments: true });
     const type = parsed.definitions[2];
-    expect(Object.getOwnPropertyDescriptor(parsed.definitions[0], 'selectionSet')?.get).toBeTypeOf('function');
+    expect(Object.getOwnPropertyDescriptor(parsed.definitions[0], 'selectionSet')?.get).toBeTypeOf(
+      'function',
+    );
     expect(print(type)).toBe('type Query {\n  field(x: Int): Int\n}');
     expect(print(parsed)).toContain('...F(x: 1)');
-    expect(parsed.definitions[1]).toMatchObject({ variableDefinitions: [{ variable: { name: { value: 'x' } } }] });
+    expect(parsed.definitions[1]).toMatchObject({
+      variableDefinitions: [{ variable: { name: { value: 'x' } } }],
+    });
     const subclass = new TrackingParser(input, { fragmentArguments: true });
-    expect(subclass.parseDocument().definitions[1]).toMatchObject({ name: { value: 'Overridden' } });
+    expect(subclass.parseDocument().definitions[1]).toMatchObject({
+      name: { value: 'Overridden' },
+    });
     expect(subclass.tokenCount).toBeGreaterThan(0);
   });
 
@@ -200,7 +250,9 @@ describe('token-based compatibility', () => {
     const options = { maxTokens: 8, maxLexicalTokens: 2 };
     const error = expect.objectContaining({
       message: 'Syntax Error: Document contains more than 2 tokens. Parsing aborted.',
-      source, positions: [8], locations: [{ line: 1, column: 9 }],
+      source,
+      positions: [8],
+      locations: [{ line: 1, column: 9 }],
     });
     class Extended extends Parser {}
     expect(() => parse(source, { maxTokens: 2 })).toThrow(error);
@@ -214,15 +266,23 @@ describe('token-based compatibility', () => {
     const lookahead = vi.spyOn(Lexer.prototype, 'lookahead');
     try {
       const source = '\uFEFF # a\r\n{ ...F(n: """#""") } # b';
-      expect(parse(source, { fragmentArguments: true, maxTokens: 9, maxComments: 2 }).tokenCount).toBe(9);
+      expect(
+        parse(source, { fragmentArguments: true, maxTokens: 9, maxComments: 2 }).tokenCount,
+      ).toBe(9);
       expect(parse('{}, # end', { maxComments: 1 }).tokenCount).toBe(2);
-      expect(() => parse(source, { fragmentArguments: true, maxTokens: 3 })).toThrow(/more than 3 tokens/);
+      expect(() => parse(source, { fragmentArguments: true, maxTokens: 3 })).toThrow(
+        /more than 3 tokens/,
+      );
       expect(() => parse(source, { fragmentArguments: true, maxComments: 1 })).toThrow(
         expect.objectContaining({ positions: [source.lastIndexOf('#')] }),
       );
       expect(parseValue('[$v]', { maxTokens: 4 }).kind).toBe(Kind.LIST);
-      expect(() => parseConstValue('[1]', { maxTokens: 2 })).toThrow(expect.objectContaining({ positions: [2] }));
-      expect(() => parseType('[T!]!', { maxLexicalTokens: 4 })).toThrow(expect.objectContaining({ positions: [4] }));
+      expect(() => parseConstValue('[1]', { maxTokens: 2 })).toThrow(
+        expect.objectContaining({ positions: [2] }),
+      );
+      expect(() => parseType('[T!]!', { maxLexicalTokens: 4 })).toThrow(
+        expect.objectContaining({ positions: [4] }),
+      );
       expect(() => parseType('T #tail', { maxComments: 0 })).toThrow(/too many comments/);
       expect(lookahead).not.toHaveBeenCalled();
     } finally {
@@ -232,11 +292,19 @@ describe('token-based compatibility', () => {
 
   it('does not count malformed lookahead as a lexical token', () => {
     expect(() => parse('{ ? }', { maxTokens: 1 })).toThrow(/Unexpected character/);
-    for (const [source, offset] of [['[12x]', 3], ['[-01]', 3], ['[1.e1]', 3], ['[1e+]', 4]] as const) {
+    for (const [source, offset] of [
+      ['[12x]', 3],
+      ['[-01]', 3],
+      ['[1.e1]', 3],
+      ['[1e+]', 4],
+    ] as const) {
       for (const maxTokens of [1, 2, Infinity]) {
-        expect(() => parseValue(source, { maxTokens })).toThrow(expect.objectContaining({
-          positions: [offset], locations: [{ line: 1, column: offset + 1 }],
-        }));
+        expect(() => parseValue(source, { maxTokens })).toThrow(
+          expect.objectContaining({
+            positions: [offset],
+            locations: [{ line: 1, column: offset + 1 }],
+          }),
+        );
       }
     }
   });
@@ -260,13 +328,23 @@ describe('visitors', () => {
     const names: string[] = [];
     const fields: string[] = [];
     const document = parse('{ a { child } b c }');
-    const result = visit(document, visitInParallel([
-      {
-        Field: node => node.name.value === 'a' ? false : node.name.value === 'b' ? BREAK : undefined,
-        Name: node => { names.push(node.value); },
-      },
-      { Field: node => { fields.push(node.name.value); } },
-    ]));
+    const result = visit(
+      document,
+      visitInParallel([
+        {
+          Field: node =>
+            node.name.value === 'a' ? false : node.name.value === 'b' ? BREAK : undefined,
+          Name: node => {
+            names.push(node.value);
+          },
+        },
+        {
+          Field: node => {
+            fields.push(node.name.value);
+          },
+        },
+      ]),
+    );
     expect(result).toBe(document);
     expect(names).toEqual([]);
     expect(fields).toEqual(['a', 'child', 'b', 'c']);
@@ -274,10 +352,16 @@ describe('visitors', () => {
 });
 
 it('combined documents preserve source order and brace lookahead', () => {
-  const document = parse('type Query "query" query { field } scalar Date { shorthand } extend scalar Date @tag');
+  const document = parse(
+    'type Query "query" query { field } scalar Date { shorthand } extend scalar Date @tag',
+  );
   expect(document.kind).toBe(Kind.DOCUMENT);
   expect(document.definitions.map(node => node.kind)).toEqual([
-    Kind.OBJECT_TYPE_DEFINITION, Kind.OPERATION_DEFINITION, Kind.SCALAR_TYPE_DEFINITION, Kind.OPERATION_DEFINITION, Kind.SCALAR_TYPE_EXTENSION,
+    Kind.OBJECT_TYPE_DEFINITION,
+    Kind.OPERATION_DEFINITION,
+    Kind.SCALAR_TYPE_DEFINITION,
+    Kind.OPERATION_DEFINITION,
+    Kind.SCALAR_TYPE_EXTENSION,
   ]);
   expect(() => parse('type Query @tag { shorthand }')).toThrow();
   expect(() => parse('extend schema @tag { shorthand }')).toThrow();
@@ -314,9 +398,11 @@ it('keeps distinct stable literal occurrences and visitor paths for shared nativ
 it('reports structural nesting at the opener across native, counted and token parser paths', () => {
   const query = '{ f '.repeat(8192) + '}'.repeat(8192);
   const value = '['.repeat(8192) + 'Int' + ']'.repeat(8192);
-  const nesting = (offset: number) => expect.objectContaining({
-    message: expect.stringMatching(/Syntax Error: .*maxSyntaxNesting/), positions: [offset],
-  });
+  const nesting = (offset: number) =>
+    expect.objectContaining({
+      message: expect.stringMatching(/Syntax Error: .*maxSyntaxNesting/),
+      positions: [offset],
+    });
   expect(() => parse(query)).toThrow(nesting(1024));
   expect(() => parse(query, { maxTokens: 50000 })).toThrow(nesting(1024));
   expect(() => parse(query, { maxTokens: 1 })).toThrow(/more than 1 tokens/);
@@ -333,27 +419,41 @@ it('separates shared subtrees in depth-first order and fails on a cyclic selecti
   const document = structuredClone(parse('{ a { ...F } b c } fragment F on Query { x }'));
   const set = getOperationAST(document)!.selectionSet;
   const [a, b, c] = set.selections;
-  if (a.kind !== Kind.FIELD || b.kind !== Kind.FIELD || c.kind !== Kind.FIELD) throw new Error('Expected fields');
+  if (a.kind !== Kind.FIELD || b.kind !== Kind.FIELD || c.kind !== Kind.FIELD)
+    throw new Error('Expected fields');
   set.selections = [
     { ...a, selectionSet: set },
-    { ...b, get selectionSet(): never { throw new Error('Reached a sibling after a cycle'); } },
+    {
+      ...b,
+      get selectionSet(): never {
+        throw new Error('Reached a sibling after a cycle');
+      },
+    },
   ];
-  expect(() => separateOperations(document)).toThrow(expect.objectContaining({
-    name: 'RangeError', message: 'Maximum call stack size exceeded',
-  }));
+  expect(() => separateOperations(document)).toThrow(
+    expect.objectContaining({
+      name: 'RangeError',
+      message: 'Maximum call stack size exceeded',
+    }),
+  );
 
   const selections = a.selectionSet!.selections;
   const reads: string[] = [];
   function branch(name: string) {
     return {
       kind: Kind.SELECTION_SET,
-      get selections() { reads.push(name); return selections; },
+      get selections() {
+        reads.push(name);
+        return selections;
+      },
     } as const;
   }
   const shared = branch('shared');
   const tree = structuredClone(parse('{ a b c } fragment F on Query { x }'));
   getOperationAST(tree)!.selectionSet.selections = [
-    { ...a, selectionSet: shared }, { ...b, selectionSet: shared }, { ...c, selectionSet: branch('other') },
+    { ...a, selectionSet: shared },
+    { ...b, selectionSet: shared },
+    { ...c, selectionSet: branch('other') },
   ];
   expect(separateOperations(tree)[''].definitions[1]).toBe(tree.definitions[1]);
   expect(reads).toEqual(['shared', 'shared', 'other']);
@@ -362,18 +462,27 @@ it('separates shared subtrees in depth-first order and fails on a cyclic selecti
 it('preserves foreign definition and selection reads during operation separation', () => {
   const counts = { definitions: 0, operationKind: 0, fieldKind: 0 };
   const field = {
-    get kind() { counts.fieldKind++; return Kind.FIELD; },
+    get kind() {
+      counts.fieldKind++;
+      return Kind.FIELD;
+    },
     name: { kind: Kind.NAME, value: 'x' },
   };
   const operation = {
-    get kind() { counts.operationKind++; return Kind.OPERATION_DEFINITION; },
+    get kind() {
+      counts.operationKind++;
+      return Kind.OPERATION_DEFINITION;
+    },
     operation: 'query' as const,
     selectionSet: { kind: Kind.SELECTION_SET, selections: [field] },
   };
   const definitions = [operation];
   const foreign = {
     kind: Kind.DOCUMENT,
-    get definitions() { counts.definitions++; return definitions; },
+    get definitions() {
+      counts.definitions++;
+      return definitions;
+    },
   };
   expect(separateOperations(foreign)[''].definitions).toEqual([operation]);
   expect(counts).toEqual({ definitions: 2, operationKind: 3, fieldKind: 1 });
@@ -395,20 +504,35 @@ it('accepts the fragment argument alias on native, counted and custom lexer path
   const source = '{ ...F(a: 1) } fragment F($a: Int) on Query { x(a: $a) }';
   const expected = print(parse(source, { fragmentArguments: true }));
   for (const options of [{}, { maxTokens: 100 }, { lexer: new Lexer(new Source(source)) }]) {
-    expect(print(parse(source, { ...options, experimentalFragmentArguments: true }))).toBe(expected);
+    expect(print(parse(source, { ...options, experimentalFragmentArguments: true }))).toBe(
+      expected,
+    );
   }
-  expect(() => parse(source, { fragmentArguments: false, experimentalFragmentArguments: true })).toThrow();
+  expect(() =>
+    parse(source, { fragmentArguments: false, experimentalFragmentArguments: true }),
+  ).toThrow();
 });
 
 it('dispatches per-kind enter and leave maps through parallel visitors', () => {
   const events: string[] = [];
-  const edited = visit(parse('{ a { b } }'), visitInParallel([{
-    enter: { Field(node) { events.push('+' + node.name.value); } },
-    leave: { Field(node) {
-      events.push('-' + node.name.value);
-      if (node.name.value === 'b') return { ...node, name: { ...node.name, value: 'c' } };
-    } },
-  }]));
+  const edited = visit(
+    parse('{ a { b } }'),
+    visitInParallel([
+      {
+        enter: {
+          Field(node) {
+            events.push('+' + node.name.value);
+          },
+        },
+        leave: {
+          Field(node) {
+            events.push('-' + node.name.value);
+            if (node.name.value === 'b') return { ...node, name: { ...node.name, value: 'c' } };
+          },
+        },
+      },
+    ]),
+  );
   expect(events).toEqual(['+a', '+b', '-b', '-a']);
   expect(print(edited)).toBe(print(parse('{ a { c } }')));
 });

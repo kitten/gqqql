@@ -25,8 +25,13 @@ it('keeps names bare, lists present, and node shapes independent of source offse
 });
 
 it('recognizes query, fragment and variable descriptions while rejecting descriptions on shorthand', () => {
-  const [query, fragment] = parse('"op" query Example("note" $v: Int) { f } "fragment" fragment F on T {}').definitions;
-  expect(query).toMatchObject({ description: { value: 'op' }, variables: [{ description: { value: 'note' } }] });
+  const [query, fragment] = parse(
+    '"op" query Example("note" $v: Int) { f } "fragment" fragment F on T {}',
+  ).definitions;
+  expect(query).toMatchObject({
+    description: { value: 'op' },
+    variables: [{ description: { value: 'note' } }],
+  });
   expect(fragment).toMatchObject({ description: { value: 'fragment' }, typeCondition: 'T' });
   expect(() => parse('"description" { f }')).toThrow();
 });
@@ -39,11 +44,21 @@ it('reads aliased fields with arguments, directives and a nested selection befor
       name: 'f',
       alias: 'a',
       arguments: [{ name: 'x', value: { kind: Kind.Int, value: '1' } }],
-      directives: [{ name: 'd', arguments: [{ name: 'y' }] }, { name: 'e', arguments: [] }],
+      directives: [
+        { name: 'd', arguments: [{ name: 'y' }] },
+        { name: 'e', arguments: [] },
+      ],
       selectionSet: { selections: [{ name: 'child' }] },
     },
     { kind: Kind.FragmentSpread, name: 'F' },
-    { kind: Kind.Field, name: 'bare', alias: null, arguments: [], directives: [], selectionSet: null },
+    {
+      kind: Kind.Field,
+      name: 'bare',
+      alias: null,
+      arguments: [],
+      directives: [],
+      selectionSet: null,
+    },
   ]);
 });
 
@@ -66,27 +81,47 @@ it('keeps the RFC fragment argument grammar opt-in for each parse', () => {
     kind: Kind.FragmentSpread,
     arguments: [{ name: 'a', value: { kind: Kind.Variable, name: 'v' } }],
   });
-  expect(fragment.variables[0]).toMatchObject({ name: 'a', defaultValue: { kind: Kind.Int, value: '0' } });
+  expect(fragment.variables[0]).toMatchObject({
+    name: 'a',
+    defaultValue: { kind: Kind.Int, value: '0' },
+  });
   expect(() => parse(source)).toThrow();
 });
 
 it('reads constants and nested type references without coercion or float rounding', () => {
   expect(parseType('[[Foo!]!]!')).toEqual({
     kind: Kind.NonNullType,
-    type: { kind: Kind.ListType, type: {
-      kind: Kind.NonNullType,
-      type: { kind: Kind.ListType, type: {
+    type: {
+      kind: Kind.ListType,
+      type: {
         kind: Kind.NonNullType,
-        type: { kind: Kind.NamedType, name: 'Foo' },
-      } },
-    } },
+        type: {
+          kind: Kind.ListType,
+          type: {
+            kind: Kind.NonNullType,
+            type: { kind: Kind.NamedType, name: 'Foo' },
+          },
+        },
+      },
+    },
   });
   expect(parseValue('1e400')).toEqual({ kind: Kind.Float, value: '1e400' });
   expect(parseConstValue('{ flags: [true, null, VALUE] }')).toEqual({
     kind: Kind.Object,
-    fields: [{ kind: Kind.ObjectField, name: 'flags', value: { kind: Kind.List, items: [
-      { kind: Kind.Boolean, value: true }, { kind: Kind.Null }, { kind: Kind.Enum, value: 'VALUE' },
-    ] } }],
+    fields: [
+      {
+        kind: Kind.ObjectField,
+        name: 'flags',
+        value: {
+          kind: Kind.List,
+          items: [
+            { kind: Kind.Boolean, value: true },
+            { kind: Kind.Null },
+            { kind: Kind.Enum, value: 'VALUE' },
+          ],
+        },
+      },
+    ],
   });
   expect(() => parseConstValue('{ flags: [$v] }')).toThrow();
   expect(() => parse('query Q($x: Int @test(arg: $x)) {}')).toThrow();
@@ -99,9 +134,18 @@ it.each(['01', '-01', '1e+', '.5', '1.e1', '2.3.4', '0x10', '1_000', '+1'])(
 );
 
 it('handles ignored tokens, zero-length selections and explicit lexical boundaries', () => {
-  expect(parse('\ufeff, #\u0000😀\r\n { first, # comment\r second ,}')).toEqual(parse('{ first second }'));
+  expect(parse('\ufeff, #\u0000😀\r\n { first, # comment\r second ,}')).toEqual(
+    parse('{ first second }'),
+  );
   expect(parse('{}').definitions[0].selectionSet.selections).toBe(EMPTY);
-  for (const source of ['', '# just a comment', '{ 3f }', '{ f() }', 'fragment on on T {}', '{. . .F}']) {
+  for (const source of [
+    '',
+    '# just a comment',
+    '{ 3f }',
+    '{ f() }',
+    'fragment on on T {}',
+    '{. . .F}',
+  ]) {
     expect(() => parse(source)).toThrow();
   }
 });
@@ -139,7 +183,14 @@ it('decodes raw, variable-width and surrogate-pair Unicode into the same value',
   expect(parseValue('"🚀"')).toEqual(expected);
   expect(parseValue('"\\u{1f680}"')).toEqual(expected);
   expect(parseValue('"\\ud83d\\ude80"')).toEqual(expected);
-  for (const source of ['"\\ud83d"', '"\\ude80"', '"\\ud83d\\u0000"', '"\\u{d800}"', '"\\u{110000}"', '"\\v"']) {
+  for (const source of [
+    '"\\ud83d"',
+    '"\\ude80"',
+    '"\\ud83d\\u0000"',
+    '"\\u{d800}"',
+    '"\\u{110000}"',
+    '"\\v"',
+  ]) {
     expect(() => parseValue(source)).toThrow();
   }
   expect(() => parse('# \ud800\n{ ok }')).toThrow();
@@ -154,10 +205,12 @@ it('preserves braced escape boundaries and error offsets', () => {
     [overflow + 'x}', 'a braced Unicode escape'],
     [overflow + '}', 'a Unicode scalar value'],
   ]) {
-    expect(() => parseValue('"😀\\u{' + escape + '"')).toThrow(expect.objectContaining({
-      offset: 3,
-      message: 'Expected ' + expected + '.',
-    }));
+    expect(() => parseValue('"😀\\u{' + escape + '"')).toThrow(
+      expect.objectContaining({
+        offset: 3,
+        message: 'Expected ' + expected + '.',
+      }),
+    );
   }
 });
 
@@ -194,7 +247,9 @@ it('distinguishes adjacent escaped and closing block-string delimiters', () => {
     value: 'a""""""',
     block: true,
   });
-  expect(() => parseValue(unterminated)).toThrow(expect.objectContaining({ offset: unterminated.length }));
+  expect(() => parseValue(unterminated)).toThrow(
+    expect.objectContaining({ offset: unterminated.length }),
+  );
 });
 
 it('formats syntax positions lazily with CRLF, CR, LF and supplementary characters', () => {
@@ -212,11 +267,16 @@ it('formats syntax positions lazily with CRLF, CR, LF and supplementary characte
   expect(parse('{ afterError }').definitions).toHaveLength(1);
 });
 
-it.each([' Query', 'Query.field ', 'Query.#x\nfield', 'Query .field', 'Query.field(x : )', '@test,'])(
-  'does not skip ignored tokens in coordinate %j',
-  source => expect(() => parseSchemaCoordinate(source)).toThrow(),
+it.each([
+  ' Query',
+  'Query.field ',
+  'Query.#x\nfield',
+  'Query .field',
+  'Query.field(x : )',
+  '@test,',
+])('does not skip ignored tokens in coordinate %j', source =>
+  expect(() => parseSchemaCoordinate(source)).toThrow(),
 );
-
 
 it('proposal grammar mode is reset after both successful and failed parses', () => {
   const source = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
@@ -227,6 +287,7 @@ it('proposal grammar mode is reset after both successful and failed parses', () 
 });
 
 it('shares fixed literal records and keeps enum occurrences independent', () => {
-  for (const value of ['true', 'false', 'null']) expect(parseConstValue(value)).toBe(parseConstValue(value));
+  for (const value of ['true', 'false', 'null'])
+    expect(parseConstValue(value)).toBe(parseConstValue(value));
   expect(parseConstValue('YES')).not.toBe(parseConstValue('YES'));
 });

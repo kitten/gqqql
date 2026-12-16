@@ -1,6 +1,14 @@
 import { ruleCompletion, standardPass } from './integration';
 // @ref LLP 0008#design-notes
-import { EMPTY, Kind, type Document, type ExecutableDefinition, type Node, type TypeSystemDefinition, type Value } from '@gqqql/ast';
+import {
+  EMPTY,
+  Kind,
+  type Document,
+  type ExecutableDefinition,
+  type Node,
+  type TypeSystemDefinition,
+  type Value,
+} from '@gqqql/ast';
 import { requiresFragmentArguments } from '@gqqql/ast/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import { printValuePrefix } from '@gqqql/printer/internal';
@@ -8,32 +16,67 @@ import { schemaProfile, type Schema } from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { checkLiteral, inputPlan, type InputPlan, type InputSlot } from '@gqqql/values/internal';
 import { Next, compose, visit, visitAll, visitorsOf, type Visitor } from '@gqqql/visitor';
-import { configured, createContext, onDocumentEnd, type BuiltInRule, type Frame, type ValidationRule } from './context';
+import {
+  configured,
+  createContext,
+  onDocumentEnd,
+  type BuiltInRule,
+  type Frame,
+  type ValidationRule,
+} from './context';
 import { AdmissionRejection, type AdmissionPolicy } from './admission';
 import { incrementalDelivery } from './incremental';
 import { configuredRules, configuredSchedule, indexRules } from './rules';
 import { createMerging, mayMergeFields } from './merge';
 import {
-  allVariableUsagesAreAllowed, allVariableUsesDefined, allVariablesUsed, fragmentNameUniqueness,
-  fragmentSpreadIsPossible, fragmentSpreadTargetDefined, fragmentSpreadTypeExistence,
-  fragmentSpreadsMustNotFormCycles, fragmentsMustBeUsed, fragmentsOnCompositeTypes, recordReferences,
-  singletonListVariableUsages, strictVariableUsages, variablesAreInputTypes,
+  allVariableUsagesAreAllowed,
+  allVariableUsesDefined,
+  allVariablesUsed,
+  fragmentNameUniqueness,
+  fragmentSpreadIsPossible,
+  fragmentSpreadTargetDefined,
+  fragmentSpreadTypeExistence,
+  fragmentSpreadsMustNotFormCycles,
+  fragmentsMustBeUsed,
+  fragmentsOnCompositeTypes,
+  recordReferences,
+  singletonListVariableUsages,
+  strictVariableUsages,
+  variablesAreInputTypes,
 } from './references';
 import {
-  argumentNames, argumentUniqueness, directivesAreDefined, directivesAreInValidLocations,
-  directivesAreUniquePerLocation, executableDefinitions, fieldSelections, leafFieldSelections,
-  loneAnonymousOperation, operationNameUniqueness, operationTypeExistence, requiredArguments,
-  singleRootField, variableUniqueness,
+  argumentNames,
+  argumentUniqueness,
+  directivesAreDefined,
+  directivesAreInValidLocations,
+  directivesAreUniquePerLocation,
+  executableDefinitions,
+  fieldSelections,
+  leafFieldSelections,
+  loneAnonymousOperation,
+  operationNameUniqueness,
+  operationTypeExistence,
+  requiredArguments,
+  singleRootField,
+  variableUniqueness,
 } from './structure';
-import { inputObjectFieldNames, inputObjectFieldUniqueness, inputObjectRequiredFields, valuesOfCorrectType } from './values';
+import {
+  inputObjectFieldNames,
+  inputObjectFieldUniqueness,
+  inputObjectRequiredFields,
+  valuesOfCorrectType,
+} from './values';
 
 export type { Frame, InputPosition, RuleContext, ValidationRule } from './context';
 export { singletonListVariableUsages, strictVariableUsages };
 /** A document that can contain both executable and type system definitions. */
 export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
-
-function inputSlot(inputs: InputPlan, frames: readonly Frame[], index: number): InputSlot | undefined {
+function inputSlot(
+  inputs: InputPlan,
+  frames: readonly Frame[],
+  index: number,
+): InputSlot | undefined {
   const { node, item } = frames[index];
   if (node.kind === Kind.VariableDefinition) return inputs.program(node);
   if (node.kind === Kind.Object) return inputSlot(inputs, frames, index - 1);
@@ -45,7 +88,10 @@ function inputSlot(inputs: InputPlan, frames: readonly Frame[], index: number): 
   } else if (node.kind === Kind.List || node.kind === Kind.ObjectField) {
     parent = inputSlot(inputs, frames, index - 1);
   } else return;
-  if (parent) return (parent.children ??= Object.create(null))[node.kind === Kind.List ? item! : node.name] ??= {};
+  if (parent)
+    return ((parent.children ??= Object.create(null))[
+      node.kind === Kind.List ? item! : node.name
+    ] ??= {});
 }
 
 export interface ValidationOptions {
@@ -78,8 +124,14 @@ function prefix(text: string, limit: number): string {
 }
 
 function causeMessage(cause: unknown): string {
-  if (cause !== null && typeof cause === 'object' && 'message' in cause &&
-      typeof cause.message === 'string' && cause.message) return cause.message;
+  if (
+    cause !== null &&
+    typeof cause === 'object' &&
+    'message' in cause &&
+    typeof cause.message === 'string' &&
+    cause.message
+  )
+    return cause.message;
   return String(cause);
 }
 
@@ -91,13 +143,36 @@ const fieldSelectionMerging = onDocumentEnd(context => {
 });
 
 const registrations = {
-  executableDefinitions, operationTypeExistence, operationNameUniqueness, loneAnonymousOperation, singleRootField,
-  fieldSelections, fieldSelectionMerging, leafFieldSelections, argumentNames, argumentUniqueness, requiredArguments,
-  fragmentNameUniqueness, fragmentSpreadTypeExistence, fragmentsOnCompositeTypes, fragmentsMustBeUsed,
-  fragmentSpreadTargetDefined, fragmentSpreadsMustNotFormCycles, fragmentSpreadIsPossible, valuesOfCorrectType,
-  inputObjectFieldNames, inputObjectFieldUniqueness, inputObjectRequiredFields, directivesAreDefined,
-  directivesAreInValidLocations, directivesAreUniquePerLocation, variableUniqueness, variablesAreInputTypes,
-  allVariableUsesDefined, allVariablesUsed, allVariableUsagesAreAllowed,
+  executableDefinitions,
+  operationTypeExistence,
+  operationNameUniqueness,
+  loneAnonymousOperation,
+  singleRootField,
+  fieldSelections,
+  fieldSelectionMerging,
+  leafFieldSelections,
+  argumentNames,
+  argumentUniqueness,
+  requiredArguments,
+  fragmentNameUniqueness,
+  fragmentSpreadTypeExistence,
+  fragmentsOnCompositeTypes,
+  fragmentsMustBeUsed,
+  fragmentSpreadTargetDefined,
+  fragmentSpreadsMustNotFormCycles,
+  fragmentSpreadIsPossible,
+  valuesOfCorrectType,
+  inputObjectFieldNames,
+  inputObjectFieldUniqueness,
+  inputObjectRequiredFields,
+  directivesAreDefined,
+  directivesAreInValidLocations,
+  directivesAreUniquePerLocation,
+  variableUniqueness,
+  variablesAreInputTypes,
+  allVariableUsesDefined,
+  allVariablesUsed,
+  allVariableUsagesAreAllowed,
 };
 
 /** Built-in checks for executable documents, indexed by name. */
@@ -108,12 +183,20 @@ export const specifiedRules = Object.fromEntries(
 const specifiedFactories = Object.values(specifiedRules);
 
 function schedule(routes: readonly BuiltInRule[], fragmentFree: boolean) {
-  const rules = fragmentFree ? routes.filter(rule => rule !== fragmentNameUniqueness &&
-    rule !== fragmentsMustBeUsed && rule !== fragmentSpreadsMustNotFormCycles) : routes;
+  const rules = fragmentFree
+    ? routes.filter(
+        rule =>
+          rule !== fragmentNameUniqueness &&
+          rule !== fragmentsMustBeUsed &&
+          rule !== fragmentSpreadsMustNotFormCycles,
+      )
+    : routes;
   return indexRules(rules);
 }
 
-const standardRoutes = Object.values(registrations).filter(rule => rule !== fieldSelections && rule !== leafFieldSelections);
+const standardRoutes = Object.values(registrations).filter(
+  rule => rule !== fieldSelections && rule !== leafFieldSelections,
+);
 const incrementalRoutes = [...standardRoutes, incrementalDelivery];
 const standardSchedule = schedule(standardRoutes, false);
 const incrementalSchedule = schedule(incrementalRoutes, false);
@@ -122,7 +205,11 @@ const incrementalMergeGate = schedule(incrementalRoutes, true);
 const defaultVisitInfo = { path: EMPTY };
 const aborted = 'Validation aborted.';
 
-export function validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[] {
+export function validate(
+  schema: Schema,
+  document: ValidationDocument,
+  options?: ValidationOptions,
+): readonly ErrorRecord[] {
   const maxErrors = options?.maxErrors ?? Infinity;
   if (maxErrors !== Infinity && (!Number.isSafeInteger(maxErrors) || maxErrors < 0)) {
     throw new RangeError('maxErrors must be a non-negative integer.');
@@ -143,10 +230,11 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   const pending = extra && new Set(extra);
   const replacement = customRules && configuredSchedule(customRules);
   let external = customRules !== undefined && !replacement;
-  if (pending) for (const rule of pending) {
-    if (proof?.rules.has(rule)) pending.delete(rule);
-    else if (!configuredRules.has(rule)) external = true;
-  }
+  if (pending)
+    for (const rule of pending) {
+      if (proof?.rules.has(rule)) pending.delete(rule);
+      else if (!configuredRules.has(rule)) external = true;
+    }
   let errors: ErrorRecord[] | undefined;
   let limit: symbol | undefined;
   const diagnosticLimit = options?.documentLimits?.maxDiagnosticCodeUnits ?? nativeDiagnosticLimit;
@@ -157,49 +245,83 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   function report(error: ErrorRecord, scalar = false) {
     if (active) pending?.delete(active);
     else if (!scalar) standardFailed = true;
-    const issues = errors ??= [];
+    const issues = (errors ??= []);
     remainingText -= error.message.length + (error.coordinate?.length ?? 0);
     issues.push(remainingText < 0 ? workLimitError() : error);
-    if (remainingText < 0 || issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
+    if (remainingText < 0 || issues.length >= maxErrors)
+      throw (limit ??= Symbol('validation error limit'));
   }
   const internal: validate.Options | undefined = options;
   const traversal = internal?.traversal;
   let checkedCustomLiteral = false;
   let schemaIntrospection = false;
   const scalars = options?.scalars;
-  const checkScalarLiteral = scalars?.size ? (name: string, literal: Value, frames: readonly Frame[], depth: number) => {
-    const result = checkLiteral(name, scalars.get(name), literal);
-    if (!result) return;
-    checkedCustomLiteral = true;
-    if (result.ok) {
-      const inputs = options?.[inputPlan];
-      const slot = inputs && inputSlot(inputs, frames, depth - 2);
-      if (slot) {
-        slot.scalar = name;
-        slot.result = result;
+  const checkScalarLiteral = scalars?.size
+    ? (name: string, literal: Value, frames: readonly Frame[], depth: number) => {
+        const result = checkLiteral(name, scalars.get(name), literal);
+        if (!result) return;
+        checkedCustomLiteral = true;
+        if (result.ok) {
+          const inputs = options?.[inputPlan];
+          const slot = inputs && inputSlot(inputs, frames, depth - 2);
+          if (slot) {
+            slot.scalar = name;
+            slot.result = result;
+          }
+          return;
+        }
+        const { cause } = result.error;
+        const mask = options?.maskLiteralErrors;
+        if (
+          typeof mask === 'function'
+            ? mask(cause, errors?.length ?? 0)
+            : mask && 'cause' in result.error
+        ) {
+          return report(result.error, true);
+        }
+        const coordinate = context.frame.input?.coordinate ?? name;
+        const message =
+          'Expected value of type "' +
+          name +
+          '"' +
+          (cause == null
+            ? ', found'
+            : ', but encountered error "' +
+              prefix(causeMessage(cause), scalarTextLimit) +
+              '"; found') +
+          ': ' +
+          prefix(printValuePrefix(literal, scalarTextLimit + 1), scalarTextLimit) +
+          '.';
+        const issue =
+          'cause' in result.error ? { message, coordinate, cause } : { message, coordinate };
+        report(options?.literalError?.(issue, literal) ?? issue, true);
       }
-      return;
-    }
-    const { cause } = result.error;
-    const mask = options?.maskLiteralErrors;
-    if (typeof mask === 'function' ? mask(cause, errors?.length ?? 0) : mask && 'cause' in result.error) {
-      return report(result.error, true);
-    }
-    const coordinate = context.frame.input?.coordinate ?? name;
-    const message = 'Expected value of type "' + name + '"' +
-      (cause == null ? ', found' : ', but encountered error "' + prefix(causeMessage(cause), scalarTextLimit) + '"; found') +
-      ': ' + prefix(printValuePrefix(literal, scalarTextLimit + 1), scalarTextLimit) + '.';
-    const issue = 'cause' in result.error ? { message, coordinate, cause } : { message, coordinate };
-    report(options?.literalError?.(issue, literal) ?? issue, true);
-  } : undefined;
-  const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {
-    report(coordinate === undefined ? { message } : { message, coordinate });
-  }, fragmentArguments, standard, checkScalarLiteral, options, external, Math.min(maxErrors, diagnosticLimit));
-  const routes = replacement ?? (profile?.incrementalDelivery
-    ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
-    : (context.fragments.size ? standardSchedule : standardMergeGate));
+    : undefined;
+  const { context, enter, leave, operations, admission } = createContext(
+    schema,
+    document,
+    (message, coordinate) => {
+      report(coordinate === undefined ? { message } : { message, coordinate });
+    },
+    fragmentArguments,
+    standard,
+    checkScalarLiteral,
+    options,
+    external,
+    Math.min(maxErrors, diagnosticLimit),
+  );
+  const routes =
+    replacement ??
+    (profile?.incrementalDelivery
+      ? context.fragments.size
+        ? incrementalSchedule
+        : incrementalMergeGate
+      : context.fragments.size
+        ? standardSchedule
+        : standardMergeGate);
   try {
-    const checks = standard || replacement ? routes.rules.map(rule => rule.prepare(context)) : undefined;
+    const checks =
+      standard || replacement ? routes.rules.map(rule => rule.prepare(context)) : undefined;
     let visitors = !replacement && customRules ? customRules.map(rule => rule(context)) : undefined;
     if (pending) {
       for (const rule of pending) {
@@ -209,62 +331,92 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
         const visitor = rule(context);
         active = undefined;
         if (!proof) visitors.push(visitor);
-        else for (const part of visitorsOf(visitor)) {
-          const track = (hook: Visitor['enter']): Visitor['enter'] => hook && ((node, info) => {
-            active = rule;
-            const flow = hook.call(part, node, info);
-            if (flow !== Next) pending.delete(rule);
-            active = undefined;
-            return flow;
-          });
-          visitors.push({ enter: track(part.enter), leave: track(part.leave) });
-        }
+        else
+          for (const part of visitorsOf(visitor)) {
+            const track = (hook: Visitor['enter']): Visitor['enter'] =>
+              hook &&
+              ((node, info) => {
+                active = rule;
+                const flow = hook.call(part, node, info);
+                if (flow !== Next) pending.delete(rule);
+                active = undefined;
+                return flow;
+              });
+            visitors.push({ enter: track(part.enter), leave: track(part.leave) });
+          }
       }
     }
-    const references = recordReferences(context, operations > 1, !context.fragments.size, admission?.summaries);
+    const references = recordReferences(
+      context,
+      operations > 1,
+      !context.fragments.size,
+      admission?.summaries,
+    );
     function start(node: Node) {
       enter.enter(node, defaultVisitInfo);
-      if (traversal && node.kind === Kind.Field && (node.name === '__schema' || node.name === '__type')) {
+      if (
+        traversal &&
+        node.kind === Kind.Field &&
+        (node.name === '__schema' || node.name === '__type')
+      ) {
         schemaIntrospection = true;
       }
-      if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter(node, defaultVisitInfo);
-      if (context.merging === true && node.kind === Kind.SelectionSet && (context.fragments.size || mayMergeFields(node))) {
+      if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread)
+        references?.enter(node, defaultVisitInfo);
+      if (
+        context.merging === true &&
+        node.kind === Kind.SelectionSet &&
+        (context.fragments.size || mayMergeFields(node))
+      ) {
         context.merging = createMerging(context, options?.onMergeLimit ?? workLimitError);
       }
-      if (node.kind === Kind.SelectionSet || node.kind === Kind.Field ||
-          node.kind === Kind.InlineFragment || node.kind === Kind.FragmentSpread) {
+      if (
+        node.kind === Kind.SelectionSet ||
+        node.kind === Kind.Field ||
+        node.kind === Kind.InlineFragment ||
+        node.kind === Kind.FragmentSpread
+      ) {
         if (context.merging && context.merging !== true) context.merging.enter(node);
       }
       if (checks) {
         const route = routes.enter[node.kind] ?? EMPTY;
         for (let i = 0; i < route.length; i++) checks[route[i]](node);
       }
-      if (!external && visitors) for (const visitor of visitors) visitor.enter?.(node, defaultVisitInfo);
+      if (!external && visitors)
+        for (const visitor of visitors) visitor.enter?.(node, defaultVisitInfo);
       return Next;
     }
     function finish(node: Node) {
-      if (node.kind === Kind.SelectionSet && context.merging && context.merging !== true) context.merging.leave();
+      if (node.kind === Kind.SelectionSet && context.merging && context.merging !== true)
+        context.merging.leave();
       if (checks && node.kind === Kind.Document) {
         if (admission?.finish() === false) context.merging = undefined;
         for (const index of routes.leave) checks[index](node);
       }
-      if (!external && visitors) for (const visitor of visitors) visitor.leave?.(node, defaultVisitInfo);
+      if (!external && visitors)
+        for (const visitor of visitors) visitor.leave?.(node, defaultVisitInfo);
       return Next;
     }
-    if (external && visitors) visit(document, compose({ enter: start, leave: finish }, ...visitors, leave));
-    else visitAll(document, { enter: start, leave(node) {
-      finish(node);
-      leave.leave(node, defaultVisitInfo);
-    } });
+    if (external && visitors)
+      visit(document, compose({ enter: start, leave: finish }, ...visitors, leave));
+    else
+      visitAll(document, {
+        enter: start,
+        leave(node) {
+          finish(node);
+          leave.leave(node, defaultVisitInfo);
+        },
+      });
     if (traversal && !external) {
       traversal.checkedCustomLiteral = checkedCustomLiteral;
       traversal.schemaIntrospection = schemaIntrospection;
     }
     if (proof && !limit) {
       if (standard && !standardFailed) proof.standard = true;
-      if (pending) for (const rule of pending) {
-        if (proof.standard || !specifiedFactories.includes(rule)) proof.rules.add(rule);
-      }
+      if (pending)
+        for (const rule of pending) {
+          if (proof.standard || !specifiedFactories.includes(rule)) proof.rules.add(rule);
+        }
     }
   } catch (error) {
     if (error instanceof AdmissionRejection) return [error.issue];

@@ -1,5 +1,12 @@
 import { expect, test, vi } from 'vitest';
-import { buildSchema, isEnumType, isInputObjectType, isScalarType, lexicographicSortSchema, printSchema } from '../index';
+import {
+  buildSchema,
+  isEnumType,
+  isInputObjectType,
+  isScalarType,
+  lexicographicSortSchema,
+  printSchema,
+} from '../index';
 
 test('keeps projected defaults lazy and independently writable on each input site', () => {
   const schema = buildSchema(`
@@ -12,8 +19,9 @@ test('keeps projected defaults lazy and independently writable on each input sit
   const token = schema.getType('Token');
   const filter = schema.getType('Filter');
   const choice = schema.getType('Choice');
-  if (!isScalarType(token) || !isInputObjectType(filter) || !isEnumType(choice)) throw new Error('Missing types');
-  const coerce = token.parseLiteral = vi.fn(() => 'coerced');
+  if (!isScalarType(token) || !isInputObjectType(filter) || !isEnumType(choice))
+    throw new Error('Missing types');
+  const coerce = (token.parseLiteral = vi.fn(() => 'coerced'));
   const input = filter.getFields().key;
   const arg = schema.getQueryType()!.getFields().select.args[0];
   const directive = schema.getDirective('tag')!.args[0];

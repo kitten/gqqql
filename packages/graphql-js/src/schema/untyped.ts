@@ -9,22 +9,36 @@ function variable(values: Readonly<Record<string, unknown>> | null | undefined, 
 }
 
 /** Converts an input expression to a JavaScript value without schema coercion. */
-export function valueFromASTUntyped(node: ValueNode, variables?: Readonly<Record<string, unknown>> | null): unknown {
+export function valueFromASTUntyped(
+  node: ValueNode,
+  variables?: Readonly<Record<string, unknown>> | null,
+): unknown {
   switch (node.kind) {
-    case 'NullValue': return null;
+    case 'NullValue':
+      return null;
     case 'IntValue':
-    case 'FloatValue': return Number(node.value);
+    case 'FloatValue':
+      return Number(node.value);
     case 'StringValue':
     case 'BooleanValue':
-    case 'EnumValue': return node.value;
-    case 'Variable': return variable(variables, node.name.value);
+    case 'EnumValue':
+      return node.value;
+    case 'Variable':
+      return variable(variables, node.name.value);
     case 'ListValue':
-      return foldLists<ValueNode, undefined, unknown>(node, undefined, item => item.kind === 'ListValue'
-        ? { items: item.values, context: undefined }
-        : { value: valueFromASTUntyped(item, variables) }, items => items);
+      return foldLists<ValueNode, undefined, unknown>(
+        node,
+        undefined,
+        item =>
+          item.kind === 'ListValue'
+            ? { items: item.values, context: undefined }
+            : { value: valueFromASTUntyped(item, variables) },
+        items => items,
+      );
     case 'ObjectValue': {
       const object = createValueMap();
-      for (const field of node.fields) object[field.name.value] = valueFromASTUntyped(field.value, variables);
+      for (const field of node.fields)
+        object[field.name.value] = valueFromASTUntyped(field.value, variables);
       return object;
     }
   }
@@ -32,22 +46,31 @@ export function valueFromASTUntyped(node: ValueNode, variables?: Readonly<Record
 
 export function untypedLiteral(value: unknown): ConstValue | undefined {
   switch (typeof value) {
-    case 'boolean': return value ? trueValue : falseValue;
+    case 'boolean':
+      return value ? trueValue : falseValue;
     case 'number':
       if (Number.isFinite(value)) {
         const source = String(value);
         return { kind: /^-?\d+$/.test(source) ? Kind.Int : Kind.Float, value: source };
       }
       return undefined;
-    case 'bigint': return { kind: Kind.Int, value: String(value) };
-    case 'string': return { kind: Kind.String, value, block: false };
+    case 'bigint':
+      return { kind: Kind.Int, value: String(value) };
+    case 'string':
+      return { kind: Kind.String, value, block: false };
     case 'object': {
       if (!value) return nullValue;
-      if (Array.isArray(value)) return foldLists<unknown, undefined, ConstValue>(value, undefined, item => {
-        if (Array.isArray(item)) return { items: item, context: undefined };
-        const literal = untypedLiteral(item);
-        return literal && { value: literal };
-      }, items => ({ kind: Kind.List, items }));
+      if (Array.isArray(value))
+        return foldLists<unknown, undefined, ConstValue>(
+          value,
+          undefined,
+          item => {
+            if (Array.isArray(item)) return { items: item, context: undefined };
+            const literal = untypedLiteral(item);
+            return literal && { value: literal };
+          },
+          items => ({ kind: Kind.List, items }),
+        );
       const fields: { kind: typeof Kind.ObjectField; name: string; value: ConstValue }[] = [];
       for (const [name, entry] of Object.entries(value)) {
         if (entry === undefined) continue;
@@ -57,23 +80,39 @@ export function untypedLiteral(value: unknown): ConstValue | undefined {
       }
       return { kind: Kind.Object, fields };
     }
-    default: return undefined;
+    default:
+      return undefined;
   }
 }
 
-export function replaceVariables(node: Value, variables?: Record<string, unknown> | null): ConstValueNode | undefined {
+export function replaceVariables(
+  node: Value,
+  variables?: Record<string, unknown> | null,
+): ConstValueNode | undefined {
   function replace(value: Value): ConstValue | undefined {
     switch (value.kind) {
-      case Kind.Variable: return untypedLiteral(variable(variables, value.name));
+      case Kind.Variable:
+        return untypedLiteral(variable(variables, value.name));
       case Kind.List:
-        return foldLists<Value, undefined, ConstValue>(value, undefined, item => item.kind === Kind.List
-          ? { items: item.items, context: undefined }
-          : { value: replace(item) ?? nullValue }, (items, source) => ({ ...source, kind: Kind.List, items }));
-      case Kind.Object: return { ...value, fields: value.fields.flatMap(field => {
-        const replaced = replace(field.value);
-        return replaced === undefined ? [] : [{ ...field, value: replaced }];
-      }) };
-      default: return value;
+        return foldLists<Value, undefined, ConstValue>(
+          value,
+          undefined,
+          item =>
+            item.kind === Kind.List
+              ? { items: item.items, context: undefined }
+              : { value: replace(item) ?? nullValue },
+          (items, source) => ({ ...source, kind: Kind.List, items }),
+        );
+      case Kind.Object:
+        return {
+          ...value,
+          fields: value.fields.flatMap(field => {
+            const replaced = replace(field.value);
+            return replaced === undefined ? [] : [{ ...field, value: replaced }];
+          }),
+        };
+      default:
+        return value;
     }
   }
   const result = isConstant(node) ? node : replace(node);

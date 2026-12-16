@@ -8,12 +8,16 @@ export interface RequestParameters {
 }
 
 export class HTTPRequestError extends Error {
-  constructor(readonly status: 400 | 415 | 422, message: string) {
+  constructor(
+    readonly status: 400 | 415 | 422,
+    message: string,
+  ) {
     super(message);
   }
 }
 
-const mediaParameter = /\s*;\s*([!#$%&'*+.^_`|~0-9a-z-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([!#$%&'*+.^_`|~0-9a-z-]+))/iy;
+const mediaParameter =
+  /\s*;\s*([!#$%&'*+.^_`|~0-9a-z-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([!#$%&'*+.^_`|~0-9a-z-]+))/iy;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 function acceptsJSON(header: string): boolean {
@@ -29,8 +33,11 @@ function acceptsJSON(header: string): boolean {
     const match = mediaParameter.exec(contentType);
     if (!match) return false;
     const [, key, quoted, token] = match;
-    if (key.toLowerCase() === 'charset' &&
-        (token ?? quoted.replace(/\\(.)/g, '$1')).toLowerCase() !== 'utf-8') return false;
+    if (
+      key.toLowerCase() === 'charset' &&
+      (token ?? quoted.replace(/\\(.)/g, '$1')).toLowerCase() !== 'utf-8'
+    )
+      return false;
   }
   return true;
 }
@@ -43,8 +50,14 @@ export function assertParameters(value: unknown, trusted: boolean): RequestParam
   if (!isObject(value)) throw new HTTPRequestError(422, 'Expected a GraphQL request object.');
   const documentKey = trusted ? value.documentId : value.query;
   const { operationName, variables, extensions } = value;
-  if (typeof documentKey !== 'string' || (trusted && (!documentKey || Object.hasOwn(value, 'query')))) {
-    throw new HTTPRequestError(422, trusted ? 'Expected a nonempty documentId and no query.' : 'Expected a query string.');
+  if (
+    typeof documentKey !== 'string' ||
+    (trusted && (!documentKey || Object.hasOwn(value, 'query')))
+  ) {
+    throw new HTTPRequestError(
+      422,
+      trusted ? 'Expected a nonempty documentId and no query.' : 'Expected a query string.',
+    );
   }
   if (operationName != null && typeof operationName !== 'string') {
     throw new HTTPRequestError(422, 'The operationName parameter must be a string or null.');
@@ -71,11 +84,16 @@ function getObject(search: URLSearchParams, key: string): Record<string, unknown
   } catch {
     throw new HTTPRequestError(422, 'Invalid JSON in the ' + key + ' parameter.');
   }
-  if (!isObject(value)) throw new HTTPRequestError(422, 'The ' + key + ' parameter must be an object.');
+  if (!isObject(value))
+    throw new HTTPRequestError(422, 'The ' + key + ' parameter must be an object.');
   return value;
 }
 
-async function readFetchBody(request: Request, maxBytes: number, discard = false): Promise<ArrayBuffer | Uint8Array<ArrayBufferLike> | undefined> {
+async function readFetchBody(
+  request: Request,
+  maxBytes: number,
+  discard = false,
+): Promise<ArrayBuffer | Uint8Array<ArrayBufferLike> | undefined> {
   if (discard && maxBytes === Infinity) return;
   if (maxBytes === Infinity) return request.arrayBuffer();
   const reader = request.body?.getReader();
@@ -108,7 +126,10 @@ async function readFetchBody(request: Request, maxBytes: number, discard = false
   return body.buffer;
 }
 
-export function checkRequestBody(request: RunnerRequest | Request, maxBytes: number): void | Promise<unknown> {
+export function checkRequestBody(
+  request: RunnerRequest | Request,
+  maxBytes: number,
+): void | Promise<unknown> {
   if ('readBody' in request) return request.checkBody(maxBytes);
   if (Number(request.headers.get('content-length')) > maxBytes) throw new PayloadTooLarge();
   if (request.body !== null) return readFetchBody(request, maxBytes, true);
@@ -124,7 +145,11 @@ function searchParams(url: string | URL): URLSearchParams {
   return /[^!-~]/.test(query) ? new URL(url).searchParams : new URLSearchParams(query);
 }
 
-export async function readParameters(request: RunnerRequest | Request, trusted: boolean, maxBodyBytes: number): Promise<RequestParameters> {
+export async function readParameters(
+  request: RunnerRequest | Request,
+  trusted: boolean,
+  maxBodyBytes: number,
+): Promise<RequestParameters> {
   if (request.method !== 'POST') {
     const search = searchParams(request.url);
     if (trusted && (search.has('query') || search.getAll('documentId').length !== 1)) {
@@ -135,23 +160,33 @@ export async function readParameters(request: RunnerRequest | Request, trusted: 
     const variables = getObject(search, 'variables');
     getObject(search, 'extensions');
     if (documentKey === null || (trusted && !documentKey)) {
-      throw new HTTPRequestError(422, trusted ? 'Expected a nonempty documentId.' : 'Expected a query string.');
+      throw new HTTPRequestError(
+        422,
+        trusted ? 'Expected a nonempty documentId.' : 'Expected a query string.',
+      );
     }
     return { documentKey, operationName, variables };
   }
 
   const encoding = request.headers.get('content-encoding');
-  if (!acceptsJSON(request.headers.get('content-type') ?? '') ||
-      (encoding !== null && encoding.toLowerCase() !== 'identity')) {
+  if (
+    !acceptsJSON(request.headers.get('content-type') ?? '') ||
+    (encoding !== null && encoding.toLowerCase() !== 'identity')
+  ) {
     await checkRequestBody(request, maxBodyBytes);
     throw new HTTPRequestError(415, 'Expected a UTF-8 application/json request body.');
   }
   let value: unknown;
   const direct = 'readBody' in request;
   const length = direct ? request.bodyBytes : undefined;
-  if ((length ?? Number(request.headers.get('content-length'))) > maxBodyBytes) throw new PayloadTooLarge();
+  if ((length ?? Number(request.headers.get('content-length'))) > maxBodyBytes)
+    throw new PayloadTooLarge();
   try {
-    value = JSON.parse(utf8.decode(await (direct ? request.readBody(maxBodyBytes) : readFetchBody(request, maxBodyBytes))));
+    value = JSON.parse(
+      utf8.decode(
+        await (direct ? request.readBody(maxBodyBytes) : readFetchBody(request, maxBodyBytes)),
+      ),
+    );
   } catch (cause) {
     if (isPayloadTooLarge(cause)) throw cause;
     throw new HTTPRequestError(400, 'The request body is not valid UTF-8 JSON.');

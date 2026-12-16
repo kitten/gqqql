@@ -5,8 +5,19 @@ import { schemaForUse } from '@gqqql/schema/internal';
 import type { SchemaDefinitionNode, SchemaExtensionNode } from '../language/index';
 import { foundation, GraphQLString, specifiedDirectives } from './builtins';
 import {
-  getNamedType, GraphQLNonNull, isInterfaceType, isObjectType, isScalarType, type Extensions, type GraphQLAbstractType, type GraphQLCompositeType, type GraphQLDirective, type GraphQLField,
-  type GraphQLInterfaceType, type GraphQLNamedType, type GraphQLObjectType,
+  getNamedType,
+  GraphQLNonNull,
+  isInterfaceType,
+  isObjectType,
+  isScalarType,
+  type Extensions,
+  type GraphQLAbstractType,
+  type GraphQLCompositeType,
+  type GraphQLDirective,
+  type GraphQLField,
+  type GraphQLInterfaceType,
+  type GraphQLNamedType,
+  type GraphQLObjectType,
 } from './types';
 import { collectTypes, programmaticSchema } from './programmatic';
 import { bindings, createViews } from './views';
@@ -40,11 +51,16 @@ export type TypeMap = Record<string, GraphQLNamedType>;
 
 /** A GraphQL schema with operation roots, types and directives. */
 export class GraphQLSchema {
-  get [Symbol.toStringTag]() { return 'GraphQLSchema'; }
+  get [Symbol.toStringTag]() {
+    return 'GraphQLSchema';
+  }
   extensions: Extensions;
   readonly #state: SchemaState = {};
   #possible = new Map<string, readonly GraphQLObjectType[]>();
-  #implementations = new Map<string, { objects: readonly GraphQLObjectType[]; interfaces: readonly GraphQLInterfaceType[] }>();
+  #implementations = new Map<
+    string,
+    { objects: readonly GraphQLObjectType[]; interfaces: readonly GraphQLInterfaceType[] }
+  >();
 
   constructor(private readonly config: GraphQLSchemaConfig) {
     this.extensions = config.extensions ?? Object.create(null);
@@ -54,9 +70,15 @@ export class GraphQLSchema {
     state = schema => schema.#state;
   }
 
-  get description() { return this.#state.views?.description ?? this.config.description; }
-  get astNode() { return this.#state.views?.astNode ?? this.config.astNode; }
-  get extensionASTNodes() { return this.#state.views?.extensionASTNodes ?? this.config.extensionASTNodes ?? []; }
+  get description() {
+    return this.#state.views?.description ?? this.config.description;
+  }
+  get astNode() {
+    return this.#state.views?.astNode ?? this.config.astNode;
+  }
+  get extensionASTNodes() {
+    return this.#state.views?.extensionASTNodes ?? this.config.extensionASTNodes ?? [];
+  }
 
   getRootType(operation: OperationKind): GraphQLObjectType | undefined {
     const current = this.#state;
@@ -66,13 +88,23 @@ export class GraphQLSchema {
     return isObjectType(type) ? type : undefined;
   }
 
-  getQueryType() { return this.getRootType('query'); }
-  getMutationType() { return this.getRootType('mutation'); }
-  getSubscriptionType() { return this.getRootType('subscription'); }
+  getQueryType() {
+    return this.getRootType('query');
+  }
+  getMutationType() {
+    return this.getRootType('mutation');
+  }
+  getSubscriptionType() {
+    return this.getRootType('subscription');
+  }
 
   getType(name: string): GraphQLNamedType | undefined {
     const current = this.#state;
-    return current.types ? current.types[name] : current.views ? current.views.type(name) : this.getTypeMap()[name];
+    return current.types
+      ? current.types[name]
+      : current.views
+        ? current.views.type(name)
+        : this.getTypeMap()[name];
   }
 
   getTypeMap(): TypeMap {
@@ -82,7 +114,11 @@ export class GraphQLSchema {
       if (current.views) {
         for (const name of current.native!.types.keys()) map[name] = current.views.type(name)!;
       } else {
-        for (const type of collectTypes(this.config.types ?? [], operations.map(operation => this.config[operation]), this.getDirectives())) {
+        for (const type of collectTypes(
+          this.config.types ?? [],
+          operations.map(operation => this.config[operation]),
+          this.getDirectives(),
+        )) {
           map[type.name] = type;
         }
         const introspection = programmaticIntrospection();
@@ -94,10 +130,15 @@ export class GraphQLSchema {
   }
 
   getField(parentType: GraphQLCompositeType, name: string): GraphQLField | undefined {
-    if (name === '__typename' || ((name === '__schema' || name === '__type') && parentType === this.getQueryType())) {
+    if (
+      name === '__typename' ||
+      ((name === '__schema' || name === '__type') && parentType === this.getQueryType())
+    ) {
       return (this.#state.meta ??= metaFields(this))[name];
     }
-    return isObjectType(parentType) || isInterfaceType(parentType) ? parentType.getFields()[name] : undefined;
+    return isObjectType(parentType) || isInterfaceType(parentType)
+      ? parentType.getFields()[name]
+      : undefined;
   }
 
   getDirectives(): readonly GraphQLDirective[] {
@@ -106,13 +147,17 @@ export class GraphQLSchema {
 
   getDirective(name: string): GraphQLDirective | undefined {
     const current = this.#state;
-    return current.views ? current.views.directive(name) : this.getDirectives().find(directive => directive.name === name);
+    return current.views
+      ? current.views.directive(name)
+      : this.getDirectives().find(directive => directive.name === name);
   }
 
   getPossibleTypes(type: GraphQLAbstractType): readonly GraphQLObjectType[] {
     let result = this.#possible.get(type.name);
     if (!result) {
-      result = (toNativeSchema(this).possibleTypes.get(type.name) ?? []).map(type => this.getType(type.name)).filter(isObjectType);
+      result = (toNativeSchema(this).possibleTypes.get(type.name) ?? [])
+        .map(type => this.getType(type.name))
+        .filter(isObjectType);
       this.#possible.set(type.name, result);
     }
     return result;
@@ -121,24 +166,35 @@ export class GraphQLSchema {
   getImplementations(type: GraphQLInterfaceType) {
     let result = this.#implementations.get(type.name);
     if (!result) {
-      const types = (toNativeSchema(this).interfaceImplementations.get(type.name) ?? []).map(type => this.getType(type.name));
+      const types = (toNativeSchema(this).interfaceImplementations.get(type.name) ?? []).map(type =>
+        this.getType(type.name),
+      );
       result = { objects: types.filter(isObjectType), interfaces: types.filter(isInterfaceType) };
       this.#implementations.set(type.name, result);
     }
     return result;
   }
 
-  isSubType(abstractType: GraphQLAbstractType, type: GraphQLObjectType | GraphQLInterfaceType): boolean {
-    return (isInterfaceType(abstractType) && isInterfaceType(type))
+  isSubType(
+    abstractType: GraphQLAbstractType,
+    type: GraphQLObjectType | GraphQLInterfaceType,
+  ): boolean {
+    return isInterfaceType(abstractType) && isInterfaceType(type)
       ? this.getImplementations(abstractType).interfaces.includes(type)
       : isObjectType(type) && this.getPossibleTypes(abstractType).includes(type);
   }
 
   toConfig() {
     return {
-      description: this.description, query: this.getQueryType(), mutation: this.getMutationType(),
-      subscription: this.getSubscriptionType(), types: Object.values(this.getTypeMap()), directives: this.getDirectives(),
-      extensions: this.extensions, astNode: this.astNode, extensionASTNodes: this.extensionASTNodes,
+      description: this.description,
+      query: this.getQueryType(),
+      mutation: this.getMutationType(),
+      subscription: this.getSubscriptionType(),
+      types: Object.values(this.getTypeMap()),
+      directives: this.getDirectives(),
+      extensions: this.extensions,
+      astNode: this.astNode,
+      extensionASTNodes: this.extensionASTNodes,
       assumeValid: this.config.assumeValid ?? false,
     };
   }
@@ -148,10 +204,12 @@ export class GraphQLSchema {
     const current = schema.#state;
     if (current.native) return current.native;
     const config = schema.config;
-    const roots = Object.fromEntries(operations.flatMap(operation => {
-      const type = config[operation];
-      return type ? [[operation, type.name]] : [];
-    }));
+    const roots = Object.fromEntries(
+      operations.flatMap(operation => {
+        const type = config[operation];
+        return type ? [[operation, type.name]] : [];
+      }),
+    );
     current.native = programmaticSchema(schema, roots);
     wrappers.set(current.native, schema);
     return current.native;
@@ -164,12 +222,23 @@ function metaFields(schema: GraphQLSchema) {
   const root = schema.getType('__Schema');
   const local = isScalarType(string) && string !== GraphQLString;
   return {
-    __typename: local ? { ...TypeNameMetaFieldDef, type: new GraphQLNonNull(string) } : TypeNameMetaFieldDef,
-    __schema: isObjectType(root) && root !== getNamedType(SchemaMetaFieldDef.type)
-      ? { ...SchemaMetaFieldDef, type: new GraphQLNonNull(root) } : SchemaMetaFieldDef,
-    __type: isObjectType(type) && (local || type !== TypeMetaFieldDef.type)
-      ? { ...TypeMetaFieldDef, type, args: local ? [{ ...TypeMetaFieldDef.args[0], type: new GraphQLNonNull(string) }] : TypeMetaFieldDef.args }
-      : TypeMetaFieldDef,
+    __typename: local
+      ? { ...TypeNameMetaFieldDef, type: new GraphQLNonNull(string) }
+      : TypeNameMetaFieldDef,
+    __schema:
+      isObjectType(root) && root !== getNamedType(SchemaMetaFieldDef.type)
+        ? { ...SchemaMetaFieldDef, type: new GraphQLNonNull(root) }
+        : SchemaMetaFieldDef,
+    __type:
+      isObjectType(type) && (local || type !== TypeMetaFieldDef.type)
+        ? {
+            ...TypeMetaFieldDef,
+            type,
+            args: local
+              ? [{ ...TypeMetaFieldDef.args[0], type: new GraphQLNonNull(string) }]
+              : TypeMetaFieldDef.args,
+          }
+        : TypeMetaFieldDef,
   };
 }
 
@@ -200,8 +269,12 @@ export function wrapExtendedSchema(native: Schema, previous: GraphQLSchema): Gra
   const current = state(schema);
   current.native = native;
   const prior = state(previous);
-  current.views = createViews(native, prior.views ? prior.views.bindings() :
-    bindings(Object.values(previous.getTypeMap()), previous.getDirectives(), previous));
+  current.views = createViews(
+    native,
+    prior.views
+      ? prior.views.bindings()
+      : bindings(Object.values(previous.getTypeMap()), previous.getDirectives(), previous),
+  );
   wrappers.set(native, schema);
   return schema;
 }
@@ -210,7 +283,9 @@ let introspection: Record<string, GraphQLNamedType> | undefined;
 function programmaticIntrospection() {
   if (!introspection) {
     const schema = wrapSchema(foundation);
-    introspection = Object.fromEntries(Object.entries(schema.getTypeMap()).filter(([name]) => name.startsWith('__')));
+    introspection = Object.fromEntries(
+      Object.entries(schema.getTypeMap()).filter(([name]) => name.startsWith('__')),
+    );
   }
   return introspection;
 }
@@ -219,7 +294,11 @@ function programmaticIntrospection() {
 export const isSchema = (value: unknown): value is GraphQLSchema => value instanceof GraphQLSchema;
 
 /** Checks whether two composite types share a possible runtime object type. */
-export function doTypesOverlap(schema: GraphQLSchema, first: GraphQLObjectType | GraphQLAbstractType, second: GraphQLObjectType | GraphQLAbstractType): boolean {
+export function doTypesOverlap(
+  schema: GraphQLSchema,
+  first: GraphQLObjectType | GraphQLAbstractType,
+  second: GraphQLObjectType | GraphQLAbstractType,
+): boolean {
   if (first === second) return true;
   if (isObjectType(first)) return !isObjectType(second) && schema.isSubType(second, first);
   if (isObjectType(second)) return schema.isSubType(first, second);
@@ -234,19 +313,37 @@ let schemaType: GraphQLField['type'] | undefined;
 
 /** The `__schema` field for introspecting the schema. */
 export const SchemaMetaFieldDef: GraphQLField = {
-  name: '__schema', get type() { return schemaType ??= new GraphQLNonNull(introspectionType('__Schema')); }, args: [],
-  extensions: Object.create(null), resolve: (_source, _args, _context, info) =>
-    introspectSchema(toNativeSchema(info.schema)),
+  name: '__schema',
+  get type() {
+    return (schemaType ??= new GraphQLNonNull(introspectionType('__Schema')));
+  },
+  args: [],
+  extensions: Object.create(null),
+  resolve: (_source, _args, _context, info) => introspectSchema(toNativeSchema(info.schema)),
 };
 /** The `__type` field for looking up a type by name. */
 export const TypeMetaFieldDef: GraphQLField = {
-  name: '__type', get type() { return introspectionType('__Type'); },
-  args: [{ name: 'name', type: new GraphQLNonNull(GraphQLString), defaultValue: undefined, extensions: Object.create(null) }],
-  extensions: Object.create(null), resolve: (_source, args, _context, info) =>
+  name: '__type',
+  get type() {
+    return introspectionType('__Type');
+  },
+  args: [
+    {
+      name: 'name',
+      type: new GraphQLNonNull(GraphQLString),
+      defaultValue: undefined,
+      extensions: Object.create(null),
+    },
+  ],
+  extensions: Object.create(null),
+  resolve: (_source, args, _context, info) =>
     introspectType(toNativeSchema(info.schema), args.name),
 };
 /** The `__typename` field for the current object’s concrete type name. */
 export const TypeNameMetaFieldDef: GraphQLField = {
-  name: '__typename', type: new GraphQLNonNull(GraphQLString), args: [],
-  extensions: Object.create(null), resolve: (_source, _args, _context, info) => info.parentType.name,
+  name: '__typename',
+  type: new GraphQLNonNull(GraphQLString),
+  args: [],
+  extensions: Object.create(null),
+  resolve: (_source, _args, _context, info) => info.parentType.name,
 };

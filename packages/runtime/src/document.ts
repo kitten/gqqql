@@ -4,7 +4,12 @@ import { sharedArray } from '@gqqql/ast/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { Schema } from '@gqqql/schema/internal';
 import { specifiedRules, type ValidationRule } from '@gqqql/validation';
-import { ruleCompletion, standardPass, validate, type ValidationOptions } from '@gqqql/validation/internal';
+import {
+  ruleCompletion,
+  standardPass,
+  validate,
+  type ValidationOptions,
+} from '@gqqql/validation/internal';
 import { InputPlan, inputPlan } from '@gqqql/values/internal';
 import type { ResolvedSecurity } from './security';
 
@@ -44,7 +49,9 @@ export const standardValidationHit: readonly ErrorRecord[] = sharedArray([]);
 class Parsed implements Document {
   declare readonly kind: Document['kind'];
   declare readonly definitions: Document['definitions'];
-  constructor(document: Document) { return document; }
+  constructor(document: Document) {
+    return document;
+  }
 }
 
 export class CachedDocument extends Parsed {
@@ -61,7 +68,10 @@ export class CachedDocument extends Parsed {
     if (development) freezeTree(document);
   }
 
-  static createParseFIFO(parse: (source: string) => Document, policy: ResolvedSecurity): (source: string) => Document {
+  static createParseFIFO(
+    parse: (source: string) => Document,
+    policy: ResolvedSecurity,
+  ): (source: string) => Document {
     const documents = new Map<string, CachedDocument>();
     let oldest: MapIterator<CachedDocument> | undefined;
     let retained = 0;
@@ -84,34 +94,56 @@ export class CachedDocument extends Parsed {
   }
 
   static provenDocument(document: Document, source: string, policy: ResolvedSecurity) {
-    return typeof document === 'object' && document !== null &&
-      #policy in document && document.#policy === policy.identity && document.#source === source;
+    return (
+      typeof document === 'object' &&
+      document !== null &&
+      #policy in document &&
+      document.#policy === policy.identity &&
+      document.#source === source
+    );
   }
 
   static validateStandard(
-    schema: Schema, document: Document, policy: ResolvedSecurity, recipes: boolean,
-    additionalRules?: readonly ValidationRule[], parameters?: { [inputPlan]?: InputPlan },
-    scalars?: ValidationOptions['scalars'], maskLiteralErrors?: boolean,
+    schema: Schema,
+    document: Document,
+    policy: ResolvedSecurity,
+    recipes: boolean,
+    additionalRules?: readonly ValidationRule[],
+    parameters?: { [inputPlan]?: InputPlan },
+    scalars?: ValidationOptions['scalars'],
+    maskLiteralErrors?: boolean,
   ): readonly ErrorRecord[] {
-    const owned = #policy in document && document.#policy === policy.identity ? document : undefined;
+    const owned =
+      #policy in document && document.#policy === policy.identity ? document : undefined;
     const prior = owned && owned.#validatedSchema?.get(schema);
     const standard = prior === true || prior?.standard === true;
     const previous = prior && prior !== true ? prior : undefined;
     const cached = previous?.inputs;
-    const prepare = scalars?.size && cached?.scalars !== scalars ? new InputPlan(scalars) : undefined;
+    const prepare =
+      scalars?.size && cached?.scalars !== scalars ? new InputPlan(scalars) : undefined;
     if (parameters && scalars?.size) parameters[inputPlan] = prepare ?? cached;
-    if (standard && !prepare && (!additionalRules || previous && additionalRules.every(rule => previous.rules.has(rule)))) {
+    if (
+      standard &&
+      !prepare &&
+      (!additionalRules || (previous && additionalRules.every(rule => previous.rules.has(rule))))
+    ) {
       return recipes ? standardValidationHit : EMPTY;
     }
     if (!additionalRules && !prepare) {
       const issues = validate(schema, document, policy.validation);
-      if (owned && issues === standardPass) (owned.#validatedSchema ??= new WeakMap()).set(schema, true);
+      if (owned && issues === standardPass)
+        (owned.#validatedSchema ??= new WeakMap()).set(schema, true);
       return issues;
     }
-    const completion: Completion | undefined = owned && (previous ?? { standard, rules: new WeakSet<ValidationRule>() });
+    const completion: Completion | undefined =
+      owned && (previous ?? { standard, rules: new WeakSet<ValidationRule>() });
     const issues = validate(schema, document, {
-      ...policy.validation, additionalRules, [ruleCompletion]: completion,
-      scalars: prepare?.scalars, maskLiteralErrors, [inputPlan]: prepare,
+      ...policy.validation,
+      additionalRules,
+      [ruleCompletion]: completion,
+      scalars: prepare?.scalars,
+      maskLiteralErrors,
+      [inputPlan]: prepare,
       rules: standard && prepare ? scalarRules : undefined,
     });
     if (owned && completion) {

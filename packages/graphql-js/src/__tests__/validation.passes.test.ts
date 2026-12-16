@@ -18,6 +18,8 @@ test('rechecks failed native rules after a fresh specified pass', () => {
   expect(validate(schema, document, [FieldsOnCorrectTypeRule])).toHaveLength(1);
   expect(validationPasses(document, schema, false)).toBeUndefined();
   for (let run = 0; run < 2; run++) {
-    expect(validate(schema, document).map(error => error.message)).toEqual(['Field missing is not defined on Query.']);
+    expect(validate(schema, document).map(error => error.message)).toEqual([
+      'Field missing is not defined on Query.',
+    ]);
   }
 });

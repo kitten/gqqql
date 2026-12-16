@@ -1,14 +1,39 @@
 // @ref LLP 0008#design-notes
 import {
-  EMPTY, Kind, type Argument, type ConstValue, type Document, type ExecutableDefinition,
-  type Fragment, type InputValueDefinition, type Node, type TypeRef, type TypeSystemDefinition, type Value,
+  EMPTY,
+  Kind,
+  type Argument,
+  type ConstValue,
+  type Document,
+  type ExecutableDefinition,
+  type Fragment,
+  type InputValueDefinition,
+  type Node,
+  type TypeRef,
+  type TypeSystemDefinition,
+  type Value,
 } from '@gqqql/ast';
 import {
-  createSchemaPointer, inputType, type Directive, type Field, type InputType,
-  isCompositeType, unwrapType, type OutputType, type Schema, type SchemaPointer,
+  createSchemaPointer,
+  inputType,
+  type Directive,
+  type Field,
+  type InputType,
+  isCompositeType,
+  unwrapType,
+  type OutputType,
+  type Schema,
+  type SchemaPointer,
 } from '@gqqql/schema/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
-import { Admission, admitVariableType, createAdmissionPointer, pendingAdmissionChecks, type AdmissionFrame, type AdmissionPointer } from './admission';
+import {
+  Admission,
+  admitVariableType,
+  createAdmissionPointer,
+  pendingAdmissionChecks,
+  type AdmissionFrame,
+  type AdmissionPointer,
+} from './admission';
 import type { ValidationOptions } from './validate';
 
 /** The expected type, default value and location of an input in the schema. */
@@ -76,7 +101,12 @@ class Position implements InputPosition {
   readonly #owner: Field | Directive | string;
   readonly #parent?: OutputType;
   readonly #name: string;
-  constructor(input: InputValueDefinition, owner: Field | Directive | string, parent?: OutputType, readonly oneOf?: boolean) {
+  constructor(
+    input: InputValueDefinition,
+    owner: Field | Directive | string,
+    parent?: OutputType,
+    readonly oneOf?: boolean,
+  ) {
     this.type = input.type;
     this.defaultValue = input.defaultValue;
     this.#name = input.name;
@@ -93,17 +123,22 @@ class Position implements InputPosition {
 class ListItem implements InputPosition {
   readonly defaultValue = null;
   readonly #parent: InputPosition;
-  constructor(readonly type: TypeRef, parent: InputPosition) {
+  constructor(
+    readonly type: TypeRef,
+    parent: InputPosition,
+  ) {
     this.#parent = parent instanceof ListItem ? parent.#parent : parent;
   }
-  get coordinate() { return this.#parent.coordinate; }
+  get coordinate() {
+    return this.#parent.coordinate;
+  }
 }
 
 type Supplied = readonly Pick<Argument, 'name' | 'value'>[];
 
 function supplied(frame: Frame, items: Supplied) {
   if (frame.supplied) return frame.supplied;
-  const values = frame.supplied = new Map<string, Value>();
+  const values = (frame.supplied = new Map<string, Value>());
   for (const { name, value } of items) {
     if (values.has(name)) (frame.duplicates ??= []).push(name);
     else values.set(name, value);
@@ -142,16 +177,27 @@ export function documentName(name: string): string {
   return name.length <= limit ? name : name.slice(0, limit) + '... (truncated)';
 }
 
-export function reportUnknownField(name: string, parent: OutputType | undefined, report: RuleContext['report']): void {
-  if (parent) report('Field ' + documentName(name) + ' is not defined on ' + parent.name + '.', parent.name);
+export function reportUnknownField(
+  name: string,
+  parent: OutputType | undefined,
+  report: RuleContext['report'],
+): void {
+  if (parent)
+    report('Field ' + documentName(name) + ' is not defined on ' + parent.name + '.', parent.name);
 }
 
 export function reportLeafShape(
-  node: Extract<Node, { kind: typeof Kind.Field }>, composite: boolean,
-  owner: string | undefined, report: RuleContext['report'],
+  node: Extract<Node, { kind: typeof Kind.Field }>,
+  composite: boolean,
+  owner: string | undefined,
+  report: RuleContext['report'],
 ): void {
-  report(composite ? 'Field ' + documentName(node.name) + ' requires a selection set.' :
-    'Leaf field ' + documentName(node.name) + ' must not have a selection set.', owner);
+  report(
+    composite
+      ? 'Field ' + documentName(node.name) + ' requires a selection set.'
+      : 'Leaf field ' + documentName(node.name) + ' must not have a selection set.',
+    owner,
+  );
 }
 
 class AdmittedWalk extends Admission {
@@ -165,9 +211,20 @@ class AdmittedWalk extends Admission {
 let noFragments: ReadonlyMap<string, Fragment> | undefined;
 
 export function createContext(
-  schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments: boolean,
-  checkFields: boolean, checkScalarLiteral?: (name: string, literal: Value, frames: readonly Frame[], depth: number) => void,
-  options?: ValidationOptions, external = !checkFields, maxErrors = Infinity,
+  schema: Schema,
+  document: RuleContext['document'],
+  report: RuleContext['report'],
+  fragmentArguments: boolean,
+  checkFields: boolean,
+  checkScalarLiteral?: (
+    name: string,
+    literal: Value,
+    frames: readonly Frame[],
+    depth: number,
+  ) => void,
+  options?: ValidationOptions,
+  external = !checkFields,
+  maxErrors = Infinity,
 ) {
   const admissionPolicy = options?.admission;
   const limits = checkFields ? options?.documentLimits : undefined;
@@ -178,7 +235,7 @@ export function createContext(
   let anonymous = 0;
   for (const definition of document.definitions) {
     if (definition.kind === Kind.Fragment) {
-      const fragments = fragmentIndex ??= new Map();
+      const fragments = (fragmentIndex ??= new Map());
       if (!fragments.has(definition.name)) fragments.set(definition.name, definition);
     } else if (definition.kind === Kind.Operation) {
       operations++;
@@ -188,13 +245,19 @@ export function createContext(
     }
   }
   const fragments = fragmentIndex ?? (noFragments ??= new Map<string, Fragment>());
-  const executableDocument: Document = mixed ? {
-    kind: Kind.Document,
-    definitions: document.definitions.filter(item => item.kind === Kind.Operation || item.kind === Kind.Fragment),
-  } : document as Document;
+  const executableDocument: Document = mixed
+    ? {
+        kind: Kind.Document,
+        definitions: document.definitions.filter(
+          item => item.kind === Kind.Operation || item.kind === Kind.Fragment,
+        ),
+      }
+    : (document as Document);
 
-  const checks = checkFields && admissionPolicy && pendingAdmissionChecks(executableDocument, admissionPolicy);
-  const admission = admissionPolicy && checks ? new AdmittedWalk(fragments, admissionPolicy, checks) : undefined;
+  const checks =
+    checkFields && admissionPolicy && pendingAdmissionChecks(executableDocument, admissionPolicy);
+  const admission =
+    admissionPolicy && checks ? new AdmittedWalk(fragments, admissionPolicy, checks) : undefined;
   let pointer: SchemaPointer | undefined;
 
   const frames: Frame[] = [];
@@ -213,7 +276,8 @@ export function createContext(
     definitionChild: undefined,
     frame: frames[0],
     parent: undefined,
-    checkScalarLiteral: checkScalarLiteral && ((name, literal) => checkScalarLiteral(name, literal, frames, depth)),
+    checkScalarLiteral:
+      checkScalarLiteral && ((name, literal) => checkScalarLiteral(name, literal, frames, depth)),
     mergeComparisonLimit: admissionPolicy?.limits.maxFieldMergeComparisons,
     incrementalLabelLimit: limits?.maxIncrementalLabelCodeUnits,
     report,
@@ -228,10 +292,22 @@ export function createContext(
         frame = frames[depth] = { node, parentType };
       } else if (depth === frames.length) {
         frame = frames[depth] = {
-          node, parentType, field: undefined, directive: undefined, input: undefined, objectType: undefined,
-          owner: undefined, item: undefined, supplied: undefined, duplicates: undefined, missing: undefined,
-          admissionDepth: 0, admissionLists: 0, admissionRepeats: 0,
-          admissionIntrospection: false, admissionParent: undefined,
+          node,
+          parentType,
+          field: undefined,
+          directive: undefined,
+          input: undefined,
+          objectType: undefined,
+          owner: undefined,
+          item: undefined,
+          supplied: undefined,
+          duplicates: undefined,
+          missing: undefined,
+          admissionDepth: 0,
+          admissionLists: 0,
+          admissionRepeats: 0,
+          admissionIntrospection: false,
+          admissionParent: undefined,
         };
       } else {
         frame = frames[depth];
@@ -249,14 +325,20 @@ export function createContext(
         case Kind.Operation:
           admission?.start(node);
           context.definition = node;
-          pointer = admission && admissionPolicy ? createAdmissionPointer(schema, admissionPolicy, node.operation) : createSchemaPointer(schema, node.operation);
+          pointer =
+            admission && admissionPolicy
+              ? createAdmissionPointer(schema, admissionPolicy, node.operation)
+              : createSchemaPointer(schema, node.operation);
           break;
         case Kind.Fragment:
           admission?.start(node);
           context.definition = node;
-          pointer = admission && admissionPolicy
-            ? createAdmissionPointer(schema, admissionPolicy, { typeCondition: node.typeCondition })
-            : createSchemaPointer(schema, { typeCondition: node.typeCondition });
+          pointer =
+            admission && admissionPolicy
+              ? createAdmissionPointer(schema, admissionPolicy, {
+                  typeCondition: node.typeCondition,
+                })
+              : createSchemaPointer(schema, { typeCondition: node.typeCondition });
           break;
         case Kind.FragmentSpread:
           admission?.selection(node);
@@ -266,7 +348,7 @@ export function createContext(
           pointer?.selectCondition(node.typeCondition);
           break;
         case Kind.Field: {
-          const field = frame.field = pointer?.selectField(node.name);
+          const field = (frame.field = pointer?.selectField(node.name));
           if (external) {
             const owner = frameOwner(frame);
             if (owner !== undefined) frame.owner = owner;
@@ -290,7 +372,9 @@ export function createContext(
           break;
         case Kind.Argument: {
           if (fragmentArguments && previous?.node.kind === Kind.FragmentSpread) {
-            const variable = fragments.get(previous.node.name)?.variables.find(item => item.name === node.name);
+            const variable = fragments
+              .get(previous.node.name)
+              ?.variables.find(item => item.name === node.name);
             if (variable && inputType(schema, variable.type)) {
               frame.input = { type: variable.type, defaultValue: variable.defaultValue };
             }
@@ -320,11 +404,15 @@ export function createContext(
             if (checkScalarLiteral) previous.item = (previous.item ?? -1) + 1;
             const type = nullable(previous.input.type);
             if (type.kind === Kind.ListType) frame.input = new ListItem(type.type, previous.input);
-          } else if (previous?.node.kind === Kind.Argument || previous?.node.kind === Kind.ObjectField ||
-              (previous?.node.kind === Kind.VariableDefinition && previous.node.defaultValue === node)) {
+          } else if (
+            previous?.node.kind === Kind.Argument ||
+            previous?.node.kind === Kind.ObjectField ||
+            (previous?.node.kind === Kind.VariableDefinition && previous.node.defaultValue === node)
+          ) {
             frame.input = previous.input;
           }
-          if (node.kind === Kind.Object && frame.input) frame.objectType = inputType(schema, frame.input.type);
+          if (node.kind === Kind.Object && frame.input)
+            frame.objectType = inputType(schema, frame.input.type);
       }
       context.parent = previous;
       context.frame = frame;

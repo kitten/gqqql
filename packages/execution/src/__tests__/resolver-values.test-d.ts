@@ -1,9 +1,26 @@
 import { expectTypeOf, test } from 'vitest';
 import {
-  createLoader, execute, fieldFailure, lazy, orderResults, type ExecutionRequest, type InitialIncrementalPayload,
-  type FieldPlan, type ResolverField, type ResolverRegistry, type SelectionScope,
-  type Arguments, type BatchResolver, type FieldFailure, type FieldResolver,
-  type LazyValue, type Loader, type LoaderHandle, type ObjectLoader, type PlainFieldResolver, type PromiseOrValue,
+  createLoader,
+  execute,
+  fieldFailure,
+  lazy,
+  orderResults,
+  type ExecutionRequest,
+  type InitialIncrementalPayload,
+  type FieldPlan,
+  type ResolverField,
+  type ResolverRegistry,
+  type SelectionScope,
+  type Arguments,
+  type BatchResolver,
+  type FieldFailure,
+  type FieldResolver,
+  type LazyValue,
+  type Loader,
+  type LoaderHandle,
+  type ObjectLoader,
+  type PlainFieldResolver,
+  type PromiseOrValue,
 } from '../index';
 
 type Context = { prefix: string };
@@ -19,9 +36,15 @@ test('retains key, context, row and awaited projection domains', () => {
   });
   expectTypeOf(loader).toEqualTypeOf<LoaderHandle<string, Context, Row>>();
   expectTypeOf(loader.load('one')).toEqualTypeOf<LazyValue<string, Context, Row>>();
-  expectTypeOf(loader.load('one', row => row.name)).toEqualTypeOf<LazyValue<string, Context, string>>();
-  expectTypeOf(loader.load('one', row => Promise.resolve(row.name))).toEqualTypeOf<LazyValue<string, Context, string>>();
-  expectTypeOf(lazy(loader, 'one', row => row.id)).toEqualTypeOf<LazyValue<string, Context, string>>();
+  expectTypeOf(loader.load('one', row => row.name)).toEqualTypeOf<
+    LazyValue<string, Context, string>
+  >();
+  expectTypeOf(loader.load('one', row => Promise.resolve(row.name))).toEqualTypeOf<
+    LazyValue<string, Context, string>
+  >();
+  expectTypeOf(lazy(loader, 'one', row => row.id)).toEqualTypeOf<
+    LazyValue<string, Context, string>
+  >();
   // @ts-expect-error
   loader.load(1);
   // @ts-expect-error
@@ -31,7 +54,9 @@ test('retains key, context, row and awaited projection domains', () => {
   // @ts-expect-error
   const promise: PromiseLike<Row> = loader.load('one');
   void promise;
-  const pending = createLoader({ batch: (keys: readonly number[]) => keys.map(id => Promise.resolve({ id })) });
+  const pending = createLoader({
+    batch: (keys: readonly number[]) => keys.map(id => Promise.resolve({ id })),
+  });
   expectTypeOf(pending.load(1, row => row.id)).toEqualTypeOf<LazyValue<number, unknown, number>>();
 });
 
@@ -44,13 +69,17 @@ test('keeps legacy function loaders, canonical keys and ordering types', () => {
     cacheKey: key => key.id,
     cache: false,
   });
-  expectTypeOf(compound.load({ id: 'one' })).toEqualTypeOf<LazyValue<{ id: string }, unknown, Row>>();
+  expectTypeOf(compound.load({ id: 'one' })).toEqualTypeOf<
+    LazyValue<{ id: string }, unknown, Row>
+  >();
   const ordered = orderResults(['one'], [{ id: 'one', name: 'One' }], row => row.id, {
-    cacheKey: id => id.toUpperCase(), missing: id => fieldFailure(id),
+    cacheKey: id => id.toUpperCase(),
+    missing: id => fieldFailure(id),
   });
   expectTypeOf(ordered).toEqualTypeOf<readonly (Row | FieldFailure)[]>();
   const nullable = orderResults(['one'], [{ id: 'one', name: 'One' }], row => row.id, {
-    cacheKey: id => id.toUpperCase(), missing: () => null,
+    cacheKey: id => id.toUpperCase(),
+    missing: () => null,
   });
   expectTypeOf(nullable).toEqualTypeOf<readonly (Row | null)[]>();
   const defaults = orderResults(['one'], [{ id: 'one', name: 'One' }], row => row.id);
@@ -67,11 +96,16 @@ test('keeps legacy function loaders, canonical keys and ordering types', () => {
 
 test('preserves explicit one- and two-generic legacy lazy calls', () => {
   const untyped: Loader<string> = keys => keys;
-  const contextual: Loader<string, Context> = (keys, context) => keys.map(key => context.prefix + key);
+  const contextual: Loader<string, Context> = (keys, context) =>
+    keys.map(key => context.prefix + key);
   expectTypeOf(lazy<string>(untyped, 'one')).toEqualTypeOf<LazyValue<string>>();
-  expectTypeOf(lazy<string, Context>(contextual, 'one')).toEqualTypeOf<LazyValue<string, Context>>();
+  expectTypeOf(lazy<string, Context>(contextual, 'one')).toEqualTypeOf<
+    LazyValue<string, Context>
+  >();
   expectTypeOf(lazy<string>(untyped, 'one', value => value)).toEqualTypeOf<LazyValue<string>>();
-  expectTypeOf(lazy<string, Context>(contextual, 'one', value => value)).toEqualTypeOf<LazyValue<string, Context>>();
+  expectTypeOf(lazy<string, Context>(contextual, 'one', value => value)).toEqualTypeOf<
+    LazyValue<string, Context>
+  >();
   // @ts-expect-error
   lazy<string>(untyped, 1);
   // @ts-expect-error
@@ -95,11 +129,16 @@ test('types field resolvers in argument order and batch resolvers with context f
   // @ts-expect-error
   const wrong: PlainFieldResolver<Row, Args, Context, number> = () => 'wrong';
   void wrong;
-  const loader = createLoader({ batch: (keys: readonly string[], ctx: Context) => keys.map(id => ({ id, name: ctx.prefix })) });
+  const loader = createLoader({
+    batch: (keys: readonly string[], ctx: Context) => keys.map(id => ({ id, name: ctx.prefix })),
+  });
   const plainResolvers: ResolverRegistry<typeof plain> = { 'Row.a': plain };
   const request = {} as ExecutionRequest<Context>;
   execute({
-    ...request, plainResolvers, resolvers: { 'Row.b': rich }, batchResolvers: { 'Row.c': batch },
+    ...request,
+    plainResolvers,
+    resolvers: { 'Row.b': rich },
+    batchResolvers: { 'Row.c': batch },
     objectLoaders: { Row: { loader, isKey: value => typeof value === 'string' } },
   });
   expectTypeOf<FieldPlan['children']>().toEqualTypeOf<SelectionScope | undefined>();

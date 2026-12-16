@@ -16,8 +16,14 @@ export class IndexedResolverView implements ResolverField {
   readonly #recipe: RecipeResolverViews | undefined;
 
   constructor(
-    field: FieldPlan, args: Arguments, variables: Arguments, operation: Pick<OperationPlan, 'schema' | 'fragments'>,
-    path: ResolverField['path'], signalAt: ResolverField['signalAt'], signalIndex: number, recipe?: RecipeResolverViews,
+    field: FieldPlan,
+    args: Arguments,
+    variables: Arguments,
+    operation: Pick<OperationPlan, 'schema' | 'fragments'>,
+    path: ResolverField['path'],
+    signalAt: ResolverField['signalAt'],
+    signalIndex: number,
+    recipe?: RecipeResolverViews,
   ) {
     this.#schema = operation.schema;
     this.#fragments = operation.fragments;
@@ -30,22 +36,58 @@ export class IndexedResolverView implements ResolverField {
     this.#recipe = recipe;
   }
 
-  get name() { return this.#field.name; }
-  get responseKey() { return this.#field.responseKey; }
-  get definition() { return this.#field.definition; }
-  get parentType() { return this.#field.parentType; }
-  get namedReturnType() { return this.#field.namedReturnType; }
-  get coordinate() { return this.#field.coordinate; }
-  get nullable() { return this.#field.nullable; }
-  get node() { return this.#field.node; }
-  get children() { return this.#recipe ? this.#recipe.children(this.#field) : resolverScope(this.#field.children); }
-  get mergedNodes() { return this.#field.mergedNodes; }
-  get streamSuppressed() { return streamSuppressed(this.#field); }
-  get schema() { return this.#schema; }
-  get fragments() { return this.#fragments; }
-  get args() { return this.#args; }
-  get variables() { return this.#variables; }
-  get path() { return this.#path; }
-  get signalAt() { return this.#signalAt; }
-  get signal() { return this.#signalAt(this.#signalIndex); }
+  get name() {
+    return this.#field.name;
+  }
+  get responseKey() {
+    return this.#field.responseKey;
+  }
+  get definition() {
+    return this.#field.definition;
+  }
+  get parentType() {
+    return this.#field.parentType;
+  }
+  get namedReturnType() {
+    return this.#field.namedReturnType;
+  }
+  get coordinate() {
+    return this.#field.coordinate;
+  }
+  get nullable() {
+    return this.#field.nullable;
+  }
+  get node() {
+    return this.#field.node;
+  }
+  get children() {
+    return this.#recipe ? this.#recipe.children(this.#field) : resolverScope(this.#field.children);
+  }
+  get mergedNodes() {
+    return this.#field.mergedNodes;
+  }
+  get streamSuppressed() {
+    return streamSuppressed(this.#field);
+  }
+  get schema() {
+    return this.#schema;
+  }
+  get fragments() {
+    return this.#fragments;
+  }
+  get args() {
+    return this.#args;
+  }
+  get variables() {
+    return this.#variables;
+  }
+  get path() {
+    return this.#path;
+  }
+  get signalAt() {
+    return this.#signalAt;
+  }
+  get signal() {
+    return this.#signalAt(this.#signalIndex);
+  }
 }

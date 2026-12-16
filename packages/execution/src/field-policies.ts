@@ -3,20 +3,34 @@ import { Kind, type Field } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { Field as SchemaField, Object as ObjectType } from '@gqqql/schema/internal';
 import { type CoercionResult, type ValueMap } from '@gqqql/values';
-import { deadlinePassed, inputDeadlineExceeded, type DeadlineOptions, type operationDeadline } from './deadline';
+import {
+  deadlinePassed,
+  inputDeadlineExceeded,
+  type DeadlineOptions,
+  type operationDeadline,
+} from './deadline';
 import type { Coercion } from './engine';
 import { RecipeScope } from './operation-recipe';
 import {
-  collectFields, FragmentArgumentError, rootFieldSchedule, scopedVariables, setScope, type FieldPlan, type OperationPlan, type SelectionScope,
+  collectFields,
+  FragmentArgumentError,
+  rootFieldSchedule,
+  scopedVariables,
+  setScope,
+  type FieldPlan,
+  type OperationPlan,
+  type SelectionScope,
 } from './plan';
-
 
 function inputIssue(message: string): ErrorRecord {
   return { message, extensions: { code: 'INPUT_LIMIT_EXCEEDED' } };
 }
 
 function costIssue(): ErrorRecord {
-  return { message: 'GraphQL operation exceeds maxOperationCost.', extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } };
+  return {
+    message: 'GraphQL operation exceeds maxOperationCost.',
+    extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+  };
 }
 
 interface AppliedField {
@@ -29,16 +43,20 @@ interface BindingIndex {
   totals?: Map<ObjectType, number>;
 }
 
-function boundTotals(index: BindingIndex, operation: OperationPlan, scope: SelectionScope): Map<ObjectType, number> {
+function boundTotals(
+  index: BindingIndex,
+  operation: OperationPlan,
+  scope: SelectionScope,
+): Map<ObjectType, number> {
   // NOTE(@kitten): Bound scopes are fresh views. Match ordered sets and binding identities, which follow spreads, not values.
   for (const { set, variables } of operation.bindings!.scopes.get(scope)!) {
     for (const key of [set, variables]) {
       let next = index.next.get(key);
-      if (!next) index.next.set(key, next = { next: new Map() });
+      if (!next) index.next.set(key, (next = { next: new Map() }));
       index = next;
     }
   }
-  return index.totals ??= new Map();
+  return (index.totals ??= new Map());
 }
 
 interface Visit {
@@ -52,8 +70,12 @@ interface Visit {
 }
 
 export function prepareFieldPolicies(
-  operation: OperationPlan, variables: ValueMap, coercion: Coercion, ceiling: number,
-  deadline: DeadlineOptions[typeof operationDeadline], validated: boolean,
+  operation: OperationPlan,
+  variables: ValueMap,
+  coercion: Coercion,
+  ceiling: number,
+  deadline: DeadlineOptions[typeof operationDeadline],
+  validated: boolean,
 ): Coercion | ErrorRecord {
   const policies = operation.schema.fieldPolicies;
   let applied: WeakMap<Field, WeakMap<SchemaField, WeakMap<ValueMap, AppliedField>>> | undefined;
@@ -62,9 +84,9 @@ export function prepareFieldPolicies(
     const bound = scopedVariables(operation, field, variables);
     applied ??= new WeakMap();
     let definitions = applied.get(field.node);
-    if (!definitions) applied.set(field.node, definitions = new WeakMap());
+    if (!definitions) applied.set(field.node, (definitions = new WeakMap()));
     let bindings = definitions.get(field.definition);
-    if (!bindings) definitions.set(field.definition, bindings = new WeakMap());
+    if (!bindings) definitions.set(field.definition, (bindings = new WeakMap()));
     const existing = bindings.get(bound);
     if (existing) return existing;
     const result = apply(field);
@@ -80,22 +102,32 @@ export function prepareFieldPolicies(
     if (policy.bulkIds) {
       const ids = result.value[policy.bulkIds.argument];
       if (Array.isArray(ids) && ids.length > (policy.bulkIds.maxIds ?? 50)) {
-        return { result: { ok: false, error: inputIssue('The GraphQL bulk ID input is too large.') } };
+        return {
+          result: { ok: false, error: inputIssue('The GraphQL bulk ID input is too large.') },
+        };
       }
     }
     if (policy.pagination) {
       const { sizeArgument, defaultSize = 20, maxSize = 100 } = policy.pagination;
       const requested = result.value[sizeArgument] as number | null | undefined;
       if (requested != null && requested < 0) {
-        return { result: { ok: false, error: inputIssue('The GraphQL page size must be non-negative.') } };
+        return {
+          result: { ok: false, error: inputIssue('The GraphQL page size must be non-negative.') },
+        };
       }
       const value = requested ?? (defaultSize === Infinity ? undefined : defaultSize);
       if (value === undefined) {
-        if (maxSize !== Infinity) return { result: { ok: false, error: inputIssue('The GraphQL page size must be specified.') } };
+        if (maxSize !== Infinity)
+          return {
+            result: { ok: false, error: inputIssue('The GraphQL page size must be specified.') },
+          };
       } else {
         const pageSize = Math.min(value, maxSize);
         return {
-          result: requested === pageSize ? result : { ok: true, value: { __proto__: null, ...result.value, [sizeArgument]: pageSize } },
+          result:
+            requested === pageSize
+              ? result
+              : { ok: true, value: { __proto__: null, ...result.value, [sizeArgument]: pageSize } },
           pageSize,
         };
       }
@@ -109,7 +141,13 @@ export function prepareFieldPolicies(
   // NOTE(@kitten): A validated set has the same checks in every merged scope. Below a zero multiplicity mark it checked as -1.
   const marks = validated && ceiling !== Infinity;
   const pending: Visit[] = [
-    { scope: operation.root, concrete: operation.rootType, size: 1, multiplier: 1, totals: new Map() },
+    {
+      scope: operation.root,
+      concrete: operation.rootType,
+      size: 1,
+      multiplier: 1,
+      totals: new Map(),
+    },
   ];
   try {
     while (pending.length) {
@@ -133,7 +171,8 @@ export function prepareFieldPolicies(
       // NOTE(@kitten): An unvalidated cyclic scope reaches itself while open and costs without bound.
       totals.set(concrete, Infinity);
       const root = scope === operation.root && concrete === operation.rootType;
-      const single = root && operation.operation.operation === 'query' && rootFieldSchedule(operation);
+      const single =
+        root && operation.operation.operation === 'query' && rootFieldSchedule(operation);
       const fields = single ? [single] : collectFields(operation, scope, concrete, variables);
       if (root && !(scope instanceof RecipeScope)) coercion.rootFields = fields;
       for (const field of fields) {
@@ -150,23 +189,33 @@ export function prepareFieldPolicies(
             if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
             page = applied.pageSize;
           }
-          const weight = Math.max(1, page) * (policy ? policy.costWeight ?? 1 : 1);
+          const weight = Math.max(1, page) * (policy ? (policy.costWeight ?? 1) : 1);
           visit.cost += weight;
           cost += multiplier * weight;
           if (cost > ceiling) return costIssue();
         }
         const { children, namedReturnType } = field;
         if (!children || !namedReturnType) continue;
-        const types = namedReturnType.kind === Kind.ObjectType ? [namedReturnType] :
-          operation.schema.possibleTypes.get(namedReturnType.name) ?? [];
+        const types =
+          namedReturnType.kind === Kind.ObjectType
+            ? [namedReturnType]
+            : (operation.schema.possibleTypes.get(namedReturnType.name) ?? []);
         // NOTE(@kitten): Walk each merged set alone where no cost is charged. Each set, binding and type then opens once.
-        const split = validated && children.sets.length > 1 && (ceiling === Infinity || !(multiplier * page));
+        const split =
+          validated && children.sets.length > 1 && (ceiling === Infinity || !(multiplier * page));
         for (let index = 0; index < (split ? children.sets.length : 1); index++) {
           const next = split ? setScope(operation, children, index) : children;
           let costs = bindings ? boundTotals(bindings, operation, next) : checked.get(next);
-          if (!costs) checked.set(next, costs = new Map());
+          if (!costs) checked.set(next, (costs = new Map()));
           for (const type of types) {
-            pending.push({ scope: next, concrete: type, parent: visit, size: page, multiplier: multiplier * page, totals: costs });
+            pending.push({
+              scope: next,
+              concrete: type,
+              parent: visit,
+              size: page,
+              multiplier: multiplier * page,
+              totals: costs,
+            });
           }
         }
       }
@@ -181,7 +230,9 @@ export function prepareFieldPolicies(
     ...coercion,
     arguments(field) {
       const policy = field.coordinate && policies?.[field.coordinate];
-      return policy && (policy.pagination || policy.bulkIds) ? check(field).result : coercion.arguments(field);
+      return policy && (policy.pagination || policy.bulkIds)
+        ? check(field).result
+        : coercion.arguments(field);
     },
   };
 }

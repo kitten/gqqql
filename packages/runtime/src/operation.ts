@@ -2,12 +2,25 @@
 import type { Document, Operation } from '@gqqql/ast';
 import type { ExecutionRequest } from '@gqqql/execution';
 import {
-  executeValidated, operationCost, operationDeadline, subscriptionEventDeadline, validatedDocument, type ExecutionDeadline, type StreamCancellation,
+  executeValidated,
+  operationCost,
+  operationDeadline,
+  subscriptionEventDeadline,
+  validatedDocument,
+  type ExecutionDeadline,
+  type StreamCancellation,
   type ExecutionIntegrationOptions,
 } from '@gqqql/execution/internal';
 import { ParserLimitError } from '@gqqql/query-parser';
 import { parseBounded } from '@gqqql/query-parser/internal';
-import { schemaForUse, schemaProfile, schemaValidationRequired, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
+import {
+  schemaForUse,
+  schemaProfile,
+  schemaValidationRequired,
+  validateSchema,
+  withoutIncrementalDirectives,
+  type Schema,
+} from '@gqqql/schema/internal';
 import { inputPlan, type InputPlan } from '@gqqql/values/internal';
 import { CachedDocument, standardValidationHit } from './document';
 import { HTTPRequestError, type RequestParameters } from './request';
@@ -47,34 +60,65 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
   }
   const schema = incremental ? withoutIncrementalDirectives(active) : active;
-  const security = resolveSecurity(schema, options.security, options.trustedDocuments !== undefined);
+  const security = resolveSecurity(
+    schema,
+    options.security,
+    options.trustedDocuments !== undefined,
+  );
 
   const limits = options.trustedDocuments === undefined ? security.limits : unlimited;
   const trackBounds = security.validation.admission !== undefined;
-  const parseQuery = (source: string) => parseBounded(source, limits, profile?.fragmentArguments === true, trackBounds);
+  const parseQuery = (source: string) =>
+    parseBounded(source, limits, profile?.fragmentArguments === true, trackBounds);
   const extraRules = additionalRules?.length ? additionalRules : undefined;
-  const trusted = options.trustedDocuments === undefined ? undefined :
-    registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars,
-      security.denyIntrospection);
+  const trusted =
+    options.trustedDocuments === undefined
+      ? undefined
+      : registerTrustedDocuments(
+          options.trustedDocuments,
+          schema,
+          active,
+          incremental,
+          parseQuery,
+          extraRules,
+          options.scalars,
+          security.denyIntrospection,
+        );
   const configuredParseCache = trusted && suppliedCache !== false ? undefined : suppliedCache;
   const allowRecipe = configuredParseCache === undefined && !extraRules;
-  const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
-    (profile?.oneOf !== false ? 2 : 0) | (incremental ? 4 : 0)) + ':';
+  const parseCachePrefix =
+    ((profile?.fragmentArguments ? 1 : 0) |
+      (profile?.oneOf !== false ? 2 : 0) |
+      (incremental ? 4 : 0)) +
+    ':';
   const { queryMs, mutationMs } = security.deadlines;
   function deadlineAt(operation: Operation): number | undefined {
-    const milliseconds = operation.operation === 'query' ? queryMs :
-      operation.operation === 'mutation' ? mutationMs : Infinity;
+    const milliseconds =
+      operation.operation === 'query'
+        ? queryMs
+        : operation.operation === 'mutation'
+          ? mutationMs
+          : Infinity;
     if (milliseconds !== Infinity) return performance.now() + milliseconds;
   }
 
-  const enforceInputPolicies = active.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity;
+  const enforceInputPolicies =
+    active.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity;
 
   function executionRequest(
-    schema: Schema, document: Document, parameters: OperationParameters, context: Context | undefined, signal?: AbortSignal,
+    schema: Schema,
+    document: Document,
+    parameters: OperationParameters,
+    context: Context | undefined,
+    signal?: AbortSignal,
     deadline?: number | ExecutionDeadline,
   ): ExecutionIntegrationOptions<Context> {
     return {
-      schema, document, operationName: parameters.operationName, variables: parameters.variables, context,
+      schema,
+      document,
+      operationName: parameters.operationName,
+      variables: parameters.variables,
+      context,
       root: options.root,
       resolvers: options.resolvers,
       plainResolvers: options.plainResolvers,
@@ -105,34 +149,59 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     }
   }
 
-  const read = configuredParseCache === undefined
-    ? CachedDocument.createParseFIFO(parseQuery, security)
-    : configuredParseCache === false ? parseQuery
-    : (source: string) => {
-      if (source.length > security.limits.maxSourceCodeUnits) throw new ParserLimitError('maxSourceCodeUnits', source, 0);
-      const key = parseCachePrefix + source;
-      const candidate = callHost(() => configuredParseCache.get(key));
-      if (candidate && CachedDocument.provenDocument(candidate, source, security)) return candidate;
-      const document = new CachedDocument(parseQuery(source), source, security);
-      callHost(() => configuredParseCache.set(key, document));
-      return document;
-    };
+  const read =
+    configuredParseCache === undefined
+      ? CachedDocument.createParseFIFO(parseQuery, security)
+      : configuredParseCache === false
+        ? parseQuery
+        : (source: string) => {
+            if (source.length > security.limits.maxSourceCodeUnits)
+              throw new ParserLimitError('maxSourceCodeUnits', source, 0);
+            const key = parseCachePrefix + source;
+            const candidate = callHost(() => configuredParseCache.get(key));
+            if (candidate && CachedDocument.provenDocument(candidate, source, security))
+              return candidate;
+            const document = new CachedDocument(parseQuery(source), source, security);
+            callHost(() => configuredParseCache.set(key, document));
+            return document;
+          };
 
   const readDocument = onPhase ? (source: string) => measured('parse', () => read(source)) : read;
 
   function validate(schema: Schema, document: Document, parameters: OperationParameters) {
-    return CachedDocument.validateStandard(schema, document, security, allowRecipe, extraRules, parameters,
-      options.scalars, security.maskErrors && !formatting);
+    return CachedDocument.validateStandard(
+      schema,
+      document,
+      security,
+      allowRecipe,
+      extraRules,
+      parameters,
+      options.scalars,
+      security.maskErrors && !formatting,
+    );
   }
 
   function checkDocument(schema: Schema, document: Document, parameters: OperationParameters) {
     if (trusted) return;
-    return onPhase ? measured('validate', () => validate(schema, document, parameters)) : validate(schema, document, parameters);
+    return onPhase
+      ? measured('validate', () => validate(schema, document, parameters))
+      : validate(schema, document, parameters);
   }
 
-  function canReuse(document: Document, parameters: OperationParameters, issues: ReturnType<typeof checkDocument>) {
+  function canReuse(
+    document: Document,
+    parameters: OperationParameters,
+    issues: ReturnType<typeof checkDocument>,
+  ) {
     if (!trusted) return issues === standardValidationHit;
-    return allowRecipe && CachedDocument.provenDocument(document, trusted.sources.get(parameters.documentKey)!, security);
+    return (
+      allowRecipe &&
+      CachedDocument.provenDocument(
+        document,
+        trusted.sources.get(parameters.documentKey)!,
+        security,
+      )
+    );
   }
 
   function registeredDocument(id: string): Document {
@@ -142,9 +211,27 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
   }
 
   const inline = executeValidated<Context>;
-  function staged(request: ExecutionRequest<Context>, reuse: boolean, selected: Operation, cancellation?: StreamCancellation) {
+  function staged(
+    request: ExecutionRequest<Context>,
+    reuse: boolean,
+    selected: Operation,
+    cancellation?: StreamCancellation,
+  ) {
     return executeValidated(request, reuse, selected, cancellation, false);
   }
-  return { active, schema, incremental, trusted, security, measured, deadlineAt, executionRequest, checkDocument,
-    readDocument: trusted ? registeredDocument : readDocument, canReuse, inline, streaming: incremental ? staged : inline };
+  return {
+    active,
+    schema,
+    incremental,
+    trusted,
+    security,
+    measured,
+    deadlineAt,
+    executionRequest,
+    checkDocument,
+    readDocument: trusted ? registeredDocument : readDocument,
+    canReuse,
+    inline,
+    streaming: incremental ? staged : inline,
+  };
 }

@@ -1,12 +1,29 @@
 import {
-  EMPTY, Kind, type DirectiveDefinition, type EnumType, type FieldDefinition,
-  type InputObjectType, type InputValueDefinition, type InterfaceType, type ObjectType,
-  type OperationKind, type ScalarType, type SchemaDocument, type TypeRef, type UnionType,
+  EMPTY,
+  Kind,
+  type DirectiveDefinition,
+  type EnumType,
+  type FieldDefinition,
+  type InputObjectType,
+  type InputValueDefinition,
+  type InterfaceType,
+  type ObjectType,
+  type OperationKind,
+  type ScalarType,
+  type SchemaDocument,
+  type TypeRef,
+  type UnionType,
 } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 
 /** An AST definition of a named type for schema construction. */
-export type TypeDefinition = ScalarType | ObjectType | InterfaceType | UnionType | EnumType | InputObjectType;
+export type TypeDefinition =
+  | ScalarType
+  | ObjectType
+  | InterfaceType
+  | UnionType
+  | EnumType
+  | InputObjectType;
 
 /** A schema field with its arguments indexed by name. */
 export interface Field extends FieldDefinition {
@@ -103,7 +120,11 @@ export function unwrapType(type: TypeRef): string {
 
 /** Checks whether a type is a scalar, enum or input object. */
 export function isInputType(type: NamedType | undefined): type is InputType {
-  return type?.kind === Kind.ScalarType || type?.kind === Kind.EnumType || type?.kind === Kind.InputObjectType;
+  return (
+    type?.kind === Kind.ScalarType ||
+    type?.kind === Kind.EnumType ||
+    type?.kind === Kind.InputObjectType
+  );
 }
 
 /** Checks whether a type can appear as a field result. */
@@ -113,7 +134,11 @@ export function isOutputType(type: NamedType | undefined): type is OutputType {
 
 /** Checks whether a type is an object, interface or union. */
 export function isCompositeType(type: NamedType | undefined): type is CompositeType {
-  return type?.kind === Kind.ObjectType || type?.kind === Kind.InterfaceType || type?.kind === Kind.UnionType;
+  return (
+    type?.kind === Kind.ObjectType ||
+    type?.kind === Kind.InterfaceType ||
+    type?.kind === Kind.UnionType
+  );
 }
 
 export function outputType(schema: Schema, type: TypeRef): OutputType | undefined {
@@ -170,7 +195,9 @@ export function typesOverlap(schema: Schema, first: CompositeType, second: Compo
 
 const emptyNameIndex = new Map<string, never>();
 
-export function nameIndex<T extends { readonly name: string }>(items: readonly T[]): ReadonlyMap<string, T> {
+export function nameIndex<T extends { readonly name: string }>(
+  items: readonly T[],
+): ReadonlyMap<string, T> {
   if (!items.length) return emptyNameIndex;
   const index = new Map<string, T>();
   for (let i = 0; i < items.length; i++) {
@@ -191,12 +218,33 @@ export function schemaValidationRequired(schema: Schema): boolean {
 }
 
 // @ref LLP 0007#schema-model
-export function nativeFieldRecord(name: string, description: FieldDefinition['description'], type: TypeRef,
-  args: readonly InputValueDefinition[], directives: FieldDefinition['directives'], argumentMap = nameIndex(args)): Field {
-  return { kind: Kind.FieldDefinition, name, description, type, arguments: args, directives, argumentMap };
+export function nativeFieldRecord(
+  name: string,
+  description: FieldDefinition['description'],
+  type: TypeRef,
+  args: readonly InputValueDefinition[],
+  directives: FieldDefinition['directives'],
+  argumentMap = nameIndex(args),
+): Field {
+  return {
+    kind: Kind.FieldDefinition,
+    name,
+    description,
+    type,
+    arguments: args,
+    directives,
+    argumentMap,
+  };
 }
-export function nativeObjectRecord(kind: typeof Kind.ObjectType | typeof Kind.InterfaceType, name: string,
-  description: ObjectType['description'], extension: boolean, interfaces: readonly string[], fields: readonly Field[],
-  directives: ObjectType['directives'], fieldMap = nameIndex(fields)): Object | Interface {
+export function nativeObjectRecord(
+  kind: typeof Kind.ObjectType | typeof Kind.InterfaceType,
+  name: string,
+  description: ObjectType['description'],
+  extension: boolean,
+  interfaces: readonly string[],
+  fields: readonly Field[],
+  directives: ObjectType['directives'],
+  fieldMap = nameIndex(fields),
+): Object | Interface {
   return { kind, name, description, extension, interfaces, fields, directives, fieldMap };
 }

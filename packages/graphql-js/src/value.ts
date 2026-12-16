@@ -1,14 +1,40 @@
-import { Kind as NativeKind, type VariableDefinition as NativeVariable, type TypeRef } from '@gqqql/ast';
+import {
+  Kind as NativeKind,
+  type VariableDefinition as NativeVariable,
+  type TypeRef,
+} from '@gqqql/ast';
 import { coerceVariables, createValueMap, finishInput } from '@gqqql/values/internal';
 import { GraphQLError, fromErrorRecord } from './error';
-import { print, toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, type TypeNode, type ValueNode, type VariableDefinitionNode } from './language/index';
+import {
+  print,
+  toNativeNode,
+  type ConstValueNode,
+  type DirectiveNode,
+  type FieldNode,
+  type TypeNode,
+  type ValueNode,
+  type VariableDefinitionNode,
+} from './language/index';
 import { foldLists } from './language/lists';
 import { inputLiteral } from './schema/values';
 import { nativeVariableDefinitions } from './language/conversion';
 import {
-  GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLNonNull, GraphQLScalarType, GraphQLSchema,
-  getNamedType, isInputType, scalarHooks, toNativeSchema,
-  type GraphQLDirective, type GraphQLField, type GraphQLInputType, type GraphQLNamedInputType, type GraphQLNamedType, type GraphQLType,
+  GraphQLEnumType,
+  GraphQLInputObjectType,
+  GraphQLList,
+  GraphQLNonNull,
+  GraphQLScalarType,
+  GraphQLSchema,
+  getNamedType,
+  isInputType,
+  scalarHooks,
+  toNativeSchema,
+  type GraphQLDirective,
+  type GraphQLField,
+  type GraphQLInputType,
+  type GraphQLNamedInputType,
+  type GraphQLNamedType,
+  type GraphQLType,
 } from './schema/index';
 
 type ObjMap = Readonly<Record<string, unknown>>;
@@ -21,7 +47,9 @@ interface VariableSignature {
 
 /** Variable definitions, original inputs and coerced values. */
 export interface VariableValues {
-  readonly sources: Readonly<Record<string, { readonly signature: VariableSignature; readonly value?: unknown }>>;
+  readonly sources: Readonly<
+    Record<string, { readonly signature: VariableSignature; readonly value?: unknown }>
+  >;
   readonly coerced: ObjMap;
 }
 
@@ -49,7 +77,11 @@ export function typeFromAST(schema: GraphQLSchema, node: TypeNode): GraphQLType 
 }
 
 /** Coerces a value node to an input type using the supplied variables. */
-export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLInputType, variables?: ObjMap | null): unknown {
+export function valueFromAST(
+  node: ValueNode | null | undefined,
+  type: GraphQLInputType,
+  variables?: ObjMap | null,
+): unknown {
   if (!node) return undefined;
   const required = type instanceof GraphQLNonNull;
   const nullable = required ? type.ofType : type;
@@ -58,31 +90,45 @@ export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLIn
     if (node.kind === 'Variable') result = own(variables, node.name.value);
     else if (node.kind === 'NullValue') result = null;
     else result = namedValue(node, nullable, variables);
-  } else result = foldLists<ValueNode, GraphQLInputType, unknown>(node, nullable, (node, type, inList) => {
-    const required = type instanceof GraphQLNonNull;
-    const nullable = required ? type.ofType : type;
-    let value: unknown;
-    if (node.kind === 'Variable') {
-      value = own(variables, node.name.value);
-      if (value === undefined && inList && !required) value = null;
-    } else if (node.kind === 'NullValue') value = null;
-    else if (nullable instanceof GraphQLList) {
-      return { items: node.kind === 'ListValue' ? node.values : [node], context: nullable.ofType };
-    } else value = namedValue(node, nullable, variables);
-    if (value === undefined || (required && value === null)) return;
-    return { value };
-  }, items => items);
+  } else
+    result = foldLists<ValueNode, GraphQLInputType, unknown>(
+      node,
+      nullable,
+      (node, type, inList) => {
+        const required = type instanceof GraphQLNonNull;
+        const nullable = required ? type.ofType : type;
+        let value: unknown;
+        if (node.kind === 'Variable') {
+          value = own(variables, node.name.value);
+          if (value === undefined && inList && !required) value = null;
+        } else if (node.kind === 'NullValue') value = null;
+        else if (nullable instanceof GraphQLList) {
+          return {
+            items: node.kind === 'ListValue' ? node.values : [node],
+            context: nullable.ofType,
+          };
+        } else value = namedValue(node, nullable, variables);
+        if (value === undefined || (required && value === null)) return;
+        return { value };
+      },
+      items => items,
+    );
   return required && result === null ? undefined : result;
 }
 
-function namedValue(node: ValueNode, type: GraphQLNamedInputType, variables?: ObjMap | null): unknown {
+function namedValue(
+  node: ValueNode,
+  type: GraphQLNamedInputType,
+  variables?: ObjMap | null,
+): unknown {
   if (type instanceof GraphQLInputObjectType) {
     if (node.kind !== 'ObjectValue') return undefined;
     const supplied = new Map(node.fields.map(field => [field.name.value, field.value]));
     const value = createValueMap();
     for (const field of Object.values(type.getFields())) {
       const entry = supplied.get(field.name);
-      const missing = !entry || (entry.kind === 'Variable' && own(variables, entry.name.value) === undefined);
+      const missing =
+        !entry || (entry.kind === 'Variable' && own(variables, entry.name.value) === undefined);
       if (missing) {
         if (field.defaultValue !== undefined) value[field.name] = field.defaultValue;
         else if (field.type instanceof GraphQLNonNull) return undefined;
@@ -98,7 +144,8 @@ function namedValue(node: ValueNode, type: GraphQLNamedInputType, variables?: Ob
     }
     return value;
   }
-  if (type instanceof GraphQLEnumType) return node.kind === 'EnumValue' ? type.getValue(node.value)?.value : undefined;
+  if (type instanceof GraphQLEnumType)
+    return node.kind === 'EnumValue' ? type.getValue(node.value)?.value : undefined;
   try {
     return type.parseLiteral(node, variables ?? undefined);
   } catch {
@@ -106,14 +153,33 @@ function namedValue(node: ValueNode, type: GraphQLNamedInputType, variables?: Ob
   }
 }
 
-type Projection = { readonly parent?: Projection; readonly seen: Map<object, object>; index: number; item?: unknown } & (
-  | { readonly keys: readonly string[]; readonly fields: ReturnType<GraphQLInputObjectType['getFields']>;
-      readonly input: ObjMap; copy?: Record<string, unknown> }
-  | { readonly keys?: undefined; readonly type: GraphQLInputType; readonly input: readonly unknown[]; copy?: unknown[] }
+type Projection = {
+  readonly parent?: Projection;
+  readonly seen: Map<object, object>;
+  index: number;
+  item?: unknown;
+} & (
+  | {
+      readonly keys: readonly string[];
+      readonly fields: ReturnType<GraphQLInputObjectType['getFields']>;
+      readonly input: ObjMap;
+      copy?: Record<string, unknown>;
+    }
+  | {
+      readonly keys?: undefined;
+      readonly type: GraphQLInputType;
+      readonly input: readonly unknown[];
+      copy?: unknown[];
+    }
 );
 
 // @ref LLP 0011#variable-and-argument-adaptation
-function project(input: ObjMap, previous: Record<string, unknown> | undefined, key: string, value: unknown) {
+function project(
+  input: ObjMap,
+  previous: Record<string, unknown> | undefined,
+  key: string,
+  value: unknown,
+) {
   const copy: Record<string, unknown> = previous ?? Object.assign(createValueMap(), input);
   copy[key] = value;
   return copy;
@@ -129,7 +195,7 @@ interface ProjectionState {
 }
 
 function projections(state: ProjectionState, type: GraphQLInputType) {
-  const byType = state.projections ??= new Map<GraphQLInputType, Map<object, object>>();
+  const byType = (state.projections ??= new Map<GraphQLInputType, Map<object, object>>());
   let seen = byType.get(type);
   if (!seen) {
     seen = new Map<object, object>();
@@ -142,13 +208,19 @@ function projections(state: ProjectionState, type: GraphQLInputType) {
 
 const directProjectionDepth = 16;
 
-export function adaptInput(type: GraphQLInputType, value: unknown, depth = 0, state?: ProjectionState): unknown {
+export function adaptInput(
+  type: GraphQLInputType,
+  value: unknown,
+  depth = 0,
+  state?: ProjectionState,
+): unknown {
   if (value == null) return value;
   if (type instanceof GraphQLNonNull) type = type.ofType;
   if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
   if (typeof value !== 'object' || type instanceof GraphQLScalarType) return value;
   if (!state) {
-    if (type instanceof GraphQLList && getNamedType(type) instanceof GraphQLScalarType) return value;
+    if (type instanceof GraphQLList && getNamedType(type) instanceof GraphQLScalarType)
+      return value;
     state = { root: value, rootType: type };
   }
   if (depth === directProjectionDepth) return projectIterative(type, value, state);
@@ -209,11 +281,26 @@ function projectIterative(type: GraphQLInputType, value: unknown, state: Project
         projected.set(value, value);
         if (type instanceof GraphQLInputObjectType) {
           parent = {
-            parent, seen: projected, fields: type.getFields(), input: value as ObjMap, keys: Object.keys(value),
-            index: -1, item: undefined, copy: undefined,
+            parent,
+            seen: projected,
+            fields: type.getFields(),
+            input: value as ObjMap,
+            keys: Object.keys(value),
+            index: -1,
+            item: undefined,
+            copy: undefined,
           };
         } else if (type instanceof GraphQLList && Array.isArray(value)) {
-          parent = { parent, seen: projected, type: type.ofType, input: value, keys: undefined, index: -1, item: undefined, copy: undefined };
+          parent = {
+            parent,
+            seen: projected,
+            type: type.ofType,
+            input: value,
+            keys: undefined,
+            index: -1,
+            item: undefined,
+            copy: undefined,
+          };
         }
       }
     }
@@ -251,8 +338,12 @@ function projectIterative(type: GraphQLInputType, value: unknown, state: Project
 
 // @ref LLP 0011#variable-and-argument-adaptation
 export function variableMetadata(
-  schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap | null | undefined,
-  definitions: readonly NativeVariable[], coerced: Record<string, unknown>, values: ObjMap = coerced,
+  schema: GraphQLSchema,
+  nodes: readonly VariableDefinitionNode[],
+  inputs: ObjMap | null | undefined,
+  definitions: readonly NativeVariable[],
+  coerced: Record<string, unknown>,
+  values: ObjMap = coerced,
 ): VariableValues {
   const stableTypes = schema.getType === GraphQLSchema.prototype.getType;
   const sources = createValueMap() as Record<string, VariableValues['sources'][string]>;
@@ -289,7 +380,8 @@ export function variableMetadata(
     if (required) type = new GraphQLNonNull(type);
     const literal = entry.defaultValue === null ? undefined : nodes[index].defaultValue;
     const signature = { name, type, default: literal && { literal } };
-    sources[name] = inputs && Object.hasOwn(inputs, name) ? { signature, value: inputs[name] } : { signature };
+    sources[name] =
+      inputs && Object.hasOwn(inputs, name) ? { signature, value: inputs[name] } : { signature };
     if (coerced !== values && values[name] !== undefined) coerced[name] = values[name];
   }
   if (projectValues) {
@@ -302,16 +394,23 @@ export function variableMetadata(
 }
 
 type VariableResult =
-  { readonly variableValues: VariableValues; readonly errors?: never } |
-  { readonly variableValues?: never; readonly errors: readonly GraphQLError[] };
+  | { readonly variableValues: VariableValues; readonly errors?: never }
+  | { readonly variableValues?: never; readonly errors: readonly GraphQLError[] };
 
 /** Coerces request variables against their definitions and returns values or errors. */
 export function getVariableValues(
-  schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap | null | undefined,
+  schema: GraphQLSchema,
+  nodes: readonly VariableDefinitionNode[],
+  inputs: ObjMap | null | undefined,
   options?: { maxErrors?: number; hideSuggestions?: boolean },
 ): VariableResult {
   if (!nodes.length) {
-    return { variableValues: { sources: createValueMap() as VariableValues['sources'], coerced: finishInput(createValueMap()) } };
+    return {
+      variableValues: {
+        sources: createValueMap() as VariableValues['sources'],
+        coerced: finishInput(createValueMap()),
+      },
+    };
   }
   if (inputs == null) {
     const errors: GraphQLError[] = [];
@@ -324,39 +423,65 @@ export function getVariableValues(
         break;
       }
       if (errors.length >= (options?.maxErrors ?? Infinity)) {
-        errors.push(new GraphQLError('Too many errors processing variables, error limit reached. Execution aborted.'));
+        errors.push(
+          new GraphQLError(
+            'Too many errors processing variables, error limit reached. Execution aborted.',
+          ),
+        );
         break;
       }
-      errors.push(new GraphQLError(
-        'Variable "$' + variable.name.value + '" expected value of type "' + print(type) + '" which cannot be used as an input type.',
-        { nodes: type },
-      ));
+      errors.push(
+        new GraphQLError(
+          'Variable "$' +
+            variable.name.value +
+            '" expected value of type "' +
+            print(type) +
+            '" which cannot be used as an input type.',
+          { nodes: type },
+        ),
+      );
     }
     return { errors };
   }
-  const definitions = nativeVariableDefinitions(nodes) ?? nodes.map(node => toNativeNode(node) as NativeVariable);
+  const definitions =
+    nativeVariableDefinitions(nodes) ?? nodes.map(node => toNativeNode(node) as NativeVariable);
   const scalars = scalarHooks(schema);
-  const result = coerceVariables(toNativeSchema(schema), definitions, inputs, scalars.size ? { scalars } : undefined);
+  const result = coerceVariables(
+    toNativeSchema(schema),
+    definitions,
+    inputs,
+    scalars.size ? { scalars } : undefined,
+  );
   if (!result.ok) return { errors: [fromErrorRecord(result.error)] };
   return { variableValues: variableMetadata(schema, nodes, inputs, definitions, result.value) };
 }
 
 /** Resolves field or directive arguments using variables and schema defaults. */
 export function getArgumentValues(
-  definition: GraphQLField<any, any> | GraphQLDirective, node: FieldNode | DirectiveNode,
-  variableValues?: VariableValues | ObjMap | null, _fragmentVariables?: unknown, _hideSuggestions?: boolean,
+  definition: GraphQLField<any, any> | GraphQLDirective,
+  node: FieldNode | DirectiveNode,
+  variableValues?: VariableValues | ObjMap | null,
+  _fragmentVariables?: unknown,
+  _hideSuggestions?: boolean,
 ): Record<string, unknown> {
-  const variables = variableValues && 'sources' in variableValues && 'coerced' in variableValues
-    ? variableValues.coerced as ObjMap : variableValues;
+  const variables =
+    variableValues && 'sources' in variableValues && 'coerced' in variableValues
+      ? (variableValues.coerced as ObjMap)
+      : variableValues;
   const arguments_ = node.arguments;
   const single = arguments_?.length === 1 ? arguments_[0] : undefined;
   const singleName = single?.name.value;
   const singleValue = single?.value;
-  const supplied = arguments_ && arguments_.length > 1 ? new Map(arguments_.map(arg => [arg.name.value, arg.value])) : undefined;
+  const supplied =
+    arguments_ && arguments_.length > 1
+      ? new Map(arguments_.map(arg => [arg.name.value, arg.value]))
+      : undefined;
   const args = Object.create(null) as Record<string, unknown>;
   for (const argument of definition.args) {
     const value = singleName === argument.name ? singleValue : supplied?.get(argument.name);
-    const missing = value === undefined || (value.kind === 'Variable' && own(variables, value.name.value) === undefined);
+    const missing =
+      value === undefined ||
+      (value.kind === 'Variable' && own(variables, value.name.value) === undefined);
     if (missing) {
       if (argument.defaultValue !== undefined) args[argument.name] = argument.defaultValue;
       else if (argument.type instanceof GraphQLNonNull) {
@@ -364,7 +489,8 @@ export function getArgumentValues(
       }
     } else {
       const item = valueFromAST(value, argument.type, variables);
-      if (item === undefined) throw new GraphQLError('Invalid value for argument "' + argument.name + '".');
+      if (item === undefined)
+        throw new GraphQLError('Invalid value for argument "' + argument.name + '".');
       args[argument.name] = item;
     }
   }
@@ -373,7 +499,8 @@ export function getArgumentValues(
 
 /** Returns coerced arguments for the first matching directive, if present. */
 export function getDirectiveValues(
-  definition: GraphQLDirective, node: { readonly directives?: readonly DirectiveNode[] },
+  definition: GraphQLDirective,
+  node: { readonly directives?: readonly DirectiveNode[] },
   variableValues?: VariableValues | ObjMap | null,
 ): Record<string, unknown> | undefined {
   const directive = node.directives?.find(item => item.name.value === definition.name);
@@ -387,8 +514,16 @@ export function astFromValue(value: unknown, type: GraphQLInputType): ValueNode 
   if (value === null) return required ? null : { kind: 'NullValue' };
   const nullable = required ? type.ofType : type;
   if (!(nullable instanceof GraphQLList)) return namedAST(value, nullable) ?? null;
-  return inputLiteral<ValueNode | null>(value, nullable, () => ({ kind: 'NullValue' }), null, namedAST, values =>
-    values.every(item => item !== null) ? { kind: 'ListValue', values } : null) ?? null;
+  return (
+    inputLiteral<ValueNode | null>(
+      value,
+      nullable,
+      () => ({ kind: 'NullValue' }),
+      null,
+      namedAST,
+      values => (values.every(item => item !== null) ? { kind: 'ListValue', values } : null),
+    ) ?? null
+  );
 }
 
 function namedAST(value: unknown, type: GraphQLNamedInputType): ValueNode | undefined {
@@ -397,7 +532,12 @@ function namedAST(value: unknown, type: GraphQLNamedInputType): ValueNode | unde
     const fields = [];
     for (const field of Object.values(type.getFields())) {
       const item = astFromValue(own(value as ObjMap, field.name), field.type);
-      if (item) fields.push({ kind: 'ObjectField' as const, name: { kind: 'Name' as const, value: field.name }, value: item });
+      if (item)
+        fields.push({
+          kind: 'ObjectField' as const,
+          name: { kind: 'Name' as const, value: field.name },
+          value: item,
+        });
     }
     return { kind: 'ObjectValue', fields };
   }
@@ -405,7 +545,8 @@ function namedAST(value: unknown, type: GraphQLNamedInputType): ValueNode | unde
   const scalar = type.serialize(value);
   if (typeof scalar === 'boolean') return { kind: 'BooleanValue', value: scalar };
   if (typeof scalar === 'string') {
-    if (type.name === 'ID' && /^-?(?:0|[1-9][0-9]*)$/.test(scalar)) return { kind: 'IntValue', value: scalar };
+    if (type.name === 'ID' && /^-?(?:0|[1-9][0-9]*)$/.test(scalar))
+      return { kind: 'IntValue', value: scalar };
     return { kind: 'StringValue', value: scalar };
   }
   if (typeof scalar === 'number' && Number.isFinite(scalar)) {

@@ -1,14 +1,31 @@
 import { expect, test, vi } from 'vitest';
 import {
-  BREAK, FieldsOnCorrectTypeRule, GraphQLInt, visit, GraphQLError, type GraphQLScalarType, buildSchema, parse, specifiedRules, validate, visitInParallel,
-  KnownDirectivesRule, TypeInfo, type ASTVisitor, type ValidationRule, ValuesOfCorrectTypeRule, visitWithTypeInfo,
+  BREAK,
+  FieldsOnCorrectTypeRule,
+  GraphQLInt,
+  visit,
+  GraphQLError,
+  type GraphQLScalarType,
+  buildSchema,
+  parse,
+  specifiedRules,
+  validate,
+  visitInParallel,
+  KnownDirectivesRule,
+  TypeInfo,
+  type ASTVisitor,
+  type ValidationRule,
+  ValuesOfCorrectTypeRule,
+  visitWithTypeInfo,
 } from '../index';
 
 test('keeps the canonical rule list frozen after a warm validation pass', () => {
   const schema = buildSchema('type Query { value: Int }');
   const document = parse('{ value }');
   const reject: ValidationRule = context => ({
-    Field() { context.reportError(new GraphQLError('rejected')); },
+    Field() {
+      context.reportError(new GraphQLError('rejected'));
+    },
   });
   expect(validate(schema, document)).toEqual([]);
   expect(validate(schema, document)).toEqual([]);
@@ -21,7 +38,10 @@ test('reuses completed rules across copied lists and subsets on the same documen
   const schema = buildSchema('type Query { value: Int }');
   const other = buildSchema('type Query { different: Int }');
   const document = parse('{ value }');
-  const makeRule = () => vi.fn(function check() { return {}; });
+  const makeRule = () =>
+    vi.fn(function check() {
+      return {};
+    });
   const a = makeRule();
   const b = makeRule();
   const c = makeRule();
@@ -57,16 +77,21 @@ test('keeps independent completed custom checks on invalid inputs and retries fa
   const document = parse('{ missing }');
   const passed = vi.fn(() => ({}));
   const failed = vi.fn<ValidationRule>(context => ({
-    Field() { context.reportError(new GraphQLError('rejected')); },
+    Field() {
+      context.reportError(new GraphQLError('rejected'));
+    },
   }));
   expect(validate(schema, document, [])).toEqual([]);
   for (let attempt = 0; attempt < 2; attempt++) {
-    expect(validate(schema, document, [...specifiedRules, passed, failed]).map(error => error.message))
-      .toEqual(['Field missing is not defined on Query.', 'rejected']);
+    expect(
+      validate(schema, document, [...specifiedRules, passed, failed]).map(error => error.message),
+    ).toEqual(['Field missing is not defined on Query.', 'rejected']);
   }
   expect(passed).toHaveBeenCalledOnce();
   expect(failed).toHaveBeenCalledTimes(2);
-  expect(validate(schema, document, [FieldsOnCorrectTypeRule, FieldsOnCorrectTypeRule])).toHaveLength(2);
+  expect(
+    validate(schema, document, [FieldsOnCorrectTypeRule, FieldsOnCorrectTypeRule]),
+  ).toHaveLength(2);
 });
 
 test('never reuses interrupted, edited or throwing visitors as completed checks', () => {
@@ -75,9 +100,17 @@ test('never reuses interrupted, edited or throwing visitors as completed checks'
   const a = vi.fn(() => ({}));
   const stop = vi.fn(() => ({ Field: () => BREAK }));
   const edit = vi.fn(() => ({ Field: () => null }));
-  const fail: ValidationRule = context => ({ Field() { context.reportError(new GraphQLError('rejected')); } });
-  const abort = () => { throw new Error('abort'); };
-  expect(validate(schema, document, [a, fail], { maxErrors: 0 })[0].message).toContain('error limit');
+  const fail: ValidationRule = context => ({
+    Field() {
+      context.reportError(new GraphQLError('rejected'));
+    },
+  });
+  const abort = () => {
+    throw new Error('abort');
+  };
+  expect(validate(schema, document, [a, fail], { maxErrors: 0 })[0].message).toContain(
+    'error limit',
+  );
   expect(() => validate(schema, document, [a, abort])).toThrow('abort');
   for (let attempt = 0; attempt < 2; attempt++) {
     expect(validate(schema, document, [a, edit])).toEqual([]);
@@ -103,12 +136,20 @@ test.each([BREAK, false])('never admits a nested interruption (%s) as a complete
   const doc = parse('{ value }');
   const independent = vi.fn(() => ({}));
   let attempts = 0;
-  const rule: ValidationRule = context => visitInParallel([visitWithTypeInfo(new TypeInfo(schema), visitInParallel([{
-    Field() {
-      if (++attempts === 1) return signal;
-      context.reportError(new GraphQLError('rejected'));
-    },
-  }]))]);
+  const rule: ValidationRule = context =>
+    visitInParallel([
+      visitWithTypeInfo(
+        new TypeInfo(schema),
+        visitInParallel([
+          {
+            Field() {
+              if (++attempts === 1) return signal;
+              context.reportError(new GraphQLError('rejected'));
+            },
+          },
+        ]),
+      ),
+    ]);
   expect(validate(schema, doc, [rule, independent])).toEqual([]);
   expect(validate(schema, doc, [independent, rule])[0]?.message).toBe('rejected');
   expect(independent).toHaveBeenCalledOnce();
@@ -132,12 +173,17 @@ test('runs custom-only rules without converting a foreign document', () => {
 test('checks introspection in foreign trees and replacements introduced by custom rules', () => {
   const schema = buildSchema('type Query { value: Int }');
   const ordinary = structuredClone(parse('{ value }'));
-  const deep = structuredClone(parse('{ __schema { types { fields { type { fields { type { fields { name } } } } } } } }'));
+  const deep = structuredClone(
+    parse('{ __schema { types { fields { type { fields { type { fields { name } } } } } } } }'),
+  );
   const replace: ValidationRule = () => ({ Document: () => deep });
   expect(validate(schema, ordinary)).toEqual([]);
-  expect(validate(schema, ordinary, [...specifiedRules, replace]).map(error => error.message))
-    .toEqual(['Maximum introspection depth exceeded']);
-  expect(validate(schema, deep).map(error => error.message)).toEqual(['Maximum introspection depth exceeded']);
+  expect(
+    validate(schema, ordinary, [...specifiedRules, replace]).map(error => error.message),
+  ).toEqual(['Maximum introspection depth exceeded']);
+  expect(validate(schema, deep).map(error => error.message)).toEqual([
+    'Maximum introspection depth exceeded',
+  ]);
 });
 
 test('preserves kind precedence and callback positions through visitor wrappers', () => {
@@ -145,9 +191,15 @@ test('preserves kind precedence and callback positions through visitor wrappers'
   const document = parse('{ value }');
   const events: string[] = [];
   const visitor: ASTVisitor = {
-    Field: { leave(node) { events.push('-' + node.name.value); } },
+    Field: {
+      leave(node) {
+        events.push('-' + node.name.value);
+      },
+    },
     enter: {
-      Field() { throw new Error('shadowed enter'); },
+      Field() {
+        throw new Error('shadowed enter');
+      },
       Name(node, key, parent, path, ancestors) {
         expect(this).toBe(visitor);
         expect(key).toBe('name');
@@ -157,9 +209,17 @@ test('preserves kind precedence and callback positions through visitor wrappers'
         events.push('+' + node.value);
       },
     },
-    leave: { Field() { throw new Error('shadowed leave'); } },
+    leave: {
+      Field() {
+        throw new Error('shadowed leave');
+      },
+    },
   };
-  for (const wrapped of [visitor, visitInParallel([visitor]), visitWithTypeInfo(new TypeInfo(schema), visitor)]) {
+  for (const wrapped of [
+    visitor,
+    visitInParallel([visitor]),
+    visitWithTypeInfo(new TypeInfo(schema), visitor),
+  ]) {
     visit(document, wrapped);
     expect(events.splice(0)).toEqual(['+value', '-value']);
   }
@@ -169,17 +229,22 @@ test('restores TypeInfo after nested inputs and skips generic leave for specific
   const schema = buildSchema('input I { a: Int = 4 } type Query { f(x: [I]): Int g: Int }');
   const info = new TypeInfo(schema, GraphQLInt);
   const leaves: string[] = [];
-  visit(parse('{ f(x: [{a: 1}]) g }'), visitWithTypeInfo(info, {
-    Field() {
-      expect(info.getInputType()).toBeUndefined();
-      expect(info.getDefaultValue()).toBeUndefined();
-    },
-    IntValue() {
-      expect(info.getDefaultValue()).toBe(4);
-      expect(info.getParentInputType()?.toString()).toBe('I');
-    },
-    leave(node) { leaves.push(node.kind); },
-  }));
+  visit(
+    parse('{ f(x: [{a: 1}]) g }'),
+    visitWithTypeInfo(info, {
+      Field() {
+        expect(info.getInputType()).toBeUndefined();
+        expect(info.getDefaultValue()).toBeUndefined();
+      },
+      IntValue() {
+        expect(info.getDefaultValue()).toBe(4);
+        expect(info.getParentInputType()?.toString()).toBe('I');
+      },
+      leave(node) {
+        leaves.push(node.kind);
+      },
+    }),
+  );
   expect(leaves).not.toContain('Field');
   expect(leaves).not.toContain('IntValue');
   expect(info.getInputType()).toBe(GraphQLInt);
@@ -201,10 +266,20 @@ test('retains lazy default coercion errors during type tracking on foreign docum
 test('keeps directive locations and input object checks with their public rules', () => {
   const schema = buildSchema('input I { required: Int! } type Query { f(i: I): Int }');
   const document = parse('query @skip(if: true) { f(i: { bad: 1 }) }');
-  const messages = (rules: readonly ValidationRule[]) => validate(schema, document, rules).map(error => error.message);
+  const messages = (rules: readonly ValidationRule[]) =>
+    validate(schema, document, rules).map(error => error.message);
   expect(messages([KnownDirectivesRule])).toEqual(['Directive @skip is not allowed on QUERY.']);
-  expect(messages([ValuesOfCorrectTypeRule])).toEqual(expect.arrayContaining([
-    'Unknown input field bad.', 'Required input field required is missing.',
-  ]));
-  expect(messages(specifiedRules.filter(rule => rule !== KnownDirectivesRule && rule !== ValuesOfCorrectTypeRule))).toEqual([]);
+  expect(messages([ValuesOfCorrectTypeRule])).toEqual(
+    expect.arrayContaining([
+      'Unknown input field bad.',
+      'Required input field required is missing.',
+    ]),
+  );
+  expect(
+    messages(
+      specifiedRules.filter(
+        rule => rule !== KnownDirectivesRule && rule !== ValuesOfCorrectTypeRule,
+      ),
+    ),
+  ).toEqual([]);
 });

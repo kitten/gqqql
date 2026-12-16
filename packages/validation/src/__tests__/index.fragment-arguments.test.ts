@@ -6,7 +6,8 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
 import { specifiedRules, validate, type ValidationRule } from '../index';
 
-const schema = profileSchemaFromSDL(parseSchema(`
+const schema = profileSchemaFromSDL(
+  parseSchema(`
   directive @marker on VARIABLE_DEFINITION
   directive @check(if: Boolean!) on FRAGMENT_DEFINITION
   type Query { box: Box pet: Pet }
@@ -14,10 +15,14 @@ const schema = profileSchemaFromSDL(parseSchema(`
   union Pet = Dog | Cat
   type Dog { box: Box }
   type Cat { box: Box }
-`), resolveFeatures({ [fragmentArgumentsOption]: true }));
+`),
+  resolveFeatures({ [fragmentArgumentsOption]: true }),
+);
 
 function messages(source: string, rule?: ValidationRule) {
-  return validate(schema, parseWithFragmentArguments(source), rule && { rules: [rule] }).map(error => error.message);
+  return validate(schema, parseWithFragmentArguments(source), rule && { rules: [rule] }).map(
+    error => error.message,
+  );
 }
 
 describe('fragment arguments', () => {
@@ -42,50 +47,67 @@ describe('fragment arguments', () => {
     }
   });
 
-  it.each([false, true])('checks nested branches without unfolding each binding (paired: %s)', paired => {
-    const recursiveSchema = profileSchemaFromSDL(
-      parseSchema('type Query { value(a: Int, b: Int): Int child: Query }'),
-      resolveFeatures({ [fragmentArgumentsOption]: true }),
-    );
-    const depth = 12;
-    const fragments = (paired ? ['F', 'G'] : ['F']).flatMap(prefix =>
-      Array.from({ length: depth + 1 }, (_, i) => `
+  it.each([false, true])(
+    'checks nested branches without unfolding each binding (paired: %s)',
+    paired => {
+      const recursiveSchema = profileSchemaFromSDL(
+        parseSchema('type Query { value(a: Int, b: Int): Int child: Query }'),
+        resolveFeatures({ [fragmentArgumentsOption]: true }),
+      );
+      const depth = 12;
+      const fragments = (paired ? ['F', 'G'] : ['F']).flatMap(prefix =>
+        Array.from(
+          { length: depth + 1 },
+          (_, i) => `
         fragment ${prefix}${i}($a: Int, $b: Int) on Query {
           ${prefix}: value(a: $a, b: $b)
-          ${i < depth ? `
+          ${
+            i < depth
+              ? `
             left: child { ...${prefix}${i + 1}(a: $a, b: $b) }
             right: child { ...${prefix}${i + 1}(a: $b, b: $a) }
             ${!paired ? '' : prefix === 'F' ? 'extra: child { ...G0(a: 2, b: 1) }' : 'extra: child { ...H0 }'}
-          ` : ''}
-        }`));
-    if (paired) for (let i = 0; i <= depth; i++) {
-      const selections = i === depth ? '__typename' : `left: child { ...H${i + 1} }`;
-      fragments.push(`fragment H${i} on Query { ${selections} }`);
-    }
-    const document = parseWithFragmentArguments(`
+          `
+              : ''
+          }
+        }`,
+        ),
+      );
+      if (paired)
+        for (let i = 0; i <= depth; i++) {
+          const selections = i === depth ? '__typename' : `left: child { ...H${i + 1} }`;
+          fragments.push(`fragment H${i} on Query { ${selections} }`);
+        }
+      const document = parseWithFragmentArguments(`
       { ...F0(a: 1, b: 2) ${paired ? '...G0(a: 2, b: 1)' : ''} }
       ${fragments.join('\n')}
     `);
-    let reads = 0;
-    const sets: SelectionSet[] = document.definitions.map(definition => definition.selectionSet);
-    for (const set of sets) {
-      const selections = set.selections;
-      for (const selection of selections) {
-        if (selection.kind !== Kind.FragmentSpread && selection.selectionSet) sets.push(selection.selectionSet);
+      let reads = 0;
+      const sets: SelectionSet[] = document.definitions.map(definition => definition.selectionSet);
+      for (const set of sets) {
+        const selections = set.selections;
+        for (const selection of selections) {
+          if (selection.kind !== Kind.FragmentSpread && selection.selectionSet)
+            sets.push(selection.selectionSet);
+        }
+        Object.defineProperty(set, 'selections', { get: () => (reads++, selections) });
       }
-      Object.defineProperty(set, 'selections', { get: () => (reads++, selections) });
-    }
-    expect(validate(recursiveSchema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toEqual([]);
-    expect(reads).toBeLessThan(sets.length * 20);
-  });
+      expect(
+        validate(recursiveSchema, document, { rules: [specifiedRules.fieldSelectionMerging] }),
+      ).toEqual([]);
+      expect(reads).toBeLessThan(sets.length * 20);
+    },
+  );
 
   it('distinguishes an enclosing binding from a spread reached inside a merged child', () => {
     const recursiveSchema = profileSchemaFromSDL(
       parseSchema('type Query { value(n: Int): Int child: Query }'),
       resolveFeatures({ [fragmentArgumentsOption]: true }),
     );
-    const fragment = 'fragment F($n: Int) on Query { value(n: $n) child { child { value(n: $n) } } }';
-    const query = (n: number) => parseWithFragmentArguments(`
+    const fragment =
+      'fragment F($n: Int) on Query { value(n: $n) child { child { value(n: $n) } } }';
+    const query = (n: number) =>
+      parseWithFragmentArguments(`
       { ...F(n: 1) child { child { ...F(n: ${n}) } } } ${fragment}
     `);
     const rule = { rules: [specifiedRules.fieldSelectionMerging] };
@@ -126,26 +148,33 @@ describe('fragment arguments', () => {
       fragment F($flag: Boolean) on Box @check(if: $flag) { name }
     `;
     expect(messages(source, specifiedRules.allVariableUsesDefined)).toEqual([]);
-    expect(messages(source, specifiedRules.allVariablesUsed)).toEqual(['Variable $flag is not used by fragment F.']);
+    expect(messages(source, specifiedRules.allVariablesUsed)).toEqual([
+      'Variable $flag is not used by fragment F.',
+    ]);
     expect(messages(source, specifiedRules.allVariableUsagesAreAllowed)).toEqual([
       'Variable $flag is not compatible with its input position.',
     ]);
   });
 
   it('uses the operation variable in a fragment-definition directive when the fragment has no local by that name', () => {
-    expect(messages(`
+    expect(
+      messages(`
       query ($flag: Boolean!) { box { ...F(n: 1) } }
       fragment F($n: Int @marker) on Box @check(if: $flag) { value(n: $n) }
-    `)).toEqual([]);
+    `),
+    ).toEqual([]);
   });
 
   it('checks the location of directives on fragment variable definitions', () => {
-    expect(messages(`
+    expect(
+      messages(
+        `
       { box { ...F(n: 1) } }
       fragment F($n: Int @check(if: true)) on Box { value(n: $n) }
-    `, specifiedRules.directivesAreInValidLocations)).toEqual([
-      'Directive @check is not allowed on VARIABLE_DEFINITION.',
-    ]);
+    `,
+        specifiedRules.directivesAreInValidLocations,
+      ),
+    ).toEqual(['Directive @check is not allowed on VARIABLE_DEFINITION.']);
   });
 
   it('checks fragment-local input positions when an operation reaches the fragment', () => {
@@ -158,16 +187,21 @@ describe('fragment arguments', () => {
   });
 
   it('uses a fragment default for the argument itself and clears it for list entries', () => {
-    expect(messages(`
+    expect(
+      messages(`
       query ($n: Int) { box { ...F(n: $n) } }
       fragment F($n: Int! = 1) on Box { value(n: $n) }
-    `)).toEqual([]);
-    expect(messages(`
+    `),
+    ).toEqual([]);
+    expect(
+      messages(
+        `
       query ($n: Int) { box { ...F(ns: [$n]) } }
       fragment F($ns: [Int!]! = []) on Box { name }
-    `, specifiedRules.allVariableUsagesAreAllowed)).toEqual([
-      'Variable $n is not compatible with its input position.',
-    ]);
+    `,
+        specifiedRules.allVariableUsagesAreAllowed,
+      ),
+    ).toEqual(['Variable $n is not compatible with its input position.']);
   });
 
   it('lets the input-type rule diagnose a spread argument with a non-input definition', () => {
@@ -187,26 +221,32 @@ describe('fragment arguments', () => {
     expect(messages(`{ box { ...F(flag: true) } box { ...F(flag: false) } } ${fragment}`)).toEqual([
       'Spreads of fragment F conflict because they have different arguments.',
     ]);
-    expect(messages(`{ box { ...F(flag: true) } box { ...F(flag: true) } } ${fragment}`)).toEqual([]);
+    expect(messages(`{ box { ...F(flag: true) } box { ...F(flag: true) } } ${fragment}`)).toEqual(
+      [],
+    );
   });
 
   it('compares spread arguments in the same selection set regardless of inline fragment conditions', () => {
-    expect(messages(`
+    expect(
+      messages(`
       { pet { ... on Dog { ...F(flag: true) } ... on Cat { ...F(flag: false) } } }
       fragment F($flag: Boolean!) on Pet { __typename @include(if: $flag) }
-    `)).toEqual(['Spreads of fragment F conflict because they have different arguments.']);
+    `),
+    ).toEqual(['Spreads of fragment F conflict because they have different arguments.']);
   });
 
   it('checks only response shapes across child selections of exclusive field pairs', () => {
-    expect(messages(`
+    expect(
+      messages(`
       { pet { ... on Dog { box { ...F(flag: true) } } ... on Cat { box { ...F(flag: false) } } } }
       fragment F($flag: Boolean!) on Box { name @include(if: $flag) }
-    `)).toEqual([]);
+    `),
+    ).toEqual([]);
   });
 
   it('compares spreads even when the target is undefined', () => {
-    expect(messages('{ ...Missing(n: 1) ...Missing(n: 2) }', specifiedRules.fieldSelectionMerging)).toEqual([
-      'Spreads of fragment Missing conflict because they have different arguments.',
-    ]);
+    expect(
+      messages('{ ...Missing(n: 1) ...Missing(n: 2) }', specifiedRules.fieldSelectionMerging),
+    ).toEqual(['Spreads of fragment Missing conflict because they have different arguments.']);
   });
 });

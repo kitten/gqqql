@@ -16,7 +16,9 @@ export interface DeadlineOptions {
 }
 
 export function deadlinePassed(deadline: DeadlineOptions[typeof operationDeadline]): boolean {
-  return typeof deadline === 'number' ? performance.now() >= deadline : deadline?.expired() === true;
+  return typeof deadline === 'number'
+    ? performance.now() >= deadline
+    : deadline?.expired() === true;
 }
 
 export function fieldTimeout(path: ResponsePath): ResponseError {
@@ -32,21 +34,28 @@ export class ExecutionDeadline {
   private composed: AbortSignal | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly parent: AbortSignal | undefined, private readonly end: number) {}
+  constructor(
+    private readonly parent: AbortSignal | undefined,
+    private readonly end: number,
+  ) {}
 
   get signal(): AbortSignal {
     if (this.composed) return this.composed;
     const signal = (this.controller ??= new AbortController()).signal;
-    return this.composed = this.parent ? AbortSignal.any([this.parent, signal]) : signal;
+    return (this.composed = this.parent ? AbortSignal.any([this.parent, signal]) : signal);
   }
 
   get activeSignal(): AbortSignal | undefined {
     return this.composed;
   }
 
-  expired(): boolean { return this.composed?.reason === deadlineExceeded || performance.now() >= this.end; }
+  expired(): boolean {
+    return this.composed?.reason === deadlineExceeded || performance.now() >= this.end;
+  }
 
-  expire(): void { this.controller?.abort(deadlineExceeded); }
+  expire(): void {
+    this.controller?.abort(deadlineExceeded);
+  }
 
   watch(): AbortSignal {
     const signal = this.signal;
@@ -56,7 +65,11 @@ export class ExecutionDeadline {
 
   private arm(remaining: number): void {
     if (remaining <= 0) this.controller!.abort(deadlineExceeded);
-    else this.timer = setTimeout(() => this.arm(this.end - performance.now()), Math.min(2_147_483_647, Math.ceil(remaining)));
+    else
+      this.timer = setTimeout(
+        () => this.arm(this.end - performance.now()),
+        Math.min(2_147_483_647, Math.ceil(remaining)),
+      );
   }
 
   stop(): void {

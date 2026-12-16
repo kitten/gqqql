@@ -1,8 +1,29 @@
 import { expect, test } from 'vitest';
 import {
-  astFromValue, GraphQLInt, GraphQLList, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, type GraphQLInputType,
-  buildClientSchema, buildSchema, fromNativeNode, introspectionFromSchema, Kind, parse, parseValue, print, printSchema,
-  toNativeNode, typeFromAST, validate, validateSchema, valueFromAST, valueFromASTUntyped, visit, type TypeNode,
+  astFromValue,
+  GraphQLInt,
+  GraphQLList,
+  GraphQLObjectType,
+  GraphQLScalarType,
+  GraphQLSchema,
+  type GraphQLInputType,
+  buildClientSchema,
+  buildSchema,
+  fromNativeNode,
+  introspectionFromSchema,
+  Kind,
+  parse,
+  parseValue,
+  print,
+  printSchema,
+  toNativeNode,
+  typeFromAST,
+  validate,
+  validateSchema,
+  valueFromAST,
+  valueFromASTUntyped,
+  visit,
+  type TypeNode,
 } from '../../index';
 
 const depth = 12000;
@@ -31,7 +52,9 @@ test('materializes every wrapper in introspection order', () => {
 
 test('compares deep interface argument and return types', () => {
   const field = ' { a(arg: ' + wrapped + '): ' + wrapped + ' }';
-  expect(validateSchema(buildSchema('interface A' + field + ' type Query implements A' + field))).toEqual([]);
+  expect(
+    validateSchema(buildSchema('interface A' + field + ' type Query implements A' + field)),
+  ).toEqual([]);
 });
 
 test('validates a caller-built variable against a deeply wrapped schema argument', () => {
@@ -41,9 +64,15 @@ test('validates a caller-built variable against a deeply wrapped schema argument
   if (operation.kind !== Kind.OPERATION_DEFINITION) throw new Error('Expected operation');
   const name = { kind: Kind.NAME, value: 'Int' } as const;
   let type: TypeNode = { kind: Kind.NON_NULL_TYPE, type: { kind: Kind.NAMED_TYPE, name } };
-  for (let i = 0; i < depth; i++) type = { kind: Kind.NON_NULL_TYPE, type: { kind: Kind.LIST_TYPE, type } };
+  for (let i = 0; i < depth; i++)
+    type = { kind: Kind.NON_NULL_TYPE, type: { kind: Kind.LIST_TYPE, type } };
   const variable = { ...operation.variableDefinitions![0], type };
-  expect(validate(schema, { ...document, definitions: [{ ...operation, variableDefinitions: [variable] }] })).toEqual([]);
+  expect(
+    validate(schema, {
+      ...document,
+      definitions: [{ ...operation, variableDefinitions: [variable] }],
+    }),
+  ).toEqual([]);
 });
 
 test('prints, resolves and visits a caller-built list type iteratively', () => {
@@ -54,7 +83,11 @@ test('prints, resolves and visits a caller-built list type iteratively', () => {
   expect(print(fromNativeNode(toNativeNode(type)))).toBe(text);
   const schema = buildSchema(source);
   expect(String(typeFromAST(schema, type))).toBe(text);
-  const edited = visit(type, { Name(node) { return { ...node, value: 'Missing' }; } });
+  const edited = visit(type, {
+    Name(node) {
+      return { ...node, value: 'Missing' };
+    },
+  });
   expect(typeFromAST(schema, edited)).toBeUndefined();
 });
 
@@ -83,9 +116,12 @@ test('converts explicit nested list defaults in both directions', () => {
     for (let i = 0; i < depth; i++) value = (value as unknown[])[0];
     expect(value).toBe(1);
   }
-  const query = new GraphQLObjectType({ name: 'Query', fields: {
-    a: { type: GraphQLInt, args: { x: { type, defaultValue: input } } },
-  } });
+  const query = new GraphQLObjectType({
+    name: 'Query',
+    fields: {
+      a: { type: GraphQLInt, args: { x: { type, defaultValue: input } } },
+    },
+  });
   const schema = new GraphQLSchema({ query });
   expect(validateSchema(schema)).toEqual([]);
   expect(printSchema(schema)).toContain(' = ' + text);
@@ -97,5 +133,7 @@ test('substitutes variables in deeply nested list arguments for scalar hooks', (
   let nested = variable;
   for (let i = 0; i < depth; i++) nested = { kind: Kind.LIST, values: [nested] };
   const literal = { kind: Kind.LIST, values: [variable, nested] } as const;
-  expect(scalar.parseLiteral(literal, { x: 1 })).toBe('[1, ' + '['.repeat(depth) + '1' + ']'.repeat(depth) + ']');
+  expect(scalar.parseLiteral(literal, { x: 1 })).toBe(
+    '[1, ' + '['.repeat(depth) + '1' + ']'.repeat(depth) + ']',
+  );
 });

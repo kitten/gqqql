@@ -1,25 +1,92 @@
 import { observeDocument, requiresIncrementalDelivery } from '@gqqql/ast/internal';
-import { operationCost, preparedVariables, subscriptionEventDeadline, returnedErrors, validatedDocument, type ExecutionIntegrationOptions } from './integration';
+import {
+  operationCost,
+  preparedVariables,
+  subscriptionEventDeadline,
+  returnedErrors,
+  validatedDocument,
+  type ExecutionIntegrationOptions,
+} from './integration';
 import { Kind, type Operation } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
-import { schemaForUse, schemaProfile, type Field as SchemaField, type Schema } from '@gqqql/schema/internal';
+import {
+  schemaForUse,
+  schemaProfile,
+  type Field as SchemaField,
+  type Schema,
+} from '@gqqql/schema/internal';
 import type { ValidationDocument, ValidationOptions } from '@gqqql/validation';
 import { standardPass, validate } from '@gqqql/validation/internal';
 import { EMPTY_VALUES, type ScalarHooks, type ValueMap } from '@gqqql/values';
-import { compileFieldInputs, coerceVariables, finishInput, inputPlan, InputPlan } from '@gqqql/values/internal';
-import { createCoercion, Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
+import {
+  compileFieldInputs,
+  coerceVariables,
+  finishInput,
+  inputPlan,
+  InputPlan,
+} from '@gqqql/values/internal';
+import {
+  createCoercion,
+  Engine,
+  PreparedColumnEngine,
+  PreparedEngine,
+  type Coercion,
+  type CollectedFields,
+} from './engine';
 import { prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
-import { appliesTo, bindFragmentArguments, collectFields, collectIncrementalFields, FragmentArgumentError, getOperation, isRequestProblem, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
-import { bindArgumentRecipes, buildOperationRecipe, findOperationRecipe, rememberOperationRecipe, useOperationRecipe, type CompiledRecipe } from './operation-recipe';
 import {
-  defaultField, fieldFailure, hasObjectLoader, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
-  type ResolverOptions, type ResolverRegistry,
+  appliesTo,
+  bindFragmentArguments,
+  collectFields,
+  collectIncrementalFields,
+  FragmentArgumentError,
+  getOperation,
+  isRequestProblem,
+  planOperation,
+  requestProblem,
+  rootFieldSchedule,
+  scopedVariables,
+  type FieldPlan,
+  type OperationPlan,
+} from './plan';
+import {
+  bindArgumentRecipes,
+  buildOperationRecipe,
+  findOperationRecipe,
+  rememberOperationRecipe,
+  useOperationRecipe,
+  type CompiledRecipe,
+} from './operation-recipe';
+import {
+  defaultField,
+  fieldFailure,
+  hasObjectLoader,
+  lookup,
+  message,
+  pending,
+  type Arguments,
+  type FieldResolver,
+  type PromiseOrValue,
+  type ResolverOptions,
+  type ResolverRegistry,
 } from './resolvers';
 import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from './response';
-import { isSourceStream, responseStream, type AbortSource, type StreamCancellation } from './stream';
+import {
+  isSourceStream,
+  responseStream,
+  type AbortSource,
+  type StreamCancellation,
+} from './stream';
 import { IndexedResolverView } from './indexed-resolver-view';
-import { deadlineError, deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
+import {
+  deadlineError,
+  deadlinePassed,
+  fieldTimeout,
+  inputDeadlineExceeded,
+  operationDeadline,
+  type DeadlineOptions,
+} from './deadline';
 
 /** Schema, document, input values and resolver settings for an operation. */
 export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
@@ -46,7 +113,10 @@ function requestError(errors: readonly ErrorRecord[]): RequestError {
   return { errors: errors.map(formatError) };
 }
 
-function checkRequest<Context>(request: ExecutionRequest<Context>, inputs?: InputPlan): boolean | RequestError {
+function checkRequest<Context>(
+  request: ExecutionRequest<Context>,
+  inputs?: InputPlan,
+): boolean | RequestError {
   const { schema, document } = request;
   const { definitions } = document;
   for (const definition of definitions) {
@@ -55,29 +125,53 @@ function checkRequest<Context>(request: ExecutionRequest<Context>, inputs?: Inpu
   }
   if (!request.validate) return false;
   const options = request.validate === true ? undefined : request.validate;
-  const errors = validate(schema, document, inputs ? { ...options, scalars: inputs.scalars, [inputPlan]: inputs } : options);
+  const errors = validate(
+    schema,
+    document,
+    inputs ? { ...options, scalars: inputs.scalars, [inputPlan]: inputs } : options,
+  );
   return errors.length ? requestError(errors) : errors === standardPass;
 }
 
 function prepareOperation<Context>(
-  request: ExecutionRequest<Context>, template: OperationPlan, inputs?: InputPlan,
-  recipe?: CompiledRecipe, deadline = (request as DeadlineOptions)[operationDeadline],
+  request: ExecutionRequest<Context>,
+  template: OperationPlan,
+  inputs?: InputPlan,
+  recipe?: CompiledRecipe,
+  deadline = (request as DeadlineOptions)[operationDeadline],
 ) {
   const { scalars } = request;
   const coerced = template.operation.variables.length
-    ? coerceVariables(request.schema, template.operation.variables, request.variables, inputs ?? request)
+    ? coerceVariables(
+        request.schema,
+        template.operation.variables,
+        request.variables,
+        inputs ?? request,
+      )
     : emptyArguments;
   if (template.operation.variables.length && deadlinePassed(deadline)) throw inputDeadlineExceeded;
   if (!coerced.ok) return requestError([coerced.error]);
   const variables = finishInput(coerced.value);
-  if (variables !== EMPTY_VALUES) (request as ExecutionIntegrationOptions<Context>)[preparedVariables]?.(variables);
+  if (variables !== EMPTY_VALUES)
+    (request as ExecutionIntegrationOptions<Context>)[preparedVariables]?.(variables);
   const cost = (request as ExecutionIntegrationOptions<Context>)[operationCost];
   const operation = template.hasFragmentArguments
-    ? bindFragmentArguments(template, variables, inputs ??= new InputPlan(scalars), cost !== undefined) : template;
+    ? bindFragmentArguments(
+        template,
+        variables,
+        (inputs ??= new InputPlan(scalars)),
+        cost !== undefined,
+      )
+    : template;
   let previous: SchemaField | undefined;
   let slots: ReturnType<typeof compileFieldInputs> | undefined;
   function coerceArguments(field: FieldPlan, values = variables) {
-    if (!scalars?.size && !template.hasFragmentArguments && field.definition.arguments.length <= 8 && field.node.arguments.length <= 8) {
+    if (
+      !scalars?.size &&
+      !template.hasFragmentArguments &&
+      field.definition.arguments.length <= 8 &&
+      field.node.arguments.length <= 8
+    ) {
       if (previous === field.definition) {
         slots ??= compileFieldInputs(request.schema, previous.arguments);
         return slots(field.node.arguments, values);
@@ -85,23 +179,43 @@ function prepareOperation<Context>(
       previous = field.definition;
       slots = undefined;
     }
-    return (inputs ??= new InputPlan(scalars)).arguments(request.schema, field.node, field.definition.arguments).coerce(values);
+    return (inputs ??= new InputPlan(scalars))
+      .arguments(request.schema, field.node, field.definition.arguments)
+      .coerce(values);
   }
-  const coercion = createCoercion(scalars, template.hasFragmentArguments
-    ? field => coerceArguments(field, scopedVariables(operation, field, variables))
-    : recipe?.fieldInputs ? bindArgumentRecipes(recipe.fieldInputs, variables, coerceArguments) : coerceArguments);
+  const coercion = createCoercion(
+    scalars,
+    template.hasFragmentArguments
+      ? field => coerceArguments(field, scopedVariables(operation, field, variables))
+      : recipe?.fieldInputs
+        ? bindArgumentRecipes(recipe.fieldInputs, variables, coerceArguments)
+        : coerceArguments,
+  );
   if (cost === undefined) return { operation, variables, coercion };
-  if (cost === Infinity && recipe?.policyFree && (deadline === undefined || recipe.policyScopes !== undefined)) {
+  if (
+    cost === Infinity &&
+    recipe?.policyFree &&
+    (deadline === undefined || recipe.policyScopes !== undefined)
+  ) {
     if (deadline !== undefined) {
       // NOTE(@kitten): Preserve one clock check per concrete scope and the final input check.
-      for (let i = 0; i <= recipe.policyScopes!; i++) if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+      for (let i = 0; i <= recipe.policyScopes!; i++)
+        if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
     }
     return { operation, variables, coercion };
   }
-  const prepared = prepareFieldPolicies(operation, variables, coercion, cost, deadline,
-    (request as ExecutionIntegrationOptions<Context>)[validatedDocument] === true);
+  const prepared = prepareFieldPolicies(
+    operation,
+    variables,
+    coercion,
+    cost,
+    deadline,
+    (request as ExecutionIntegrationOptions<Context>)[validatedDocument] === true,
+  );
   if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
-  return 'message' in prepared ? requestError([prepared]) : { operation, variables, coercion: prepared };
+  return 'message' in prepared
+    ? requestError([prepared])
+    : { operation, variables, coercion: prepared };
 }
 
 function prepareEventOperation<Context>(request: ExecutionRequest<Context>) {
@@ -111,42 +225,76 @@ function prepareEventOperation<Context>(request: ExecutionRequest<Context>) {
   const { schema, document, operationName } = request;
   const options = request as ExecutionIntegrationOptions<Context>;
   const budget = options[subscriptionEventDeadline];
-  const deadline = options[operationDeadline] ?? (options[operationCost] !== undefined && budget !== undefined && budget !== Infinity
-    ? performance.now() + budget : undefined);
-  return prepareOperation(request, planOperation(schema, document, getOperation(document, operationName)), inputs, undefined, deadline);
+  const deadline =
+    options[operationDeadline] ??
+    (options[operationCost] !== undefined && budget !== undefined && budget !== Infinity
+      ? performance.now() + budget
+      : undefined);
+  return prepareOperation(
+    request,
+    planOperation(schema, document, getOperation(document, operationName)),
+    inputs,
+    undefined,
+    deadline,
+  );
 }
 
-function noArguments() { return emptyArguments; }
+function noArguments() {
+  return emptyArguments;
+}
 
 function bindPlainRoot<Context>(
-  request: ExecutionRequest<Context>, operation: OperationPlan, cancellation: AbortSource | undefined, asyncLists: boolean,
+  request: ExecutionRequest<Context>,
+  operation: OperationPlan,
+  cancellation: AbortSource | undefined,
+  asyncLists: boolean,
   prepared?: { readonly variables: Arguments; readonly coercion: Coercion },
 ): PromiseOrValue<GraphQLResult> | undefined {
-  if (!request.plainResolvers || operation.operation.operation !== 'query' || operation.hasFragmentArguments ||
-    cancellation !== request.signal || cancellation?.aborted) return;
+  if (
+    !request.plainResolvers ||
+    operation.operation.operation !== 'query' ||
+    operation.hasFragmentArguments ||
+    cancellation !== request.signal ||
+    cancellation?.aborted
+  )
+    return;
   const deadline = (request as DeadlineOptions)[operationDeadline];
   if (asyncLists && deadline !== undefined) return;
   const field = rootFieldSchedule(operation);
   if (!field?.coordinate || field.definition.arguments.length !== 0) return;
   const type = field.definition.type;
   const leaf = field.namedReturnType;
-  if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType ||
-    leaf?.kind !== Kind.ScalarType && leaf?.kind !== Kind.EnumType) return;
+  if (
+    (type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType ||
+    (leaf?.kind !== Kind.ScalarType && leaf?.kind !== Kind.EnumType)
+  )
+    return;
   const { coordinate, responseKey } = field;
-  if ((request.batchResolvers || request.resolvers) &&
-      (lookup(request.batchResolvers, coordinate) || lookup(request.resolvers, coordinate))) return;
+  if (
+    (request.batchResolvers || request.resolvers) &&
+    (lookup(request.batchResolvers, coordinate) || lookup(request.resolvers, coordinate))
+  )
+    return;
   let resolver = lookup(request.plainResolvers, coordinate);
   if (!resolver) return;
   const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
   if (cancellation && deadlinePassed(deadline)) {
     data[responseKey] = null;
-    return { data: field.nullable ? data : null, errors: [formatError(fieldTimeout([responseKey]))] };
+    return {
+      data: field.nullable ? data : null,
+      errors: [formatError(fieldTimeout([responseKey]))],
+    };
   }
   const coercion = prepared?.coercion ?? createCoercion(request.scalars, noArguments);
   let value: unknown;
   try {
     value = resolver(request.root, EMPTY_VALUES, request.context!);
-    if (!cancellation?.aborted && (value == null ? cancellation && field.nullable : typeof value !== 'object' && typeof value !== 'function')) {
+    if (
+      !cancellation?.aborted &&
+      (value == null
+        ? cancellation && field.nullable
+        : typeof value !== 'object' && typeof value !== 'function')
+    ) {
       data[responseKey] = value == null ? null : coercion.leaf(leaf, value);
       if (deadlinePassed(deadline)) {
         if (!cancellation) {
@@ -154,24 +302,38 @@ function bindPlainRoot<Context>(
           return { data: field.nullable ? data : null, errors: [fieldTimeout([responseKey])] };
         }
       } else if (!cancellation?.aborted) {
-        return cancellation && deadlinePassed(deadline) ? { data, errors: [deadlineError] } : { data };
+        return cancellation && deadlinePassed(deadline)
+          ? { data, errors: [deadlineError] }
+          : { data };
       }
     }
   } catch (cause) {
     value = fieldFailure(cause);
     resolver = undefined;
   }
-  return new Engine(operation, request, prepared?.variables ?? EMPTY_VALUES, coercion, deadline).runRootValue(field, value, resolver);
+  return new Engine(
+    operation,
+    request,
+    prepared?.variables ?? EMPTY_VALUES,
+    coercion,
+    deadline,
+  ).runRootValue(field, value, resolver);
 }
 
 function executeTemplate<Context>(
-  request: ExecutionRequest<Context>, template: OperationPlan, inputs: InputPlan | undefined,
-  cancellation: AbortSource | undefined, asyncLists: boolean, recipe?: CompiledRecipe, cursor?: boolean,
+  request: ExecutionRequest<Context>,
+  template: OperationPlan,
+  inputs: InputPlan | undefined,
+  cancellation: AbortSource | undefined,
+  asyncLists: boolean,
+  recipe?: CompiledRecipe,
+  cursor?: boolean,
 ): PromiseOrValue<GraphQLResult> {
   const deadline = (request as DeadlineOptions)[operationDeadline];
   const cost = (request as ExecutionIntegrationOptions<Context>)[operationCost];
-  const direct = template.operation.variables.length === 0 &&
-    (cost === undefined || cost === Infinity && recipe?.policyFree && deadline === undefined);
+  const direct =
+    template.operation.variables.length === 0 &&
+    (cost === undefined || (cost === Infinity && recipe?.policyFree && deadline === undefined));
   if (direct) {
     const result = bindPlainRoot(request, template, cancellation, asyncLists);
     if (result !== undefined) return result;
@@ -179,62 +341,128 @@ function executeTemplate<Context>(
   const prepared = prepareOperation(request, template, inputs, recipe);
   if ('errors' in prepared) return prepared;
   const { operation, variables, coercion } = prepared;
-  if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
+  if (operation.operation.operation === 'subscription')
+    throw requestProblem('Subscriptions use subscribe().');
   // NOTE(@kitten): Timed async-list execution needs the per-row dispatch and settlement checks.
-  const Scheduler = cursor === undefined || operation.operation.operation !== 'query' || (asyncLists && deadline !== undefined) ? Engine
-    : cursor ? PreparedEngine : PreparedColumnEngine;
-  return (!direct && !operation.bindings ? bindPlainRoot(request, operation, cancellation, asyncLists, prepared) : undefined) ??
-    new Scheduler(operation, request, variables, coercion, deadline, cancellation, asyncLists).run(request.root);
+  const Scheduler =
+    cursor === undefined ||
+    operation.operation.operation !== 'query' ||
+    (asyncLists && deadline !== undefined)
+      ? Engine
+      : cursor
+        ? PreparedEngine
+        : PreparedColumnEngine;
+  return (
+    (!direct && !operation.bindings
+      ? bindPlainRoot(request, operation, cancellation, asyncLists, prepared)
+      : undefined) ??
+    new Scheduler(operation, request, variables, coercion, deadline, cancellation, asyncLists).run(
+      request.root,
+    )
+  );
 }
 
 /** A single GraphQL result or an asynchronous sequence of incremental payloads. */
 export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
 
 export function executeValidated<Context>(
-  request: ExecutionRequest<Context>, reuse: boolean, selected: Operation | undefined, cancellation: AbortSource | undefined, inline: boolean,
+  request: ExecutionRequest<Context>,
+  reuse: boolean,
+  selected: Operation | undefined,
+  cancellation: AbortSource | undefined,
+  inline: boolean,
 ): PromiseOrValue<IncrementalExecutionResult>;
 export function executeValidated<Context>(
-  request: ExecutionRequest<Context>, reuse: boolean, selected?: Operation, cancellation?: AbortSource,
+  request: ExecutionRequest<Context>,
+  reuse: boolean,
+  selected?: Operation,
+  cancellation?: AbortSource,
 ): PromiseOrValue<GraphQLResult>;
 export function executeValidated<Context>(
-  request: ExecutionRequest<Context>, reuse: boolean, selected?: Operation, cancellation: AbortSource | undefined = request.signal, inline = true,
+  request: ExecutionRequest<Context>,
+  reuse: boolean,
+  selected?: Operation,
+  cancellation: AbortSource | undefined = request.signal,
+  inline = true,
 ): PromiseOrValue<IncrementalExecutionResult> {
   const { schema, document } = request;
   const selector = (selected ? selected.name : request.operationName) ?? null;
   // NOTE(@kitten): Staged deadlines include collection checks even without delivery directives.
   const timedStaged = !inline && (request as DeadlineOptions)[operationDeadline] !== undefined;
-  const prior = reuse && !timedStaged ? findOperationRecipe(document, schema, selector, selected) : undefined;
+  const prior =
+    reuse && !timedStaged ? findOperationRecipe(document, schema, selector, selected) : undefined;
   try {
-    const asyncLists = prior?.asyncLists ?? (schemaProfile(schema)?.incrementalDelivery === true);
+    const asyncLists = prior?.asyncLists ?? schemaProfile(schema)?.incrementalDelivery === true;
     const mode = request.validate;
-    if (asyncLists && mode !== undefined && typeof mode !== 'boolean' && (!mode || typeof mode !== 'object')) {
+    if (
+      asyncLists &&
+      mode !== undefined &&
+      typeof mode !== 'boolean' &&
+      (!mode || typeof mode !== 'object')
+    ) {
       request = { ...request, validate: true };
     }
     const inputs = inputsFor(request);
     const validated = (request as ExecutionIntegrationOptions<Context>)[validatedDocument] === true;
-    const checked = (validated || prior) && !request.validate ? true : checkRequest(request, inputs);
+    const checked =
+      (validated || prior) && !request.validate ? true : checkRequest(request, inputs);
     if (typeof checked !== 'boolean') return checked;
     if (prior) {
       if (prior.delivery) {
-        const prepared = prepareOperation(request, useOperationRecipe(schema, document, prior), inputs, prior);
+        const prepared = prepareOperation(
+          request,
+          useOperationRecipe(schema, document, prior),
+          inputs,
+          prior,
+        );
         if ('errors' in prepared) return prepared;
-        if (prior.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
-        return new IncrementalDelivery(prepared.operation, request, prepared.variables, prepared.coercion, inline,
-          (request as DeadlineOptions)[operationDeadline], cancellation).run(request.root);
+        if (prior.operation.operation === 'subscription')
+          throw requestProblem('Subscriptions use subscribe().');
+        return new IncrementalDelivery(
+          prepared.operation,
+          request,
+          prepared.variables,
+          prepared.coercion,
+          inline,
+          (request as DeadlineOptions)[operationDeadline],
+          cancellation,
+        ).run(request.root);
       }
-      const cursor = !!prior.cursorTarget && !hasObjectLoader(request.objectLoaders, prior.cursorTarget);
-      return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, cancellation, asyncLists, prior, cursor);
+      const cursor =
+        !!prior.cursorTarget && !hasObjectLoader(request.objectLoaders, prior.cursorTarget);
+      return executeTemplate(
+        request,
+        useOperationRecipe(schema, document, prior),
+        inputs,
+        cancellation,
+        asyncLists,
+        prior,
+        cursor,
+      );
     }
     const operation = selected ?? getOperation(document, selector);
     const delivery = asyncLists && (timedStaged || requiresIncrementalDelivery(document));
-    const template = planOperation(schema, document, operation, validated, !delivery && prior === undefined);
+    const template = planOperation(
+      schema,
+      document,
+      operation,
+      validated,
+      !delivery && prior === undefined,
+    );
     if (delivery) {
       let plan = template;
       let recipe: CompiledRecipe | undefined;
       if (prior === null && !timedStaged && operation.operation !== 'subscription') {
         const valid = checked || !validate(schema, document).length;
-        const admitted = rememberOperationRecipe(template, selector, asyncLists,
-          valid ? buildOperationRecipe(template, collectFields, appliesTo, collectIncrementalFields) : undefined, true);
+        const admitted = rememberOperationRecipe(
+          template,
+          selector,
+          asyncLists,
+          valid
+            ? buildOperationRecipe(template, collectFields, appliesTo, collectIncrementalFields)
+            : undefined,
+          true,
+        );
         if (admitted) {
           recipe = admitted;
           plan = useOperationRecipe(schema, document, admitted);
@@ -242,15 +470,35 @@ export function executeValidated<Context>(
       }
       const prepared = prepareOperation(request, plan, inputs, recipe);
       if ('errors' in prepared) return prepared;
-      if (operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
-      return new IncrementalDelivery(prepared.operation, request, prepared.variables, prepared.coercion, inline,
-        (request as DeadlineOptions)[operationDeadline], cancellation).run(request.root);
+      if (operation.operation === 'subscription')
+        throw requestProblem('Subscriptions use subscribe().');
+      return new IncrementalDelivery(
+        prepared.operation,
+        request,
+        prepared.variables,
+        prepared.coercion,
+        inline,
+        (request as DeadlineOptions)[operationDeadline],
+        cancellation,
+      ).run(request.root);
     }
-    if (prior === undefined) return executeTemplate(request, template, inputs, cancellation, asyncLists);
+    if (prior === undefined)
+      return executeTemplate(request, template, inputs, cancellation, asyncLists);
     const valid = checked || !validate(schema, document).length;
-    const recipe = rememberOperationRecipe(template, selector, asyncLists,
-      valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined);
-    return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, inputs, cancellation, asyncLists, recipe);
+    const recipe = rememberOperationRecipe(
+      template,
+      selector,
+      asyncLists,
+      valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined,
+    );
+    return executeTemplate(
+      request,
+      recipe ? useOperationRecipe(schema, document, recipe) : template,
+      inputs,
+      cancellation,
+      asyncLists,
+      recipe,
+    );
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);
@@ -263,45 +511,67 @@ function withGraph<Context>(request: ExecutionRequest<Context>): ExecutionReques
 }
 
 /** Runs a query or mutation and includes deferred fields and streamed items in one result. */
-export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult> {
+export function execute<Context>(
+  request: ExecutionRequest<Context>,
+): PromiseOrValue<GraphQLResult> {
   request = withGraph(request);
   return executeValidated(request, observeDocument(request.document) === true);
 }
 
 /** Runs a query or mutation with incremental delivery or returns one combined result. */
 export function executeIncrementally<Context>(
-  request: ExecutionRequest<Context>, options: { readonly inline: true },
+  request: ExecutionRequest<Context>,
+  options: { readonly inline: true },
 ): PromiseOrValue<GraphQLResult>;
 export function executeIncrementally<Context>(
-  request: ExecutionRequest<Context>, options?: { readonly inline?: boolean },
+  request: ExecutionRequest<Context>,
+  options?: { readonly inline?: boolean },
 ): PromiseOrValue<IncrementalExecutionResult>;
 export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>,
   options?: { readonly inline?: boolean },
 ): PromiseOrValue<IncrementalExecutionResult> {
   request = withGraph(request);
-  if (!schemaProfile(request.schema)?.incrementalDelivery) return requestError([requestProblem('Incremental delivery is disabled.')]);
+  if (!schemaProfile(request.schema)?.incrementalDelivery)
+    return requestError([requestProblem('Incremental delivery is disabled.')]);
   if (request.validate === undefined) request = { ...request, validate: true };
-  return executeValidated(request, observeDocument(request.document) === true, undefined, request.signal, options?.inline === true);
+  return executeValidated(
+    request,
+    observeDocument(request.document) === true,
+    undefined,
+    request.signal,
+    options?.inline === true,
+  );
 }
 
 /** An async iterator of subscription results or an error from setup. */
 export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | RequestError;
 
 function prepareSubscription<Context>(
-  request: ExecutionRequest<Context>, asyncLists: boolean, onSourceOpen?: () => void,
-): PromiseOrValue<RequestError | {
-  source: AsyncIterable<unknown>;
-  execute: (source: unknown, cancellation: StreamCancellation, deadline?: number) => PromiseOrValue<ExecutionResult>;
-}> {
-  const sourceFailure = (cause: unknown): RequestError => requestError([{ message: message(cause), cause }]);
+  request: ExecutionRequest<Context>,
+  asyncLists: boolean,
+  onSourceOpen?: () => void,
+): PromiseOrValue<
+  | RequestError
+  | {
+      source: AsyncIterable<unknown>;
+      execute: (
+        source: unknown,
+        cancellation: StreamCancellation,
+        deadline?: number,
+      ) => PromiseOrValue<ExecutionResult>;
+    }
+> {
+  const sourceFailure = (cause: unknown): RequestError =>
+    requestError([{ message: message(cause), cause }]);
   let prepared: ReturnType<typeof prepareEventOperation<Context>>;
   let fields: readonly FieldPlan[];
   try {
     prepared = prepareEventOperation(request);
     if ('errors' in prepared) return prepared;
     const { operation, variables } = prepared;
-    if (operation.operation.operation !== 'subscription') throw requestProblem('Expected a subscription operation.');
+    if (operation.operation.operation !== 'subscription')
+      throw requestProblem('Expected a subscription operation.');
     fields = collectFields(operation, operation.root, operation.rootType, variables, true);
     if (fields.length !== 1 || fields[0].coordinate === undefined) {
       throw requestProblem('A subscription must select exactly one non-meta root field.');
@@ -321,21 +591,49 @@ function prepareSubscription<Context>(
   onSourceOpen?.();
   let signal = request.signal;
   const sourceField = new IndexedResolverView(
-    field, args.value, variables, operation, () => [field.responseKey], () => signal ??= new AbortController().signal, 0,
+    field,
+    args.value,
+    variables,
+    operation,
+    () => [field.responseKey],
+    () => (signal ??= new AbortController().signal),
+    0,
   );
   const finish = (source: unknown) => {
     try {
-      if ((request as ExecutionIntegrationOptions<Context>)[returnedErrors] === true && source instanceof Error) throw source;
-      if (!isSourceStream(source)) throw new TypeError('The subscription source must return an async iterable.');
+      if (
+        (request as ExecutionIntegrationOptions<Context>)[returnedErrors] === true &&
+        source instanceof Error
+      )
+        throw source;
+      if (!isSourceStream(source))
+        throw new TypeError('The subscription source must return an async iterable.');
       let collected: CollectedFields | undefined = operation.bindings
-        ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]]) : undefined;
+        ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]])
+        : undefined;
       return {
         source,
         execute: (event: unknown, cancellation: StreamCancellation, deadline?: number) => {
-          const fields = collected ??= new Map();
+          const fields = (collected ??= new Map());
           return inlineEvents
-            ? new IncrementalDelivery(operation, request, variables, coercion, true, deadline, cancellation).runSubscriptionEvent(event, fields)
-            : new Engine(operation, request, variables, coercion, deadline, cancellation, asyncLists).runSubscriptionEvent(event, fields);
+            ? new IncrementalDelivery(
+                operation,
+                request,
+                variables,
+                coercion,
+                true,
+                deadline,
+                cancellation,
+              ).runSubscriptionEvent(event, fields)
+            : new Engine(
+                operation,
+                request,
+                variables,
+                coercion,
+                deadline,
+                cancellation,
+                asyncLists,
+              ).runSubscriptionEvent(event, fields);
         },
       };
     } catch (cause) {
@@ -344,7 +642,10 @@ function prepareSubscription<Context>(
   };
   try {
     if (signal?.aborted) return sourceFailure('Subscription was aborted.');
-    const resolve = lookup(request.subscribeResolvers, field.coordinate!) ?? request.fallbackSubscribeResolver ?? defaultField;
+    const resolve =
+      lookup(request.subscribeResolvers, field.coordinate!) ??
+      request.fallbackSubscribeResolver ??
+      defaultField;
     const source = resolve(request.root, args.value, request.context as Context, sourceField);
     return pending(source) ? Promise.resolve(source).then(finish, sourceFailure) : finish(source);
   } catch (cause) {
@@ -353,19 +654,29 @@ function prepareSubscription<Context>(
 }
 
 /** Opens a subscription and executes its selection set for each source event. */
-export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult> {
+export function subscribe<Context>(
+  request: ExecutionRequest<Context>,
+): PromiseOrValue<SubscriptionResult> {
   request = withGraph(request);
   return subscribeWithEventSchema(request, request.schema);
 }
 
 export function subscribeWithEventSchema<Context>(
-  request: ExecutionRequest<Context>, eventSchema: Schema, onSourceOpen?: () => void,
+  request: ExecutionRequest<Context>,
+  eventSchema: Schema,
+  onSourceOpen?: () => void,
 ): PromiseOrValue<SubscriptionResult> {
-  const result = prepareSubscription(request, schemaProfile(eventSchema)?.incrementalDelivery === true, onSourceOpen);
+  const result = prepareSubscription(
+    request,
+    schemaProfile(eventSchema)?.incrementalDelivery === true,
+    onSourceOpen,
+  );
   const finish = (outcome: Awaited<typeof result>) => {
     if ('errors' in outcome) return outcome;
     try {
-      const eventDeadline = (request as ExecutionIntegrationOptions<Context>)[subscriptionEventDeadline];
+      const eventDeadline = (request as ExecutionIntegrationOptions<Context>)[
+        subscriptionEventDeadline
+      ];
       return responseStream(outcome.source, outcome.execute, request.signal, eventDeadline);
     } catch (cause) {
       return requestError([{ message: message(cause), cause }]);

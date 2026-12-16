@@ -15,5 +15,9 @@ const resolve: FieldResolver<unknown, Inputs, Context> = (_parent, args, context
   return [...args.config.ids];
 };
 expectTypeOf(resolve).toBeFunction();
-expectTypeOf<Parameters<PlainFieldResolver<unknown, Inputs, Context>>[1]>().toEqualTypeOf<Parameters<typeof resolve>[1]>();
-expectTypeOf<Parameters<BatchResolver<Context, Inputs>>[0]['args']>().toEqualTypeOf<Parameters<typeof resolve>[1]>();
+expectTypeOf<Parameters<PlainFieldResolver<unknown, Inputs, Context>>[1]>().toEqualTypeOf<
+  Parameters<typeof resolve>[1]
+>();
+expectTypeOf<Parameters<BatchResolver<Context, Inputs>>[0]['args']>().toEqualTypeOf<
+  Parameters<typeof resolve>[1]
+>();

@@ -2,7 +2,12 @@
 import { hasResponseErrorCause, safeError } from '../internal';
 import { expect, it } from 'vitest';
 import {
-  formatError, isSyntaxError, markSafeError, responseErrorCause, syntaxError, syntaxLocation,
+  formatError,
+  isSyntaxError,
+  markSafeError,
+  responseErrorCause,
+  syntaxError,
+  syntaxLocation,
 } from '../index';
 
 it('counts a split CRLF once and preserves columns at UTF-16 boundaries and clamps past EOF', () => {
@@ -18,10 +23,19 @@ it('counts a split CRLF once and preserves columns at UTF-16 boundaries and clam
 
 it('rules out non-syntax values before reading their message', () => {
   for (const value of [
-    null, undefined, true, 1, 'x', Symbol(), {}, new Error('x'),
-    DOMException.prototype, new Proxy(new DOMException('x'), {}),
+    null,
+    undefined,
+    true,
+    1,
+    'x',
+    Symbol(),
+    {},
+    new Error('x'),
+    DOMException.prototype,
+    new Proxy(new DOMException('x'), {}),
     { kind: 'syntax', source: 'x', offset: 0, message: 1 },
-  ]) expect(isSyntaxError(value)).toBe(false);
+  ])
+    expect(isSyntaxError(value)).toBe(false);
 });
 
 it('requires syntax fields to exist on an object before deriving locations', () => {
@@ -40,16 +54,24 @@ it('requires syntax fields to exist on an object before deriving locations', () 
 it('emits only supplied response fields in order and gives the diagnostic coordinate precedence', () => {
   const extensions = { coordinate: 'old', code: 'TEST' };
   const error = formatError({
-    ...syntaxError('x', 0, 'bad'), locations: [], path: ['items', 0], extensions, coordinate: 'Query.items',
+    ...syntaxError('x', 0, 'bad'),
+    locations: [],
+    path: ['items', 0],
+    extensions,
+    coordinate: 'Query.items',
   });
   expect(Object.keys(error)).toEqual(['message', 'locations', 'path', 'extensions']);
   expect(error).toEqual({
-    message: 'bad', locations: [], path: ['items', 0], extensions: { coordinate: 'Query.items', code: 'TEST' },
+    message: 'bad',
+    locations: [],
+    path: ['items', 0],
+    extensions: { coordinate: 'Query.items', code: 'TEST' },
   });
   expect(extensions.coordinate).toBe('old');
   expect(formatError({ message: 'bad', extensions }).extensions).toBe(extensions);
   expect(formatError({ message: 'bad', coordinate: 'Query.items' })).toStrictEqual({
-    message: 'bad', extensions: { coordinate: 'Query.items' },
+    message: 'bad',
+    extensions: { coordinate: 'Query.items' },
   });
 });
 

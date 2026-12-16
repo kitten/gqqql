@@ -1,7 +1,29 @@
-import { Kind, type Argument, type InputValueDefinition, type ScalarType, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
+import {
+  Kind,
+  type Argument,
+  type InputValueDefinition,
+  type ScalarType,
+  type TypeRef,
+  type Value,
+  type VariableDefinition,
+} from '@gqqql/ast';
 import { schemaForUse, type Enum, type Schema } from '@gqqql/schema/internal';
-import { compileArgumentCoercion as compileArguments, createInputCompiler, type ArgumentCoercionPlan } from './input';
-import { atInput, EMPTY_VALUES, failure, finishInput, map, own, success, type CoercionResult, type ValueMap } from './result';
+import {
+  compileArgumentCoercion as compileArguments,
+  createInputCompiler,
+  type ArgumentCoercionPlan,
+} from './input';
+import {
+  atInput,
+  EMPTY_VALUES,
+  failure,
+  finishInput,
+  map,
+  own,
+  success,
+  type CoercionResult,
+  type ValueMap,
+} from './result';
 import { scalarResult, type CoercionOptions } from './scalars';
 
 export type { CoercionFailure, CoercionResult, ErrorRecord, ValueMap } from './result';
@@ -28,7 +50,9 @@ export interface LeafResultCoercionPlan {
 
 /** Builds a plan for converting runtime values and literals to a schema input type. */
 export function compileInputCoercion(
-  schema: Schema, type: TypeRef, options: CoercionOptions = {},
+  schema: Schema,
+  type: TypeRef,
+  options: CoercionOptions = {},
 ): InputCoercionPlan {
   const coerce = createInputCompiler(schemaForUse(schema), options).compileType(type);
   return {
@@ -40,7 +64,9 @@ export function compileInputCoercion(
 // @ref LLP 0009#field-plans
 /** Compiles variable definitions and defaults into a plan for request variables. */
 export function compileVariableCoercion(
-  schema: Schema, definitions: readonly VariableDefinition[], options: CoercionOptions = {},
+  schema: Schema,
+  definitions: readonly VariableDefinition[],
+  options: CoercionOptions = {},
 ): VariableCoercionPlan {
   if (!definitions.length) return { coerce: () => success(EMPTY_VALUES) };
   const compiler = createInputCompiler(schemaForUse(schema), options);
@@ -63,7 +89,9 @@ export function compileVariableCoercion(
 
 /** Matches argument nodes to their definitions and builds a plan for binding variables. */
 export function compileArgumentCoercion(
-  schema: Schema, definitions: readonly (InputValueDefinition | VariableDefinition)[], args: readonly Argument[],
+  schema: Schema,
+  definitions: readonly (InputValueDefinition | VariableDefinition)[],
+  args: readonly Argument[],
   options: CoercionOptions = {},
 ): ArgumentCoercionPlan {
   return compileArguments(schemaForUse(schema), definitions, args, options);
@@ -77,9 +105,10 @@ export function compileLeafResultCoercion(
   const name = type.name;
   if (type.kind === Kind.EnumType) {
     return {
-      coerce: value => typeof value === 'string' && type.valueMap.has(value)
-        ? success(value)
-        : failure(`Expected a result enum value of type "${name}".`),
+      coerce: value =>
+        typeof value === 'string' && type.valueMap.has(value)
+          ? success(value)
+          : failure(`Expected a result enum value of type "${name}".`),
     };
   }
   const hooks = options.scalars?.get(name);

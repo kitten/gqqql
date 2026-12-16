@@ -1,4 +1,10 @@
-import { Kind, type ConstValue, type Directive as DirectiveUse, type DirectiveDefinition, type TypeSystemDefinition } from '@gqqql/ast';
+import {
+  Kind,
+  type ConstValue,
+  type Directive as DirectiveUse,
+  type DirectiveDefinition,
+  type TypeSystemDefinition,
+} from '@gqqql/ast';
 import { standardDirectives } from './definitions';
 import { unwrapType, type Directive, type NamedType, type Schema } from './model';
 import { acceptsConstant, isRequired } from './validation-values';
@@ -14,56 +20,102 @@ const locations = {
   [Kind.DirectiveDefinition]: 'DIRECTIVE_DEFINITION',
 } as const;
 
-type Visitor = (directives: readonly DirectiveUse<ConstValue>[], location: string, member?: string, argument?: string) => boolean;
+type Visitor = (
+  directives: readonly DirectiveUse<ConstValue>[],
+  location: string,
+  member?: string,
+  argument?: string,
+) => boolean;
 
-export function siteCoordinate(node: TypeSystemDefinition, member?: string, argument?: string): string | undefined {
+export function siteCoordinate(
+  node: TypeSystemDefinition,
+  member?: string,
+  argument?: string,
+): string | undefined {
   if (node.kind === Kind.Schema) return;
   const owner = node.kind === Kind.DirectiveDefinition ? '@' + node.name : node.name;
   const coordinate = member === undefined ? owner : owner + '.' + member;
   return argument === undefined ? coordinate : coordinate + '(' + argument + ':)';
 }
 
-export function visitDirectives(node: TypeSystemDefinition, visit: Visitor, childFirst = false): boolean {
-  if (!childFirst && node.directives.length && visit(node.directives, locations[node.kind])) return true;
+export function visitDirectives(
+  node: TypeSystemDefinition,
+  visit: Visitor,
+  childFirst = false,
+): boolean {
+  if (!childFirst && node.directives.length && visit(node.directives, locations[node.kind]))
+    return true;
   switch (node.kind) {
     case Kind.DirectiveDefinition:
       for (const arg of node.arguments) {
-        if (arg.directives.length && visit(arg.directives, 'ARGUMENT_DEFINITION', undefined, arg.name)) return true;
+        if (
+          arg.directives.length &&
+          visit(arg.directives, 'ARGUMENT_DEFINITION', undefined, arg.name)
+        )
+          return true;
       }
       break;
     case Kind.ObjectType:
     case Kind.InterfaceType:
       for (const field of node.fields) {
-        if (!childFirst && field.directives.length && visit(field.directives, 'FIELD_DEFINITION', field.name)) return true;
+        if (
+          !childFirst &&
+          field.directives.length &&
+          visit(field.directives, 'FIELD_DEFINITION', field.name)
+        )
+          return true;
         for (const arg of field.arguments) {
-          if (arg.directives.length && visit(arg.directives, 'ARGUMENT_DEFINITION', field.name, arg.name)) return true;
+          if (
+            arg.directives.length &&
+            visit(arg.directives, 'ARGUMENT_DEFINITION', field.name, arg.name)
+          )
+            return true;
         }
-        if (childFirst && field.directives.length && visit(field.directives, 'FIELD_DEFINITION', field.name)) return true;
+        if (
+          childFirst &&
+          field.directives.length &&
+          visit(field.directives, 'FIELD_DEFINITION', field.name)
+        )
+          return true;
       }
       break;
     case Kind.EnumType:
       for (const value of node.values) {
-        if (value.directives.length && visit(value.directives, 'ENUM_VALUE', value.name)) return true;
+        if (value.directives.length && visit(value.directives, 'ENUM_VALUE', value.name))
+          return true;
       }
       break;
     case Kind.InputObjectType:
       for (const field of node.fields) {
-        if (field.directives.length && visit(field.directives, 'INPUT_FIELD_DEFINITION', field.name)) return true;
+        if (
+          field.directives.length &&
+          visit(field.directives, 'INPUT_FIELD_DEFINITION', field.name)
+        )
+          return true;
       }
       break;
   }
   return childFirst && node.directives.length > 0 && visit(node.directives, locations[node.kind]);
 }
 
-export function directiveArgumentsFit(schema: Schema, definition: Directive, use: DirectiveUse<ConstValue>): boolean {
+export function directiveArgumentsFit(
+  schema: Schema,
+  definition: Directive,
+  use: DirectiveUse<ConstValue>,
+): boolean {
   const supplied = use.arguments.length > 1 ? new Set<string>() : undefined;
   for (const arg of use.arguments) {
     const expected = definition.argumentMap.get(arg.name);
-    if (!expected || supplied?.has(arg.name) || !acceptsConstant(schema, expected.type, arg.value)) return false;
+    if (!expected || supplied?.has(arg.name) || !acceptsConstant(schema, expected.type, arg.value))
+      return false;
     supplied?.add(arg.name);
   }
   for (const arg of definition.arguments) {
-    if (isRequired(arg) && !(supplied ? supplied.has(arg.name) : use.arguments[0]?.name === arg.name)) return false;
+    if (
+      isRequired(arg) &&
+      !(supplied ? supplied.has(arg.name) : use.arguments[0]?.name === arg.name)
+    )
+      return false;
   }
   return true;
 }

@@ -1,17 +1,37 @@
 // @ref LLP 0009#field-plans
 import {
-  Kind, type Directive, type Field, type Fragment, type FragmentSpread, type Operation, type SelectionSet,
+  Kind,
+  type Directive,
+  type Field,
+  type Fragment,
+  type FragmentSpread,
+  type Operation,
+  type SelectionSet,
   type Value,
 } from '@gqqql/ast';
 import { requiresFragmentArguments } from '@gqqql/ast/internal';
 import {
-  getField, hasPossibleType, rootType, schemaForUse, schemaProfile, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
+  getField,
+  hasPossibleType,
+  rootType,
+  schemaForUse,
+  schemaProfile,
+  type Field as SchemaField,
+  type NamedType,
+  type Object as ObjectType,
+  type Schema,
 } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type ValueMap } from '@gqqql/values';
 import { InputPlan } from '@gqqql/values/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
-import { fieldRecord, recipeCompiledScope, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
+import {
+  fieldRecord,
+  recipeCompiledScope,
+  RecipeScope,
+  recipeKey,
+  type RecipeScopeIndex,
+} from './operation-recipe';
 import { RequestScope, RequestScopeIndex } from './request-scope';
 import { fieldShape, fieldShapes } from './request-field';
 
@@ -27,23 +47,36 @@ export function requestProblem(message: string): RequestProblem {
 
 /** Checks for the `execution-request` marker on a thrown value. */
 export function isRequestProblem(error: unknown): error is RequestProblem {
-  return typeof error === 'object' && error !== null && 'kind' in error && error.kind === 'execution-request';
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'kind' in error &&
+    error.kind === 'execution-request'
+  );
 }
 
 /** Selects the named operation or the only operation in a document. */
-export function getOperation(document: ValidationDocument, operationName?: string | null): Operation {
+export function getOperation(
+  document: ValidationDocument,
+  operationName?: string | null,
+): Operation {
   let operation: Operation | undefined;
   for (const definition of document.definitions) {
     if (definition.kind !== Kind.Operation) continue;
     if (operationName != null) {
       if (definition.name === operationName) return definition;
     } else {
-      if (operation) throw requestProblem('An operation name is required for a document with multiple operations.');
+      if (operation)
+        throw requestProblem(
+          'An operation name is required for a document with multiple operations.',
+        );
       operation = definition;
     }
   }
   if (operation) return operation;
-  throw requestProblem(operationName == null ? 'The document has no operation.' : 'Unknown operation.');
+  throw requestProblem(
+    operationName == null ? 'The document has no operation.' : 'Unknown operation.',
+  );
 }
 
 /** A selected field with its schema definition, response key and child selections. */
@@ -111,29 +144,38 @@ function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionSc
   if (local && sets.length === 1) {
     const set = sets[0];
     let scope = local.singles.get(set);
-    if (!scope) local.singles.set(set, scope = local.make(sets));
+    if (!scope) local.singles.set(set, (scope = local.make(sets)));
     return scope;
   }
   for (const set of sets) {
     let next = index.rest.get(set);
-    if (!next) index.rest.set(set, next = { rest: new WeakMap() });
+    if (!next) index.rest.set(set, (next = { rest: new WeakMap() }));
     index = next;
   }
-  return index.scope ??= local ? local.make(sets) : { sets, concrete: new WeakMap() };
+  return (index.scope ??= local ? local.make(sets) : { sets, concrete: new WeakMap() });
 }
 
 /** Builds a field selection plan for an operation without running resolvers. */
-export function plan(schema: Schema, document: ValidationDocument, operationName?: string | null): OperationPlan {
+export function plan(
+  schema: Schema,
+  document: ValidationDocument,
+  operationName?: string | null,
+): OperationPlan {
   return planOperation(schemaForUse(schema), document, getOperation(document, operationName));
 }
 
 const emptyFragments: ReadonlyMap<string, Fragment> = new Map();
 
 export function planOperation(
-  schema: Schema, document: ValidationDocument, operation: Operation, validated = false, indexed = false,
+  schema: Schema,
+  document: ValidationDocument,
+  operation: Operation,
+  validated = false,
+  indexed = false,
 ): OperationPlan {
   const profile = schemaProfile(schema);
-  const hasFragmentArguments = (!validated || profile?.fragmentArguments === true) && requiresFragmentArguments(document);
+  const hasFragmentArguments =
+    (!validated || profile?.fragmentArguments === true) && requiresFragmentArguments(document);
   if (hasFragmentArguments && profile?.fragmentArguments !== true) {
     throw requestProblem('Fragment arguments are disabled.');
   }
@@ -145,37 +187,82 @@ export function planOperation(
     fragments ??= new Map();
     if (!fragments.has(definition.name)) fragments.set(definition.name, definition);
   }
-  const scopes = indexed && !hasFragmentArguments && operation.operation === 'query' ? new RequestScopeIndex() :
-    { rest: new WeakMap<SelectionSet, ScopeIndex>() };
-  const rootScope = scopes instanceof RequestScopeIndex
-    ? { sets: [operation.selectionSet], concrete: new WeakMap() }
-    : scopeFor(scopes, [operation.selectionSet]);
-  return { schema, document, operation, rootType: root, root: rootScope, fragments: fragments ?? emptyFragments, scopes, hasFragmentArguments };
+  const scopes =
+    indexed && !hasFragmentArguments && operation.operation === 'query'
+      ? new RequestScopeIndex()
+      : { rest: new WeakMap<SelectionSet, ScopeIndex>() };
+  const rootScope =
+    scopes instanceof RequestScopeIndex
+      ? { sets: [operation.selectionSet], concrete: new WeakMap() }
+      : scopeFor(scopes, [operation.selectionSet]);
+  return {
+    schema,
+    document,
+    operation,
+    rootType: root,
+    root: rootScope,
+    fragments: fragments ?? emptyFragments,
+    scopes,
+    hasFragmentArguments,
+  };
 }
 
 function fieldPlan(
-  operation: OperationPlan, type: ObjectType, node: Field, definition: SchemaField,
-  shapes = fieldShapes(operation.schema, type), variables?: ValueMap,
+  operation: OperationPlan,
+  type: ObjectType,
+  node: Field,
+  definition: SchemaField,
+  shapes = fieldShapes(operation.schema, type),
+  variables?: ValueMap,
 ): FieldPlan {
-  const { coordinate, namedReturnType, nullable } = fieldShape(shapes, operation.schema, type, definition);
-  const child = !node.selectionSet ? undefined : variables
-    ? boundScope(operation.bindings!, [{ set: node.selectionSet, variables }], coordinate)
-    : scopeFor(operation.scopes, [node.selectionSet]);
-  return fieldRecord(node.name, node.alias ?? node.name, definition, type,
-    namedReturnType, coordinate, nullable, node, child);
+  const { coordinate, namedReturnType, nullable } = fieldShape(
+    shapes,
+    operation.schema,
+    type,
+    definition,
+  );
+  const child = !node.selectionSet
+    ? undefined
+    : variables
+      ? boundScope(operation.bindings!, [{ set: node.selectionSet, variables }], coordinate)
+      : scopeFor(operation.scopes, [node.selectionSet]);
+  return fieldRecord(
+    node.name,
+    node.alias ?? node.name,
+    definition,
+    type,
+    namedReturnType,
+    coordinate,
+    nullable,
+    node,
+    child,
+  );
 }
 
 export function appliesTo(schema: Schema, type: ObjectType, condition: string | null): boolean {
-  return condition === null || condition === type.name || hasPossibleType(schema.possibleTypes.get(condition), type);
+  return (
+    condition === null ||
+    condition === type.name ||
+    hasPossibleType(schema.possibleTypes.get(condition), type)
+  );
 }
 
-export function literal(value: Value | undefined, variables: Readonly<Record<string, unknown>>): unknown {
+export function literal(
+  value: Value | undefined,
+  variables: Readonly<Record<string, unknown>>,
+): unknown {
   if (!value) return undefined;
-  return value.kind === Kind.Variable ? InputPlan.variable(variables, value.name) :
-    value.kind === Kind.Boolean || value.kind === Kind.String ? value.value : undefined;
+  return value.kind === Kind.Variable
+    ? InputPlan.variable(variables, value.name)
+    : value.kind === Kind.Boolean || value.kind === Kind.String
+      ? value.value
+      : undefined;
 }
 
-function allows(directives: readonly Directive[], variables: Readonly<Record<string, unknown>>): boolean {
+function allows(
+  directives: readonly Directive[],
+  variables: Readonly<Record<string, unknown>>,
+): boolean {
   for (const directive of directives) {
     if (directive.name !== 'skip' && directive.name !== 'include') continue;
     let value: unknown;
@@ -201,20 +288,30 @@ interface IncrementalSelection {
 }
 
 class DirectSchedule extends WeakMap<SelectionSet, readonly CompiledSelection[]> {
-  constructor(set: SelectionSet, readonly fields: readonly FieldPlan[]) {
+  constructor(
+    set: SelectionSet,
+    readonly fields: readonly FieldPlan[],
+  ) {
     super();
     this.set(set, []);
   }
 
   override get(set: SelectionSet): readonly CompiledSelection[] | undefined {
     let items = super.get(set);
-    if (items?.length === 0) this.set(set, items = this.fields.map(field => ({ field, directives: field.node.directives })));
+    if (items?.length === 0)
+      this.set(
+        set,
+        (items = this.fields.map(field => ({ field, directives: field.node.directives }))),
+      );
     return items;
   }
 }
 
 export function collectFields(
-  operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: ValueMap,
+  operation: OperationPlan,
+  scope: SelectionScope,
+  type: ObjectType,
+  variables: ValueMap,
   requireKnownFields = false,
   deferred?: DeferredSelection[],
   incremental = deferred !== undefined,
@@ -263,10 +360,20 @@ export function collectFields(
         if (node.directives.length && !allows(node.directives, currentVariables)) continue;
         const definition = getField(operation.schema, type, node.name);
         if (!definition) {
-          if (requireKnownFields) throw requestProblem('Undefined subscription root field "' + type.name + '.' + node.name + '".');
+          if (requireKnownFields)
+            throw requestProblem(
+              'Undefined subscription root field "' + type.name + '.' + node.name + '".',
+            );
           continue;
         }
-        const field = fieldPlan(operation, type, node, definition, shapes, bindings && currentVariables);
+        const field = fieldPlan(
+          operation,
+          type,
+          node,
+          definition,
+          shapes,
+          bindings && currentVariables,
+        );
         bindings?.fields.set(field, currentVariables);
         const key = field.responseKey;
         let slot = 0;
@@ -290,21 +397,31 @@ export function collectFields(
         continue;
       }
       if (node.directives.length && !allows(node.directives, currentVariables)) continue;
-      const fragment = node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
+      const fragment =
+        node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
       if (node.kind === Kind.FragmentSpread && (!fragment || visited?.has(node.name))) continue;
       const target = node.kind === Kind.InlineFragment ? node : fragment!;
       if (!appliesTo(operation.schema, type, target.typeCondition)) continue;
       const defer = deferred && node.directives.find(directive => directive.name === 'defer');
-      const staged = defer && literal(defer.arguments.find(arg => arg.name === 'if')?.value, currentVariables) !== false;
+      const staged =
+        defer &&
+        literal(defer.arguments.find(arg => arg.name === 'if')?.value, currentVariables) !== false;
       if (staged && visitedDefers?.has(defer)) continue;
-      const nextVariables = bindings && node.kind === Kind.FragmentSpread
-        ? fragmentVariables(operation, node, fragment!, currentVariables) : currentVariables;
+      const nextVariables =
+        bindings && node.kind === Kind.FragmentSpread
+          ? fragmentVariables(operation, node, fragment!, currentVariables)
+          : currentVariables;
       if (staged) {
         (visitedDefers ??= new Set()).add(defer);
         const label = defer.arguments.find(arg => arg.name === 'label')?.value;
         deferred.push({
-          scope: bindings ? boundScope(bindings, [{ set: target.selectionSet, variables: nextVariables }], scope.coordinate) :
-            scopeFor(operation.scopes, [target.selectionSet]),
+          scope: bindings
+            ? boundScope(
+                bindings,
+                [{ set: target.selectionSet, variables: nextVariables }],
+                scope.coordinate,
+              )
+            : scopeFor(operation.scopes, [target.selectionSet]),
           label: label?.kind === Kind.String ? label.value : undefined,
         });
       } else {
@@ -317,29 +434,51 @@ export function collectFields(
       }
     }
   }
-  if (duplicates) for (const [slot, group] of duplicates) fields[slot] = mergeFields(operation, group, incremental);
+  if (duplicates)
+    for (const [slot, group] of duplicates)
+      fields[slot] = mergeFields(operation, group, incremental);
   return fields;
 }
 
-function mergeFields(operation: OperationPlan, fields: readonly FieldPlan[], incremental: boolean): FieldPlan {
+function mergeFields(
+  operation: OperationPlan,
+  fields: readonly FieldPlan[],
+  incremental: boolean,
+): FieldPlan {
   const first = fields[0];
   const mergedNodes = fields.map(field => field.node);
   const merged = {
     ...first,
     mergedNodes,
-    children: first.children ? (operation.bindings ? boundScope(operation.bindings, fields.flatMap(field =>
-      field.children ? entriesFor(operation.bindings!, field.children) : []), first.coordinate) :
-      scopeFor(operation.scopes, mergedNodes.flatMap(node => node.selectionSet ? [node.selectionSet] : []))) : undefined,
+    children: first.children
+      ? operation.bindings
+        ? boundScope(
+            operation.bindings,
+            fields.flatMap(field =>
+              field.children ? entriesFor(operation.bindings!, field.children) : [],
+            ),
+            first.coordinate,
+          )
+        : scopeFor(
+            operation.scopes,
+            mergedNodes.flatMap(node => (node.selectionSet ? [node.selectionSet] : [])),
+          )
+      : undefined,
     ...(incremental && { streamSuppressed: true }),
   };
   if (operation.bindings) {
-    operation.bindings.fields.set(merged, scopedVariables(operation, first, operation.bindings.variables));
+    operation.bindings.fields.set(
+      merged,
+      scopedVariables(operation, first, operation.bindings.variables),
+    );
   }
   return merged;
 }
 
 export function directScopeFields(
-  operation: OperationPlan, scope: SelectionScope, type: ObjectType,
+  operation: OperationPlan,
+  scope: SelectionScope,
+  type: ObjectType,
 ): readonly FieldPlan[] | undefined {
   if (operation.bindings || scope.sets.length !== 1) return;
   const set = scope.sets[0];
@@ -350,7 +489,8 @@ export function directScopeFields(
     const prepared = scope.fields(type);
     if (prepared) return prepared.length === set.selections.length ? prepared : undefined;
   }
-  const concrete = scope instanceof RecipeScope ? recipeCompiledScope(operation, scope) : scope.concrete;
+  const concrete =
+    scope instanceof RecipeScope ? recipeCompiledScope(operation, scope) : scope.concrete;
   const scheduled = concrete.get(type);
   if (scheduled instanceof DirectSchedule) return scheduled.fields;
   const fields = collectFields(operation, scope, type, EMPTY_VALUES);
@@ -379,7 +519,10 @@ export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefin
 }
 
 export function collectIncrementalFields(
-  operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
+  operation: OperationPlan,
+  scope: SelectionScope,
+  type: ObjectType,
+  variables: Readonly<Record<string, unknown>>,
 ): IncrementalSelection {
   const deferred: DeferredSelection[] = [];
   const fields = collectFields(operation, scope, type, variables, false, deferred);
@@ -391,7 +534,10 @@ export function collectIncrementalFields(
     if (!group.length) continue;
     for (const { responseKey: key } of group) {
       if (keys.has(key)) {
-        return { fields: collectFields(operation, scope, type, variables, false, undefined, true), deferred: [] };
+        return {
+          fields: collectFields(operation, scope, type, variables, false, undefined, true),
+          deferred: [],
+        };
       }
       keys.add(key);
     }
@@ -399,7 +545,6 @@ export function collectIncrementalFields(
   }
   return { fields, deferred: remaining };
 }
-
 
 interface ScopedSet {
   readonly set: SelectionSet;
@@ -420,31 +565,55 @@ export class FragmentArgumentError {
 }
 
 export function bindFragmentArguments(
-  operation: OperationPlan, variables: ValueMap, inputs: InputPlan,
+  operation: OperationPlan,
+  variables: ValueMap,
+  inputs: InputPlan,
   reuse = false,
 ): OperationPlan {
   return {
     ...operation,
-    bindings: { variables, inputs, scopes: new WeakMap(), fields: new WeakMap(),
-      ...(reuse && { prepared: new WeakMap() }) },
+    bindings: {
+      variables,
+      inputs,
+      scopes: new WeakMap(),
+      fields: new WeakMap(),
+      ...(reuse && { prepared: new WeakMap() }),
+    },
   };
 }
 
-export function scopedVariables(operation: OperationPlan, field: FieldPlan, fallback: ValueMap): ValueMap {
+export function scopedVariables(
+  operation: OperationPlan,
+  field: FieldPlan,
+  fallback: ValueMap,
+): ValueMap {
   return operation.bindings?.fields.get(field) ?? fallback;
 }
 
-export function setScope(operation: OperationPlan, scope: SelectionScope, index: number): SelectionScope {
-  return operation.bindings ? boundScope(operation.bindings, [entriesFor(operation.bindings, scope)[index]], scope.coordinate)
+export function setScope(
+  operation: OperationPlan,
+  scope: SelectionScope,
+  index: number,
+): SelectionScope {
+  return operation.bindings
+    ? boundScope(
+        operation.bindings,
+        [entriesFor(operation.bindings, scope)[index]],
+        scope.coordinate,
+      )
     : scopeFor(operation.scopes, [scope.sets[index]]);
 }
 
 function entriesFor(bindings: FragmentBindings, scope: SelectionScope): readonly ScopedSet[] {
-  return bindings.scopes.get(scope) ?? scope.sets.map(set => ({ set, variables: bindings.variables }));
+  return (
+    bindings.scopes.get(scope) ?? scope.sets.map(set => ({ set, variables: bindings.variables }))
+  );
 }
 
 function boundScope(
-  bindings: FragmentBindings, entries: readonly ScopedSet[], coordinate?: string,
+  bindings: FragmentBindings,
+  entries: readonly ScopedSet[],
+  coordinate?: string,
 ): SelectionScope {
   const scope = { sets: entries.map(entry => entry.set), concrete: new WeakMap(), coordinate };
   bindings.scopes.set(scope, entries);
@@ -452,7 +621,10 @@ function boundScope(
 }
 
 function fragmentVariables(
-  operation: OperationPlan, spread: FragmentSpread, fragment: Fragment, caller: ValueMap,
+  operation: OperationPlan,
+  spread: FragmentSpread,
+  fragment: Fragment,
+  caller: ValueMap,
 ): ValueMap {
   const bindings = operation.bindings!;
   if (!fragment.variables.length) return bindings.variables;
@@ -462,9 +634,13 @@ function fragmentVariables(
   const plan = bindings.inputs.arguments(operation.schema, spread, fragment.variables);
   const result = plan.coerce(caller);
   if (!result.ok) throw new FragmentArgumentError(result.error);
-  const values = bindings.inputs.fragmentScope(fragment.variables, bindings.variables, result.value);
+  const values = bindings.inputs.fragmentScope(
+    fragment.variables,
+    bindings.variables,
+    result.value,
+  );
   if (bindings.prepared) {
-    if (!prepared) bindings.prepared.set(spread, prepared = new WeakMap());
+    if (!prepared) bindings.prepared.set(spread, (prepared = new WeakMap()));
     prepared.set(caller, values);
   }
   return values;

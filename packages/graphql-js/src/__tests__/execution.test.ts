@@ -1,8 +1,16 @@
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { expect, test } from 'vitest';
 import {
-  buildSchema, execute, executeSync, experimentalExecuteIncrementally, GraphQLList, parse, responsePathAsArray,
-  type GraphQLInterfaceType, type GraphQLObjectType, type GraphQLResolveInfo,
+  buildSchema,
+  execute,
+  executeSync,
+  experimentalExecuteIncrementally,
+  GraphQLList,
+  parse,
+  responsePathAsArray,
+  type GraphQLInterfaceType,
+  type GraphQLObjectType,
+  type GraphQLResolveInfo,
 } from '../index';
 
 test('binds only hooks reachable through the selected operation and fragment conditions', () => {
@@ -21,7 +29,12 @@ test('binds only hooks reachable through the selected operation and fragment con
     query Other { other { id } }
   `);
   let reads = 0;
-  const probe = { get() { reads++; return undefined; } };
+  const probe = {
+    get() {
+      reads++;
+      return undefined;
+    },
+  };
   Object.defineProperty(schema.getType('Other'), 'resolveType', probe);
   for (const name of ['Hidden', ...unrelated]) {
     const fields = (schema.getType(name) as GraphQLObjectType).getFields();
@@ -35,41 +48,53 @@ test('binds only hooks reachable through the selected operation and fragment con
   }
 });
 
-test.each(['resolveType', 'isTypeOf'])('overlapping executions retain their %s hooks, directive values and aliased paths', async hook => {
-  const schema = buildSchema(`
+test.each(['resolveType', 'isTypeOf'])(
+  'overlapping executions retain their %s hooks, directive values and aliased paths',
+  async hook => {
+    const schema = buildSchema(`
     type Query { nodes: [Node] }
     interface Node { id: String }
     type A implements Node { id: String }
     type B implements Node { id: String }
   `);
-  const document = parse(`query ($first: Boolean!) {
+    const document = parse(`query ($first: Boolean!) {
     list: nodes { one: id @include(if: $first) two: id @skip(if: $first) }
   }`);
-  const node = schema.getType('Node') as GraphQLInterfaceType;
-  const paths: GraphQLResolveInfo['path'][] = [];
-  function run(first: boolean) {
-    const name = first ? 'A' : 'B';
-    if (hook === 'resolveType') node.resolveType = () => name;
-    else for (const type of schema.getPossibleTypes(node)) type.isTypeOf = () => type.name === name;
-    return execute({
-      schema, document, variableValues: { first }, rootValue: { nodes: Promise.resolve([{}]) },
-      fieldResolver(source, _args, _context, info) {
-        if (info.fieldName === 'nodes') return source.nodes;
-        paths.push(info.path);
-        return info.path.typename;
-      },
-    });
-  }
-  expect(await Promise.all([run(true), run(false)])).toEqual([
-    { data: { list: [{ one: 'A' }] } }, { data: { list: [{ two: 'B' }] } },
-  ]);
-  expect(paths).toHaveLength(2);
-  for (const path of paths) {
-    expect(path.key).toBe(path.typename === 'A' ? 'one' : 'two');
-    expect(path.prev).toEqual({ key: 0, typename: undefined, prev: { key: 'list', typename: 'Query', prev: undefined } });
-  }
-  expect(paths[0].prev).not.toBe(paths[1].prev);
-});
+    const node = schema.getType('Node') as GraphQLInterfaceType;
+    const paths: GraphQLResolveInfo['path'][] = [];
+    function run(first: boolean) {
+      const name = first ? 'A' : 'B';
+      if (hook === 'resolveType') node.resolveType = () => name;
+      else
+        for (const type of schema.getPossibleTypes(node)) type.isTypeOf = () => type.name === name;
+      return execute({
+        schema,
+        document,
+        variableValues: { first },
+        rootValue: { nodes: Promise.resolve([{}]) },
+        fieldResolver(source, _args, _context, info) {
+          if (info.fieldName === 'nodes') return source.nodes;
+          paths.push(info.path);
+          return info.path.typename;
+        },
+      });
+    }
+    expect(await Promise.all([run(true), run(false)])).toEqual([
+      { data: { list: [{ one: 'A' }] } },
+      { data: { list: [{ two: 'B' }] } },
+    ]);
+    expect(paths).toHaveLength(2);
+    for (const path of paths) {
+      expect(path.key).toBe(path.typename === 'A' ? 'one' : 'two');
+      expect(path.prev).toEqual({
+        key: 0,
+        typename: undefined,
+        prev: { key: 'list', typename: 'Query', prev: undefined },
+      });
+    }
+    expect(paths[0].prev).not.toBe(paths[1].prev);
+  },
+);
 
 test('reads the method once and binds it to the current root on each execution', () => {
   const schema = buildSchema('type Query { row(id: ID!): Row } type Row { label: String }');
@@ -80,7 +105,12 @@ test('reads the method once and binds it to the current root on each execution',
     const rootValue = {
       get row() {
         reads++;
-        return function (this: unknown, args: { id: string }, context: unknown, info: GraphQLResolveInfo) {
+        return function (
+          this: unknown,
+          args: { id: string },
+          context: unknown,
+          info: GraphQLResolveInfo,
+        ) {
           expect(this).toBe(rootValue);
           expect(args).toEqual({ id: String(id) });
           expect(context).toBe(contextValue);
@@ -90,14 +120,17 @@ test('reads the method once and binds it to the current root on each execution',
         };
       },
     };
-    expect(executeSync({ schema, document, rootValue, contextValue, variableValues: { id } }))
-      .toEqual({ data: { item: { label: String(id) } } });
+    expect(
+      executeSync({ schema, document, rootValue, contextValue, variableValues: { id } }),
+    ).toEqual({ data: { item: { label: String(id) } } });
     expect(reads).toBe(1);
   }
 });
 
 test('keeps returned errors local when replacing a resolver on a reused list query', () => {
-  const schema = buildSchema('type Query { rows: [Row] } type Row { child: Child } type Child { message: String }');
+  const schema = buildSchema(
+    'type Query { rows: [Row] } type Row { child: Child } type Child { message: String }',
+  );
   const document = parse('{ list: rows { entry: child { message } } }');
   const child = (schema.getType('Row') as GraphQLObjectType).getFields().child;
   const request = { schema, document, rootValue: { rows: [{ child: { message: 'ok' } }] } };
@@ -129,7 +162,9 @@ test('keeps staged and ordinary binding separate on the same readonly document',
   const delivery = await experimentalExecuteIncrementally(request);
   if (!('subsequentResults' in delivery)) throw new Error('Expected staged delivery');
   expect(delivery.initialResult.data).toEqual({ a: 1 });
-  expect((await delivery.subsequentResults.next()).value).toMatchObject({ incremental: [{ data: { b: 2 } }] });
+  expect((await delivery.subsequentResults.next()).value).toMatchObject({
+    incremental: [{ data: { b: 2 } }],
+  });
   expect(executeSync(request)).toEqual({ data: { a: 1, b: 2 } });
 });
 
@@ -137,8 +172,9 @@ test('finishes adapted arrays in the initial payload when the stream prefix cove
   const schema = buildSchema('enum Color { RED } type Query { colors: [Color] }');
   for (const colors of [[], ['RED']]) {
     const document = parse('{ colors @stream(initialCount: ' + colors.length + ') }');
-    expect(await experimentalExecuteIncrementally({ schema, document, rootValue: { colors } }))
-      .toEqual({ data: { colors } });
+    expect(
+      await experimentalExecuteIncrementally({ schema, document, rootValue: { colors } }),
+    ).toEqual({ data: { colors } });
   }
 });
 
@@ -179,13 +215,18 @@ test('adapts single list arguments without probing omitted wrapper accessors', (
   const argument = field.args[0];
   const type = argument.type;
   let reads = 0;
-  field.resolve = (_, args) => Object.hasOwn(args, 'xs') ? args.xs[0][0] : 0;
+  field.resolve = (_, args) => (Object.hasOwn(args, 'xs') ? args.xs[0][0] : 0);
   const document = parse('{ a: f b: f(xs: [[2]]) c: f }');
   const expected = { data: { a: 0, b: 2, c: 0 } };
   expect(executeSync({ schema, document })).toEqual(expected);
   if (!(type instanceof GraphQLList)) throw new Error('Expected a list');
   const item = type.ofType;
-  Object.defineProperty(type, 'ofType', { get() { reads++; return item; } });
+  Object.defineProperty(type, 'ofType', {
+    get() {
+      reads++;
+      return item;
+    },
+  });
   expect(executeSync({ schema, document })).toEqual(expected);
   expect(reads).toBe(1);
 });
@@ -196,17 +237,29 @@ test('keeps in-flight bindings stable while reading each live hook once per requ
   const fields = (schema.getType('Row') as GraphQLObjectType).getFields();
   let reads = 0;
   let hook = () => 1;
-  Object.defineProperty(fields.n, 'resolve', { get() { reads++; return hook; } });
+  Object.defineProperty(fields.n, 'resolve', {
+    get() {
+      reads++;
+      return hook;
+    },
+  });
   const request = { schema, document, rootValue: { row: Promise.resolve({ id: 3 }) } };
   const first = execute(request);
   const second = execute(request);
   hook = () => 2;
   const third = execute(request);
-  const fallback = execute({ ...request, fieldResolver: (source, _, __, info) =>
-    info.fieldName === 'id' ? 4 : source[info.fieldName] });
+  const fallback = execute({
+    ...request,
+    fieldResolver: (source, _, __, info) => (info.fieldName === 'id' ? 4 : source[info.fieldName]),
+  });
   const expected = (n: number, id = 3) => ({ data: { row: { id, n } } });
-  expect(await Promise.all([first, second, third, fallback, execute(request)]))
-    .toEqual([expected(1), expected(1), expected(2), expected(2, 4), expected(2)]);
+  expect(await Promise.all([first, second, third, fallback, execute(request)])).toEqual([
+    expected(1),
+    expected(1),
+    expected(2),
+    expected(2, 4),
+    expected(2),
+  ]);
   expect(reads).toBe(5);
 });
 
@@ -221,32 +274,54 @@ test('cancels a retained scalar signal first read after suspension', async () =>
     return slow.promise;
   };
   fields.required.resolve = () => required.promise;
-  const result = execute({ schema, document: parse('{ rows { slow required } }'), rootValue: { rows: [{}] } });
+  const result = execute({
+    schema,
+    document: parse('{ rows { slow required } }'),
+    rootValue: { rows: [{}] },
+  });
   const signal = retained.getAbortSignal();
   expect(signal?.aborted).toBe(false);
   required.resolve(null);
-  expect(await result).toMatchObject({ data: { rows: [null] }, errors: [{ path: ['rows', 0, 'required'] }] });
+  expect(await result).toMatchObject({
+    data: { rows: [null] },
+    errors: [{ path: ['rows', 0, 'required'] }],
+  });
   expect(signal?.aborted).toBe(true);
   slow.resolve(1);
 });
 
 test.each([0, 1])('skips resolveType when the iterator aborts before row %i', at => {
-  const schema = buildSchema('type Query { rows: [Item] } interface Item { n: Int } type A implements Item { n: Int }');
+  const schema = buildSchema(
+    'type Query { rows: [Item] } interface Item { n: Int } type A implements Item { n: Int }',
+  );
   const controller = new AbortController();
   const seen: string[] = [];
   const rows = [{ n: 1 }, { n: 2 }];
-  rows[Symbol.iterator] = function* (): Generator<typeof rows[number], undefined> {
+  rows[Symbol.iterator] = function* (): Generator<(typeof rows)[number], undefined> {
     try {
       if (at === 1) yield rows[0];
       controller.abort();
       yield rows[at];
       seen.push('resumed');
-    } finally { seen.push('closed'); }
+    } finally {
+      seen.push('closed');
+    }
   };
   const item = schema.getType('Item') as GraphQLInterfaceType;
-  item.resolveType = () => { seen.push('resolve'); return 'A'; };
-  const result = executeSync({ schema, document: parse('{ rows { n } }'), rootValue: { rows }, abortSignal: controller.signal });
-  expect(JSON.parse(JSON.stringify(result))).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  item.resolveType = () => {
+    seen.push('resolve');
+    return 'A';
+  };
+  const result = executeSync({
+    schema,
+    document: parse('{ rows { n } }'),
+    rootValue: { rows },
+    abortSignal: controller.signal,
+  });
+  expect(JSON.parse(JSON.stringify(result))).toEqual({
+    data: null,
+    errors: [{ message: 'Execution was aborted.' }],
+  });
   expect(seen).toEqual(at === 0 ? ['closed'] : ['resolve', 'closed']);
 });
 
@@ -260,7 +335,14 @@ test('reads the default abstract discriminator once and respects explicit type r
   const document = parse('{ node { __typename } }');
   let reads = 0;
   let name: unknown = 'A';
-  const rootValue = { node: { get __typename() { reads++; return name; } } };
+  const rootValue = {
+    node: {
+      get __typename() {
+        reads++;
+        return name;
+      },
+    },
+  };
   const request = { schema, document, rootValue };
   const a = { data: { node: { __typename: 'A' } } };
   const b = { data: { node: { __typename: 'B' } } };
@@ -292,7 +374,12 @@ test('retains concrete and runtime ancestors across merged and shared fragments'
     fragment Shared on Row { x: child { leaf { value } } }
   `);
   const retained: GraphQLResolveInfo[] = [];
-  (schema.getType('Leaf') as GraphQLObjectType).getFields().value.resolve = (_, _args, _context, info) => {
+  (schema.getType('Leaf') as GraphQLObjectType).getFields().value.resolve = (
+    _,
+    _args,
+    _context,
+    info,
+  ) => {
     retained.push(info);
     return 1;
   };
@@ -302,7 +389,11 @@ test('retains concrete and runtime ancestors across merged and shared fragments'
   expect(result).toEqual({ data: { a: [item], b: [item], node: item } });
   const roots = retained.map(({ path }) => {
     expect(path.typename).toBe('Leaf');
-    expect(path.prev).toMatchObject({ key: 'leaf', typename: 'Child', prev: { key: 'x', typename: 'Row' } });
+    expect(path.prev).toMatchObject({
+      key: 'leaf',
+      typename: 'Child',
+      prev: { key: 'x', typename: 'Row' },
+    });
     const ancestor = path.prev!.prev!.prev!;
     const root = ancestor.key === 0 ? ancestor.prev! : ancestor;
     expect(root.typename).toBe('Query');
@@ -319,29 +410,52 @@ test('retains the mutation root type through a named fragment', () => {
     type Row { root: String }
   `);
   const document = parse('mutation { saved: save { ...Root } } fragment Root on Row { root }');
-  (schema.getType('Row') as GraphQLObjectType).getFields().root.resolve = (_, _args, _context, info) =>
-    info.path.prev?.typename;
-  expect(executeSync({ schema, document, rootValue: { save: {} } })).toEqual({ data: { saved: { root: 'Write' } } });
+  (schema.getType('Row') as GraphQLObjectType).getFields().root.resolve = (
+    _,
+    _args,
+    _context,
+    info,
+  ) => info.path.prev?.typename;
+  expect(executeSync({ schema, document, rootValue: { save: {} } })).toEqual({
+    data: { saved: { root: 'Write' } },
+  });
 });
 
 test('bounds routing through nested fragment diamonds even when no rows resolve', () => {
   const schema = buildSchema('type Query { row: Row } type Row { next: Row id: Int }');
-  const fragments = Array.from({ length: 25 }, (_, i) =>
-    'fragment F' + i + ' on Row { a: next { ...F' + (i + 1) + ' } b: next { ...F' + (i + 1) + ' } }');
-  const document = parse('{ row { ...F0 } } ' + fragments.join(' ') + ' fragment F25 on Row { id }');
+  const fragments = Array.from(
+    { length: 25 },
+    (_, i) =>
+      'fragment F' +
+      i +
+      ' on Row { a: next { ...F' +
+      (i + 1) +
+      ' } b: next { ...F' +
+      (i + 1) +
+      ' } }',
+  );
+  const document = parse(
+    '{ row { ...F0 } } ' + fragments.join(' ') + ' fragment F25 on Row { id }',
+  );
   expect(executeSync({ schema, document })).toEqual({ data: { row: null } });
 });
 
 test('uses the selected parent for conflicting aliases in unchecked execution', () => {
-  const schema = buildSchema('type Query { a: A b: B } type A { child: Leaf } type B { child: Leaf } type Leaf { parent: String }');
+  const schema = buildSchema(
+    'type Query { a: A b: B } type A { child: Leaf } type B { child: Leaf } type Leaf { parent: String }',
+  );
   const document = parse(`
     query ($first: Boolean!) {
       x: a @include(if: $first) { child { parent } }
       x: b @skip(if: $first) { child { parent } }
     }
   `);
-  (schema.getType('Leaf') as GraphQLObjectType).getFields().parent.resolve = (_, _args, _context, info) =>
-    info.path.prev?.typename;
+  (schema.getType('Leaf') as GraphQLObjectType).getFields().parent.resolve = (
+    _,
+    _args,
+    _context,
+    info,
+  ) => info.path.prev?.typename;
   const rootValue = { a: { child: {} }, b: { child: {} } };
   for (const first of [true, false]) {
     expect(executeSync({ schema, document, rootValue, variableValues: { first } })).toEqual({
@@ -405,7 +519,9 @@ test('preserves sparse paths, returned errors, signals and retained info in dire
     { message: 'returned boom', path: ['items', 3, 'next', 'label'] },
     { message: 'thrown boom', path: ['items', 4, 'next', 'label'] },
   ]);
-  expect((result.errors?.[0].cause as { cause?: Error } | undefined)?.cause?.message).toBe('bad tag');
+  expect((result.errors?.[0].cause as { cause?: Error } | undefined)?.cause?.message).toBe(
+    'bad tag',
+  );
 
   expect(retained).toHaveLength(3);
   const pathList = (p: any) => {
@@ -519,7 +635,10 @@ test('reconstructs retained paths, fieldNodes, variableValues and signals in rev
   expect(new Set(nextSignals).size).toBe(3);
 
   const tagSignals: (AbortSignal | undefined)[] = [];
-  for (const [entryIndex, itemIndex] of [[1, 2], [0, 0]] as const) {
+  for (const [entryIndex, itemIndex] of [
+    [1, 2],
+    [0, 0],
+  ] as const) {
     const tagEntry = tagEntries[entryIndex];
     expect(responsePathAsArray(tagEntry.info.path)).toEqual(['items', itemIndex, 'next', 'tag']);
     expect(tagEntry.info.path.typename).toBe('Node');
@@ -602,12 +721,19 @@ test('aborts direct-batch info signals cleanly when external AbortController fir
   const infos: GraphQLResolveInfo[] = [];
   const abortEvents: number[] = [];
 
-  (schema.getType('Item') as GraphQLObjectType).getFields().label.resolve = (row: { index: number }, _args, _ctx, info) => {
+  (schema.getType('Item') as GraphQLObjectType).getFields().label.resolve = (
+    row: { index: number },
+    _args,
+    _ctx,
+    info,
+  ) => {
     infos.push(info);
     if (row.index < 2) {
       const sig = info.getAbortSignal()!;
       expect(sig.aborted).toBe(false);
-      sig.addEventListener('abort', () => { abortEvents.push(row.index); });
+      sig.addEventListener('abort', () => {
+        abortEvents.push(row.index);
+      });
     }
     return gates[row.index].promise;
   };
@@ -645,7 +771,12 @@ test('isolates writable null-prototype args across direct-batch rows and preserv
   const seenArgs: Record<string, unknown>[] = [];
   const retained: GraphQLResolveInfo[] = [];
 
-  (schema.getType('Item') as GraphQLObjectType).getFields().label.resolve = (row: { index: number }, args, _ctx, info) => {
+  (schema.getType('Item') as GraphQLObjectType).getFields().label.resolve = (
+    row: { index: number },
+    args,
+    _ctx,
+    info,
+  ) => {
     expect(Object.getPrototypeOf(args)).toBeNull();
     expect(Object.keys(args)).toEqual([]);
     expect(Object.hasOwn(args, 'x')).toBe(false);
@@ -668,8 +799,18 @@ test('isolates writable null-prototype args across direct-batch rows and preserv
   expect(retained).toHaveLength(3);
 
   expect(Object.keys(retained[0])).toEqual([
-    'fieldName', 'fieldNodes', 'returnType', 'parentType', 'path', 'schema',
-    'fragments', 'rootValue', 'operation', 'variableValues', 'getAbortSignal', 'getAsyncHelpers',
+    'fieldName',
+    'fieldNodes',
+    'returnType',
+    'parentType',
+    'path',
+    'schema',
+    'fragments',
+    'rootValue',
+    'operation',
+    'variableValues',
+    'getAbortSignal',
+    'getAsyncHelpers',
   ]);
   expect(Object.hasOwn(retained[0], 'path')).toBe(true);
   expect(Object.hasOwn(retained[0], 'missing')).toBe(false);

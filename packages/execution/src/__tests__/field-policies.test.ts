@@ -13,22 +13,58 @@ type Policies = NonNullable<Schema['fieldPolicies']>;
 
 const types = ['A', 'B', 'C'] as const;
 const levels = 3;
-const fields = Array.from({ length: levels }, (_, i) => 'g' + i + ': Node').join(' ') +
+const fields =
+  Array.from({ length: levels }, (_, i) => 'g' + i + ': Node').join(' ') +
   ' leaf: Int other: Int list(n: Int): [Node] count(ids: [ID]): Int';
 // NOTE(@kitten): `D` has no type condition, so its scopes stay unmerged and are shared with other paths.
-const sdl = 'interface Node { ' + fields + ' } ' +
-  [...types, 'D'].map(type => 'type ' + type + ' implements Node { ' + fields + ' }').join(' ') + ' type Query { node: Node }';
+const sdl =
+  'interface Node { ' +
+  fields +
+  ' } ' +
+  [...types, 'D'].map(type => 'type ' + type + ' implements Node { ' + fields + ' }').join(' ') +
+  ' type Query { node: Node }';
 
 // NOTE(@kitten): Each level merges the next level with a marker chain per type condition. A marker chain ends at `tail`.
 function chains(tail: (type: string, level: number) => string): string {
-  const next = (prefix: string, level: number, leaf: string) => level < levels ? '{ ...' + prefix + level + ' }' : '{ ' + leaf + ' }';
+  const next = (prefix: string, level: number, leaf: string) =>
+    level < levels ? '{ ...' + prefix + level + ' }' : '{ ' + leaf + ' }';
   const fragments: string[] = [];
   for (let i = 0; i < levels; i++) {
-    fragments.push('fragment L' + i + ' on Node { g' + i + ' ' + next('L', i + 1, 'leaf') +
-      types.map(type => ' ... on ' + type + ' { g' + i + ' ' + next('M' + type + i + '_', i + 1, tail(type, i)) + ' }').join('') + ' }');
+    fragments.push(
+      'fragment L' +
+        i +
+        ' on Node { g' +
+        i +
+        ' ' +
+        next('L', i + 1, 'leaf') +
+        types
+          .map(
+            type =>
+              ' ... on ' +
+              type +
+              ' { g' +
+              i +
+              ' ' +
+              next('M' + type + i + '_', i + 1, tail(type, i)) +
+              ' }',
+          )
+          .join('') +
+        ' }',
+    );
     for (const type of types) {
       for (let j = i + 1; j < levels; j++) {
-        fragments.push('fragment M' + type + i + '_' + j + ' on Node { g' + j + ' ' + next('M' + type + i + '_', j + 1, tail(type, i)) + ' }');
+        fragments.push(
+          'fragment M' +
+            type +
+            i +
+            '_' +
+            j +
+            ' on Node { g' +
+            j +
+            ' ' +
+            next('M' + type + i + '_', j + 1, tail(type, i)) +
+            ' }',
+        );
       }
     }
   }
@@ -36,9 +72,14 @@ function chains(tail: (type: string, level: number) => string): string {
 }
 
 const plainTail = () => 'leaf';
-const otherTail = (type: string) => type === 'B' ? 'other' : 'leaf';
+const otherTail = (type: string) => (type === 'B' ? 'other' : 'leaf');
 const paged: Policies = { 'Node.list': { pagination: { sizeArgument: 'n' } } };
-const weighted: Policies = { ...paged, 'Node.g1': { costWeight: 2 }, 'B.g0': { costWeight: 3 }, 'A.leaf': { costWeight: 5 } };
+const weighted: Policies = {
+  ...paged,
+  'Node.g1': { costWeight: 2 },
+  'B.g0': { costWeight: 3 },
+  'A.leaf': { costWeight: 5 },
+};
 
 interface Walk {
   readonly name: string;
@@ -52,10 +93,22 @@ const walks: readonly Walk[] = [
 
 function run(schema: Schema, source: string, ceiling: number, walk: Walk, bound = false) {
   const document = bound ? parseWithFragmentArguments(source) : parse(source);
-  return execute({ schema, document, root: { node: null }, [operationCost]: ceiling, ...walk.options } as ExecutionIntegrationOptions);
+  return execute({
+    schema,
+    document,
+    root: { node: null },
+    [operationCost]: ceiling,
+    ...walk.options,
+  } as ExecutionIntegrationOptions);
 }
 
-function accepted(schema: Schema, source: string, ceiling: number, walk: Walk, bound = false): boolean {
+function accepted(
+  schema: Schema,
+  source: string,
+  ceiling: number,
+  walk: Walk,
+  bound = false,
+): boolean {
   const result = run(schema, source, ceiling, walk, bound);
   if ('data' in result && !result.errors) return true;
   expect(result).toMatchObject({ errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }] });
@@ -76,13 +129,27 @@ function total(schema: Schema, source: string, walk: Walk, bound = false): numbe
 
 const cases: readonly (readonly [string, string, Policies])[] = [
   ['merged chains', '{ node { ...L0 } } ' + chains(plainTail), weighted],
-  ['merged chains with a differing marker leaf', '{ node { ...L0 } } ' + chains(otherTail), weighted],
-  ['a zero page walked before a page of 3',
-    '{ node { some: list(n: 3) { ...L0 } zero: list(n: 0) { ...L0 } } } ' + chains(otherTail), weighted],
-  ['a page of 3 walked before a zero page',
-    '{ node { zero: list(n: 0) { ...L0 } some: list(n: 3) { ...L0 } } } ' + chains(otherTail), weighted],
-  ['a zero page inside a page of 2',
-    '{ node { some: list(n: 2) { ...L0 } zero: list(n: 2) { list(n: 0) { ...L0 } } } } ' + chains(otherTail), weighted],
+  [
+    'merged chains with a differing marker leaf',
+    '{ node { ...L0 } } ' + chains(otherTail),
+    weighted,
+  ],
+  [
+    'a zero page walked before a page of 3',
+    '{ node { some: list(n: 3) { ...L0 } zero: list(n: 0) { ...L0 } } } ' + chains(otherTail),
+    weighted,
+  ],
+  [
+    'a page of 3 walked before a zero page',
+    '{ node { zero: list(n: 0) { ...L0 } some: list(n: 3) { ...L0 } } } ' + chains(otherTail),
+    weighted,
+  ],
+  [
+    'a zero page inside a page of 2',
+    '{ node { some: list(n: 2) { ...L0 } zero: list(n: 2) { list(n: 0) { ...L0 } } } } ' +
+      chains(otherTail),
+    weighted,
+  ],
 ];
 
 describe('validated policy walks match the merged-scope totals', () => {
@@ -93,9 +160,15 @@ describe('validated policy walks match the merged-scope totals', () => {
   });
 
   test('with fragment bindings', () => {
-    const schema = profileSchemaFromSDL(parseSchema(sdl), resolveFeatures({ fragmentArguments: true }), weighted);
-    const source = '{ node { ...S(n: 2) ...Z(n: 0) } } fragment S($n: Int) on Node { some: list(n: $n) { ...L0 } } ' +
-      'fragment Z($n: Int) on Node { zero: list(n: $n) { ...L0 } } ' + chains(otherTail);
+    const schema = profileSchemaFromSDL(
+      parseSchema(sdl),
+      resolveFeatures({ fragmentArguments: true }),
+      weighted,
+    );
+    const source =
+      '{ node { ...S(n: 2) ...Z(n: 0) } } fragment S($n: Int) on Node { some: list(n: $n) { ...L0 } } ' +
+      'fragment Z($n: Int) on Node { zero: list(n: $n) { ...L0 } } ' +
+      chains(otherTail);
     const totals = walks.map(walk => total(schema, source, walk, true));
     expect(new Set(totals).size).toBe(1);
   });
@@ -105,15 +178,24 @@ describe('validated policy walks check inputs reached only through merged scopes
   const policies: Policies = { ...paged, 'C.count': { bulkIds: { argument: 'ids', maxIds: 2 } } };
   const schema = schemaFromSDL(parseSchema(sdl), { fieldPolicies: policies });
   // NOTE(@kitten): Only the marker chain under `... on C` at the first level selects the oversized list.
-  const tail = (type: string, level: number) => type === 'C' && level === 0 ? 'count(ids: [1, 2, 3])' : 'leaf';
+  const tail = (type: string, level: number) =>
+    type === 'C' && level === 0 ? 'count(ids: [1, 2, 3])' : 'leaf';
   const sources = [
     ['without a page', '{ node { ...L0 } } ' + chains(tail)],
-    ['below a zero page', '{ node { some: list(n: 2) { ...L0 } zero: list(n: 0) { ...L0 } } } ' + chains(tail)],
+    [
+      'below a zero page',
+      '{ node { some: list(n: 2) { ...L0 } zero: list(n: 0) { ...L0 } } } ' + chains(tail),
+    ],
   ] as const;
-  test.each(walks.flatMap(walk => sources.map(([name, source]) => [walk.name, name, walk, source] as const)))(
-    '%s %s', (_, __, walk, source) => {
-      for (const ceiling of [Infinity, 1e9]) {
-        expect(run(schema, source, ceiling, walk)).toMatchObject({ errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] });
-      }
-    });
+  test.each(
+    walks.flatMap(walk =>
+      sources.map(([name, source]) => [walk.name, name, walk, source] as const),
+    ),
+  )('%s %s', (_, __, walk, source) => {
+    for (const ceiling of [Infinity, 1e9]) {
+      expect(run(schema, source, ceiling, walk)).toMatchObject({
+        errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }],
+      });
+    }
+  });
 });

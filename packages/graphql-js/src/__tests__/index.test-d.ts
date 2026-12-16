@@ -1,22 +1,54 @@
-import { type FieldNode, type DocumentNode, QueryDocumentKeys } from '@gqqql/graphql-js/language/ast.js';
+import {
+  type FieldNode,
+  type DocumentNode,
+  QueryDocumentKeys,
+} from '@gqqql/graphql-js/language/ast.js';
 import { visit } from '@gqqql/graphql-js/language/visitor';
 import { GraphQLError as DeepError } from '@gqqql/graphql-js/error/GraphQLError.js';
 import { KnownDirectivesRule } from '@gqqql/graphql-js/validation/rules/KnownDirectivesRule';
 import { specifiedRules } from '@gqqql/graphql-js/validation/specifiedRules.js';
 import { executeSync } from '@gqqql/graphql-js/execution/execute.js';
 import { expectTypeOf } from 'vitest';
-import type { ExecutionArgs as UpstreamExecutionArgs, ExecutionResult as UpstreamExecutionResult } from 'graphql';
+import type {
+  ExecutionArgs as UpstreamExecutionArgs,
+  ExecutionResult as UpstreamExecutionResult,
+} from 'graphql';
 import {
-  GraphQLError, GraphQLObjectType, GraphQLScalarType, GraphQLString, buildSchema, execute, parse, subscribe, validate,
-  type ExecutionArgs, type ExecutionResult, type GraphQLFieldResolver, type GraphQLResolveInfo,
+  GraphQLError,
+  GraphQLObjectType,
+  GraphQLScalarType,
+  GraphQLString,
+  buildSchema,
+  execute,
+  parse,
+  subscribe,
+  validate,
+  type ExecutionArgs,
+  type ExecutionResult,
+  type GraphQLFieldResolver,
+  type GraphQLResolveInfo,
 } from '../index';
 
-type RequestParameters<T> = Pick<T, Extract<keyof T, 'operationName' | 'rootValue' | 'contextValue' | 'variableValues' | 'document'>>;
-expectTypeOf<RequestParameters<UpstreamExecutionArgs>>().toExtend<RequestParameters<ExecutionArgs>>();
-expectTypeOf<RequestParameters<ExecutionArgs>>().toExtend<RequestParameters<UpstreamExecutionArgs>>();
-expectTypeOf<Pick<ExecutionResult, 'data' | 'extensions'>>().toExtend<Pick<UpstreamExecutionResult, 'data' | 'extensions'>>();
+type RequestParameters<T> = Pick<
+  T,
+  Extract<keyof T, 'operationName' | 'rootValue' | 'contextValue' | 'variableValues' | 'document'>
+>;
+expectTypeOf<RequestParameters<UpstreamExecutionArgs>>().toExtend<
+  RequestParameters<ExecutionArgs>
+>();
+expectTypeOf<RequestParameters<ExecutionArgs>>().toExtend<
+  RequestParameters<UpstreamExecutionArgs>
+>();
+expectTypeOf<Pick<ExecutionResult, 'data' | 'extensions'>>().toExtend<
+  Pick<UpstreamExecutionResult, 'data' | 'extensions'>
+>();
 
-const userField: GraphQLFieldResolver<{ name: string }, { suffix: string }> = (source, _args, context, info) => {
+const userField: GraphQLFieldResolver<{ name: string }, { suffix: string }> = (
+  source,
+  _args,
+  context,
+  info,
+) => {
   expectTypeOf(info).toEqualTypeOf<GraphQLResolveInfo>();
   return source.name + context.suffix;
 };
@@ -26,13 +58,22 @@ const User = new GraphQLObjectType<{ name: string }, { suffix: string }>({
 });
 expectTypeOf(User.getFields().name.resolve).toExtend<typeof userField | undefined>();
 
-const args = { schema: buildSchema('type Query { output: String }'), document: parse('{ output }') };
+const args = {
+  schema: buildSchema('type Query { output: String }'),
+  document: parse('{ output }'),
+};
 expectTypeOf(validate(args.schema, args.document)).toEqualTypeOf<readonly GraphQLError[]>();
 expectTypeOf<Awaited<ReturnType<typeof execute>>>().toEqualTypeOf<ExecutionResult>();
-expectTypeOf<Awaited<ReturnType<typeof subscribe>>>().toExtend<ExecutionResult | AsyncIterable<ExecutionResult>>();
+expectTypeOf<Awaited<ReturnType<typeof subscribe>>>().toExtend<
+  ExecutionResult | AsyncIterable<ExecutionResult>
+>();
 
 type ResolverInputs = { config: { ids: string[]; filter: { limit: number } } };
-const readInputs: GraphQLFieldResolver<unknown, { count: number }, ResolverInputs> = (_source, args, context) => {
+const readInputs: GraphQLFieldResolver<unknown, { count: number }, ResolverInputs> = (
+  _source,
+  args,
+  context,
+) => {
   expectTypeOf(args.config.ids).toEqualTypeOf<readonly string[]>();
   expectTypeOf(args.config.filter).toEqualTypeOf<{ readonly limit: number }>();
   // @ts-expect-error
@@ -46,7 +87,6 @@ const readInputs: GraphQLFieldResolver<unknown, { count: number }, ResolverInput
 };
 expectTypeOf(readInputs).toBeFunction();
 
-
 new GraphQLScalarType({
   name: 'ReadInputs',
   parseLiteral(_literal, variables) {
@@ -59,14 +99,39 @@ new GraphQLScalarType({
 });
 
 const document: DocumentNode = parse('{ output }', {
-  experimentalFragmentArguments: true, noLocation: false, allowEmptySelectionSets: true,
+  experimentalFragmentArguments: true,
+  noLocation: false,
+  allowEmptySelectionSets: true,
 });
-visit(document, {
-  enter: { Field(node) { expectTypeOf(node).toEqualTypeOf<FieldNode>(); } },
-  leave: { Field(node) { expectTypeOf(node).toEqualTypeOf<FieldNode>(); } },
-}, QueryDocumentKeys);
+visit(
+  document,
+  {
+    enter: {
+      Field(node) {
+        expectTypeOf(node).toEqualTypeOf<FieldNode>();
+      },
+    },
+    leave: {
+      Field(node) {
+        expectTypeOf(node).toEqualTypeOf<FieldNode>();
+      },
+    },
+  },
+  QueryDocumentKeys,
+);
 expectTypeOf(DeepError).toEqualTypeOf<typeof GraphQLError>();
-validate(args.schema, document, specifiedRules.filter(rule => rule !== KnownDirectivesRule), {
-  hideSuggestions: true, allowEmptySelectionSets: false,
+validate(
+  args.schema,
+  document,
+  specifiedRules.filter(rule => rule !== KnownDirectivesRule),
+  {
+    hideSuggestions: true,
+    allowEmptySelectionSets: false,
+  },
+);
+executeSync({
+  ...args,
+  enableEarlyExecution: true,
+  hideSuggestions: true,
+  options: { maxCoercionErrors: 10 },
 });
-executeSync({ ...args, enableEarlyExecution: true, hideSuggestions: true, options: { maxCoercionErrors: 10 } });

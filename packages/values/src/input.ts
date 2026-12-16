@@ -1,10 +1,42 @@
-import { Kind, type Argument, type Field, type FragmentSpread, type InputValueDefinition, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
-import { inputType, type Enum, type InputObject, type InputType, type Schema } from '@gqqql/schema/internal';
+import {
+  Kind,
+  type Argument,
+  type Field,
+  type FragmentSpread,
+  type InputValueDefinition,
+  type TypeRef,
+  type Value,
+  type VariableDefinition,
+} from '@gqqql/ast';
+import {
+  inputType,
+  type Enum,
+  type InputObject,
+  type InputType,
+  type Schema,
+} from '@gqqql/schema/internal';
 import { builtinInput, isBuiltin, isConstant, scalarInput, type CoercionOptions } from './scalars';
-import { atInput, EMPTY_VALUES, failure, finishInput, map, own, success, type CoercionFailure, type CoercionResult, type ValueMap } from './result';
+import {
+  atInput,
+  EMPTY_VALUES,
+  failure,
+  finishInput,
+  map,
+  own,
+  success,
+  type CoercionFailure,
+  type CoercionResult,
+  type ValueMap,
+} from './result';
 
 type Coerce = (raw: unknown, variables?: ValueMap, slot?: InputSlot) => CoercionResult;
-type Step = (state: Coercion, depth: number, raw: unknown, variables?: ValueMap, slot?: InputSlot) => unknown;
+type Step = (
+  state: Coercion,
+  depth: number,
+  raw: unknown,
+  variables?: ValueMap,
+  slot?: InputSlot,
+) => unknown;
 type Resume = (value: unknown) => unknown;
 interface Frame {
   step: Step | undefined;
@@ -28,13 +60,19 @@ class Coercion {
   }
 
   // NOTE(@kitten): Only the first suspended parent drives the stack.
-  defer(step: Step, raw: unknown, variables: ValueMap | undefined, slot: InputSlot | undefined, resume: Resume): unknown {
+  defer(
+    step: Step,
+    raw: unknown,
+    variables: ValueMap | undefined,
+    slot: InputSlot | undefined,
+    resume: Resume,
+  ): unknown {
     const frame: Frame = { step, raw, variables, slot, resume };
     if (this.stack) {
       this.stack.push(frame);
       return;
     }
-    const stack = this.stack = [frame];
+    const stack = (this.stack = [frame]);
     let value: unknown;
     while (stack.length) {
       const current = stack[stack.length - 1];
@@ -67,11 +105,16 @@ const nil = success(null);
 const nullError = () => failure('Expected a non-null input value.');
 
 type VariableArgument = readonly [
-  name: string, variable: string, required: boolean, defaultValue: unknown,
+  name: string,
+  variable: string,
+  required: boolean,
+  defaultValue: unknown,
 ];
 
 export function compileVariableArguments(
-  schema: Schema, definitions: readonly Definition[], args: readonly Argument[],
+  schema: Schema,
+  definitions: readonly Definition[],
+  args: readonly Argument[],
 ): readonly VariableArgument[] | undefined {
   if (!definitions.length || definitions.length !== args.length) return;
   const slots: VariableArgument[] = [];
@@ -98,7 +141,8 @@ export function compileVariableArguments(
 }
 
 export function coerceVariableArguments(
-  slots: readonly VariableArgument[], variables: ValueMap,
+  slots: readonly VariableArgument[],
+  variables: ValueMap,
 ): CoercionResult<ValueMap> {
   const values = map();
   for (let i = 0; i < slots.length; i++) {
@@ -119,7 +163,9 @@ function enumInput(type: Enum, raw: unknown, literal?: Value): string | Coercion
 }
 
 export function coerceVariablesDirect(
-  schema: Schema, definitions: readonly VariableDefinition[], variables: ValueMap = EMPTY_VALUES,
+  schema: Schema,
+  definitions: readonly VariableDefinition[],
+  variables: ValueMap = EMPTY_VALUES,
   options?: CoercionOptions,
 ): CoercionResult<ValueMap> {
   if (!definitions.length) return success(EMPTY_VALUES);
@@ -134,7 +180,10 @@ export function coerceVariablesDirect(
     if (nullable.kind === Kind.NamedType) {
       const typeName = nullable.name;
       const named = inputType(schema, nullable);
-      if ((named?.kind === Kind.ScalarType && isBuiltin(typeName)) || named?.kind === Kind.EnumType) {
+      if (
+        (named?.kind === Kind.ScalarType && isBuiltin(typeName)) ||
+        named?.kind === Kind.EnumType
+      ) {
         const literal = raw === undefined ? definition.defaultValue : null;
         if (raw == null && (!literal || literal.kind === Kind.Null)) {
           if (required) return atInput(nullError(), name);
@@ -145,13 +194,16 @@ export function coerceVariablesDirect(
           values[name] = value;
         } else {
           const value = builtinInput(typeName, raw, literal ?? undefined);
-          if (value === undefined) return atInput(failure(`Expected an input value of type "${typeName}".`), name);
+          if (value === undefined)
+            return atInput(failure(`Expected an input value of type "${typeName}".`), name);
           values[name] = value;
         }
         continue;
       }
     }
-    const result = (compiler ??= createInputCompiler(schema, options ?? {})).compileSlot(definition)(raw);
+    const result = (compiler ??= createInputCompiler(schema, options ?? {})).compileSlot(
+      definition,
+    )(raw);
     if (!result.ok) return atInput(result, name);
     if (result.value !== undefined) values[name] = result.value;
   }
@@ -180,8 +232,15 @@ function record(raw: unknown): raw is ValueMap {
   return prototype === null || prototype === Object.prototype;
 }
 
-function deferList(state: Coercion, coerce: Step, items: readonly unknown[] | undefined, raw: unknown,
-  variables: ValueMap | undefined, slot: InputSlot | undefined, values: unknown[]) {
+function deferList(
+  state: Coercion,
+  coerce: Step,
+  items: readonly unknown[] | undefined,
+  raw: unknown,
+  variables: ValueMap | undefined,
+  slot: InputSlot | undefined,
+  values: unknown[],
+) {
   let index = 0;
   function visit(value?: unknown): unknown {
     if (index) {
@@ -200,11 +259,16 @@ function deferList(state: Coercion, coerce: Step, items: readonly unknown[] | un
 function compileList(compileItem: () => Step): Step {
   let item: Step | undefined;
   return (state, depth, raw, variables, slot) => {
-    const coerce = item ??= compileItem();
+    const coerce = (item ??= compileItem());
     const literal = raw as Value;
-    const items = variables === undefined
-      ? (Array.isArray(raw) ? raw : undefined)
-      : (literal.kind === Kind.List ? literal.items : undefined);
+    const items =
+      variables === undefined
+        ? Array.isArray(raw)
+          ? raw
+          : undefined
+        : literal.kind === Kind.List
+          ? literal.items
+          : undefined;
     const values = new Array<unknown>(items ? items.length : 1);
     if (depth >= maxDepth) return deferList(state, coerce, items, raw, variables, slot, values);
     for (let index = 0; index < values.length; index++) {
@@ -261,7 +325,9 @@ class FragmentScope {
   private visible?: ValueMap;
 
   constructor(
-    readonly declared: ReadonlySet<string>, readonly operation: ValueMap, readonly locals: ValueMap,
+    readonly declared: ReadonlySet<string>,
+    readonly operation: ValueMap,
+    readonly locals: ValueMap,
   ) {}
 
   // NOTE(@kitten): Only custom scalar hooks receive the whole record.
@@ -269,7 +335,7 @@ class FragmentScope {
     if (this.visible) return this.visible;
     const values = Object.assign(map(), this.operation, this.locals);
     for (const name of this.declared) if (!Object.hasOwn(this.locals, name)) delete values[name];
-    return this.visible = finishInput(values);
+    return (this.visible = finishInput(values));
   }
 }
 
@@ -280,10 +346,15 @@ export class InputPlan {
 
   constructor(readonly scalars?: CoercionOptions['scalars']) {}
 
-  fragmentScope(definitions: readonly VariableDefinition[], operation: ValueMap, locals: ValueMap): ValueMap {
-    const declarations = this.declarations ??= new WeakMap();
+  fragmentScope(
+    definitions: readonly VariableDefinition[],
+    operation: ValueMap,
+    locals: ValueMap,
+  ): ValueMap {
+    const declarations = (this.declarations ??= new WeakMap());
     let names = declarations.get(definitions);
-    if (!names) declarations.set(definitions, names = new Set(definitions.map(variable => variable.name)));
+    if (!names)
+      declarations.set(definitions, (names = new Set(definitions.map(variable => variable.name))));
     return new FragmentScope(names, operation, locals);
   }
 
@@ -295,9 +366,9 @@ export class InputPlan {
   }
 
   program(owner: Field | FragmentSpread | VariableDefinition): Program {
-    const programs = this.programs ??= new WeakMap();
+    const programs = (this.programs ??= new WeakMap());
     let program = programs.get(owner);
-    if (!program) programs.set(owner, program = {});
+    if (!program) programs.set(owner, (program = {}));
     return program;
   }
 
@@ -316,8 +387,11 @@ export class InputPlan {
 }
 
 export function compileArgumentCoercion(
-  schema: Schema, definitions: readonly Definition[], args: readonly Argument[],
-  options: CoercionOptions = {}, program?: InputSlot,
+  schema: Schema,
+  definitions: readonly Definition[],
+  args: readonly Argument[],
+  options: CoercionOptions = {},
+  program?: InputSlot,
 ): ArgumentCoercionPlan {
   if (!definitions.length) return { coerce: () => success(EMPTY_VALUES) };
   const supplied = new Map(args.map(argument => [argument.name, argument.value]));
@@ -335,11 +409,18 @@ export function compileArgumentCoercion(
       return [definition.name, once(() => coerce(literal, EMPTY_VALUES, slot))] as const;
     }
     const bound = compiler.bindSlot(definition, literal);
-    return [definition.name, typeof bound === 'function' ? once(() => bound(EMPTY_VALUES)) : bound] as const;
+    return [
+      definition.name,
+      typeof bound === 'function' ? once(() => bound(EMPTY_VALUES)) : bound,
+    ] as const;
   });
   const bound = bindValues(slots);
   if (typeof bound !== 'function') return { coerce: () => bound };
-  return { coerce: dynamic ? (variables = EMPTY_VALUES) => bound(variables) : once(() => bound(EMPTY_VALUES)) };
+  return {
+    coerce: dynamic
+      ? (variables = EMPTY_VALUES) => bound(variables)
+      : once(() => bound(EMPTY_VALUES)),
+  };
 }
 
 export function compileFieldInputs(schema: Schema, definitions: readonly Definition[]) {
@@ -370,7 +451,7 @@ const defaultCompilers = new WeakMap<Schema, ReturnType<typeof inputCompiler>>()
 export function createInputCompiler(schema: Schema, options: CoercionOptions) {
   if (options.scalars !== undefined) return inputCompiler(schema, options);
   let compiler = defaultCompilers.get(schema);
-  if (!compiler) defaultCompilers.set(schema, compiler = inputCompiler(schema, {}));
+  if (!compiler) defaultCompilers.set(schema, (compiler = inputCompiler(schema, {})));
   return compiler;
 }
 
@@ -399,23 +480,41 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const fields = type.fieldMap;
     const oneOf = type.isOneOf;
     // NOTE(@kitten): Unchecked schemas can still require work for omitted fields.
-    const choices = oneOf && fields.size === type.fields.length &&
-      type.fields.every(field => field.defaultValue === null && field.type.kind !== Kind.NonNullType)
-      ? new Map<InputValueDefinition, FieldSlots>() : undefined;
+    const choices =
+      oneOf &&
+      fields.size === type.fields.length &&
+      type.fields.every(
+        field => field.defaultValue === null && field.type.kind !== Kind.NonNullType,
+      )
+        ? new Map<InputValueDefinition, FieldSlots>()
+        : undefined;
     const display = `"${type.name}"`;
     function unknownField(key: string, variables?: ValueMap) {
       const issue = failure(`Unknown field of input ${display}.`);
       return variables === undefined ? issue : atInput(issue, key);
     }
-    const oneOfError = () => failure(`Expected exactly one non-null field of OneOf input ${display}.`);
-    function finishObject(state: Coercion, selected: string | undefined, values: ValueMap, count: number) {
+    const oneOfError = () =>
+      failure(`Expected exactly one non-null field of OneOf input ${display}.`);
+    function finishObject(
+      state: Coercion,
+      selected: string | undefined,
+      values: ValueMap,
+      count: number,
+    ) {
       if (selected !== undefined && (values[selected] == null || count !== 1)) {
         return state.fail(atInput(oneOfError(), selected));
       }
       return finishInput(values);
     }
-    function deferObject(state: Coercion, input: ValueMap, variables: ValueMap | undefined, slot: InputSlot | undefined,
-      selected: string | undefined, active: Set<ValueMap> | undefined, entries: FieldSlots['entries']) {
+    function deferObject(
+      state: Coercion,
+      input: ValueMap,
+      variables: ValueMap | undefined,
+      slot: InputSlot | undefined,
+      selected: string | undefined,
+      active: Set<ValueMap> | undefined,
+      entries: FieldSlots['entries'],
+    ) {
       const values = map();
       let count = 0;
       let index = 0;
@@ -441,7 +540,8 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       let input: ValueMap;
       if (variables !== undefined) {
         const literal = raw as Value;
-        if (literal.kind !== Kind.Object) return state.fail(failure(`Expected an input object of type ${display}.`));
+        if (literal.kind !== Kind.Object)
+          return state.fail(failure(`Expected an input object of type ${display}.`));
         const supplied = map();
         for (const field of literal.fields) {
           if (Object.hasOwn(supplied, field.name)) {
@@ -451,7 +551,8 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         }
         input = supplied;
       } else {
-        if (!record(raw)) return state.fail(failure(`Expected an input object of type ${display}.`));
+        if (!record(raw))
+          return state.fail(failure(`Expected an input object of type ${display}.`));
         input = raw;
       }
 
@@ -462,7 +563,10 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
           if (!Object.hasOwn(input, key)) continue;
           const value = input[key];
           if (variables === undefined && value === undefined) continue;
-          if (selected !== undefined || (variables === undefined ? value === null : (value as Value).kind === Kind.Null)) {
+          if (
+            selected !== undefined ||
+            (variables === undefined ? value === null : (value as Value).kind === Kind.Null)
+          ) {
             return state.fail(oneOfError());
           }
           selected = key;
@@ -472,7 +576,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         if (!field) return state.fail(unknownField(selected, variables));
         if (choices) {
           program = choices.get(field);
-          if (!program) choices.set(field, program = compileFields([field]));
+          if (!program) choices.set(field, (program = compileFields([field])));
         }
       } else {
         for (const key in input) {
@@ -483,13 +587,14 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       const { entries, mayNest } = program ?? (slots ??= compileFields(type.fields));
       let active: Set<ValueMap> | undefined;
       if (mayNest && variables === undefined) {
-        const ancestors = state.ancestors ??= new Map();
+        const ancestors = (state.ancestors ??= new Map());
         active = ancestors.get(type);
-        if (!active) ancestors.set(type, active = new Set());
+        if (!active) ancestors.set(type, (active = new Set()));
         if (active.has(input)) return state.fail(failure('Input values form a cycle.'));
         active.add(input);
       }
-      if (depth >= maxDepth) return deferObject(state, input, variables, slot, selected, active, entries);
+      if (depth >= maxDepth)
+        return deferObject(state, input, variables, slot, selected, active, entries);
       const values = map();
       let count = 0;
       for (let index = 0; index < entries.length; index++) {
@@ -521,7 +626,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         nonNull = compileObject(named);
       } else if (named?.kind === Kind.EnumType) {
         nonNull = (state, _depth, raw, variables) => {
-          const value = enumInput(named, raw, variables === undefined ? undefined : raw as Value);
+          const value = enumInput(named, raw, variables === undefined ? undefined : (raw as Value));
           return typeof value === 'string' ? value : state.fail(value);
         };
       } else if (named?.kind === Kind.ScalarType) {
@@ -529,11 +634,26 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         const hooks = options.scalars?.get(name);
         nonNull = (state, _depth, raw, variables, slot) => {
           if (builtin && slot?.scalar !== name) {
-            const value = builtinInput(name, raw, variables === undefined ? undefined : raw as Value);
-            return value === undefined ? state.fail(failure(`Expected an input value of type "${name}".`)) : value;
+            const value = builtinInput(
+              name,
+              raw,
+              variables === undefined ? undefined : (raw as Value),
+            );
+            return value === undefined
+              ? state.fail(failure(`Expected an input value of type "${name}".`))
+              : value;
           }
-          const result = slot?.scalar === name ? slot.result! : scalarInput(name, hooks, raw,
-            hooks?.coerceLiteral && variables instanceof FragmentScope ? variables.record() : variables);
+          const result =
+            slot?.scalar === name
+              ? slot.result!
+              : scalarInput(
+                  name,
+                  hooks,
+                  raw,
+                  hooks?.coerceLiteral && variables instanceof FragmentScope
+                    ? variables.record()
+                    : variables,
+                );
           return result.ok ? result.value : state.fail(result);
         };
       } else {
@@ -571,14 +691,23 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     }
     return (state, depth, raw, variables, slot) => {
       const literal = raw as Value | undefined;
-      if (raw !== undefined && !(variables !== undefined && literal?.kind === Kind.Variable &&
-          InputPlan.variable(variables, literal.name) === undefined)) return coerce(state, depth, raw, variables, slot);
+      if (
+        raw !== undefined &&
+        !(
+          variables !== undefined &&
+          literal?.kind === Kind.Variable &&
+          InputPlan.variable(variables, literal.name) === undefined
+        )
+      )
+        return coerce(state, depth, raw, variables, slot);
       if (cached !== undefined) return cached;
-      const active = state.defaults ??= new Set();
+      const active = (state.defaults ??= new Set());
       if (active.has(definition)) return state.fail(failure('Input defaults form a cycle.'));
       active.add(definition);
-      const program = options instanceof InputPlan && definition.kind === Kind.VariableDefinition
-        ? options.program(definition) : undefined;
+      const program =
+        options instanceof InputPlan && definition.kind === Kind.VariableDefinition
+          ? options.program(definition)
+          : undefined;
       if (depth >= maxDepth) return deferDefault(state, active, program);
       return finish(active, coerce(state, depth + 1, fallback, EMPTY_VALUES, program));
     };
@@ -593,7 +722,9 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
   }
 
   function bindVariable(
-    type: TypeRef, literal: Extract<Value, { kind: typeof Kind.Variable }>, omitted?: Bound,
+    type: TypeRef,
+    literal: Extract<Value, { kind: typeof Kind.Variable }>,
+    omitted?: Bound,
   ) {
     const required = type.kind === Kind.NonNullType;
     const nullable = required ? type.type : type;
@@ -603,7 +734,8 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const name = literal.name;
     return (variables: ValueMap) => {
       const value = InputPlan.variable(variables, name);
-      if (value === undefined && omitted !== undefined) return typeof omitted === 'function' ? omitted(variables) : omitted;
+      if (value === undefined && omitted !== undefined)
+        return typeof omitted === 'function' ? omitted(variables) : omitted;
       return required && value == null ? nullError() : success(value);
     };
   }
@@ -621,7 +753,8 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
   type Group = { fields: Branch['fields']; items: (Bound | Group)[] };
 
   function evaluate(root: Group, variables: ValueMap): CoercionResult {
-    const stack: { group: Group; index: number; output: Record<string, unknown> | unknown[] }[] = [];
+    const stack: { group: Group; index: number; output: Record<string, unknown> | unknown[] }[] =
+      [];
     let current: Bound | Group = root;
     for (;;) {
       while ('items' in current) {
@@ -671,7 +804,8 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         stack.pop();
         result = group.items.some(item => !('ok' in item)) ? group : evaluate(group, EMPTY_VALUES);
       }
-      if (!stack.length) return 'items' in result ? variables => evaluate(result, variables) : result;
+      if (!stack.length)
+        return 'items' in result ? variables => evaluate(result, variables) : result;
     }
   }
 
@@ -686,7 +820,8 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       const item = nullable.type;
       if (literal.kind !== Kind.List) return bindFallback(type, literal);
       return {
-        fields: undefined, length: literal.items.length,
+        fields: undefined,
+        length: literal.items.length,
         child(index) {
           const entry = literal.items[index];
           return entry.kind === Kind.Variable
@@ -707,14 +842,17 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         supplied.set(field.name, field.value);
       }
       return {
-        fields: named.fields, length: named.fields.length,
+        fields: named.fields,
+        length: named.fields.length,
         child(index) {
           const field = named.fields[index];
           return prepareSlot(field, supplied.get(field.name));
         },
       };
     }
-    return isPureLeaf(named) ? compileType(type)(literal, EMPTY_VALUES) : bindFallback(type, literal);
+    return isPureLeaf(named)
+      ? compileType(type)(literal, EMPTY_VALUES)
+      : bindFallback(type, literal);
   }
 
   function isPureLeaf(named: InputType | undefined): boolean {

@@ -25,7 +25,13 @@ export function isPunctuatorTokenKind(kind: TokenKind): boolean {
 }
 
 /** Creates a token using source offsets and the lexer's current line. */
-export function createToken(lexer: LexerInterface, kind: TokenKind, start: number, end: number, value?: string): Token {
+export function createToken(
+  lexer: LexerInterface,
+  kind: TokenKind,
+  start: number,
+  end: number,
+  value?: string,
+): Token {
   return new Token(kind, start, end, lexer.line, start - lexer.lineStart + 1, value);
 }
 
@@ -69,9 +75,13 @@ export class Lexer implements LexerInterface {
   _maxComments: number | undefined;
   _commentCount = 0;
 
-  constructor(source: Source) { this.source = source; }
+  constructor(source: Source) {
+    this.source = source;
+  }
 
-  get [Symbol.toStringTag](): string { return 'Lexer'; }
+  get [Symbol.toStringTag](): string {
+    return 'Lexer';
+  }
 
   advance(): Token {
     this.lastToken = this.token;
@@ -95,7 +105,11 @@ export class Lexer implements LexerInterface {
   private readToken(start: number): Token {
     const { source } = this;
     const { body } = source;
-    for (let ignored = match(ignoredPattern, body, start); ignored; ignored = match(ignoredPattern, body, start)) {
+    for (
+      let ignored = match(ignoredPattern, body, start);
+      ignored;
+      ignored = match(ignoredPattern, body, start)
+    ) {
       start += ignored.length;
       if (ignored[0] === '\n' || ignored[0] === '\r') {
         this.line++;
@@ -107,7 +121,8 @@ export class Lexer implements LexerInterface {
     if (character === '#') {
       const text = match(commentPattern, body, start)!;
       const invalid = text.search(/[\uD800-\uDFFF]/u);
-      if (invalid !== -1) throw languageSyntaxError(source, start + invalid, 'Invalid Unicode source character.');
+      if (invalid !== -1)
+        throw languageSyntaxError(source, start + invalid, 'Invalid Unicode source character.');
       if (++this._commentCount > (this._maxComments ?? Infinity)) {
         throw languageSyntaxError(source, start, 'Document contains too many comments.');
       }
@@ -116,21 +131,33 @@ export class Lexer implements LexerInterface {
     if (character === '.' && body.startsWith('...', start)) {
       return createToken(this, TokenKind.SPREAD, start, start + 3);
     }
-    if (punctuators.has(character)) return createToken(this, character as TokenKind, start, start + 1);
+    if (punctuators.has(character))
+      return createToken(this, character as TokenKind, start, start + 1);
     if (/[_A-Za-z]/.test(character)) return readName(this, start);
     if (character === '"' || /[-0-9]/.test(character)) {
       try {
         if (character !== '"') {
           const { kind, value } = scanNumber(body, start);
-          return createToken(this, kind === NativeKind.Int ? TokenKind.INT : TokenKind.FLOAT, start, start + value.length, value);
+          return createToken(
+            this,
+            kind === NativeKind.Int ? TokenKind.INT : TokenKind.FLOAT,
+            start,
+            start + value.length,
+            value,
+          );
         }
         const block = body.startsWith('"""', start);
         const text = block ? readBlock(body, start) : match(quotedPattern, body, start);
         if (text === undefined) throw languageSyntaxError(source, start, 'Unterminated string.');
         const native = parseValue(text);
         if (native.kind === NativeKind.String) {
-          const token = createToken(this, block ? TokenKind.BLOCK_STRING : TokenKind.STRING,
-            start, start + text.length, native.value);
+          const token = createToken(
+            this,
+            block ? TokenKind.BLOCK_STRING : TokenKind.STRING,
+            start,
+            start + text.length,
+            native.value,
+          );
           if (block) {
             linePattern.lastIndex = 0;
             for (let line = linePattern.exec(text); line; line = linePattern.exec(text)) {
@@ -144,7 +171,11 @@ export class Lexer implements LexerInterface {
         rethrowSyntaxError(error, source, character === '"' ? start : 0);
       }
     }
-    throw languageSyntaxError(source, start, 'Unexpected character: ' + printCodePointAt(this, start) + '.');
+    throw languageSyntaxError(
+      source,
+      start,
+      'Unexpected character: ' + printCodePointAt(this, start) + '.',
+    );
   }
 }
 

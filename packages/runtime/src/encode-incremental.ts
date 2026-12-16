@@ -31,23 +31,40 @@ export function encodeIncrementalEventStream(
 export function encodeSubscriptionEventStream(
   results: AsyncIterable<GraphQLResult>,
 ): AsyncIterableIterator<Chunk> {
-  return queuedFrames(subscriptionEvents(results[Symbol.asyncIterator](), undefined, 'execution'), chunk => chunk);
+  return queuedFrames(
+    subscriptionEvents(results[Symbol.asyncIterator](), undefined, 'execution'),
+    chunk => chunk,
+  );
 }
 
 export function encodeFrames(
-  payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, mask: boolean, boundary?: string,
+  payloads: AsyncIterable<GraphQLResult | IncrementalPayload>,
+  mask: boolean,
+  boundary?: string,
 ): AsyncIterableIterator<Chunk> {
-  return queuedFrames(payloads[Symbol.asyncIterator](), (payload, delimiter, started, last) => {
-    const json = JSON.stringify(mask ? maskDelivery(payload) : payload);
-    // NOTE(@kitten): Emit the next boundary with the current part.
-    return encoder.encode(delimiter === undefined ? `data: ${json}\n\n` :
-      `${started ? '' : delimiter}${headers}${json}\r\n${delimiter}${last ? '--\r\n' : ''}`);
-  }, boundary);
+  return queuedFrames(
+    payloads[Symbol.asyncIterator](),
+    (payload, delimiter, started, last) => {
+      const json = JSON.stringify(mask ? maskDelivery(payload) : payload);
+      // NOTE(@kitten): Emit the next boundary with the current part.
+      return encoder.encode(
+        delimiter === undefined
+          ? `data: ${json}\n\n`
+          : `${started ? '' : delimiter}${headers}${json}\r\n${delimiter}${last ? '--\r\n' : ''}`,
+      );
+    },
+    boundary,
+  );
 }
 
 function queuedFrames<Payload extends object>(
   input: AsyncIterator<Payload>,
-  encode: (payload: Payload, delimiter: string | undefined, started: boolean, last: boolean) => Chunk,
+  encode: (
+    payload: Payload,
+    delimiter: string | undefined,
+    started: boolean,
+    last: boolean,
+  ) => Chunk,
   boundary?: string,
 ): AsyncIterableIterator<Chunk> {
   let delimiter: string | undefined;
@@ -79,7 +96,12 @@ function queuedFrames<Payload extends object>(
         return;
       }
       if (!started && boundary !== undefined) {
-        if (!boundary || boundary.length > 70 || invalidBoundary.test(boundary) || boundary.endsWith(' ')) {
+        if (
+          !boundary ||
+          boundary.length > 70 ||
+          invalidBoundary.test(boundary) ||
+          boundary.endsWith(' ')
+        ) {
           throw new TypeError('Invalid multipart boundary');
         }
         delimiter = '--' + boundary;
@@ -127,7 +149,9 @@ function queuedFrames<Payload extends object>(
   }
 
   return {
-    [Symbol.asyncIterator]() { return this; },
+    [Symbol.asyncIterator]() {
+      return this;
+    },
     next() {
       return stopped ? Promise.resolve(done) : new Promise<IteratorResult<Chunk>>(request);
     },

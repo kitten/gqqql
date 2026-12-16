@@ -7,7 +7,12 @@ function formatPatch(patch: IncrementalPatch, format: ResultFormatter): Incremen
   if (patch.data !== undefined) {
     const { data, errors, extensions, ...placement } = patch;
     const formatted = format({ data, errors, extensions });
-    return { ...placement, data: formatted.data ?? {}, errors: formatted.errors, extensions: formatted.extensions };
+    return {
+      ...placement,
+      data: formatted.data ?? {},
+      errors: formatted.errors,
+      extensions: formatted.extensions,
+    };
   }
   if (!patch.errors?.length) return patch;
   const { errors, extensions, ...placement } = patch;
@@ -16,22 +21,32 @@ function formatPatch(patch: IncrementalPatch, format: ResultFormatter): Incremen
 }
 
 export function formatIncremental(
-  source: AsyncIterableIterator<IncrementalPayload>, format: ResultFormatter,
+  source: AsyncIterableIterator<IncrementalPayload>,
+  format: ResultFormatter,
 ): AsyncIterableIterator<IncrementalPayload> {
   return {
-    [Symbol.asyncIterator]() { return this; },
+    [Symbol.asyncIterator]() {
+      return this;
+    },
     async next() {
       const item = await source.next();
       if (item.done) return item;
       const { data, errors, incremental, completed, ...frame } = item.value;
       if (!incremental && !completed) return item;
-      return { done: false, value: {
-        ...frame,
-        ...(incremental && { incremental: incremental.map(patch => formatPatch(patch, format)) }),
-        ...(completed && { completed: completed.map(entry => entry.errors?.length
-          ? { id: entry.id, errors: format({ errors: entry.errors }).errors }
-          : entry) }),
-      } };
+      return {
+        done: false,
+        value: {
+          ...frame,
+          ...(incremental && { incremental: incremental.map(patch => formatPatch(patch, format)) }),
+          ...(completed && {
+            completed: completed.map(entry =>
+              entry.errors?.length
+                ? { id: entry.id, errors: format({ errors: entry.errors }).errors }
+                : entry,
+            ),
+          }),
+        },
+      };
     },
     return: source.return?.bind(source),
   };

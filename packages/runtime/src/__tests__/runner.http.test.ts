@@ -28,7 +28,9 @@ function post(body: unknown, accept?: string) {
 }
 
 function get(params: Record<string, string>) {
-  return new Request(endpoint + '?' + new URLSearchParams(params), { headers: { 'GraphQL-Require-Preflight': '1' } });
+  return new Request(endpoint + '?' + new URLSearchParams(params), {
+    headers: { 'GraphQL-Require-Preflight': '1' },
+  });
 }
 
 function expectContentType(response: Response, type: string) {
@@ -41,12 +43,14 @@ test('GET decodes URL parameters and selects the named operation (HTTP §4.3)', 
     root: { greeting: 'Hello' },
     resolvers: { 'Query.echo': (_parent, args) => args.text },
   });
-  const response = await run(get({
-    query: 'mutation Write { change } query Echo($text: String!) { echo(text: $text) }',
-    operationName: 'Echo',
-    variables: JSON.stringify({ text: 'Zoë + 李 & friends' }),
-    extensions: JSON.stringify({ ignored: true }),
-  }));
+  const response = await run(
+    get({
+      query: 'mutation Write { change } query Echo($text: String!) { echo(text: $text) }',
+      operationName: 'Echo',
+      variables: JSON.stringify({ text: 'Zoë + 李 & friends' }),
+      extensions: JSON.stringify({ ignored: true }),
+    }),
+  );
   expect(response.status).toBe(200);
   expectContentType(response, modern);
   expect(await response.json()).toEqual({ data: { echo: 'Zoë + 李 & friends' } });
@@ -57,11 +61,15 @@ test.each([
   { variables: { show: false }, includes: false, skip: false },
   { variables: { show: true }, includes: true, skip: true },
   { variables: {}, includes: true, skip: true },
-])('collects fields and fragments using coerced directive variables ($variables)', async ({ variables, includes, skip }) => {
-  const greeting = vi.fn(() => 'Hello');
-  const run = createRunner({ schema, resolvers: { 'Query.greeting': greeting } });
-  const response = await run(post({
-    query: `
+])(
+  'collects fields and fragments using coerced directive variables ($variables)',
+  async ({ variables, includes, skip }) => {
+    const greeting = vi.fn(() => 'Hello');
+    const run = createRunner({ schema, resolvers: { 'Query.greeting': greeting } });
+    const response = await run(
+      post(
+        {
+          query: `
       query Selection($show: Boolean = true) {
         field: greeting @include(if: $show)
         ... on Query @include(if: $show) { inline: greeting }
@@ -71,49 +79,57 @@ test.each([
       }
       fragment Spread on Query { spread: greeting }
     `,
-    variables,
-  }, modern));
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({
-    data: {
-      ...(includes && { field: 'Hello', inline: 'Hello', spread: 'Hello' }),
-      ...(!skip && { control: 'Hello' }),
-      literal: 'Hello',
-    },
-  });
-  expect(greeting).toHaveBeenCalledTimes(1 + (includes ? 3 : 0) + (skip ? 0 : 1));
-});
+          variables,
+        },
+        modern,
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: {
+        ...(includes && { field: 'Hello', inline: 'Hello', spread: 'Hello' }),
+        ...(!skip && { control: 'Hello' }),
+        literal: 'Hello',
+      },
+    });
+    expect(greeting).toHaveBeenCalledTimes(1 + (includes ? 3 : 0) + (skip ? 0 : 1));
+  },
+);
 
 test('GET treats empty optional parameters as omitted (HTTP §4.1)', async () => {
   const run = createRunner({ schema, root: { greeting: 'Hello' } });
-  const response = await run(get({ query: '{ greeting }', operationName: '', variables: '', extensions: '' }));
+  const response = await run(
+    get({ query: '{ greeting }', operationName: '', variables: '', extensions: '' }),
+  );
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ data: { greeting: 'Hello' } });
 });
 
-test.each([['variables', '[]'], ['extensions', 'false']])(
-  'GET rejects malformed %s URL parameter (HTTP §4.3)',
-  async (name, value) => {
-    const run = createRunner({ schema, root: { greeting: 'Hello' } });
-    const response = await run(get({ query: '{ greeting }', [name]: value }));
-    expect(response.status).toBe(422);
-    expectContentType(response, modern);
-    expect(await response.json()).not.toHaveProperty('data');
-  },
-);
+test.each([
+  ['variables', '[]'],
+  ['extensions', 'false'],
+])('GET rejects malformed %s URL parameter (HTTP §4.3)', async (name, value) => {
+  const run = createRunner({ schema, root: { greeting: 'Hello' } });
+  const response = await run(get({ query: '{ greeting }', [name]: value }));
+  expect(response.status).toBe(422);
+  expectContentType(response, modern);
+  expect(await response.json()).not.toHaveProperty('data');
+});
 
 test('POST accepts UTF-8 JSON, optional nulls and unknown members (HTTP §4.4.1)', async () => {
   const run = createRunner({
     schema,
     resolvers: { 'Mutation.change': () => 'Changé' },
   });
-  const response = await run(post({
-    query: 'mutation { change }',
-    operationName: null,
-    variables: null,
-    extensions: null,
-    reserved: [false],
-  }));
+  const response = await run(
+    post({
+      query: 'mutation { change }',
+      operationName: null,
+      variables: null,
+      extensions: null,
+      reserved: [false],
+    }),
+  );
   expect(response.status).toBe(200);
   expectContentType(response, modern);
   expect(await response.json()).toEqual({ data: { change: 'Changé' } });
@@ -122,10 +138,12 @@ test('POST accepts UTF-8 JSON, optional nulls and unknown members (HTTP §4.4.1)
 test('GET rejects the selected mutation before execution (HTTP §4.3)', async () => {
   const change = vi.fn(() => 'changed');
   const run = createRunner({ schema, resolvers: { 'Mutation.change': change } });
-  const response = await run(get({
-    query: 'query Read { greeting } mutation Write { change }',
-    operationName: 'Write',
-  }));
+  const response = await run(
+    get({
+      query: 'query Read { greeting } mutation Write { change }',
+      operationName: 'Write',
+    }),
+  );
   expect(response.status).toBe(405);
   expect(response.headers.get('Allow')?.split(/\s*,\s*/)).toContain('POST');
   expect(change).not.toHaveBeenCalled();
@@ -135,7 +153,9 @@ test('unsupported methods provide Allow (HTTP §5.4)', async () => {
   const run = createRunner({ schema });
   const response = await run(new Request(endpoint, { method: 'PUT' }));
   expect(response.status).toBe(405);
-  expect(response.headers.get('Allow')?.split(/\s*,\s*/)).toEqual(expect.arrayContaining(['GET', 'POST']));
+  expect(response.headers.get('Allow')?.split(/\s*,\s*/)).toEqual(
+    expect.arrayContaining(['GET', 'POST']),
+  );
 });
 
 test.each([
@@ -144,7 +164,9 @@ test.each([
 ])('POST rejects %s (HTTP §4.4)', async (_label, contentType) => {
   const body = new TextEncoder().encode(JSON.stringify({ query: '{ greeting }' }));
   const headers = contentType === undefined ? undefined : { 'Content-Type': contentType };
-  const response = await createRunner({ schema })(new Request(endpoint, { method: 'POST', body, headers }));
+  const response = await createRunner({ schema })(
+    new Request(endpoint, { method: 'POST', body, headers }),
+  );
   expect(response.status).toBe(415);
 });
 
@@ -194,7 +216,11 @@ test.each([
   ['a validation error', { query: '{ greeting unknown }' }, 422],
   ['an ambiguous operation', { query: 'query A { greeting } query B { greeting }' }, 422],
   ['an unknown operation', { query: 'query A { greeting }', operationName: 'B' }, 422],
-  ['a variable coercion error', { query: 'query($text: String!) { greeting echo(text: $text) }', variables: { text: 7 } }, 422],
+  [
+    'a variable coercion error',
+    { query: 'query($text: String!) { greeting echo(text: $text) }', variables: { text: 7 } },
+    422,
+  ],
 ] as const)('returns a request error for %s (HTTP §5.4.1)', async (_label, body, status) => {
   const greeting = vi.fn(() => 'Hi');
   const run = createRunner({ schema, resolvers: { 'Query.greeting': greeting } });
@@ -204,7 +230,9 @@ test.each([
     expectContentType(response, modern);
     const result = await response.json();
     expect(result).not.toHaveProperty('data');
-    expect(result.errors).toEqual(expect.arrayContaining([expect.objectContaining({ message: expect.any(String) })]));
+    expect(result.errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ message: expect.any(String) })]),
+    );
   }
   expect(greeting).not.toHaveBeenCalled();
 });
@@ -212,23 +240,28 @@ test.each([
 test.each([
   ['{ greeting broken }', { greeting: 'Hi', broken: null }, 'broken'],
   ['{ greeting fatal }', null, 'fatal'],
-] as const)('returns 294 with data and execution errors for %s (HTTP §5.4)', async (query, data, field) => {
-  const fail = () => { throw new Error('resolver failed'); };
-  const run = createRunner({
-    schema,
-    root: { greeting: 'Hi' },
-    resolvers: { 'Query.broken': fail, 'Query.fatal': fail },
-  });
-  for (const accept of [modern, legacy]) {
-    const response = await run(post({ query }, accept));
-    expect(response.status).toBe(294);
-    expectContentType(response, accept);
-    expect(await response.json()).toMatchObject({
-      data,
-      errors: [{ message: 'Internal server error.', path: [field] }],
+] as const)(
+  'returns 294 with data and execution errors for %s (HTTP §5.4)',
+  async (query, data, field) => {
+    const fail = () => {
+      throw new Error('resolver failed');
+    };
+    const run = createRunner({
+      schema,
+      root: { greeting: 'Hi' },
+      resolvers: { 'Query.broken': fail, 'Query.fatal': fail },
     });
-  }
-});
+    for (const accept of [modern, legacy]) {
+      const response = await run(post({ query }, accept));
+      expect(response.status).toBe(294);
+      expectContentType(response, accept);
+      expect(await response.json()).toMatchObject({
+        data,
+        errors: [{ message: 'Internal server error.', path: [field] }],
+      });
+    }
+  },
+);
 
 test('reuses the document with fresh request context and scalar values', async () => {
   const context = vi.fn(async (request: Request) => request.headers.get('X-Prefix'));
@@ -237,15 +270,26 @@ test('reuses the document with fresh request context and scalar values', async (
     schema,
     context,
     onPhase,
-    scalars: new Map([['Tag', {
-      coerceInput: (value: unknown) => String(value).toLowerCase(),
-      coerceResult: (value: unknown) => '[' + String(value) + ']',
-    }]]),
+    scalars: new Map([
+      [
+        'Tag',
+        {
+          coerceInput: (value: unknown) => String(value).toLowerCase(),
+          coerceResult: (value: unknown) => '[' + String(value) + ']',
+        },
+      ],
+    ]),
     resolvers: { 'Query.tag': (_parent, args, prefix) => `${prefix}:${args.input}` },
   });
 
-  for (const [prefix, value] of [['one', 'FIRST'], ['two', 'SECOND']]) {
-    const request = post({ query: 'query($input: Tag!) { tag(input: $input) }', variables: { input: value } });
+  for (const [prefix, value] of [
+    ['one', 'FIRST'],
+    ['two', 'SECOND'],
+  ]) {
+    const request = post({
+      query: 'query($input: Tag!) { tag(input: $input) }',
+      variables: { input: value },
+    });
     request.headers.set('X-Prefix', prefix);
     const response = await run(request);
     expect(response.status).toBe(200);
@@ -253,9 +297,15 @@ test('reuses the document with fresh request context and scalar values', async (
     expect(context).toHaveBeenLastCalledWith(request);
   }
   expect(context).toHaveBeenCalledTimes(2);
-  expect(onPhase.mock.calls.map(([phase]) => phase)).toEqual(expect.arrayContaining([
-    'parse', 'validate', 'plan', 'execute', expect.stringMatching(/^seriali[sz]e$/),
-  ]));
+  expect(onPhase.mock.calls.map(([phase]) => phase)).toEqual(
+    expect.arrayContaining([
+      'parse',
+      'validate',
+      'plan',
+      'execute',
+      expect.stringMatching(/^seriali[sz]e$/),
+    ]),
+  );
   for (const [, durationMs] of onPhase.mock.calls) {
     expect(Number.isFinite(durationMs)).toBe(true);
     expect(durationMs).toBeGreaterThanOrEqual(0);
@@ -266,28 +316,52 @@ test('reports selection once after validation and before context on warm, decode
   const phases: string[] = [];
   const run = createRunner({
     schema,
-    context() { phases.push('context'); },
+    context() {
+      phases.push('context');
+    },
     root: { greeting: 'Hello' },
-    onPhase(phase) { phases.push(phase); },
-    subscribeResolvers: { 'Subscription.greeting': async function* () { yield { greeting: 'Hello' }; } },
+    onPhase(phase) {
+      phases.push(phase);
+    },
+    subscribeResolvers: {
+      'Subscription.greeting': async function* () {
+        yield { greeting: 'Hello' };
+      },
+    },
   });
   const body = { query: '{ greeting }' };
   for (let i = 0; i < 6; i++) {
-    expect((await run.runOperation(body, { context: undefined })).result).toEqual({ data: { greeting: 'Hello' } });
+    expect((await run.runOperation(body, { context: undefined })).result).toEqual({
+      data: { greeting: 'Hello' },
+    });
     expect(phases.splice(0)).toEqual(['parse', 'validate', 'plan', 'execute']);
   }
   await run.runOperation({ query: '{ unknown }' }, { context: undefined });
   expect(phases.splice(0)).toEqual(['parse', 'validate']);
-  for (const request of [post(body), post({ query: 'subscription { greeting }' }, 'text/event-stream')]) {
+  for (const request of [
+    post(body),
+    post({ query: 'subscription { greeting }' }, 'text/event-stream'),
+  ]) {
     const response = await run(request);
     expect(await response.text()).toContain('Hello');
-    expect(phases.splice(0)).toEqual(['parse', 'validate', 'plan', 'context', 'execute', 'serialize']);
+    expect(phases.splice(0)).toEqual([
+      'parse',
+      'validate',
+      'plan',
+      'context',
+      'execute',
+      'serialize',
+    ]);
   }
 });
 
 test('HEAD describes a GET response without a body and cannot execute a mutation', async () => {
   const change = vi.fn(() => 'changed');
-  const run = createRunner({ schema, root: { greeting: 'Hi' }, resolvers: { 'Mutation.change': change } });
+  const run = createRunner({
+    schema,
+    root: { greeting: 'Hi' },
+    resolvers: { 'Mutation.change': change },
+  });
   const read = await run(new Request(get({ query: '{ greeting }' }), { method: 'HEAD' }));
   expect(read.status).toBe(200);
   expectContentType(read, modern);
@@ -300,19 +374,26 @@ test('HEAD describes a GET response without a body and cannot execute a mutation
 });
 
 test('GET treats the literal operationName=null as an operation name', async () => {
-  const response = await createRunner({ schema, root: { greeting: 'Hi' } })(get({
-    query: 'query A { a: greeting } query null { b: greeting }', operationName: 'null',
-  }));
+  const response = await createRunner({ schema, root: { greeting: 'Hi' } })(
+    get({
+      query: 'query A { a: greeting } query null { b: greeting }',
+      operationName: 'null',
+    }),
+  );
   expect(await response.json()).toEqual({ data: { b: 'Hi' } });
 });
 
 test('separates malformed UTF-8 from an unsupported declared encoding', async () => {
   const run = createRunner({ schema });
   const unsupported = new Request(endpoint, {
-    method: 'POST', body: '{"query":"{ greeting }"}', headers: { 'Content-Type': 'application/json; charset=ISO-8859-1' },
+    method: 'POST',
+    body: '{"query":"{ greeting }"}',
+    headers: { 'Content-Type': 'application/json; charset=ISO-8859-1' },
   });
   const malformed = new Request(endpoint, {
-    method: 'POST', body: Uint8Array.of(0xc3, 0x28), headers: { 'Content-Type': 'application/json; charset="UTF-8"' },
+    method: 'POST',
+    body: Uint8Array.of(0xc3, 0x28),
+    headers: { 'Content-Type': 'application/json; charset="UTF-8"' },
   });
   expect((await run(unsupported)).status).toBe(415);
   expect((await run(malformed)).status).toBe(400);
@@ -320,24 +401,33 @@ test('separates malformed UTF-8 from an unsupported declared encoding', async ()
 
 test('assumes UTF-8 when other content-type parameters are present (HTTP §3.1)', async () => {
   const run = createRunner({ schema, root: { greeting: 'Zoë' } });
-  const response = await run(new Request(endpoint, {
-    method: 'POST',
-    body: '{"query":"{ greeting }"}',
-    headers: { 'Content-Type': 'application/json; profile="a;b"' },
-  }));
+  const response = await run(
+    new Request(endpoint, {
+      method: 'POST',
+      body: '{"query":"{ greeting }"}',
+      headers: { 'Content-Type': 'application/json; profile="a;b"' },
+    }),
+  );
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ data: { greeting: 'Zoë' } });
 });
 
 test('applies more specific Accept weights even when a wildcard would accept the same type', async () => {
   const run = createRunner({ schema, root: { greeting: 'Hi' } });
-  const response = await run(post({ query: '{ greeting }' }, `${modern}; charset="UTF-8"; q=0, application/*;q=1`));
+  const response = await run(
+    post({ query: '{ greeting }' }, `${modern}; charset="UTF-8"; q=0, application/*;q=1`),
+  );
   expectContentType(response, legacy);
   expect(response.headers.get('Vary')).toBe('Accept');
 });
 
 test('returns a non-GraphQL 500 when no well-formed response can be produced (HTTP §5.4)', async () => {
-  const run = createRunner({ schema, formatResult: () => { throw new Error('broken formatter'); } });
+  const run = createRunner({
+    schema,
+    formatResult: () => {
+      throw new Error('broken formatter');
+    },
+  });
   const response = await run(post({ query: '{ greeting }' }, modern));
   expect(response.status).toBe(500);
   expectContentType(response, 'text/plain');
@@ -389,7 +479,10 @@ test('decodes a bounded single Fetch chunk within its byte view', async () => {
   });
   const run = createRunner({ schema, resolvers: { 'Query.echo': (_parent, args) => args.text } });
   const request = new Request(endpoint, {
-    method: 'POST', headers: { 'Content-Type': legacy }, body, duplex: 'half',
+    method: 'POST',
+    headers: { 'Content-Type': legacy },
+    body,
+    duplex: 'half',
   } as RequestInit);
   const response = await run(request);
   expect(response.status).toBe(200);
@@ -398,8 +491,13 @@ test('decodes a bounded single Fetch chunk within its byte view', async () => {
 
 test('uses the JSON fallback only for single results with a mixed SSE offer', async () => {
   const run = createRunner({
-    schema, root: { greeting: 'Hello' },
-    subscribeResolvers: { 'Subscription.greeting': async function* () { yield { greeting: 'Hi' }; } },
+    schema,
+    root: { greeting: 'Hello' },
+    subscribeResolvers: {
+      'Subscription.greeting': async function* () {
+        yield { greeting: 'Hi' };
+      },
+    },
   });
   const accept = 'text/event-stream, application/json;q=0.5';
   const query = await run(post({ query: '{ greeting }' }, accept));
@@ -412,34 +510,65 @@ test('uses the JSON fallback only for single results with a mixed SSE offer', as
 
 test('respects JSON quality exclusions when a preferred stream falls back on a request error', async () => {
   const run = createRunner({ schema });
-  for (const [quality, expected] of [['0.1', legacy], ['0', modern]]) {
-    const response = await run(post({ query: '{ unknown }' }, `text/event-stream, ${legacy};q=0.8, ${modern};q=${quality}`));
+  for (const [quality, expected] of [
+    ['0.1', legacy],
+    ['0', modern],
+  ]) {
+    const response = await run(
+      post({ query: '{ unknown }' }, `text/event-stream, ${legacy};q=0.8, ${modern};q=${quality}`),
+    );
     expect(response.status).toBe(422);
     expectContentType(response, expected);
   }
 });
 
-test.each(['{ fatal }', '{ broken }', '{ broken fatal }'])('returns a plain 500 for unreadable errors in %s', async query => {
-  const { proxy, revoke } = Proxy.revocable({}, {});
-  revoke();
-  for (const cause of [
-    { get message(): never { throw new Error('getter failed'); } },
-    new class extends Error { get extensions(): never { throw new Error('getter failed'); } }(),
-    Object.assign(new Error('failure'), { extensions: { get code(): never { throw new Error('getter failed'); } } }),
-    proxy,
-  ]) {
-    const run = createRunner({ schema, resolvers: {
-      'Query.broken': () => Promise.reject(cause),
-      'Query.fatal': () => { throw cause; },
-    } });
-    const response = await run(post({ query }));
-    expect(response.status).toBe(500);
-    expect(await response.text()).toBe('Unable to produce a GraphQL response.');
-  }
-});
+test.each(['{ fatal }', '{ broken }', '{ broken fatal }'])(
+  'returns a plain 500 for unreadable errors in %s',
+  async query => {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    for (const cause of [
+      {
+        get message(): never {
+          throw new Error('getter failed');
+        },
+      },
+      new (class extends Error {
+        get extensions(): never {
+          throw new Error('getter failed');
+        }
+      })(),
+      Object.assign(new Error('failure'), {
+        extensions: {
+          get code(): never {
+            throw new Error('getter failed');
+          },
+        },
+      }),
+      proxy,
+    ]) {
+      const run = createRunner({
+        schema,
+        resolvers: {
+          'Query.broken': () => Promise.reject(cause),
+          'Query.fatal': () => {
+            throw cause;
+          },
+        },
+      });
+      const response = await run(post({ query }));
+      expect(response.status).toBe(500);
+      expect(await response.text()).toBe('Unable to produce a GraphQL response.');
+    }
+  },
+);
 
 test('keeps siblings when a nullable list item rejects with an unreadable cause', async () => {
-  const cause = { get message(): never { throw new Error('getter failed'); } };
+  const cause = {
+    get message(): never {
+      throw new Error('getter failed');
+    },
+  };
   const run = createRunner({
     schema: buildTestSchema('type Query { items: [Int] sibling: Int }'),
     root: { sibling: 2 },
@@ -449,7 +578,13 @@ test('keeps siblings when a nullable list item rejects with an unreadable cause'
   expect(response.status).toBe(294);
   expect(await response.json()).toEqual({
     data: { items: [1, null, 3], sibling: 2 },
-    errors: [{ message: 'Internal server error.', path: ['items', 1], extensions: { code: 'INTERNAL_SERVER_ERROR' } }],
+    errors: [
+      {
+        message: 'Internal server error.',
+        path: ['items', 1],
+        extensions: { code: 'INTERNAL_SERVER_ERROR' },
+      },
+    ],
   });
 });
 
@@ -467,8 +602,17 @@ test('cancels pending work and stops serial mutations when a queued field failur
     `),
     resolvers: {
       'Mutation.first': async () => ({}),
-      'Parent.slow': (_parent, _args, _context, field) => { signal = field.signal; return pending.promise; },
-      'Parent.bad': () => { throw { get message(): never { throw new Error('getter failed'); } }; },
+      'Parent.slow': (_parent, _args, _context, field) => {
+        signal = field.signal;
+        return pending.promise;
+      },
+      'Parent.bad': () => {
+        throw {
+          get message(): never {
+            throw new Error('getter failed');
+          },
+        };
+      },
       'Child.value': child,
       'Mutation.next': next,
     },
@@ -483,12 +627,17 @@ test('cancels pending work and stops serial mutations when a queued field failur
 });
 
 test.each([
-  [[], 'object'], [{}, 'query'], [{ query: '{}', operationName: 3 }, 'operationName'],
-  [{ query: '{}', extensions: 'secret' }, 'extensions'], [{ query: '{}', variables: [] }, 'variables'],
+  [[], 'object'],
+  [{}, 'query'],
+  [{ query: '{}', operationName: 3 }, 'operationName'],
+  [{ query: '{}', extensions: 'secret' }, 'extensions'],
+  [{ query: '{}', variables: [] }, 'variables'],
 ] as const)('names the invalid request parameter %#', async (body, name) => {
   const response = await createRunner({ schema })(post(body));
   expect(response.status).toBe(422);
-  expect(await response.json()).toMatchObject({ errors: [{ message: expect.stringContaining(name) }] });
+  expect(await response.json()).toMatchObject({
+    errors: [{ message: expect.stringContaining(name) }],
+  });
 });
 
 test('names the required preflight header', async () => {

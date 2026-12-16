@@ -7,12 +7,22 @@ import { createNodeHandler } from '@gqqql/runtime/node';
 test('startup schema validation is available on both runners and feature-bound forwarders', () => {
   expectTypeOf<RunnerOptions['validateSchema']>().toEqualTypeOf<boolean | undefined>();
   expectTypeOf<WebSocketOptions['validateSchema']>().toEqualTypeOf<boolean | undefined>();
-  expectTypeOf<Parameters<typeof createRunner>[0]['validateSchema']>().toEqualTypeOf<boolean | undefined>();
-  expectTypeOf<Parameters<typeof createWebSocketRunner>[0]['validateSchema']>().toEqualTypeOf<boolean | undefined>();
+  expectTypeOf<Parameters<typeof createRunner>[0]['validateSchema']>().toEqualTypeOf<
+    boolean | undefined
+  >();
+  expectTypeOf<Parameters<typeof createWebSocketRunner>[0]['validateSchema']>().toEqualTypeOf<
+    boolean | undefined
+  >();
   type GraphQL = ReturnType<typeof createGraphQL>;
-  expectTypeOf<Parameters<GraphQL['createRunner']>[0]['validateSchema']>().toEqualTypeOf<boolean | undefined>();
-  expectTypeOf<Parameters<GraphQL['createWebSocketRunner']>[0]['validateSchema']>().toEqualTypeOf<boolean | undefined>();
-  expectTypeOf<ReturnType<typeof createRunner>>().toExtend<Parameters<typeof createNodeHandler>[0]>();
+  expectTypeOf<Parameters<GraphQL['createRunner']>[0]['validateSchema']>().toEqualTypeOf<
+    boolean | undefined
+  >();
+  expectTypeOf<Parameters<GraphQL['createWebSocketRunner']>[0]['validateSchema']>().toEqualTypeOf<
+    boolean | undefined
+  >();
+  expectTypeOf<ReturnType<typeof createRunner>>().toExtend<
+    Parameters<typeof createNodeHandler>[0]
+  >();
   expectTypeOf<'validate'>().not.toExtend<keyof RunnerOptions>();
   expectTypeOf<'validate'>().not.toExtend<keyof WebSocketOptions>();
 });
@@ -30,7 +40,10 @@ test('context follows the declared type at construction and on decoded calls', (
   // @ts-expect-error
   runner.runOperation(body, {});
   runner.runOperation(body, { context: { id: 'decoded' } });
-  const optional = createRunner<Context | undefined>({ schema, parseCache: { get: () => undefined, set() {} } });
+  const optional = createRunner<Context | undefined>({
+    schema,
+    parseCache: { get: () => undefined, set() {} },
+  });
   optional.runOperation({ documentId: 'registered' }, {});
   // @ts-expect-error
   optional.runOperation({ variables: {} }, {});

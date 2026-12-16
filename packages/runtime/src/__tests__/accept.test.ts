@@ -29,7 +29,8 @@ test.each([
 });
 
 test.each(['*/*', 'text/*', 'tex/*', ' TEXT/EVENT-stream ', '*/png', 'text/', 'bad type/name', ''])(
-  'applies the same rules to %s alone and in a list', range => {
+  'applies the same rules to %s alone and in a list',
+  range => {
     const candidates = [...offers, { mediaType: range }];
     expect(negotiateMediaType(range, candidates)).toBe(negotiateMediaType(range + ',', candidates));
   },

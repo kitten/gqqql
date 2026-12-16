@@ -20,8 +20,11 @@ const run = createRunner({
     if (request.headers.has('x-fail-context')) throw new Error('host context failed');
   },
   resolvers: {
-    'Mutation.change': change, 'Query.echo': echo,
-    'Query.failure': () => { throw new Error('denied by schema'); },
+    'Mutation.change': change,
+    'Query.echo': echo,
+    'Query.failure': () => {
+      throw new Error('denied by schema');
+    },
   },
 });
 const handle = createNodeHandler(run);
@@ -41,16 +44,26 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  await new Promise<void>((resolve, reject) =>
+    server.close(error => (error ? reject(error) : resolve())),
+  );
 });
 
-function get(query: string, params: Record<string, string> = {}, accept = modern, route = 'graphql') {
-  return fetch(endpoint + '/' + route + '?' + new URLSearchParams({ query, ...params }), { headers: { accept, 'GraphQL-Require-Preflight': '1' } });
+function get(
+  query: string,
+  params: Record<string, string> = {},
+  accept = modern,
+  route = 'graphql',
+) {
+  return fetch(endpoint + '/' + route + '?' + new URLSearchParams({ query, ...params }), {
+    headers: { accept, 'GraphQL-Require-Preflight': '1' },
+  });
 }
 
 function post(query: unknown, accept = modern, headers: Record<string, string> = {}) {
   return fetch(endpoint + '/graphql', {
-    method: 'POST', headers: { accept, 'content-type': legacy, ...headers },
+    method: 'POST',
+    headers: { accept, 'content-type': legacy, ...headers },
     body: JSON.stringify(query),
   });
 }
@@ -58,24 +71,41 @@ function post(query: unknown, accept = modern, headers: Record<string, string> =
 test('mounts a schema and round-trips UTF-8 JSON over GET and POST', async () => {
   const variables = { s: 'α 🚲 + &' };
   const query = 'query A { required } query B($s:String!) { echo(text:$s) }';
-  const params = { operationName: 'B', variables: JSON.stringify(variables), extensions: '{"vendor":1}' };
+  const params = {
+    operationName: 'B',
+    variables: JSON.stringify(variables),
+    extensions: '{"vendor":1}',
+  };
   const responses = [
     await get(query, params, modern + ', application/json;q=0.9'),
-    await post({ query, operationName: 'B', variables, extensions: { vendor: 1 }, reserved: 'ignored' }),
+    await post({
+      query,
+      operationName: 'B',
+      variables,
+      extensions: { vendor: 1 },
+      reserved: 'ignored',
+    }),
   ];
   for (const response of responses) {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe(modern + '; charset=utf-8');
     expect(await response.json()).toEqual({ data: { echo: variables.s } });
   }
-  const mutation = await post({ query: 'mutation { change }', operationName: null, variables: null, extensions: null });
+  const mutation = await post({
+    query: 'mutation { change }',
+    operationName: null,
+    variables: null,
+    extensions: null,
+  });
   expect(mutation.status).toBe(200);
   expect(await mutation.json()).toEqual({ data: { change: 1 } });
 });
 
 test('rejects mutations over GET with Allow and without executing', async () => {
   change.mockClear();
-  const response = await get('query Read { required } mutation Write { change }', { operationName: 'Write' });
+  const response = await get('query Read { required } mutation Write { change }', {
+    operationName: 'Write',
+  });
   expect(response.status).toBe(405);
   expect(response.headers.get('allow')).toBe('POST');
   expect((await response.json()).errors).toHaveLength(1);
@@ -101,7 +131,8 @@ test('preserves partial data and modern error payloads for legacy Accept', async
   expect(partial.status).toBe(294);
   expect(partial.headers.get('content-type')).toBe(legacy + '; charset=utf-8');
   expect(await partial.json()).toMatchObject({
-    data: { echo: 'ok', failure: null }, errors: [{ path: ['failure'] }],
+    data: { echo: 'ok', failure: null },
+    errors: [{ path: ['failure'] }],
   });
   const nulled = await post({ query: '{ required }' });
   expect(nulled.status).toBe(294);
@@ -109,7 +140,9 @@ test('preserves partial data and modern error payloads for legacy Accept', async
   const invalid = await post({ query: '{ absent }' }, legacy);
   expect(invalid.status).toBe(422);
   expect(invalid.headers.get('content-type')).toBe(modern + '; charset=utf-8');
-  expect(await invalid.json()).toEqual({ errors: [expect.objectContaining({ message: expect.any(String) })] });
+  expect(await invalid.json()).toEqual({
+    errors: [expect.objectContaining({ message: expect.any(String) })],
+  });
 });
 
 test('host authorization depends on headers rather than the GraphQL body', async () => {

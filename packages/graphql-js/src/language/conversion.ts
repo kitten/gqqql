@@ -1,10 +1,28 @@
 import { EMPTY, Kind as NativeKind } from '@gqqql/ast';
 import { sharedArray } from '@gqqql/ast/internal';
 import type {
-  ConstValue, Document, ExecutableDefinition, Node, SchemaCoordinate, SchemaDocument,
-  TypeRef, TypeSystemDefinition, Value, VariableDefinition as NativeVariable,
+  ConstValue,
+  Document,
+  ExecutableDefinition,
+  Node,
+  SchemaCoordinate,
+  SchemaDocument,
+  TypeRef,
+  TypeSystemDefinition,
+  Value,
+  VariableDefinition as NativeVariable,
 } from '@gqqql/ast';
-import type { ASTNode, ConstValueNode, DocumentNode, NameNode, SchemaCoordinateNode, SelectionNode, TypeNode, ValueNode, VariableDefinitionNode } from './ast';
+import type {
+  ASTNode,
+  ConstValueNode,
+  DocumentNode,
+  NameNode,
+  SchemaCoordinateNode,
+  SelectionNode,
+  TypeNode,
+  ValueNode,
+  VariableDefinitionNode,
+} from './ast';
 import type { GraphQLSchema } from '../schema/index';
 import type { ValidationRule } from '../validation';
 import { Kind } from './kinds';
@@ -13,7 +31,16 @@ import { foldLists } from './lists';
 /** A native document containing executable or type system definitions. */
 export type NativeDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
-type Shape = 'scalar' | 'node' | 'nodes' | 'name' | 'namedType' | 'names' | 'namedTypes' | 'variable' | 'fragmentArguments';
+type Shape =
+  | 'scalar'
+  | 'node'
+  | 'nodes'
+  | 'name'
+  | 'namedType'
+  | 'names'
+  | 'namedTypes'
+  | 'variable'
+  | 'fragmentArguments';
 type Field = readonly [key: string, shape: Shape, nativeKey?: string];
 type Layout = readonly [nativeKind: NativeKind, fields: readonly Field[], defaults?: object];
 
@@ -37,14 +64,29 @@ const extension = { extension: true, description: null };
 
 const layouts: Record<Exclude<Kind, typeof Kind.NAME>, Layout> = {
   [Kind.DOCUMENT]: [NativeKind.Document, [['definitions', 'nodes']]],
-  [Kind.OPERATION_DEFINITION]: [NativeKind.Operation, [description, operation, name, variables, directives, selectionSet]],
-  [Kind.FRAGMENT_DEFINITION]: [NativeKind.Fragment, [description, name, variables, ['typeCondition', 'namedType'], directives, selectionSet]],
-  [Kind.VARIABLE_DEFINITION]: [NativeKind.VariableDefinition, [description, ['variable', 'variable', 'name'], type, defaultValue, directives]],
+  [Kind.OPERATION_DEFINITION]: [
+    NativeKind.Operation,
+    [description, operation, name, variables, directives, selectionSet],
+  ],
+  [Kind.FRAGMENT_DEFINITION]: [
+    NativeKind.Fragment,
+    [description, name, variables, ['typeCondition', 'namedType'], directives, selectionSet],
+  ],
+  [Kind.VARIABLE_DEFINITION]: [
+    NativeKind.VariableDefinition,
+    [description, ['variable', 'variable', 'name'], type, defaultValue, directives],
+  ],
   [Kind.VARIABLE]: [NativeKind.Variable, [name]],
   [Kind.SELECTION_SET]: [NativeKind.SelectionSet, [['selections', 'nodes']]],
   [Kind.FIELD]: [NativeKind.Field, [['alias', 'name'], name, args, directives, selectionSet]],
-  [Kind.FRAGMENT_SPREAD]: [NativeKind.FragmentSpread, [name, ['arguments', 'fragmentArguments'], directives]],
-  [Kind.INLINE_FRAGMENT]: [NativeKind.InlineFragment, [['typeCondition', 'namedType'], directives, selectionSet]],
+  [Kind.FRAGMENT_SPREAD]: [
+    NativeKind.FragmentSpread,
+    [name, ['arguments', 'fragmentArguments'], directives],
+  ],
+  [Kind.INLINE_FRAGMENT]: [
+    NativeKind.InlineFragment,
+    [['typeCondition', 'namedType'], directives, selectionSet],
+  ],
   [Kind.ARGUMENT]: [NativeKind.Argument, [name, ['value', 'node']]],
   [Kind.FRAGMENT_ARGUMENT]: [NativeKind.Argument, [name, ['value', 'node']]],
   [Kind.DIRECTIVE]: [NativeKind.Directive, [name, args]],
@@ -60,35 +102,107 @@ const layouts: Record<Exclude<Kind, typeof Kind.NAME>, Layout> = {
   [Kind.NAMED_TYPE]: [NativeKind.NamedType, [name]],
   [Kind.LIST_TYPE]: [NativeKind.ListType, [type]],
   [Kind.NON_NULL_TYPE]: [NativeKind.NonNullType, [type]],
-  [Kind.SCHEMA_DEFINITION]: [NativeKind.Schema, [description, directives, rootOperations], definition],
+  [Kind.SCHEMA_DEFINITION]: [
+    NativeKind.Schema,
+    [description, directives, rootOperations],
+    definition,
+  ],
   [Kind.SCHEMA_EXTENSION]: [NativeKind.Schema, [directives, rootOperations], extension],
   [Kind.OPERATION_TYPE_DEFINITION]: [NativeKind.RootOperation, [operation, ['type', 'namedType']]],
-  [Kind.SCALAR_TYPE_DEFINITION]: [NativeKind.ScalarType, [description, name, directives], definition],
+  [Kind.SCALAR_TYPE_DEFINITION]: [
+    NativeKind.ScalarType,
+    [description, name, directives],
+    definition,
+  ],
   [Kind.SCALAR_TYPE_EXTENSION]: [NativeKind.ScalarType, [name, directives], extension],
-  [Kind.OBJECT_TYPE_DEFINITION]: [NativeKind.ObjectType, [description, name, interfaces, directives, fields], definition],
-  [Kind.OBJECT_TYPE_EXTENSION]: [NativeKind.ObjectType, [name, interfaces, directives, fields], extension],
-  [Kind.INTERFACE_TYPE_DEFINITION]: [NativeKind.InterfaceType, [description, name, interfaces, directives, fields], definition],
-  [Kind.INTERFACE_TYPE_EXTENSION]: [NativeKind.InterfaceType, [name, interfaces, directives, fields], extension],
-  [Kind.UNION_TYPE_DEFINITION]: [NativeKind.UnionType, [description, name, directives, members], definition],
+  [Kind.OBJECT_TYPE_DEFINITION]: [
+    NativeKind.ObjectType,
+    [description, name, interfaces, directives, fields],
+    definition,
+  ],
+  [Kind.OBJECT_TYPE_EXTENSION]: [
+    NativeKind.ObjectType,
+    [name, interfaces, directives, fields],
+    extension,
+  ],
+  [Kind.INTERFACE_TYPE_DEFINITION]: [
+    NativeKind.InterfaceType,
+    [description, name, interfaces, directives, fields],
+    definition,
+  ],
+  [Kind.INTERFACE_TYPE_EXTENSION]: [
+    NativeKind.InterfaceType,
+    [name, interfaces, directives, fields],
+    extension,
+  ],
+  [Kind.UNION_TYPE_DEFINITION]: [
+    NativeKind.UnionType,
+    [description, name, directives, members],
+    definition,
+  ],
   [Kind.UNION_TYPE_EXTENSION]: [NativeKind.UnionType, [name, directives, members], extension],
-  [Kind.ENUM_TYPE_DEFINITION]: [NativeKind.EnumType, [description, name, directives, values], definition],
+  [Kind.ENUM_TYPE_DEFINITION]: [
+    NativeKind.EnumType,
+    [description, name, directives, values],
+    definition,
+  ],
   [Kind.ENUM_TYPE_EXTENSION]: [NativeKind.EnumType, [name, directives, values], extension],
-  [Kind.INPUT_OBJECT_TYPE_DEFINITION]: [NativeKind.InputObjectType, [description, name, directives, fields], definition],
-  [Kind.INPUT_OBJECT_TYPE_EXTENSION]: [NativeKind.InputObjectType, [name, directives, fields], extension],
-  [Kind.FIELD_DEFINITION]: [NativeKind.FieldDefinition, [description, name, args, type, directives]],
-  [Kind.INPUT_VALUE_DEFINITION]: [NativeKind.InputValueDefinition, [description, name, type, defaultValue, directives]],
+  [Kind.INPUT_OBJECT_TYPE_DEFINITION]: [
+    NativeKind.InputObjectType,
+    [description, name, directives, fields],
+    definition,
+  ],
+  [Kind.INPUT_OBJECT_TYPE_EXTENSION]: [
+    NativeKind.InputObjectType,
+    [name, directives, fields],
+    extension,
+  ],
+  [Kind.FIELD_DEFINITION]: [
+    NativeKind.FieldDefinition,
+    [description, name, args, type, directives],
+  ],
+  [Kind.INPUT_VALUE_DEFINITION]: [
+    NativeKind.InputValueDefinition,
+    [description, name, type, defaultValue, directives],
+  ],
   [Kind.ENUM_VALUE_DEFINITION]: [NativeKind.EnumValueDefinition, [description, name, directives]],
-  [Kind.DIRECTIVE_DEFINITION]: [NativeKind.DirectiveDefinition, [description, name, args, directives, ['repeatable', 'scalar'], ['locations', 'names']], definition],
-  [Kind.DIRECTIVE_EXTENSION]: [NativeKind.DirectiveDefinition, [name, directives], { ...extension, arguments: EMPTY, repeatable: false, locations: EMPTY }],
+  [Kind.DIRECTIVE_DEFINITION]: [
+    NativeKind.DirectiveDefinition,
+    [description, name, args, directives, ['repeatable', 'scalar'], ['locations', 'names']],
+    definition,
+  ],
+  [Kind.DIRECTIVE_EXTENSION]: [
+    NativeKind.DirectiveDefinition,
+    [name, directives],
+    { ...extension, arguments: EMPTY, repeatable: false, locations: EMPTY },
+  ],
   [Kind.TYPE_COORDINATE]: [NativeKind.TypeCoordinate, [name]],
-  [Kind.MEMBER_COORDINATE]: [NativeKind.MemberCoordinate, [['name', 'name', 'type'], ['memberName', 'name', 'member']]],
-  [Kind.ARGUMENT_COORDINATE]: [NativeKind.ArgumentCoordinate, [['name', 'name', 'type'], ['fieldName', 'name', 'member'], ['argumentName', 'name', 'argument']]],
+  [Kind.MEMBER_COORDINATE]: [
+    NativeKind.MemberCoordinate,
+    [
+      ['name', 'name', 'type'],
+      ['memberName', 'name', 'member'],
+    ],
+  ],
+  [Kind.ARGUMENT_COORDINATE]: [
+    NativeKind.ArgumentCoordinate,
+    [
+      ['name', 'name', 'type'],
+      ['fieldName', 'name', 'member'],
+      ['argumentName', 'name', 'argument'],
+    ],
+  ],
   [Kind.DIRECTIVE_COORDINATE]: [NativeKind.DirectiveCoordinate, [name]],
-  [Kind.DIRECTIVE_ARGUMENT_COORDINATE]: [NativeKind.DirectiveArgumentCoordinate, [name, ['argumentName', 'name', 'argument']]],
+  [Kind.DIRECTIVE_ARGUMENT_COORDINATE]: [
+    NativeKind.DirectiveArgumentCoordinate,
+    [name, ['argumentName', 'name', 'argument']],
+  ],
 };
 
 type ViewKind = keyof typeof layouts;
-const nativeKinds: Partial<Record<NativeKind, ViewKind>> = { [NativeKind.SchemaDocument]: Kind.DOCUMENT };
+const nativeKinds: Partial<Record<NativeKind, ViewKind>> = {
+  [NativeKind.SchemaDocument]: Kind.DOCUMENT,
+};
 const extensions: Partial<Record<NativeKind, ViewKind>> = {};
 const visitorKeys: Record<string, readonly string[]> = { [Kind.NAME]: EMPTY };
 for (const key of Object.keys(layouts) as ViewKind[]) {
@@ -108,8 +222,13 @@ export const QueryDocumentKeys = visitorKeys as {
 
 /** Tests whether an object has a recognized GraphQL syntax kind. */
 export function isNode(value: unknown): value is ASTNode {
-  return value !== null && typeof value === 'object' && 'kind' in value &&
-    typeof value.kind === 'string' && Object.hasOwn(QueryDocumentKeys, value.kind);
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'kind' in value &&
+    typeof value.kind === 'string' &&
+    Object.hasOwn(QueryDocumentKeys, value.kind)
+  );
 }
 
 class DocumentView {
@@ -118,7 +237,10 @@ class DocumentView {
 }
 
 class BranchView {
-  constructor(readonly native: Node, readonly parent: ASTNode) {}
+  constructor(
+    readonly native: Node,
+    readonly parent: ASTNode,
+  ) {}
 }
 
 const nativeByView = new WeakMap<ASTNode, Node | DocumentView | BranchView>();
@@ -126,7 +248,9 @@ const viewByNative = new WeakMap<Node, ASTNode>();
 const fragmentArgumentViewByNative = new WeakMap<Node, ASTNode>();
 const nativeVariableLists = new WeakMap<readonly unknown[], readonly NativeVariable[]>();
 
-export function nativeVariableDefinitions(nodes: readonly VariableDefinitionNode[]): readonly NativeVariable[] | undefined {
+export function nativeVariableDefinitions(
+  nodes: readonly VariableDefinitionNode[],
+): readonly NativeVariable[] | undefined {
   return nativeVariableLists.get(nodes);
 }
 
@@ -134,20 +258,31 @@ type Projection = Shape | 'fragmentArgument';
 
 // @ref LLP 0011#resolver-routing-by-coordinate
 function replaceSelections(this: ASTNode, selections: readonly SelectionNode[]) {
-  Object.defineProperty(this, 'selections', { value: selections, writable: true, configurable: true, enumerable: true });
+  Object.defineProperty(this, 'selections', {
+    value: selections,
+    writable: true,
+    configurable: true,
+    enumerable: true,
+  });
   let node = this;
   for (;;) {
     const view = nativeByView.get(node);
     if (!view) break;
     nativeByView.delete(node);
-    viewByNative.delete(view instanceof BranchView || view instanceof DocumentView ? view.native : view);
+    viewByNative.delete(
+      view instanceof BranchView || view instanceof DocumentView ? view.native : view,
+    );
     if (!(view instanceof BranchView)) break;
     node = view.parent;
   }
 }
 
 function defineLazy(
-  target: object, key: string | number, field: NonNullable<unknown>, shape: Projection, parent?: ASTNode,
+  target: object,
+  key: string | number,
+  field: NonNullable<unknown>,
+  shape: Projection,
+  parent?: ASTNode,
 ): void {
   let pending = true;
   Object.defineProperty(target, key, {
@@ -156,10 +291,16 @@ function defineLazy(
     set: key === 'selections' ? replaceSelections : undefined,
     get() {
       if (pending) {
-        const owner = key === 'selectionSet' || key === 'selections' || key === 'definitions' ? target as ASTNode : parent;
+        const owner =
+          key === 'selectionSet' || key === 'selections' || key === 'definitions'
+            ? (target as ASTNode)
+            : parent;
         const value = fromField(field, shape, true, owner);
         if (key === 'variableDefinitions') {
-          nativeVariableLists.set(value as readonly VariableDefinitionNode[], field as readonly NativeVariable[]);
+          nativeVariableLists.set(
+            value as readonly VariableDefinitionNode[],
+            field as readonly NativeVariable[],
+          );
         }
         field = value;
         pending = false;
@@ -169,11 +310,17 @@ function defineLazy(
   });
 }
 
-function list(items: readonly (Node | string)[], shape: Projection, lazy: boolean, parent?: ASTNode): readonly unknown[] {
+function list(
+  items: readonly (Node | string)[],
+  shape: Projection,
+  lazy: boolean,
+  parent?: ASTNode,
+): readonly unknown[] {
   if (!lazy) return items.map(item => fromField(item, shape, false));
   if (!items.length) return EMPTY;
   const result = new Array(items.length);
-  for (let index = 0; index < items.length; index++) defineLazy(result, index, items[index], shape, parent);
+  for (let index = 0; index < items.length; index++)
+    defineLazy(result, index, items[index], shape, parent);
   return result;
 }
 
@@ -181,25 +328,44 @@ function publicName(value: string): NameNode {
   return { kind: Kind.NAME, value };
 }
 
-function publicWrapper(kind: typeof Kind.NAMED_TYPE | typeof Kind.VARIABLE, name: string, lazy: boolean): object {
+function publicWrapper(
+  kind: typeof Kind.NAMED_TYPE | typeof Kind.VARIABLE,
+  name: string,
+  lazy: boolean,
+): object {
   if (!lazy) return { kind, name: publicName(name) };
   const node = { kind };
   defineLazy(node, 'name', name, 'name');
   return node;
 }
 
-function fromField(value: NonNullable<unknown>, shape: Projection, lazy: boolean, parent?: ASTNode): NonNullable<unknown> {
+function fromField(
+  value: NonNullable<unknown>,
+  shape: Projection,
+  lazy: boolean,
+  parent?: ASTNode,
+): NonNullable<unknown> {
   switch (shape) {
-    case 'scalar': return value;
-    case 'node': return fromNative(value as Node, lazy, undefined, undefined, parent);
-    case 'nodes': return list(value as readonly Node[], 'node', lazy, parent);
-    case 'fragmentArguments': return list(value as readonly Node[], 'fragmentArgument', lazy);
-    case 'fragmentArgument': return fromNative(value as Node, lazy, Kind.FRAGMENT_ARGUMENT);
-    case 'name': return publicName(value as string);
-    case 'namedType': return publicWrapper(Kind.NAMED_TYPE, value as string, lazy);
-    case 'variable': return publicWrapper(Kind.VARIABLE, value as string, lazy);
-    case 'names': return list(value as readonly string[], 'name', lazy);
-    case 'namedTypes': return list(value as readonly string[], 'namedType', lazy);
+    case 'scalar':
+      return value;
+    case 'node':
+      return fromNative(value as Node, lazy, undefined, undefined, parent);
+    case 'nodes':
+      return list(value as readonly Node[], 'node', lazy, parent);
+    case 'fragmentArguments':
+      return list(value as readonly Node[], 'fragmentArgument', lazy);
+    case 'fragmentArgument':
+      return fromNative(value as Node, lazy, Kind.FRAGMENT_ARGUMENT);
+    case 'name':
+      return publicName(value as string);
+    case 'namedType':
+      return publicWrapper(Kind.NAMED_TYPE, value as string, lazy);
+    case 'variable':
+      return publicWrapper(Kind.VARIABLE, value as string, lazy);
+    case 'names':
+      return list(value as readonly string[], 'name', lazy);
+    case 'namedTypes':
+      return list(value as readonly string[], 'namedType', lazy);
   }
 }
 
@@ -221,21 +387,36 @@ function isOptionalList(kind: ViewKind, key: string): boolean {
 }
 
 export function viewKind(native: Node) {
-  return 'extension' in native && native.extension ? extensions[native.kind] : nativeKinds[native.kind];
+  return 'extension' in native && native.extension
+    ? extensions[native.kind]
+    : nativeKinds[native.kind];
 }
 
-function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount?: number, parent?: ASTNode): ASTNode {
+function fromNative(
+  native: Node,
+  lazy: boolean,
+  override?: ViewKind,
+  tokenCount?: number,
+  parent?: ASTNode,
+): ASTNode {
   const views = override === Kind.FRAGMENT_ARGUMENT ? fragmentArgumentViewByNative : viewByNative;
   const existing = lazy ? views.get(native) : undefined;
   if (existing) {
-    if (parent && nativeByView.get(existing) === native) nativeByView.set(existing, new BranchView(native, parent));
+    if (parent && nativeByView.get(existing) === native)
+      nativeByView.set(existing, new BranchView(native, parent));
     return existing;
   }
 
   if (!lazy && native.kind === NativeKind.List) {
-    return foldLists<Value, undefined, ValueNode>(native, undefined, item => item.kind === NativeKind.List
-      ? { items: item.items, context: undefined }
-      : { value: fromNativeNode(item) }, values => ({ kind: Kind.LIST, values }))!;
+    return foldLists<Value, undefined, ValueNode>(
+      native,
+      undefined,
+      item =>
+        item.kind === NativeKind.List
+          ? { items: item.items, context: undefined }
+          : { value: fromNativeNode(item) },
+      values => ({ kind: Kind.LIST, values }),
+    )!;
   }
   if (!lazy && (native.kind === NativeKind.ListType || native.kind === NativeKind.NonNullType)) {
     const wrappers = [];
@@ -262,7 +443,8 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
     const source = native as unknown as Record<string, unknown>;
     for (const [key, shape, nativeKey = key] of layouts[kind][1]) {
       const stored = source[nativeKey];
-      const field = Array.isArray(stored) && !stored.length && isOptionalList(kind, key) ? undefined : stored;
+      const field =
+        Array.isArray(stored) && !stored.length && isOptionalList(kind, key) ? undefined : stored;
       if (field == null) {
         node[key] = undefined;
       } else if (lazy && shape !== 'scalar') {
@@ -275,10 +457,17 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   if (tokenCount !== undefined) node.tokenCount = tokenCount;
   const result = node as unknown as ASTNode;
   if (lazy) {
-    nativeByView.set(result, native.kind === NativeKind.Document ? new DocumentView(native)
-      : parent ? new BranchView(native, parent) : native);
+    nativeByView.set(
+      result,
+      native.kind === NativeKind.Document
+        ? new DocumentView(native)
+        : parent
+          ? new BranchView(native, parent)
+          : native,
+    );
     // NOTE(@kitten): The parent getter owns each occurrence of a shared constant.
-    if (native.kind !== NativeKind.Boolean && native.kind !== NativeKind.Null) views.set(native, result);
+    if (native.kind !== NativeKind.Boolean && native.kind !== NativeKind.Null)
+      views.set(native, result);
   }
   return result;
 }
@@ -287,18 +476,26 @@ type Convert = (node: ASTNode) => Node | string;
 
 function toField(value: unknown, shape: Shape, convert: Convert): unknown {
   switch (shape) {
-    case 'scalar': return value;
-    case 'node': return value == null ? null : convert(value as ASTNode);
+    case 'scalar':
+      return value;
+    case 'node':
+      return value == null ? null : convert(value as ASTNode);
     case 'nodes':
     case 'fragmentArguments':
       return value == null ? EMPTY : (value as readonly ASTNode[]).map(convert);
-    case 'name': return (value as NameNode | undefined)?.value ?? null;
+    case 'name':
+      return (value as NameNode | undefined)?.value ?? null;
     case 'namedType':
     case 'variable':
       return (value as { name: NameNode } | undefined)?.name.value ?? null;
-    case 'names': return value == null ? EMPTY : sharedArray(Array.from(value as readonly NameNode[], name => name.value));
+    case 'names':
+      return value == null
+        ? EMPTY
+        : sharedArray(Array.from(value as readonly NameNode[], name => name.value));
     case 'namedTypes':
-      return value == null ? EMPTY : (value as readonly { name: NameNode }[]).map(type => type.name.value);
+      return value == null
+        ? EMPTY
+        : (value as readonly { name: NameNode }[]).map(type => type.name.value);
   }
 }
 
@@ -330,8 +527,14 @@ export function toNativeNode(node: ASTNode): Node | string {
 // @ref LLP 0011#resolver-routing-by-coordinate
 function convertForeignNode(node: ASTNode): Node | string {
   const native = convertNode(node, convertForeignNode);
-  if (typeof native !== 'string' && (node.kind === Kind.FIELD || node.kind === Kind.OPERATION_DEFINITION ||
-    node.kind === Kind.FRAGMENT_DEFINITION || 'loc' in node)) viewByNative.set(native, node);
+  if (
+    typeof native !== 'string' &&
+    (node.kind === Kind.FIELD ||
+      node.kind === Kind.OPERATION_DEFINITION ||
+      node.kind === Kind.FRAGMENT_DEFINITION ||
+      'loc' in node)
+  )
+    viewByNative.set(native, node);
   return native;
 }
 
@@ -339,18 +542,23 @@ function convertNode(node: ASTNode, convert: Convert): Node | string {
   if (node.kind === Kind.NAME) return node.value;
   if (node.kind === Kind.DOCUMENT) return toNativeDocument(node);
   const original = nativeByView.get(node);
-  if (original) return original instanceof BranchView ? original.native : original as Node;
+  if (original) return original instanceof BranchView ? original.native : (original as Node);
 
   switch (node.kind) {
     case Kind.LIST:
-      return foldLists<ValueNode, undefined, Value>(node, undefined, item =>
-        item.kind === Kind.LIST && !nativeByView.has(item)
-          ? { items: item.values, context: undefined }
-          : { value: convert(item) as Value }, (items, source) => {
-        const result = { kind: NativeKind.List, items } as const;
-        if (convert === convertForeignNode && 'loc' in source) viewByNative.set(result, source);
-        return result;
-      })!;
+      return foldLists<ValueNode, undefined, Value>(
+        node,
+        undefined,
+        item =>
+          item.kind === Kind.LIST && !nativeByView.has(item)
+            ? { items: item.values, context: undefined }
+            : { value: convert(item) as Value },
+        (items, source) => {
+          const result = { kind: NativeKind.List, items } as const;
+          if (convert === convertForeignNode && 'loc' in source) viewByNative.set(result, source);
+          return result;
+        },
+      )!;
     case Kind.LIST_TYPE:
     case Kind.NON_NULL_TYPE: {
       const wrappers = [];
@@ -361,13 +569,19 @@ function convertNode(node: ASTNode, convert: Convert): Node | string {
       let result = convert(node) as TypeRef;
       while (wrappers.length) {
         const wrapper = wrappers.pop()!;
-        result = { kind: wrapper.kind === Kind.LIST_TYPE ? NativeKind.ListType : NativeKind.NonNullType, type: result } as TypeRef;
+        result = {
+          kind: wrapper.kind === Kind.LIST_TYPE ? NativeKind.ListType : NativeKind.NonNullType,
+          type: result,
+        } as TypeRef;
         if (convert === convertForeignNode && 'loc' in wrapper) viewByNative.set(result, wrapper);
       }
       return result;
     }
     case Kind.SELECTION_SET:
-      return { kind: NativeKind.SelectionSet, selections: toField(node.selections, 'nodes', convert) } as Node;
+      return {
+        kind: NativeKind.SelectionSet,
+        selections: toField(node.selections, 'nodes', convert),
+      } as Node;
     case Kind.FIELD:
       return {
         kind: NativeKind.Field,
@@ -428,9 +642,9 @@ export function validationPasses(document: DocumentNode, schema: GraphQLSchema, 
   const owner = nativeByView.get(document);
   if (!(owner instanceof DocumentView)) return;
   if (!create) return owner.passes?.get(schema);
-  const passes = owner.passes ??= new WeakMap();
+  const passes = (owner.passes ??= new WeakMap());
   let rules = passes.get(schema);
-  if (!rules) passes.set(schema, rules = new WeakSet());
+  if (!rules) passes.set(schema, (rules = new WeakSet()));
   return rules;
 }
 

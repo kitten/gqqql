@@ -3,7 +3,8 @@ import { Kind, type Document } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 
 const introspectionDenied: ErrorRecord = {
-  message: 'GraphQL introspection is disabled.', extensions: { code: 'INTROSPECTION_DISABLED' },
+  message: 'GraphQL introspection is disabled.',
+  extensions: { code: 'INTROSPECTION_DISABLED' },
 };
 
 function isIntrospection(name: string): boolean {

@@ -11,15 +11,18 @@ import { execute, fieldFailure, lazy, type BatchResolver } from '../index';
 import { findOperationRecipe } from '../operation-recipe';
 
 const schema = buildTestSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }');
-const query = 'query Read($show: Boolean!) { row { one ... @include(if: $show) { one two } row { one } } }';
+const query =
+  'query Read($show: Boolean!) { row { one ... @include(if: $show) { one two } row { one } } }';
 
 test('checks membership of large interfaces and unions for every abstract result', async () => {
   const names = Array.from({ length: 64 }, (_, i) => 'T' + i);
-  const schema = buildTestSchema([
-    'type Query { nodes: [Node] } interface Node { id: Int } type Other { id: Int }',
-    ...names.map(name => 'type ' + name + ' implements Node { id: Int }'),
-    'union Selected = ' + names.filter((_, i) => i % 2).join(' | '),
-  ].join('\n'));
+  const schema = buildTestSchema(
+    [
+      'type Query { nodes: [Node] } interface Node { id: Int } type Other { id: Int }',
+      ...names.map(name => 'type ' + name + ' implements Node { id: Int }'),
+      'union Selected = ' + names.filter((_, i) => i % 2).join(' | '),
+    ].join('\n'),
+  );
   const document = parse('{ nodes { id ... on Selected { tag: __typename } } }');
   const nodes = ['T0', 'T32', 'T63', 'Other'].map((__typename, id) => ({ __typename, id }));
   const result = await execute({ schema, document, root: { nodes } });
@@ -36,7 +39,9 @@ test('admits a frozen parser-owned direct document on its second execution', asy
   const expected = { data: { row: { one: 12 } } };
   expect(await execute(request)).toEqual(expected);
   expect(await execute(request)).toEqual(expected);
-  expect(findOperationRecipe(document, schema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(findOperationRecipe(document, schema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
 });
 
 test('reuses a bounded projection while checking nested resolver overrides on every request', async () => {
@@ -46,8 +51,9 @@ test('reuses a bounded projection while checking nested resolver overrides on ev
   for (let i = 0; i < 2; i++) expect(await execute(request)).toEqual(expected);
   const projection = findOperationRecipe(document, schema, null)?.projection;
   expect(projection?.coordinates.has('Row.two')).toBe(true);
-  expect(await execute({ ...request, plainResolvers: { 'Row.two': () => 3 } }))
-    .toEqual({ data: { row: { one: 1, row: { alias: 3 } } } });
+  expect(await execute({ ...request, plainResolvers: { 'Row.two': () => 3 } })).toEqual({
+    data: { row: { one: 1, row: { alias: 3 } } },
+  });
   expect(await execute(request)).toEqual(expected);
   expect(findOperationRecipe(document, schema, null)?.projection).toBe(projection);
 });
@@ -55,11 +61,18 @@ test('reuses a bounded projection while checking nested resolver overrides on ev
 test('projects concrete type names without reading source discriminators', async () => {
   const document = parse('{ row { __typename one row { kind: __typename } } }');
   const read = vi.fn(() => 'Wrong');
-  const row = { get __typename() { return read(); }, one: 1 };
+  const row = {
+    get __typename() {
+      return read();
+    },
+    one: 1,
+  };
   const request = { schema, document, root: { row: Object.assign(Object.create(row), { row }) } };
   const expected = { data: { row: { __typename: 'Row', one: 1, row: { kind: 'Row' } } } };
   for (let i = 0; i < 2; i++) expect(await execute(request)).toEqual(expected);
-  expect(findOperationRecipe(document, schema, null)?.projection?.coordinates).toEqual(new Set(['Row.one', 'Row.row']));
+  expect(findOperationRecipe(document, schema, null)?.projection?.coordinates).toEqual(
+    new Set(['Row.one', 'Row.row']),
+  );
   expect(await execute({ ...request, plainResolvers: { 'Row.one': () => 1 } })).toEqual(expected);
   expect(read).not.toHaveBeenCalled();
 });
@@ -68,14 +81,23 @@ test('retains timed sibling paths after warming a concrete type projection', () 
   const document = parse('{ row { kind: __typename one } }');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   try {
-    const root = { row: { get one() { clock.mockReturnValue(10); return 1; } } };
+    const root = {
+      row: {
+        get one() {
+          clock.mockReturnValue(10);
+          return 1;
+        },
+      },
+    };
     for (let i = 0; i < 2; i++) execute({ schema, document, root });
     clock.mockReturnValue(0);
     expect(execute({ schema, document, root, ...{ [operationDeadline]: 10 } })).toMatchObject({
       data: { row: { kind: 'Row', one: null } },
       errors: [{ path: ['row', 'one'], extensions: { code: 'OPERATION_TIMEOUT' } }],
     });
-  } finally { clock.mockRestore(); }
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('projects alternating enums and Float directly', async () => {
@@ -84,7 +106,12 @@ test('projects alternating enums and Float directly', async () => {
     enum Tag { A B } enum Size { S L }
   `);
   const document = parse('{ rows { ratio tag size } }');
-  const root = { rows: [{ ratio: 0.5, tag: 'A', size: 'L' }, { ratio: 1, tag: 'B', size: 'S' }] };
+  const root = {
+    rows: [
+      { ratio: 0.5, tag: 'A', size: 'L' },
+      { ratio: 1, tag: 'B', size: 'S' },
+    ],
+  };
   const compile = vi.spyOn(values, 'compileLeafResultCoercion');
   try {
     for (let i = 0; i < 2; i++) {
@@ -92,21 +119,31 @@ test('projects alternating enums and Float directly', async () => {
       expect(await execute({ schema, document, root })).toEqual({ data: root });
       expect(compile).not.toHaveBeenCalled();
     }
-  } finally { compile.mockRestore(); }
-  expect(findOperationRecipe(document, schema, null)?.projection?.coordinates.has('Row.ratio')).toBe(true);
+  } finally {
+    compile.mockRestore();
+  }
+  expect(
+    findOperationRecipe(document, schema, null)?.projection?.coordinates.has('Row.ratio'),
+  ).toBe(true);
 });
 
 test('falls back at invalid enum properties and list entries in a warmed projection', async () => {
-  const schema = buildTestSchema('type Query { row: Row } type Row { tag: Tag tags: [Tag] } enum Tag { A B }');
+  const schema = buildTestSchema(
+    'type Query { row: Row } type Row { tag: Tag tags: [Tag] } enum Tag { A B }',
+  );
   const document = parse('{ row { tag tags } }');
   const row = { tag: 'A', tags: ['B', null] };
-  for (let i = 0; i < 2; i++) expect(await execute({ schema, document, root: { row } })).toEqual({ data: { row } });
+  for (let i = 0; i < 2; i++)
+    expect(await execute({ schema, document, root: { row } })).toEqual({ data: { row } });
   const property = await execute({ schema, document, root: { row: { ...row, tag: 'C' } } });
   expect(property.data).toEqual({ row: { tag: null, tags: row.tags } });
   expect(property.errors?.map(error => error.path)).toEqual([['row', 'tag']]);
   const list = await execute({ schema, document, root: { row: { ...row, tags: ['A', 'C', 1] } } });
   expect(list.data).toEqual({ row: { tag: 'A', tags: ['A', null, null] } });
-  expect(list.errors?.map(error => error.path)).toEqual([['row', 'tags', 1], ['row', 'tags', 2]]);
+  expect(list.errors?.map(error => error.path)).toEqual([
+    ['row', 'tags', 1],
+    ['row', 'tags', 2],
+  ]);
 });
 
 test('checks the deadline before publishing a warmed enum projection', () => {
@@ -114,30 +151,57 @@ test('checks the deadline before publishing a warmed enum projection', () => {
   const document = parse('{ row { tag } }');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   try {
-    const root = { row: { get tag() { clock.mockReturnValue(10); return 'A'; } } };
+    const root = {
+      row: {
+        get tag() {
+          clock.mockReturnValue(10);
+          return 'A';
+        },
+      },
+    };
     for (let i = 0; i < 2; i++) execute({ schema, document, root });
     clock.mockReturnValue(0);
     expect(execute({ schema, document, root, ...{ [operationDeadline]: 10 } })).toEqual({
       data: { row: null },
-      errors: [{ message: 'The GraphQL operation deadline was exceeded.', path: ['row'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+      errors: [
+        {
+          message: 'The GraphQL operation deadline was exceeded.',
+          path: ['row'],
+          extensions: { code: 'OPERATION_TIMEOUT' },
+        },
+      ],
     });
-  } finally { clock.mockRestore(); }
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('rejects invalid Float properties and list entries at their original paths', async () => {
-  const schema = buildTestSchema('type Query { row: Row } type Row { ratio: Float values: [Float] }');
+  const schema = buildTestSchema(
+    'type Query { row: Row } type Row { ratio: Float values: [Float] }',
+  );
   const document = parse('{ row { ratio values } }');
   const row = { ratio: 0.5, values: [0.25] };
-  for (let i = 0; i < 2; i++) expect(await execute({ schema, document, root: { row } })).toEqual({ data: { row } });
-  const result = await execute({ schema, document, root: { row: { ratio: Infinity, values: [1, '2', true, NaN] } } });
+  for (let i = 0; i < 2; i++)
+    expect(await execute({ schema, document, root: { row } })).toEqual({ data: { row } });
+  const result = await execute({
+    schema,
+    document,
+    root: { row: { ratio: Infinity, values: [1, '2', true, NaN] } },
+  });
   expect(result.data).toEqual({ row: { ratio: null, values: [1, null, null, null] } });
   expect(result.errors?.map(error => error.path)).toEqual([
-    ['row', 'ratio'], ['row', 'values', 1], ['row', 'values', 2], ['row', 'values', 3],
+    ['row', 'ratio'],
+    ['row', 'values', 1],
+    ['row', 'values', 2],
+    ['row', 'values', 3],
   ]);
 });
 
 test('keeps oversized projection instructions out of an otherwise eligible recipe', async () => {
-  const document = parse('{ row { ' + Array.from({ length: 320 }, (_, i) => 'f' + i + ': one').join(' ') + ' } }');
+  const document = parse(
+    '{ row { ' + Array.from({ length: 320 }, (_, i) => 'f' + i + ': one').join(' ') + ' } }',
+  );
   const request = { schema, document, root: { row: { one: 7 } } };
   for (let i = 0; i < 3; i++) expect((await execute(request)).data?.row).toMatchObject({ f319: 7 });
   const recipe = findOperationRecipe(document, schema, null);
@@ -152,34 +216,48 @@ test('reuses structural work while binding current resolvers and variables only 
     const show = i % 2 === 0;
     const one = vi.fn(() => i);
     const result = await execute({
-      schema, document, root, variables: { show }, plainResolvers: { 'Row.one': one },
+      schema,
+      document,
+      root,
+      variables: { show },
+      plainResolvers: { 'Row.one': one },
     });
-    expect(result).toEqual({ data: { row: { one: i, ...(show && { two: 10 }), row: { one: i } } } });
+    expect(result).toEqual({
+      data: { row: { one: i, ...(show && { two: 10 }), row: { one: i } } },
+    });
     expect(one).toHaveBeenCalledTimes(2);
   }
-  expect(findOperationRecipe(document, schema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(findOperationRecipe(document, schema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
 });
 
 test('keeps the admitted direct recipe while alternating operations and schemas', async () => {
   const document = parse('query A { row { x: one } } query B { row { x: two } }');
   const other = buildTestSchema('type Query { row: Row } type Row { one: String two: String }');
   const a = { schema, document, operationName: 'A', root: { row: { one: 7, two: 8 } } };
-  for (let call = 0; call < 2; call++) expect(await execute(a)).toEqual({ data: { row: { x: 7 } } });
+  for (let call = 0; call < 2; call++)
+    expect(await execute(a)).toEqual({ data: { row: { x: 7 } } });
   const recipe = findOperationRecipe(document, schema, 'A');
   expect(recipe).toMatchObject({ operation: document.definitions[0] });
 
   for (let call = 0; call < 5; call++) {
     expect(await execute({ ...a, operationName: 'B' })).toEqual({ data: { row: { x: 8 } } });
-    expect(await execute({ ...a, schema: other, root: { row: { one: 'a' } } })).toEqual({ data: { row: { x: 'a' } } });
+    expect(await execute({ ...a, schema: other, root: { row: { one: 'a' } } })).toEqual({
+      data: { row: { x: 'a' } },
+    });
     expect(await execute(a)).toEqual({ data: { row: { x: 7 } } });
     expect(findOperationRecipe(document, schema, 'A')).toBe(recipe);
   }
 });
 
 test('keeps the admitted recipe when a stamped runner document selects another operation', async () => {
-  const document = Object.freeze({ ...parse('query A { row { x: one } } query B { row { x: two } }') });
+  const document = Object.freeze({
+    ...parse('query A { row { x: one } } query B { row { x: two } }'),
+  });
   const [a, b] = document.definitions;
-  if (a.kind !== Kind.Operation || b.kind !== Kind.Operation) throw new Error('Expected operations');
+  if (a.kind !== Kind.Operation || b.kind !== Kind.Operation)
+    throw new Error('Expected operations');
   const request = { schema, document, root: { row: { one: 7, two: 8 } } };
   const run = (operation: Operation) => executeValidated(request, true, operation);
   for (let call = 0; call < 3; call++) expect(await run(a)).toEqual({ data: { row: { x: 7 } } });
@@ -203,7 +281,9 @@ test('keeps structural documents request-local without extra recipe validation',
     expect(validate).not.toHaveBeenCalled();
     expect(await execute(request)).toEqual({ data: { row: { one: 1 } } });
     expect(validate).not.toHaveBeenCalled();
-    expect(await execute({ ...request, operationName: 'B' })).toEqual({ data: { row: { two: 2 } } });
+    expect(await execute({ ...request, operationName: 'B' })).toEqual({
+      data: { row: { two: 2 } },
+    });
     expect(await execute({ schema, document, root })).toHaveProperty('errors');
     expect(validate).not.toHaveBeenCalled();
   } finally {
@@ -214,30 +294,38 @@ test('keeps structural documents request-local without extra recipe validation',
 test('still checks unselected operations on explicit structural validation', async () => {
   const document = { ...parse('query A { row { one } } query B { unknown }') };
   const request = { schema, document, operationName: 'A' };
-  for (let call = 0; call < 3; call++) expect(await execute(request)).toEqual({ data: { row: null } });
+  for (let call = 0; call < 3; call++)
+    expect(await execute(request)).toEqual({ data: { row: null } });
   expect(await execute({ ...request, validate: true })).toHaveProperty('errors');
 });
 
-test.each([true, {}, { maxErrors: 1 }] as const)('uses requested standard validation %j for recipe admission', async option => {
-  const document = parse('{ row { one } }');
-  const request = { schema, document, validate: option, root: { row: { one: 7 } } };
-  const validate = vi.spyOn(validation, 'validate');
-  try {
-    expect(await execute(request)).toEqual({ data: { row: { one: 7 } } });
-    validate.mockClear();
-    expect(await execute(request)).toEqual({ data: { row: { one: 7 } } });
-    expect(validate).toHaveBeenCalledOnce();
-    expect(findOperationRecipe(document, schema, null)).toMatchObject({ operation: document.definitions[0] });
-  } finally {
-    validate.mockRestore();
-  }
-});
+test.each([true, {}, { maxErrors: 1 }] as const)(
+  'uses requested standard validation %j for recipe admission',
+  async option => {
+    const document = parse('{ row { one } }');
+    const request = { schema, document, validate: option, root: { row: { one: 7 } } };
+    const validate = vi.spyOn(validation, 'validate');
+    try {
+      expect(await execute(request)).toEqual({ data: { row: { one: 7 } } });
+      validate.mockClear();
+      expect(await execute(request)).toEqual({ data: { row: { one: 7 } } });
+      expect(validate).toHaveBeenCalledOnce();
+      expect(findOperationRecipe(document, schema, null)).toMatchObject({
+        operation: document.definitions[0],
+      });
+    } finally {
+      validate.mockRestore();
+    }
+  },
+);
 
 test.each([{ maxErrors: 0 }, { rules: [] }, { rules: [() => ({})] }])(
-  'does not treat partial validation %j as admission for an invalid document', async validate => {
+  'does not treat partial validation %j as admission for an invalid document',
+  async validate => {
     const document = parse('query A { row { one } } query B { unknown }');
     const request = { schema, document, operationName: 'A', validate };
-    for (let call = 0; call < 3; call++) expect(await execute(request)).toEqual({ data: { row: null } });
+    for (let call = 0; call < 3; call++)
+      expect(await execute(request)).toEqual({ data: { row: null } });
     expect(findOperationRecipe(document, schema, 'A')).toBeUndefined();
   },
 );
@@ -249,13 +337,18 @@ test('runs configured validation even when the same operation already has a plan
     context.report('host rule');
     return {};
   });
-  expect(await execute({ schema, document, validate: { rules: [rule] } })).toMatchObject({ errors: [{ message: 'host rule' }] });
+  expect(await execute({ schema, document, validate: { rules: [rule] } })).toMatchObject({
+    errors: [{ message: 'host rule' }],
+  });
   expect(rule).toHaveBeenCalledOnce();
 });
 
 test('binds the current variables to scalar arguments without changing defaults or errors', async () => {
-  const localSchema = buildTestSchema('type Query { echo(n: Int! = 7, flag: Boolean, key: ID): String }');
-  const source = 'query Bind($n: Int, $flag: Boolean, $key: ID) { echo(n: $n, flag: $flag, key: $key) }';
+  const localSchema = buildTestSchema(
+    'type Query { echo(n: Int! = 7, flag: Boolean, key: ID): String }',
+  );
+  const source =
+    'query Bind($n: Int, $flag: Boolean, $key: ID) { echo(n: $n, flag: $flag, key: $key) }';
   const document = parse(source);
   const echo = vi.fn((_parent, args) => {
     expect(Object.getPrototypeOf(args)).toBeNull();
@@ -267,25 +360,36 @@ test('binds the current variables to scalar arguments without changing defaults 
   expect(await execute(request)).toEqual({ data: { echo: '{"n":7}' } });
   const recipe = findOperationRecipe(document, localSchema, null);
   expect(recipe?.fieldInputs?.size).toBe(1);
-  expect(await execute({ ...request, variables: { n: 9, flag: false, key: 23 } }))
-    .toEqual({ data: { echo: '{"n":9,"flag":false,"key":"23"}' } });
+  expect(await execute({ ...request, variables: { n: 9, flag: false, key: 23 } })).toEqual({
+    data: { echo: '{"n":9,"flag":false,"key":"23"}' },
+  });
   for (const variables of [{ n: null }, { n: 'bad' }, Object.create({ n: 99 }) as { n?: number }]) {
-    expect(await execute({ ...request, variables })).toEqual(await execute({ ...request, document: parse(source), variables }));
+    expect(await execute({ ...request, variables })).toEqual(
+      await execute({ ...request, document: parse(source), variables }),
+    );
   }
 });
 
-test.each([100, 192, 250])('admits %i authored columns within the structural budget', async width => {
-  const document = parse('{ row { ' + Array.from({ length: width }, (_, i) => 'f' + i + ': one').join(' ') + ' } }');
-  for (let one = 1; one <= 3; one++) {
-    const result = await execute({ schema, document, root: { row: { one } } });
-    expect(result.data?.row).toMatchObject({ ['f' + (width - 1)]: one });
-  }
-  expect(findOperationRecipe(document, schema, null)).toBeTruthy();
-});
+test.each([100, 192, 250])(
+  'admits %i authored columns within the structural budget',
+  async width => {
+    const document = parse(
+      '{ row { ' + Array.from({ length: width }, (_, i) => 'f' + i + ': one').join(' ') + ' } }',
+    );
+    for (let one = 1; one <= 3; one++) {
+      const result = await execute({ schema, document, root: { row: { one } } });
+      expect(result.data?.row).toMatchObject({ ['f' + (width - 1)]: one });
+    }
+    expect(findOperationRecipe(document, schema, null)).toBeTruthy();
+  },
+);
 
 test('does not retain a plan that exceeds the bounded structure budget', async () => {
-  const document = parse('{ row { ' + Array.from({ length: 512 }, (_, i) => 'field' + i + ': one').join(' ') + ' } }');
-  for (let call = 0; call < 5; call++) expect((await execute({ schema, document })).data).toEqual({ row: null });
+  const document = parse(
+    '{ row { ' + Array.from({ length: 512 }, (_, i) => 'field' + i + ': one').join(' ') + ' } }',
+  );
+  for (let call = 0; call < 5; call++)
+    expect((await execute({ schema, document })).data).toEqual({ row: null });
   expect(findOperationRecipe(document, schema, null)).toBeUndefined();
 });
 
@@ -293,17 +397,29 @@ test('never retains previous rich, plain or batch bindings for fixed scopes', as
   const document = parse('{ row { a: one row { b: one } } }');
   const root = { row: { one: 1, row: { one: 2 } } };
   for (let call = 0; call < 4; call++) await execute({ schema, document, root });
-  expect(findOperationRecipe(document, schema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(findOperationRecipe(document, schema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
   const result = await execute({
-    schema, document, root, context: 4,
+    schema,
+    document,
+    root,
+    context: 4,
     resolvers: { 'Row.one': (_, __, context, field) => field.path().length + context },
     plainResolvers: { 'Row.one': () => 999 },
   });
   expect(result).toEqual({ data: { row: { a: 6, row: { b: 7 } } } });
-  expect(await execute({
-    schema, document, root, batchResolvers: { 'Row.one': (_field, parents) => parents.map(() => 3) },
-  })).toEqual({ data: { row: { a: 3, row: { b: 3 } } } });
-  expect(await execute({ schema, document, root })).toEqual({ data: { row: { a: 1, row: { b: 2 } } } });
+  expect(
+    await execute({
+      schema,
+      document,
+      root,
+      batchResolvers: { 'Row.one': (_field, parents) => parents.map(() => 3) },
+    }),
+  ).toEqual({ data: { row: { a: 3, row: { b: 3 } } } });
+  expect(await execute({ schema, document, root })).toEqual({
+    data: { row: { a: 1, row: { b: 2 } } },
+  });
 });
 
 test('keeps sibling dispatch ahead of descendant work when a reused plan encounters a promise', async () => {
@@ -311,20 +427,36 @@ test('keeps sibling dispatch ahead of descendant work when a reused plan encount
   const document = parse('{ row { a { n } b { n } } }');
   const calls: string[] = [];
   let resolveLater!: (value: { n: number }) => void;
-  const later = new Promise<{ n: number }>(resolve => { resolveLater = resolve; });
+  const later = new Promise<{ n: number }>(resolve => {
+    resolveLater = resolve;
+  });
   let suspend = false;
   const request = {
-    schema: localSchema, document, root: { row: {} },
+    schema: localSchema,
+    document,
+    root: { row: {} },
     plainResolvers: {
-      'Row.a': () => { calls.push('a'); return { n: 1 }; },
-      'Row.b': () => { calls.push('b'); return suspend ? later : { n: 2 }; },
-      'Row.n': (parent: unknown) => { const value = (parent as { n: number }).n; calls.push('n' + value); return value; },
+      'Row.a': () => {
+        calls.push('a');
+        return { n: 1 };
+      },
+      'Row.b': () => {
+        calls.push('b');
+        return suspend ? later : { n: 2 };
+      },
+      'Row.n': (parent: unknown) => {
+        const value = (parent as { n: number }).n;
+        calls.push('n' + value);
+        return value;
+      },
     },
   };
   const expected = { data: { row: { a: { n: 1 }, b: { n: 2 } } } };
   expect(await execute(request)).toEqual(expected);
   expect(await execute(request)).toEqual(expected);
-  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
   expect(calls).toEqual(['a', 'b', 'n1', 'n2', 'a', 'b', 'n1', 'n2']);
   calls.length = 0;
   suspend = true;
@@ -336,18 +468,27 @@ test('keeps sibling dispatch ahead of descendant work when a reused plan encount
 });
 
 test('does not dispatch a queued child invalidated by a later non-null sibling', async () => {
-  const localSchema = buildTestSchema('type Query { row: Row } type Row { child: Row gate: Int! n: Int }');
+  const localSchema = buildTestSchema(
+    'type Query { row: Row } type Row { child: Row gate: Int! n: Int }',
+  );
   const document = parse('{ row { child { n } gate } }');
   const n = vi.fn(() => 3);
   let invalid = false;
   const request = {
-    schema: localSchema, document, root: { row: {} },
+    schema: localSchema,
+    document,
+    root: { row: {} },
     plainResolvers: {
-      'Row.child': () => ({}), 'Row.gate': () => invalid ? null : 1, 'Row.n': n,
+      'Row.child': () => ({}),
+      'Row.gate': () => (invalid ? null : 1),
+      'Row.n': n,
     },
   };
-  for (let i = 0; i < 2; i++) expect(await execute(request)).toEqual({ data: { row: { child: { n: 3 }, gate: 1 } } });
-  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  for (let i = 0; i < 2; i++)
+    expect(await execute(request)).toEqual({ data: { row: { child: { n: 3 }, gate: 1 } } });
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
   n.mockClear();
   invalid = true;
   const result = await execute(request);
@@ -364,38 +505,69 @@ test('keeps abstract resolution ahead of queued descendant work under a reused p
   const document = parse('{ row { child { key } member { key } } }');
   const calls: string[] = [];
   const request = {
-    schema: localSchema, document, root: { row: {} },
+    schema: localSchema,
+    document,
+    root: { row: {} },
     plainResolvers: {
-      'Row.child': () => { calls.push('child'); return { key: 1 }; },
-      'Row.member': () => { calls.push('member'); return { key: 2 }; },
-      'Row.key': (source: unknown) => { const key = (source as {key: number}).key; calls.push('key' + key); return key; },
+      'Row.child': () => {
+        calls.push('child');
+        return { key: 1 };
+      },
+      'Row.member': () => {
+        calls.push('member');
+        return { key: 2 };
+      },
+      'Row.key': (source: unknown) => {
+        const key = (source as { key: number }).key;
+        calls.push('key' + key);
+        return key;
+      },
     },
-    abstractResolvers: { Member: () => { calls.push('type'); return 'Row'; } },
+    abstractResolvers: {
+      Member: () => {
+        calls.push('type');
+        return 'Row';
+      },
+    },
   };
   for (let i = 0; i < 4; i++) {
     calls.length = 0;
-    expect(await execute(request)).toEqual({ data: { row: { child: { key: 1 }, member: { key: 2 } } } });
+    expect(await execute(request)).toEqual({
+      data: { row: { child: { key: 1 }, member: { key: 2 } } },
+    });
     expect(calls).toEqual(['child', 'member', 'type', 'key1', 'key2']);
   }
-  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
 });
-
 
 test('keeps completed fields when a deadline expires inside a prepared group', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   try {
-    const localSchema = buildTestSchema('type Query { row: Row } type Row { first: Int second: Int }');
+    const localSchema = buildTestSchema(
+      'type Query { row: Row } type Row { first: Int second: Int }',
+    );
     const document = parse('{ row { first second } }');
     let expire = false;
     const request = {
-      schema: localSchema, document, root: { row: {} }, [operationDeadline]: 10,
+      schema: localSchema,
+      document,
+      root: { row: {} },
+      [operationDeadline]: 10,
       plainResolvers: {
         'Row.first': () => 1,
-        'Row.second': () => { if (expire) clock.mockReturnValue(10); return 2; },
+        'Row.second': () => {
+          if (expire) clock.mockReturnValue(10);
+          return 2;
+        },
       },
     };
-    for (let i = 0; i < 2; i++) expect(await execute(request)).toEqual({ data: { row: { first: 1, second: 2 } } });
-    expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+    for (let i = 0; i < 2; i++)
+      expect(await execute(request)).toEqual({ data: { row: { first: 1, second: 2 } } });
+    expect(findOperationRecipe(document, localSchema, null)).toMatchObject({
+      operation: document.definitions[0],
+    });
     expire = true;
     expect(await execute(request)).toMatchObject({
       data: { row: { first: 1, second: null } },
@@ -406,7 +578,6 @@ test('keeps completed fields when a deadline expires inside a prepared group', a
   }
 });
 
-
 test('drains lazy values before the prepared child groups and preserves group order', async () => {
   const localSchema = buildTestSchema(`
     type Query { row: Row }
@@ -416,13 +587,24 @@ test('drains lazy values before the prepared child groups and preserves group or
   const document = parse('{ row { left { key } right { key } later { key } } }');
   const calls: string[] = [];
   const request = {
-    schema: localSchema, document, root: { row: {} },
+    schema: localSchema,
+    document,
+    root: { row: {} },
     plainResolvers: {
-      'Row.left': () => { calls.push('left'); return { key: 1 }; },
-      'Row.right': () => { calls.push('right'); return { key: 2 }; },
+      'Row.left': () => {
+        calls.push('left');
+        return { key: 1 };
+      },
+      'Row.right': () => {
+        calls.push('right');
+        return { key: 2 };
+      },
       'Row.later': () => {
         calls.push('later');
-        return lazy(() => { calls.push('load'); return [{ key: 3 }]; }, 3);
+        return lazy(() => {
+          calls.push('load');
+          return [{ key: 3 }];
+        }, 3);
       },
       'Item.key': (source: unknown) => {
         const { key } = source as { key: number };
@@ -433,10 +615,14 @@ test('drains lazy values before the prepared child groups and preserves group or
   };
   for (let i = 0; i < 4; i++) {
     calls.length = 0;
-    expect(await execute(request)).toEqual({ data: { row: { left: { key: 1 }, right: { key: 2 }, later: { key: 3 } } } });
+    expect(await execute(request)).toEqual({
+      data: { row: { left: { key: 1 }, right: { key: 2 }, later: { key: 3 } } },
+    });
     expect(calls).toEqual(['left', 'right', 'later', 'load', 'key1', 'key2', 'key3']);
   }
-  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
 });
 
 test('keeps a ready multi-parent group intact when a competing group needs the queue', async () => {
@@ -448,7 +634,8 @@ test('keeps a ready multi-parent group intact when a competing group needs the q
   const document = parse('{ row { left { key } right { key } } }');
   const groups: number[][] = [];
   const request = {
-    schema: localSchema, document,
+    schema: localSchema,
+    document,
     root: { row: { left: [{ key: 1 }, { key: 2 }], right: [{ key: 3 }, { key: 4 }] } },
     batchResolvers: {
       'Item.key': (_field: unknown, parents: readonly unknown[]) => {
@@ -463,9 +650,14 @@ test('keeps a ready multi-parent group intact when a competing group needs the q
     expect(await execute(request)).toEqual({
       data: { row: { left: [{ key: 1 }, { key: 2 }], right: [{ key: 3 }, { key: 4 }] } },
     });
-    expect(groups).toEqual([[1, 2], [3, 4]]);
+    expect(groups).toEqual([
+      [1, 2],
+      [3, 4],
+    ]);
   }
-  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
 });
 
 test('selects the cursor for one fixed concrete root group even beside scalar fields', async () => {
@@ -474,7 +666,12 @@ test('selects the cursor for one fixed concrete root group even beside scalar fi
     type Item implements Member { key: Int }
     type Query { label: String left: Item right: Item abstract: Member }
   `);
-  const root = { label: 'ready', left: { key: 1 }, right: { key: 2 }, abstract: { __typename: 'Item', key: 3 } };
+  const root = {
+    label: 'ready',
+    left: { key: 1 },
+    right: { key: 2 },
+    abstract: { __typename: 'Item', key: 3 },
+  };
   for (const [source, cursor] of [
     ['{ label left { key } }', true],
     ['{ left { key } right { key } }', false],
@@ -484,7 +681,9 @@ test('selects the cursor for one fixed concrete root group even beside scalar fi
     const request = { schema: localSchema, document, root };
     const expected = await execute(request);
     for (let i = 0; i < 3; i++) expect(await execute(request)).toEqual(expected);
-    expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ cursorTarget: cursor ? { name: 'Item' } : undefined });
+    expect(findOperationRecipe(document, localSchema, null)).toMatchObject({
+      cursorTarget: cursor ? { name: 'Item' } : undefined,
+    });
   }
 });
 
@@ -496,13 +695,18 @@ test('completes prepared built-in properties without changing order, paths or fa
   const document = parse('{ row { __proto__: id label count valid } }');
   const validRow = { id: BigInt(18), label: 'ready', count: 6, valid: true };
   const request = { schema: localSchema, document, root: { row: validRow } };
-  const expected = { data: { row: { ['__proto__']: '18', label: 'ready', count: 6, valid: true } } };
+  const expected = {
+    data: { row: { ['__proto__']: '18', label: 'ready', count: 6, valid: true } },
+  };
   for (let i = 0; i < 3; i++) expect(await execute(request)).toEqual(expected);
-  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
 
   const count = vi.fn(() => Promise.resolve(6));
   const result = await execute({
-    ...request, root: { row: { ...validRow, label: '\ud800', count } },
+    ...request,
+    root: { row: { ...validRow, label: '\ud800', count } },
   });
   expect(result).toMatchObject({
     data: { row: { ['__proto__']: '18', label: null, count: 6, valid: true } },
@@ -514,7 +718,8 @@ test('completes prepared built-in properties without changing order, paths or fa
   expect(Object.keys(row)).toEqual(['__proto__', 'label', 'count', 'valid']);
 
   expect(await execute({ ...request, root: { row: { ...validRow, id: null } } })).toMatchObject({
-    data: { row: null }, errors: [{ path: ['row', '__proto__'] }],
+    data: { row: null },
+    errors: [{ path: ['row', '__proto__'] }],
   });
 });
 
@@ -547,18 +752,30 @@ test('reads each live resolver registry entry at its breadth dispatch turn on a 
   for (let i = 0; i < 4; i++) {
     calls.length = 0;
     expect(await execute(request)).toEqual({ data: { row: { id: 1, child: { id: 2 }, gate: 3 } } });
-    expect(calls).toEqual(['lookup id', 'resolve 1', 'lookup child', 'resolve child', 'lookup id', 'resolve 2']);
+    expect(calls).toEqual([
+      'lookup id',
+      'resolve 1',
+      'lookup child',
+      'resolve child',
+      'lookup id',
+      'resolve 2',
+    ]);
   }
-  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
   calls.length = 0;
   expect(await execute({ ...request, root: { row: { ...row, gate: null } } })).toMatchObject({
-    data: { row: null }, errors: [{ path: ['row', 'gate'] }],
+    data: { row: null },
+    errors: [{ path: ['row', 'gate'] }],
   });
   expect(calls).toEqual(['lookup id', 'resolve 1', 'lookup child', 'resolve child']);
 });
 
 test('selects a late batch resolver before reading the rich registry in a singleton group', async () => {
-  const localSchema = buildTestSchema('type Query { row: Row } type Row { set: Int! value: Int! last: Int! }');
+  const localSchema = buildTestSchema(
+    'type Query { row: Row } type Row { set: Int! value: Int! last: Int! }',
+  );
   const document = parse('{ row { set value last } }');
   const calls: string[] = [];
   let install = false;
@@ -570,20 +787,34 @@ test('selects a late batch resolver before reading the rich registry in a single
     return Promise.resolve([5]);
   };
   const request = {
-    schema: localSchema, document, root: { row: {} },
+    schema: localSchema,
+    document,
+    root: { row: {} },
     plainResolvers: {
       'Row.set': () => {
         calls.push('set');
         current = install ? batch : undefined;
         return 1;
       },
-      'Row.last': () => { calls.push('last'); return 3; },
+      'Row.last': () => {
+        calls.push('last');
+        return 3;
+      },
     },
     batchResolvers: {
-      get 'Row.value'() { calls.push('read batch'); return current; },
+      get 'Row.value'() {
+        calls.push('read batch');
+        return current;
+      },
     },
     resolvers: {
-      get 'Row.value'() { calls.push('read rich'); return () => { calls.push('call rich'); return 2; }; },
+      get 'Row.value'() {
+        calls.push('read rich');
+        return () => {
+          calls.push('call rich');
+          return 2;
+        };
+      },
     },
   };
   for (let i = 0; i < 3; i++) {
@@ -609,27 +840,41 @@ test('keeps response slots in selection order across synchronous and suspended c
     type Concrete implements Member { name: String }
   `);
   const document = parse('{ row { first pending queued member { name } last } }');
-  const root = { row: {
-    first: 'first',
-    pending: () => Promise.resolve('pending'),
-    queued: lazy(() => ['queued'], 0),
-    member: { name: 'member' },
-    last: 'last',
-  } };
+  const root = {
+    row: {
+      first: 'first',
+      pending: () => Promise.resolve('pending'),
+      queued: lazy(() => ['queued'], 0),
+      member: { name: 'member' },
+      last: 'last',
+    },
+  };
   const request = {
-    schema: localSchema, document, root,
+    schema: localSchema,
+    document,
+    root,
     abstractResolvers: { Member: () => Promise.resolve('Concrete') },
   };
   for (let i = 0; i < 4; i++) {
     const result = await execute(request);
-    expect(result).toEqual({ data: { row: {
-      first: 'first', pending: 'pending', queued: 'queued', member: { name: 'member' }, last: 'last',
-    } } });
+    expect(result).toEqual({
+      data: {
+        row: {
+          first: 'first',
+          pending: 'pending',
+          queued: 'queued',
+          member: { name: 'member' },
+          last: 'last',
+        },
+      },
+    });
     const row = (result as { data: { row: object } }).data.row;
     expect(Object.getPrototypeOf(row)).toBeNull();
     expect(Object.keys(row)).toEqual(['first', 'pending', 'queued', 'member', 'last']);
   }
-  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({
+    operation: document.definitions[0],
+  });
 });
 
 test('preserves breadth wave and insertion order for competing groups and deeply nested fields', async () => {
@@ -679,25 +924,39 @@ test('preserves breadth wave and insertion order for competing groups and deeply
   }
 });
 
-test.each([1, 2, 8, 9])('drains shallow work before already queued deeper groups at width %i', async width => {
-  const names = Array.from({ length: width }, (_, i) => 'g' + i);
-  const schema = buildTestSchema('type Query { deep: [[Node]] ' + names.map(name => name + ': Node').join(' ') +
-    ' } type Node { id: Int }');
-  const document = parse('{ deep { id } ' + names.map(name => name + ' { id }').join(' ') + ' }');
-  const root = { deep: [[{ id: -1 }]], ...Object.fromEntries(names.map((name, id) => [name, { id }])) };
-  for (let run = 0; run < 3; run++) {
-    const order: number[] = [];
-    const result = await execute({ schema, document, root, plainResolvers: {
-      'Node.id': parent => {
-        const { id } = parent as { id: number };
-        order.push(id);
-        return id;
-      },
-    } });
-    expect(result).toEqual({ data: root });
-    expect(order).toEqual([...names.map((_, i) => i), -1]);
-  }
-});
+test.each([1, 2, 8, 9])(
+  'drains shallow work before already queued deeper groups at width %i',
+  async width => {
+    const names = Array.from({ length: width }, (_, i) => 'g' + i);
+    const schema = buildTestSchema(
+      'type Query { deep: [[Node]] ' +
+        names.map(name => name + ': Node').join(' ') +
+        ' } type Node { id: Int }',
+    );
+    const document = parse('{ deep { id } ' + names.map(name => name + ' { id }').join(' ') + ' }');
+    const root = {
+      deep: [[{ id: -1 }]],
+      ...Object.fromEntries(names.map((name, id) => [name, { id }])),
+    };
+    for (let run = 0; run < 3; run++) {
+      const order: number[] = [];
+      const result = await execute({
+        schema,
+        document,
+        root,
+        plainResolvers: {
+          'Node.id': parent => {
+            const { id } = parent as { id: number };
+            order.push(id);
+            return id;
+          },
+        },
+      });
+      expect(result).toEqual({ data: root });
+      expect(order).toEqual([...names.map((_, i) => i), -1]);
+    }
+  },
+);
 
 test('handles canonical scalars, null objects, failures, lazy, pending, and abort on prepared steps', async () => {
   const localSchema = buildTestSchema(`
@@ -714,7 +973,9 @@ test('handles canonical scalars, null objects, failures, lazy, pending, and abor
       reqChild: Node!
     }
   `);
-  const document = parse('{ node { id name score active ratio tag child { id } reqChild { id } } }');
+  const document = parse(
+    '{ node { id name score active ratio tag child { id } reqChild { id } } }',
+  );
   const resolvers = {
     'Node.id': (p: unknown) => (p as { id: unknown }).id,
     'Node.name': (p: unknown) => (p as { name: unknown }).name,
@@ -727,60 +988,211 @@ test('handles canonical scalars, null objects, failures, lazy, pending, and abor
   };
   for (let i = 0; i < 3; i++) {
     const ok = await execute({
-      schema: localSchema, document, resolvers,
-      root: { node: { id: 1, name: 'ok', score: 7, active: true, ratio: 1.25, tag: 'A', child: { id: 2 }, reqChild: { id: 9 } } },
+      schema: localSchema,
+      document,
+      resolvers,
+      root: {
+        node: {
+          id: 1,
+          name: 'ok',
+          score: 7,
+          active: true,
+          ratio: 1.25,
+          tag: 'A',
+          child: { id: 2 },
+          reqChild: { id: 9 },
+        },
+      },
     });
     expect(ok).toEqual({
-      data: { node: { id: '1', name: 'ok', score: 7, active: true, ratio: 1.25, tag: 'A', child: { id: '2' }, reqChild: { id: '9' } } },
+      data: {
+        node: {
+          id: '1',
+          name: 'ok',
+          score: 7,
+          active: true,
+          ratio: 1.25,
+          tag: 'A',
+          child: { id: '2' },
+          reqChild: { id: '9' },
+        },
+      },
     });
     expect(Object.getPrototypeOf(ok.data)).toBeNull();
   }
   const nullChild = await execute({
-    schema: localSchema, document, resolvers,
-    root: { node: { id: '1', name: null, score: 2, active: false, ratio: 0.5, tag: 'B', child: null, reqChild: { id: 9 } } },
+    schema: localSchema,
+    document,
+    resolvers,
+    root: {
+      node: {
+        id: '1',
+        name: null,
+        score: 2,
+        active: false,
+        ratio: 0.5,
+        tag: 'B',
+        child: null,
+        reqChild: { id: 9 },
+      },
+    },
   });
   expect(nullChild).toEqual({
-    data: { node: { id: '1', name: null, score: 2, active: false, ratio: 0.5, tag: 'B', child: null, reqChild: { id: '9' } } },
+    data: {
+      node: {
+        id: '1',
+        name: null,
+        score: 2,
+        active: false,
+        ratio: 0.5,
+        tag: 'B',
+        child: null,
+        reqChild: { id: '9' },
+      },
+    },
   });
   const nullRequired = await execute({
-    schema: localSchema, document, resolvers,
-    root: { node: { id: '1', name: 'n', score: 2, active: false, ratio: 0.5, tag: 'B', child: null, reqChild: null } },
+    schema: localSchema,
+    document,
+    resolvers,
+    root: {
+      node: {
+        id: '1',
+        name: 'n',
+        score: 2,
+        active: false,
+        ratio: 0.5,
+        tag: 'B',
+        child: null,
+        reqChild: null,
+      },
+    },
   });
   expect(nullRequired).toEqual({
     data: { node: null },
-    errors: [{
-      message: 'Cannot return null for non-nullable field Node.reqChild.',
-      path: ['node', 'reqChild'],
-      extensions: { coordinate: 'Node.reqChild' },
-    }],
+    errors: [
+      {
+        message: 'Cannot return null for non-nullable field Node.reqChild.',
+        path: ['node', 'reqChild'],
+        extensions: { coordinate: 'Node.reqChild' },
+      },
+    ],
   });
   const pendingChild = await execute({
-    schema: localSchema, document, resolvers,
-    root: { node: { id: '1', name: 'p', score: 2, active: true, ratio: 0.5, tag: 'A', child: Promise.resolve({ id: '3' }), reqChild: { id: 9 } } },
+    schema: localSchema,
+    document,
+    resolvers,
+    root: {
+      node: {
+        id: '1',
+        name: 'p',
+        score: 2,
+        active: true,
+        ratio: 0.5,
+        tag: 'A',
+        child: Promise.resolve({ id: '3' }),
+        reqChild: { id: 9 },
+      },
+    },
   });
   expect(pendingChild).toEqual({
-    data: { node: { id: '1', name: 'p', score: 2, active: true, ratio: 0.5, tag: 'A', child: { id: '3' }, reqChild: { id: '9' } } },
+    data: {
+      node: {
+        id: '1',
+        name: 'p',
+        score: 2,
+        active: true,
+        ratio: 0.5,
+        tag: 'A',
+        child: { id: '3' },
+        reqChild: { id: '9' },
+      },
+    },
   });
   const failedChild = await execute({
-    schema: localSchema, document, resolvers,
-    root: { node: { id: '1', name: 'f', score: 2, active: true, ratio: 0.5, tag: 'A', child: fieldFailure('boom'), reqChild: { id: 9 } } },
+    schema: localSchema,
+    document,
+    resolvers,
+    root: {
+      node: {
+        id: '1',
+        name: 'f',
+        score: 2,
+        active: true,
+        ratio: 0.5,
+        tag: 'A',
+        child: fieldFailure('boom'),
+        reqChild: { id: 9 },
+      },
+    },
   });
   expect(failedChild).toEqual({
-    data: { node: { id: '1', name: 'f', score: 2, active: true, ratio: 0.5, tag: 'A', child: null, reqChild: { id: '9' } } },
-    errors: [{ message: 'boom', path: ['node', 'child'], extensions: { coordinate: 'Node.child' } }],
+    data: {
+      node: {
+        id: '1',
+        name: 'f',
+        score: 2,
+        active: true,
+        ratio: 0.5,
+        tag: 'A',
+        child: null,
+        reqChild: { id: '9' },
+      },
+    },
+    errors: [
+      { message: 'boom', path: ['node', 'child'], extensions: { coordinate: 'Node.child' } },
+    ],
   });
   const lazyChild = await execute({
-    schema: localSchema, document, resolvers,
-    root: { node: { id: '1', name: 'l', score: 2, active: true, ratio: 0.5, tag: 'A', child: lazy(() => [{ id: '4' }], 0), reqChild: { id: 9 } } },
+    schema: localSchema,
+    document,
+    resolvers,
+    root: {
+      node: {
+        id: '1',
+        name: 'l',
+        score: 2,
+        active: true,
+        ratio: 0.5,
+        tag: 'A',
+        child: lazy(() => [{ id: '4' }], 0),
+        reqChild: { id: 9 },
+      },
+    },
   });
   expect(lazyChild).toEqual({
-    data: { node: { id: '1', name: 'l', score: 2, active: true, ratio: 0.5, tag: 'A', child: { id: '4' }, reqChild: { id: '9' } } },
+    data: {
+      node: {
+        id: '1',
+        name: 'l',
+        score: 2,
+        active: true,
+        ratio: 0.5,
+        tag: 'A',
+        child: { id: '4' },
+        reqChild: { id: '9' },
+      },
+    },
   });
   const controller = new AbortController();
   controller.abort('stopped');
   const aborted = await execute({
-    schema: localSchema, document, resolvers, signal: controller.signal,
-    root: { node: { id: '1', name: 'a', score: 2, active: true, ratio: 0.5, tag: 'A', child: { id: 2 }, reqChild: { id: 9 } } },
+    schema: localSchema,
+    document,
+    resolvers,
+    signal: controller.signal,
+    root: {
+      node: {
+        id: '1',
+        name: 'a',
+        score: 2,
+        active: true,
+        ratio: 0.5,
+        tag: 'A',
+        child: { id: 2 },
+        reqChild: { id: 9 },
+      },
+    },
   });
   expect(aborted).toEqual({
     data: null,
@@ -797,7 +1209,9 @@ test('keeps concrete groups of a shared child scope together within a breadth wa
     type Second implements Child { id: Int }
     type Extra { id: Int }
   `);
-  const document = parse('{ left { ...Fields extra { id } } right { ...Fields } } fragment Fields on Parent { child { id } }');
+  const document = parse(
+    '{ left { ...Fields extra { id } } right { ...Fields } } fragment Fields on Parent { child { id } }',
+  );
   const root = {
     left: { child: { __typename: 'First', id: 1 }, extra: { id: 3 } },
     right: { child: { __typename: 'Second', id: 2 } },
@@ -810,10 +1224,14 @@ test('keeps concrete groups of a shared child scope together within a breadth wa
       return value;
     };
     const result = await execute({
-      schema: localSchema, document, root,
+      schema: localSchema,
+      document,
+      root,
       plainResolvers: { 'First.id': id, 'Second.id': id, 'Extra.id': id },
     });
-    expect(result).toEqual({ data: { left: { child: { id: 1 }, extra: { id: 3 } }, right: { child: { id: 2 } } } });
+    expect(result).toEqual({
+      data: { left: { child: { id: 1 }, extra: { id: 3 } }, right: { child: { id: 2 } } },
+    });
     expect(order).toEqual([1, 2, 3]);
   }
 });
@@ -822,7 +1240,12 @@ test('keeps cost admission live when a prepared root already supplies its fields
   const schema = buildTestSchema('type Query { value: Int! }');
   const document = parse('{ a: value b: value }');
   const value = vi.fn(() => 1);
-  const request = { schema, document, plainResolvers: { 'Query.value': value }, [operationCost]: 2 };
+  const request = {
+    schema,
+    document,
+    plainResolvers: { 'Query.value': value },
+    [operationCost]: 2,
+  };
   for (let i = 0; i < 3; i++) expect(await execute(request)).toEqual({ data: { a: 1, b: 1 } });
   const recipe = findOperationRecipe(document, schema, null);
   expect(recipe).toBeDefined();
@@ -839,10 +1262,13 @@ test('keeps resolver precedence local to each prepared column', async () => {
   const document = parse('{ row { one two } other: row { one two } }');
   const read = vi.fn(() => () => 3);
   const request = {
-    schema, document,
+    schema,
+    document,
     resolvers: {
       'Query.row': () => ({ one: 1, two: 2 }),
-      get 'Row.two'() { return read(); },
+      get 'Row.two'() {
+        return read();
+      },
     },
     plainResolvers: { 'Row.two': () => 4 },
   };
@@ -855,65 +1281,98 @@ test('keeps resolver precedence local to each prepared column', async () => {
   expect(findOperationRecipe(document, schema, null)).toMatchObject({ cursorTarget: undefined });
 });
 
-test.each([false, true])('groups abstract rows without replay or reordered slots (resolver=%s)', async hooked => {
-  const schema = buildTestSchema(`
+test.each([false, true])(
+  'groups abstract rows without replay or reordered slots (resolver=%s)',
+  async hooked => {
+    const schema = buildTestSchema(`
     type Query { rows: [Row] }
     interface Row { id: Int }
     type A implements Row { id: Int }
     type B implements Row { id: Int }
   `);
-  const document = parse('{ rows { id } }');
-  const read = vi.fn(() => Promise.resolve('B'));
-  const rows = [
-    { __typename: 'A', id: 1 }, { __typename: 'B', id: 2 }, { __typename: 'A', id: 3 },
-    { get __typename() { return read(); }, id: 4 }, { __typename: 'Query' },
-  ];
-  const batch = vi.fn<BatchResolver>((_field, parents) => parents.map(row => (row as { id: number }).id));
-  for (let i = 0; i < 3; i++) {
-    batch.mockClear();
-    read.mockClear();
-    const result = await execute({
-      schema, document, root: { rows }, batchResolvers: { 'A.id': batch },
-      abstractResolvers: hooked ? { Row: row => (row as { __typename: string }).__typename } : undefined,
-    });
-    expect(result.data).toEqual({ rows: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, null] });
-    expect(result.errors?.map(error => error.path)).toEqual([['rows', 4]]);
-    expect(batch.mock.calls.map(call => call[1])).toEqual([[rows[0], rows[2]]]);
-    expect(read).toHaveBeenCalledTimes(1);
-  }
-});
+    const document = parse('{ rows { id } }');
+    const read = vi.fn(() => Promise.resolve('B'));
+    const rows = [
+      { __typename: 'A', id: 1 },
+      { __typename: 'B', id: 2 },
+      { __typename: 'A', id: 3 },
+      {
+        get __typename() {
+          return read();
+        },
+        id: 4,
+      },
+      { __typename: 'Query' },
+    ];
+    const batch = vi.fn<BatchResolver>((_field, parents) =>
+      parents.map(row => (row as { id: number }).id),
+    );
+    for (let i = 0; i < 3; i++) {
+      batch.mockClear();
+      read.mockClear();
+      const result = await execute({
+        schema,
+        document,
+        root: { rows },
+        batchResolvers: { 'A.id': batch },
+        abstractResolvers: hooked
+          ? { Row: row => (row as { __typename: string }).__typename }
+          : undefined,
+      });
+      expect(result.data).toEqual({ rows: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, null] });
+      expect(result.errors?.map(error => error.path)).toEqual([['rows', 4]]);
+      expect(batch.mock.calls.map(call => call[1])).toEqual([[rows[0], rows[2]]]);
+      expect(read).toHaveBeenCalledTimes(1);
+    }
+  },
+);
 
-test.each(['null', 'throw'])('keeps first-seen abstract groups when a sibling list fails (%s)', async failure => {
-  const schema = buildTestSchema(`
+test.each(['null', 'throw'])(
+  'keeps first-seen abstract groups when a sibling list fails (%s)',
+  async failure => {
+    const schema = buildTestSchema(`
     type Query { boxes: [Box] } type Box { rows: [Item!] }
     interface Item { n: Int } type A implements Item { n: Int } type B implements Item { n: Int }
   `);
-  const a = {};
-  const first = [a, null];
-  if (failure === 'throw') first[Symbol.iterator] = function* (): Generator<typeof a, never> {
-    yield a;
-    throw new Error('iteration failed');
-  };
-  const seen: string[] = [];
-  const fail = (name: string) => () => { seen.push(name); throw new Error(name); };
-  const result = await execute({
-    schema, document: parse('{ boxes { rows { n } } }'), root: { boxes: [{ rows: first }, { rows: [{}, a] }] },
-    abstractResolvers: { Item: row => row === a ? 'A' : 'B' },
-    resolvers: { 'A.n': fail('A'), 'B.n': fail('B') },
-  });
-  expect(seen).toEqual(['A', 'B']);
-  expect(result.errors?.map(error => error.path)).toEqual([
-    failure === 'throw' ? ['boxes', 0, 'rows'] : ['boxes', 0, 'rows', 1],
-    ['boxes', 1, 'rows', 1, 'n'], ['boxes', 1, 'rows', 0, 'n'],
-  ]);
-});
+    const a = {};
+    const first = [a, null];
+    if (failure === 'throw')
+      first[Symbol.iterator] = function* (): Generator<typeof a, never> {
+        yield a;
+        throw new Error('iteration failed');
+      };
+    const seen: string[] = [];
+    const fail = (name: string) => () => {
+      seen.push(name);
+      throw new Error(name);
+    };
+    const result = await execute({
+      schema,
+      document: parse('{ boxes { rows { n } } }'),
+      root: { boxes: [{ rows: first }, { rows: [{}, a] }] },
+      abstractResolvers: { Item: row => (row === a ? 'A' : 'B') },
+      resolvers: { 'A.n': fail('A'), 'B.n': fail('B') },
+    });
+    expect(seen).toEqual(['A', 'B']);
+    expect(result.errors?.map(error => error.path)).toEqual([
+      failure === 'throw' ? ['boxes', 0, 'rows'] : ['boxes', 0, 'rows', 1],
+      ['boxes', 1, 'rows', 1, 'n'],
+      ['boxes', 1, 'rows', 0, 'n'],
+    ]);
+  },
+);
 
 test('reports argument errors before inspecting prepared resolver registrations', async () => {
   const schema = buildTestSchema('type Query { row(n: Int! = 1): Row } type Row { id: Int }');
   const document = parse('query ($n: Int) { a: row(n: $n) { id } b: row(n: $n) { id } }');
-  const registry = new Proxy({}, {
-    getOwnPropertyDescriptor() { throw new Error('unexpected registration lookup'); },
-  });
+  const registry = new Proxy(
+    {},
+    {
+      getOwnPropertyDescriptor() {
+        throw new Error('unexpected registration lookup');
+      },
+    },
+  );
   const request = { schema, document };
   for (let i = 0; i < 3; i++) await execute(request);
   expect(findOperationRecipe(document, schema, null)).toMatchObject({ cursorTarget: undefined });
@@ -921,116 +1380,197 @@ test('reports argument errors before inspecting prepared resolver registrations'
   expect(result.errors?.map(error => error.path)).toEqual([['a'], ['b']]);
 });
 
-test.each(['query', 'mutation'])('stops a timed %s inside a column and preserves completed siblings', operation => {
-  const schema = buildTestSchema(`
+test.each(['query', 'mutation'])(
+  'stops a timed %s inside a column and preserves completed siblings',
+  operation => {
+    const schema = buildTestSchema(`
     type Query { rows: [Row] other: Row }
     type Mutation { rows: [Row] other: Row }
     type Row { value: Int }
   `);
-  const document = parse(operation + ' { rows { value } other { value } }');
-  const root = { rows: [1, 2, 3], other: 4 };
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  try {
-    const request = { schema, document, root, [operationDeadline]: 10 };
-    for (let i = 0; i < 2; i++) execute(request);
-    if (operation === 'query') expect(findOperationRecipe(document, schema, null)).toMatchObject({ cursorTarget: undefined });
-    const value = vi.fn((row: unknown) => {
-      if (row === 2) clock.mockReturnValue(10);
-      return row;
-    });
-    const result = execute({ ...request, plainResolvers: { 'Row.value': value } });
-    const other = operation === 'query' ? { value: 4 } : null;
-    const paths = [['rows', 1, 'value'], ['rows', 2, 'value']];
-    if (!other) paths.push(['other']);
-    expect(result).toMatchObject({
-      data: { rows: [{ value: 1 }, { value: null }, { value: null }], other },
-      errors: paths.map(path => ({ path, extensions: { code: 'OPERATION_TIMEOUT' } })),
-    });
-    expect(value.mock.calls.map(([row]) => row)).toEqual(other ? [4, 1, 2] : [1, 2]);
-  } finally { clock.mockRestore(); }
-});
+    const document = parse(operation + ' { rows { value } other { value } }');
+    const root = { rows: [1, 2, 3], other: 4 };
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const request = { schema, document, root, [operationDeadline]: 10 };
+      for (let i = 0; i < 2; i++) execute(request);
+      if (operation === 'query')
+        expect(findOperationRecipe(document, schema, null)).toMatchObject({
+          cursorTarget: undefined,
+        });
+      const value = vi.fn((row: unknown) => {
+        if (row === 2) clock.mockReturnValue(10);
+        return row;
+      });
+      const result = execute({ ...request, plainResolvers: { 'Row.value': value } });
+      const other = operation === 'query' ? { value: 4 } : null;
+      const paths = [
+        ['rows', 1, 'value'],
+        ['rows', 2, 'value'],
+      ];
+      if (!other) paths.push(['other']);
+      expect(result).toMatchObject({
+        data: { rows: [{ value: 1 }, { value: null }, { value: null }], other },
+        errors: paths.map(path => ({ path, extensions: { code: 'OPERATION_TIMEOUT' } })),
+      });
+      expect(value.mock.calls.map(([row]) => row)).toEqual(other ? [4, 1, 2] : [1, 2]);
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);
 
 test('reports a timed out abstract item when reading its type throws at the deadline', () => {
-  const schema = buildTestSchema('type Query { rows: [Node] } interface Node { id: Int } type Row implements Node { id: Int }');
+  const schema = buildTestSchema(
+    'type Query { rows: [Node] } interface Node { id: Int } type Row implements Node { id: Int }',
+  );
   const document = parse('{ rows { id } }');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   try {
-    const rows = [{ get __typename() { clock.mockReturnValue(10); throw new Error('late'); } }];
-    expect(execute({ schema, document, root: { rows }, ...{ [operationDeadline]: 10 } })).toMatchObject({
-      data: { rows: [null] }, errors: [{ path: ['rows', 0], extensions: { code: 'OPERATION_TIMEOUT' } }],
-    });
-  } finally { clock.mockRestore(); }
-});
-
-test.each(['object', 'null', 'throw', 'coerce', 'coerceThrow'])('times out a warm prepared step during %s', phase => {
-  const schema = buildTestSchema('scalar Token type Query { row: Row } type Row { one: Int next: Row token: Token }');
-  const object = phase === 'object';
-  const document = parse(object ? '{ row { one next { one } } }' : '{ row { one token } }');
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  let late = false;
-  const expire = () => { if (late) clock.mockReturnValue(10); };
-  const request = {
-    schema, document, root: { row: { one: 1 } }, [operationDeadline]: 10,
-    resolvers: {
-      'Row.next': () => { expire(); return { one: 2 }; },
-      'Row.token': () => {
-        if (phase === 'null' || phase === 'throw') expire();
-        if (late && phase === 'throw') throw new Error('late');
-        return phase === 'null' ? null : 'ok';
+    const rows = [
+      {
+        get __typename() {
+          clock.mockReturnValue(10);
+          throw new Error('late');
+        },
       },
-    },
-    scalars: new Map([['Token', { coerceResult: () => {
-      expire();
-      if (late && phase === 'coerceThrow') throw new Error('late');
-      return 'ok';
-    } }]]),
-  };
-  try {
-    for (let i = 0; i < 3; i++) expect(execute(request)).not.toHaveProperty('errors');
-    expect(findOperationRecipe(document, schema, null)?.cursorTarget?.name).toBe('Row');
-    late = true;
-    const key = object ? 'next' : 'token';
-    expect(execute(request)).toEqual({ data: { row: { one: 1, [key]: null } },
-      errors: [{ message: 'The GraphQL operation deadline was exceeded.', path: ['row', key], extensions: { code: 'OPERATION_TIMEOUT' } }] });
-  } finally { clock.mockRestore(); }
+    ];
+    expect(
+      execute({ schema, document, root: { rows }, ...{ [operationDeadline]: 10 } }),
+    ).toMatchObject({
+      data: { rows: [null] },
+      errors: [{ path: ['rows', 0], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    });
+  } finally {
+    clock.mockRestore();
+  }
 });
 
-for (const cursor of [true, false]) {
-  test.each(['return', 'throw'])('preserves key order on a late scalar %s with cursor=' + cursor, async outcome => {
-    const schema = buildTestSchema('scalar Token type Query { row: Row spare: Row } type Row { token: Token one: Int }');
-    const document = parse(cursor ? '{ row { token one } }' : '{ row { token one } spare { one } }');
+test.each(['object', 'null', 'throw', 'coerce', 'coerceThrow'])(
+  'times out a warm prepared step during %s',
+  phase => {
+    const schema = buildTestSchema(
+      'scalar Token type Query { row: Row } type Row { one: Int next: Row token: Token }',
+    );
+    const object = phase === 'object';
+    const document = parse(object ? '{ row { one next { one } } }' : '{ row { one token } }');
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     let late = false;
+    const expire = () => {
+      if (late) clock.mockReturnValue(10);
+    };
     const request = {
-      schema, document, root: { row: { one: 1 } }, [operationDeadline]: 10,
-      resolvers: { 'Row.token': () => 'ok' },
-      scalars: new Map([['Token', { coerceResult: () => {
-        if (late) {
-          clock.mockReturnValue(10);
-          if (outcome === 'throw') throw new Error('late');
-        }
-        return 'ok';
-      } }]]),
+      schema,
+      document,
+      root: { row: { one: 1 } },
+      [operationDeadline]: 10,
+      resolvers: {
+        'Row.next': () => {
+          expire();
+          return { one: 2 };
+        },
+        'Row.token': () => {
+          if (phase === 'null' || phase === 'throw') expire();
+          if (late && phase === 'throw') throw new Error('late');
+          return phase === 'null' ? null : 'ok';
+        },
+      },
+      scalars: new Map([
+        [
+          'Token',
+          {
+            coerceResult: () => {
+              expire();
+              if (late && phase === 'coerceThrow') throw new Error('late');
+              return 'ok';
+            },
+          },
+        ],
+      ]),
     };
     try {
-      for (let i = 0; i < 3; i++) expect(await execute(request)).not.toHaveProperty('errors');
-      expect(findOperationRecipe(document, schema, null)?.cursorTarget?.name).toBe(cursor ? 'Row' : undefined);
+      for (let i = 0; i < 3; i++) expect(execute(request)).not.toHaveProperty('errors');
+      expect(findOperationRecipe(document, schema, null)?.cursorTarget?.name).toBe('Row');
       late = true;
-      const result = await execute(request);
-      expect(result).toMatchObject({ data: { row: { token: null, one: null } }, errors: [
-        { path: ['row', 'token'], extensions: { code: 'OPERATION_TIMEOUT' } },
-        { path: ['row', 'one'], extensions: { code: 'OPERATION_TIMEOUT' } },
-      ] });
-      expect(Object.keys(result.data!.row as object)).toEqual(['token', 'one']);
-    } finally { clock.mockRestore(); }
-  });
+      const key = object ? 'next' : 'token';
+      expect(execute(request)).toEqual({
+        data: { row: { one: 1, [key]: null } },
+        errors: [
+          {
+            message: 'The GraphQL operation deadline was exceeded.',
+            path: ['row', key],
+            extensions: { code: 'OPERATION_TIMEOUT' },
+          },
+        ],
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);
+
+for (const cursor of [true, false]) {
+  test.each(['return', 'throw'])(
+    'preserves key order on a late scalar %s with cursor=' + cursor,
+    async outcome => {
+      const schema = buildTestSchema(
+        'scalar Token type Query { row: Row spare: Row } type Row { token: Token one: Int }',
+      );
+      const document = parse(
+        cursor ? '{ row { token one } }' : '{ row { token one } spare { one } }',
+      );
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+      let late = false;
+      const request = {
+        schema,
+        document,
+        root: { row: { one: 1 } },
+        [operationDeadline]: 10,
+        resolvers: { 'Row.token': () => 'ok' },
+        scalars: new Map([
+          [
+            'Token',
+            {
+              coerceResult: () => {
+                if (late) {
+                  clock.mockReturnValue(10);
+                  if (outcome === 'throw') throw new Error('late');
+                }
+                return 'ok';
+              },
+            },
+          ],
+        ]),
+      };
+      try {
+        for (let i = 0; i < 3; i++) expect(await execute(request)).not.toHaveProperty('errors');
+        expect(findOperationRecipe(document, schema, null)?.cursorTarget?.name).toBe(
+          cursor ? 'Row' : undefined,
+        );
+        late = true;
+        const result = await execute(request);
+        expect(result).toMatchObject({
+          data: { row: { token: null, one: null } },
+          errors: [
+            { path: ['row', 'token'], extensions: { code: 'OPERATION_TIMEOUT' } },
+            { path: ['row', 'one'], extensions: { code: 'OPERATION_TIMEOUT' } },
+          ],
+        });
+        expect(Object.keys(result.data!.row as object)).toEqual(['token', 'one']);
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
 }
 
 for (const scheduler of ['ordinary', 'cursor', 'column']) {
   const name = `matches b8cc255 ordinary dispatch appending the timed-out %s key at finalization (${scheduler})`;
   test.each(['plain', 'getter', 'null', 'object', 'coercion'])(name, async kind => {
     const column = scheduler === 'column';
-    const schema = buildTestSchema('scalar Token type Query { row: Row spare: Row } type Row { token: Token one: Int next: Row two: Int }');
+    const schema = buildTestSchema(
+      'scalar Token type Query { row: Row spare: Row } type Row { token: Token one: Int next: Row two: Int }',
+    );
     const field = kind === 'object' ? 'next { one }' : kind === 'coercion' ? 'token' : 'two';
     const document = parse(`{ row { late: ${field} one } ${column ? 'spare { one }' : ''} }`);
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
@@ -1040,21 +1580,42 @@ for (const scheduler of ['ordinary', 'cursor', 'column']) {
       return kind === 'null' ? null : 2;
     };
     const request = {
-      schema, document, [operationDeadline]: 10,
-      root: { row: { one: 1, token: 'ok', get two() { return read(); }, get next() { return { one: read() }; } } },
+      schema,
+      document,
+      [operationDeadline]: 10,
+      root: {
+        row: {
+          one: 1,
+          token: 'ok',
+          get two() {
+            return read();
+          },
+          get next() {
+            return { one: read() };
+          },
+        },
+      },
       resolvers: { 'Row.one': () => 1 },
       plainResolvers: kind === 'plain' ? { 'Row.two': read } : undefined,
       scalars: new Map([['Token', { coerceResult: read }]]),
     };
     try {
-      if (scheduler !== 'ordinary') for (let i = 0; i < 3; i++) expect(execute(request)).not.toHaveProperty('errors');
+      if (scheduler !== 'ordinary')
+        for (let i = 0; i < 3; i++) expect(execute(request)).not.toHaveProperty('errors');
       late = true;
       const result = await execute(request);
-      expect(result).toEqual({ data: { row: { late: null, one: null }, ...(column && { spare: null }) },
-        errors: ['late', 'one'].map(key => ({ message: 'The GraphQL operation deadline was exceeded.',
-          path: ['row', key], extensions: { code: 'OPERATION_TIMEOUT' } })) });
+      expect(result).toEqual({
+        data: { row: { late: null, one: null }, ...(column && { spare: null }) },
+        errors: ['late', 'one'].map(key => ({
+          message: 'The GraphQL operation deadline was exceeded.',
+          path: ['row', key],
+          extensions: { code: 'OPERATION_TIMEOUT' },
+        })),
+      });
       expect(Object.keys(result.data!.row as object)).toEqual(['one', 'late']);
-    } finally { clock.mockRestore(); }
+    } finally {
+      clock.mockRestore();
+    }
   });
 }
 
@@ -1063,17 +1624,27 @@ test('reports the item deadline at a trailing null leaf', () => {
   const document = parse('{ values }');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const values = [1, null];
-  Object.defineProperty(values, 1, { get() {
-    clock.mockReturnValueOnce(0).mockReturnValue(10);
-    return null;
-  } });
+  Object.defineProperty(values, 1, {
+    get() {
+      clock.mockReturnValueOnce(0).mockReturnValue(10);
+      return null;
+    },
+  });
   try {
     const request = { schema, document, root: { values }, [operationDeadline]: 10 };
     expect(execute(request)).toEqual({
-      data: { values: [1, null] }, errors: [{ message: 'The GraphQL operation deadline was exceeded.',
-        path: ['values', 1], extensions: { code: 'OPERATION_TIMEOUT' } }],
+      data: { values: [1, null] },
+      errors: [
+        {
+          message: 'The GraphQL operation deadline was exceeded.',
+          path: ['values', 1],
+          extensions: { code: 'OPERATION_TIMEOUT' },
+        },
+      ],
     });
-  } finally { clock.mockRestore(); }
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('times out each unfinished aliased __typename at its own list position', async () => {
@@ -1097,13 +1668,16 @@ test('times out each unfinished aliased __typename at its own list position', as
       const first = Number(result.errors[0].path[1]);
       cuts.add(first);
       expect(result).toEqual({
-        data: { rows: rows.map((_, i) => i < first ? { kind: 'Row' } : null) },
+        data: { rows: rows.map((_, i) => (i < first ? { kind: 'Row' } : null)) },
         errors: rows.slice(first).map((_, i) => ({
           message: 'The GraphQL operation deadline was exceeded.',
-          path: ['rows', first + i, 'kind'], extensions: { code: 'OPERATION_TIMEOUT' },
+          path: ['rows', first + i, 'kind'],
+          extensions: { code: 'OPERATION_TIMEOUT' },
         })),
       });
     }
     expect(cuts).toEqual(new Set([0, 1, 2]));
-  } finally { clock.mockRestore(); }
+  } finally {
+    clock.mockRestore();
+  }
 });

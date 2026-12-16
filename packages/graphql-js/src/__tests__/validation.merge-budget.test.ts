@@ -2,8 +2,20 @@ import { expect, test, vi } from 'vitest';
 import { fragmentArgumentsOption } from '@gqqql/ast/internal';
 import * as stock from 'graphql';
 import {
-  FieldsOnCorrectTypeRule, GraphQLError, MaxIntrospectionDepthRule, OverlappingFieldsCanBeMergedRule, TypeInfo, ValidationContext,
-  buildSchema, getIntrospectionQuery, graphqlSync, parse, specifiedRules, validate, visit, visitWithTypeInfo,
+  FieldsOnCorrectTypeRule,
+  GraphQLError,
+  MaxIntrospectionDepthRule,
+  OverlappingFieldsCanBeMergedRule,
+  TypeInfo,
+  ValidationContext,
+  buildSchema,
+  getIntrospectionQuery,
+  graphqlSync,
+  parse,
+  specifiedRules,
+  validate,
+  visit,
+  visitWithTypeInfo,
   type ValidationRule,
 } from '../index';
 import { validationPasses } from '../language/conversion';
@@ -19,7 +31,8 @@ function repeated(count: number, field = 'f'): string {
 
 function spreadScopes(scopes: number, fields: string): string {
   let source = '{';
-  for (let index = 0; index < scopes; index++) source += ' a' + index + ': __schema { __typename ...A }';
+  for (let index = 0; index < scopes; index++)
+    source += ' a' + index + ': __schema { __typename ...A }';
   return source + ' } fragment A on __Schema { ' + fields + ' }';
 }
 
@@ -60,12 +73,16 @@ test('aborts flattening a wide fragment into many scopes', () => {
 
 test('aborts fragment-argument documents at the same budget', () => {
   const variable = ' fragment V($n: Int) on Query { v(n: $n) }';
-  const scoped = (source: string) => parse(source.replace('{', '{ ...V(n: 1)') + variable, { [fragmentArgumentsOption]: true });
+  const scoped = (source: string) =>
+    parse(source.replace('{', '{ ...V(n: 1)') + variable, { [fragmentArgumentsOption]: true });
   expect(validate(schema, scoped(repeated(2)))).toEqual([]);
   let chain = '';
-  for (let index = 0; index < 1200; index++) chain += ' fragment T' + index + ' on Query { ...T' + (index + 1) + ' }';
+  for (let index = 0; index < 1200; index++)
+    chain += ' fragment T' + index + ' on Query { ...T' + (index + 1) + ' }';
   for (const source of [
-    repeated(800), spreadScopes(100, '__typename '.repeat(1000)), spreadScopes(800, distinct(800)),
+    repeated(800),
+    spreadScopes(100, '__typename '.repeat(1000)),
+    spreadScopes(800, distinct(800)),
     '{ ...T0 }' + chain + ' fragment T1200 on Query { f }',
   ]) {
     expect(json(validate(schema, scoped(source)))).toEqual(aborted);
@@ -96,15 +113,16 @@ test('keeps the merge abort outside the error cap', () => {
   const source = repeated(800);
   expect(stockErrors(source, { maxErrors: 0 })).toEqual(aborted);
   expect(json(validate(schema, parse(source), undefined, { maxErrors: 0 }))).toEqual(aborted);
-  expect(JSON.parse(JSON.stringify(graphqlSync({ schema, source }))))
-    .toEqual({ errors: aborted });
+  expect(JSON.parse(JSON.stringify(graphqlSync({ schema, source })))).toEqual({ errors: aborted });
 });
 
 test('throws the merge abort from a directly invoked rule and reports it from a delegating rule', () => {
   const document = parse(repeated(800));
   const info = new TypeInfo(schema);
   const errors: GraphQLError[] = [];
-  const context = new ValidationContext(schema, document, info, error => { errors.push(error); });
+  const context = new ValidationContext(schema, document, info, error => {
+    errors.push(error);
+  });
   let thrown: unknown;
   try {
     visit(document, visitWithTypeInfo(info, OverlappingFieldsCanBeMergedRule(context)));
@@ -136,9 +154,11 @@ test('keeps ordinary and conflicting documents below the merge budget', () => {
       'Fragment Unused is not used by an operation.',
     ]);
   }
-  expect(validate(schema, parse(conflict), [OverlappingFieldsCanBeMergedRule]).map(error => error.message)).toEqual([
-    'Fields with response name "x" conflict because "f" and "g" are different fields.',
-  ]);
+  expect(
+    validate(schema, parse(conflict), [OverlappingFieldsCanBeMergedRule]).map(
+      error => error.message,
+    ),
+  ).toEqual(['Fields with response name "x" conflict because "f" and "g" are different fields.']);
 });
 
 test('matches introspection depth errors for each root field', () => {
@@ -146,12 +166,31 @@ test('matches introspection depth errors for each root field', () => {
   const shallow = 'fragment F on __Type { fields { type { fields { name } } } }';
   for (const [count, source] of [
     [2, '{ a: __schema { types { ...F } } b: __schema { types { ...F } } } ' + deep],
-    [1, '{ a: __schema { types { ...F } } b: __schema { types { fields { type { ...F } } } } c: __schema { types { ...F } } } ' + shallow],
-    [1, '{ b: __schema { types { fields { type { ...F } } } } a: __schema { types { ...F } } } ' + shallow],
-    [2, '{ a: __schema { types { ...F } } ...Q } fragment Q on Query { c: __schema { types { ...F } } } ' + deep],
-    [2, 'query A { a: __schema { types { ...F } } } query B { b: __schema { types { ...F } } } ' + deep],
+    [
+      1,
+      '{ a: __schema { types { ...F } } b: __schema { types { fields { type { ...F } } } } c: __schema { types { ...F } } } ' +
+        shallow,
+    ],
+    [
+      1,
+      '{ b: __schema { types { fields { type { ...F } } } } a: __schema { types { ...F } } } ' +
+        shallow,
+    ],
+    [
+      2,
+      '{ a: __schema { types { ...F } } ...Q } fragment Q on Query { c: __schema { types { ...F } } } ' +
+        deep,
+    ],
+    [
+      2,
+      'query A { a: __schema { types { ...F } } } query B { b: __schema { types { ...F } } } ' +
+        deep,
+    ],
     [2, '{ a: __type(name: "Query") { ...F } b: __type(name: "Query") { ...F } } ' + deep],
-    [2, '{ a: __schema { types { ...F } } b: __schema { types { ...F } } } fragment F on __Type { fields { type { ...F } } }'],
+    [
+      2,
+      '{ a: __schema { types { ...F } } b: __schema { types { ...F } } } fragment F on __Type { fields { type { ...F } } }',
+    ],
   ] as const) {
     const rules = [stock.MaxIntrospectionDepthRule];
     const errors = stock.validate(reference, stock.parse(source), rules);
@@ -167,7 +206,11 @@ test('matches introspection depth errors for each root field', () => {
 test('walks a fragment shared by admitted introspection roots once', () => {
   let roots = '';
   for (let index = 0; index < 50; index++) roots += ' a' + index + ': __schema { types { ...F } }';
-  const document = parse('{' + roots + ' } fragment F on __Type { fields { ...G } } fragment G on __Field { type { name } }');
+  const document = parse(
+    '{' +
+      roots +
+      ' } fragment F on __Type { fields { ...G } } fragment G on __Field { type { name } }',
+  );
   const info = new TypeInfo(schema);
   const report = vi.fn();
   const context = new ValidationContext(schema, document, info, report);
@@ -209,8 +252,11 @@ test('honors an earlier error cutoff and discards earlier diagnostics when mergi
 });
 
 test('charges repeated spread edges even when they resolve to one fragment', () => {
-  const source = spreadScopes(800, '...B '.repeat(800)) + ' fragment B on __Schema { types { name } }';
-  expect(json(validate(schema, parse(source), [OverlappingFieldsCanBeMergedRule]))).toEqual(aborted);
+  const source =
+    spreadScopes(800, '...B '.repeat(800)) + ' fragment B on __Schema { types { name } }';
+  expect(json(validate(schema, parse(source), [OverlappingFieldsCanBeMergedRule]))).toEqual(
+    aborted,
+  );
 });
 
 test('applies the fragment argument profile during direct rule invocation', () => {
@@ -220,15 +266,20 @@ test('applies the fragment argument profile during direct rule invocation', () =
   const report = vi.fn();
   const context = new ValidationContext(schema, document, info, report);
   visit(document, visitWithTypeInfo(info, OverlappingFieldsCanBeMergedRule(context)));
-  expect(report).toHaveBeenCalledWith(expect.objectContaining({
-    message: 'Spreads of fragment A conflict because they have different arguments.',
-  }));
+  expect(report).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: 'Spreads of fragment A conflict because they have different arguments.',
+    }),
+  );
 });
 
 test('returns only the abort even after an earlier operation has reported an error', () => {
   const source = 'query First { missing } query Second ' + repeated(708);
   expect(stockErrors(source)).toEqual([
-    { message: 'Cannot query field "missing" on type "Query".', locations: [{ line: 1, column: 15 }] },
+    {
+      message: 'Cannot query field "missing" on type "Query".',
+      locations: [{ line: 1, column: 15 }],
+    },
     ...aborted,
   ]);
   expect(json(validate(schema, parse(source)))).toEqual(aborted);
@@ -248,9 +299,14 @@ test('leaves sibling custom visitors pending when a delegated merge interrupts t
 test('charges the argument tree each time a nested spread key is built', () => {
   const selection = '...B(n: [' + '1 '.repeat(1024) + '])';
   const fragment = ' fragment B($n: [Int]) on __Schema { types { name } }';
-  const check = (count: number) => json(validate(schema,
-    parse(spreadScopes(count, selection) + fragment, { [fragmentArgumentsOption]: true }),
-    [OverlappingFieldsCanBeMergedRule]));
+  const check = (count: number) =>
+    json(
+      validate(
+        schema,
+        parse(spreadScopes(count, selection) + fragment, { [fragmentArgumentsOption]: true }),
+        [OverlappingFieldsCanBeMergedRule],
+      ),
+    );
   expect(check(1)).toEqual([]);
   expect(check(500)).toEqual(aborted);
 });
@@ -268,18 +324,23 @@ test('shortens only the unknown field and retains the full schema coordinate', (
   const parent = 'Root'.repeat(100);
   const against = buildSchema(`schema { query: ${parent} } type ${parent} { value: Int }`);
   const document = parse('{ ' + 'x'.repeat(70_000) + ' }');
-  expect(validate(against, document, [FieldsOnCorrectTypeRule])).toMatchObject([{
-    message: 'Field ' + 'x'.repeat(256) + '... (truncated) is not defined on ' + parent + '.',
-    extensions: { coordinate: parent },
-  }]);
+  expect(validate(against, document, [FieldsOnCorrectTypeRule])).toMatchObject([
+    {
+      message: 'Field ' + 'x'.repeat(256) + '... (truncated) is not defined on ' + parent + '.',
+      extensions: { coordinate: parent },
+    },
+  ]);
 });
 
-test.each([1, 300, Infinity])('matches direct and delegated field errors above the native text budget with maxErrors %s', maxErrors => {
-  const document = parse('{ ' + ('x'.repeat(250) + ' ').repeat(300) + '}');
-  const delegate: ValidationRule = context => FieldsOnCorrectTypeRule(context);
-  const direct = validate(schema, document, [FieldsOnCorrectTypeRule], { maxErrors });
-  const delegated = validate(schema, document, [delegate], { maxErrors });
-  expect(direct).toHaveLength(maxErrors === 1 ? 2 : 300);
-  expect(delegated).toHaveLength(direct.length);
-  expect(json(delegated)).toEqual(json(direct));
-});
+test.each([1, 300, Infinity])(
+  'matches direct and delegated field errors above the native text budget with maxErrors %s',
+  maxErrors => {
+    const document = parse('{ ' + ('x'.repeat(250) + ' ').repeat(300) + '}');
+    const delegate: ValidationRule = context => FieldsOnCorrectTypeRule(context);
+    const direct = validate(schema, document, [FieldsOnCorrectTypeRule], { maxErrors });
+    const delegated = validate(schema, document, [delegate], { maxErrors });
+    expect(direct).toHaveLength(maxErrors === 1 ? 2 : 300);
+    expect(delegated).toHaveLength(direct.length);
+    expect(json(delegated)).toEqual(json(direct));
+  },
+);

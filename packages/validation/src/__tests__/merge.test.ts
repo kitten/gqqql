@@ -6,7 +6,8 @@ import { validate } from '../internal';
 import { specifiedRules } from '../index';
 import { policy } from './policy';
 
-const schema = schemaFromSDL(parseSchema(`
+const schema = schemaFromSDL(
+  parseSchema(`
   type Query { pet: Pet box: Box echo(filter: Filter, nums: [Int!], text: String): String }
   type Mutation { box: Box }
   type Subscription { box: Box }
@@ -16,17 +17,26 @@ const schema = schemaFromSDL(parseSchema(`
   union Pet = Dog | Cat
   input Filter { a: Int b: Int }
   type Box { name: String label: String count: Int child: Box }
-`));
+`),
+);
 
 function conflicts(source: string, against = schema) {
   return validate(against, parse(source), { rules: [specifiedRules.fieldSelectionMerging] });
 }
 
-function checkComparisons(document: ReturnType<typeof parse>, count: number, rules = [specifiedRules.fieldSelectionMerging]) {
-  const run = (limit: number) => validate(schema, document, { rules, admission: policy(Infinity, limit) });
-  expect(run(count - 1)).toEqual([{
-    message: 'GraphQL document exceeds maxFieldMergeComparisons.', extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
-  }]);
+function checkComparisons(
+  document: ReturnType<typeof parse>,
+  count: number,
+  rules = [specifiedRules.fieldSelectionMerging],
+) {
+  const run = (limit: number) =>
+    validate(schema, document, { rules, admission: policy(Infinity, limit) });
+  expect(run(count - 1)).toEqual([
+    {
+      message: 'GraphQL document exceeds maxFieldMergeComparisons.',
+      extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+    },
+  ]);
   return run(count);
 }
 
@@ -35,25 +45,36 @@ describe('Spec §5.3.2', () => {
     ['{ box { title: name other: name child { count } } }', 0],
     ['{ box { x: name x: label } }', 1],
     ['{ box { child { name label x: count x: name } } }', 1],
-    ['{ box { child { ...A ...B } } } fragment A on Box { x: name } fragment B on Box { x: label }', 1],
+    [
+      '{ box { child { ...A ...B } } } fragment A on Box { x: name } fragment B on Box { x: label }',
+      1,
+    ],
     ['{ box { x: name ... { x: label } } }', 1],
     ['{ box { name } } fragment Bad on Box { x: name x: label }', 1],
     ['{ missing box { x: name x: label y: name y: count } } fragment Cycle on Box { ...Cycle }', 2],
-  ])('keeps the default and configured merge diagnostics in order for %s', (source, conflictCount) => {
-    const document = parse(source);
-    const rules = Object.values(specifiedRules);
-    const expected = validate(schema, document, { rules });
-    expect(expected.filter(error => error.message.startsWith('Fields with response name'))).toHaveLength(conflictCount);
-    expect(validate(schema, document)).toEqual(expected);
-    expect(validate(withIncrementalDirectives(schema), document)).toEqual(expected);
-    for (let maxErrors = 1; maxErrors < expected.length; maxErrors++) {
-      expect(validate(schema, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
-    }
-  });
+  ])(
+    'keeps the default and configured merge diagnostics in order for %s',
+    (source, conflictCount) => {
+      const document = parse(source);
+      const rules = Object.values(specifiedRules);
+      const expected = validate(schema, document, { rules });
+      expect(
+        expected.filter(error => error.message.startsWith('Fields with response name')),
+      ).toHaveLength(conflictCount);
+      expect(validate(schema, document)).toEqual(expected);
+      expect(validate(withIncrementalDirectives(schema), document)).toEqual(expected);
+      for (let maxErrors = 1; maxErrors < expected.length; maxErrors++) {
+        expect(validate(schema, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
+      }
+    },
+  );
 
   it('compares each occurrence even when definitions reuse the same field nodes', () => {
     const document = parse('{ x: echo x: pet }');
-    const repeated = { ...document, definitions: [document.definitions[0], document.definitions[0]] };
+    const repeated = {
+      ...document,
+      definitions: [document.definitions[0], document.definitions[0]],
+    };
     const errors = validate(schema, repeated, { rules: [specifiedRules.fieldSelectionMerging] });
     expect(errors).toHaveLength(2);
     expect(errors[0]).toEqual(errors[1]);
@@ -66,16 +87,19 @@ describe('Spec §5.3.2', () => {
     ]);
   });
 
-  it.each(['x: name', 'x: name a: name b: label c: count'])('materializes leaves for parent pairs and spreads: %s', leaves => {
-    for (const source of [
-      '{ box { ' + leaves + ' } box { x: label } }',
-      '{ box { x: label ...Fields } } fragment Fields on Box { ' + leaves + ' }',
-    ]) {
-      const issues = checkComparisons(parse(source), source.includes('...') ? 1 : 2);
-      expect(issues).toHaveLength(1);
-      expect(issues[0].message).toContain('Fields with response name "x" conflict');
-    }
-  });
+  it.each(['x: name', 'x: name a: name b: label c: count'])(
+    'materializes leaves for parent pairs and spreads: %s',
+    leaves => {
+      for (const source of [
+        '{ box { ' + leaves + ' } box { x: label } }',
+        '{ box { x: label ...Fields } } fragment Fields on Box { ' + leaves + ' }',
+      ]) {
+        const issues = checkComparisons(parse(source), source.includes('...') ? 1 : 2);
+        expect(issues).toHaveLength(1);
+        expect(issues[0].message).toContain('Fields with response name "x" conflict');
+      }
+    },
+  );
 
   it('reports field shape before descendant and argument diagnostics', () => {
     const document = parse('{ box { count { name } missing child(extra: 1) } }');
@@ -94,9 +118,12 @@ describe('Spec §5.3.2', () => {
   });
 
   it('checks unused fragments and reports a concrete field coordinate', () => {
-    expect(conflicts('query { box { name } } fragment Bad on Box { key: name key: label }')).toEqual([
+    expect(
+      conflicts('query { box { name } } fragment Bad on Box { key: name key: label }'),
+    ).toEqual([
       {
-        message: 'Fields with response name "key" conflict because "name" and "label" are different fields.',
+        message:
+          'Fields with response name "key" conflict because "name" and "label" are different fields.',
         coordinate: 'Box.name',
       },
     ]);
@@ -105,18 +132,28 @@ describe('Spec §5.3.2', () => {
   it('uses each operation’s own root and keeps separate operations independent', () => {
     expect(conflicts('query A { x: pet {} } mutation B { x: box {} }')).toEqual([]);
     expect(conflicts('subscription S { box { x: name x: count } }')).toEqual([
-      { message: 'Fields with response name "x" conflict because they have incompatible return types.', coordinate: 'Box.name' },
+      {
+        message:
+          'Fields with response name "x" conflict because they have incompatible return types.',
+        coordinate: 'Box.name',
+      },
     ]);
   });
 
   it('compares __typename and fields from directive-only inline fragments', () => {
-    expect(conflicts(`{
+    expect(
+      conflicts(`{
       pet {
         ... on Dog { ... @include(if: true) { key: __typename } }
         ... on Cat { key: volume }
       }
-    }`)).toEqual([
-      { message: 'Fields with response name "key" conflict because they have incompatible return types.', coordinate: 'Cat.volume' },
+    }`),
+    ).toEqual([
+      {
+        message:
+          'Fields with response name "key" conflict because they have incompatible return types.',
+        coordinate: 'Cat.volume',
+      },
     ]);
   });
 
@@ -125,43 +162,53 @@ describe('Spec §5.3.2', () => {
   });
 
   it('allows different field names under distinct object parents, including nested fields', () => {
-    expect(conflicts(`{
+    expect(
+      conflicts(`{
       pet {
         ... on Dog { key: box { child { x: name } } }
         ... on Cat { key: box { child { x: label } } }
       }
-    }`)).toEqual([]);
+    }`),
+    ).toEqual([]);
   });
 
   it('checks nested return shapes under exclusive object parents', () => {
-    expect(conflicts(`{
+    expect(
+      conflicts(`{
       pet {
         ... on Dog { box { child { x: name } } }
         ... on Cat { box { child { x: count } } }
       }
-    }`)).toHaveLength(1);
+    }`),
+    ).toHaveLength(1);
   });
 
   it('requires matching names when either immediate parent is an interface', () => {
-    expect(conflicts('{ pet { ... on Named { x: name } ... on Cat { x: __typename } } }')).toHaveLength(1);
+    expect(
+      conflicts('{ pet { ... on Named { x: name } ... on Cat { x: __typename } } }'),
+    ).toHaveLength(1);
   });
 
   it('revisits an exclusive pair when it is also compared in a non-exclusive context', () => {
-    expect(conflicts(`
+    expect(
+      conflicts(`
       {
         pet { ... on Dog { box { ...A } } ... on Cat { box { ...B } } }
         box { ...B ...A }
       }
       fragment A on Box { x: name }
       fragment B on Box { x: label }
-    `)).toHaveLength(1);
+    `),
+    ).toHaveLength(1);
   });
 
   it('compares argument and object-field sets by name and ignores string notation', () => {
-    expect(conflicts(`{
+    expect(
+      conflicts(`{
       echo(filter: { a: 1, b: 2 }, nums: [1, 2], text: "x")
       echo(text: """x""", nums: [1, 2], filter: { b: 2, a: 1 })
-    }`)).toEqual([]);
+    }`),
+    ).toEqual([]);
   });
 
   it.each([
@@ -174,11 +221,13 @@ describe('Spec §5.3.2', () => {
   });
 
   it('terminates when a field pair leads back to itself through fragment cycles', () => {
-    expect(conflicts(`
+    expect(
+      conflicts(`
       { box { ...A ...B } }
       fragment A on Box { child { ...A } }
       fragment B on Box { child { ...B } }
-    `)).toEqual([]);
+    `),
+    ).toEqual([]);
   });
 
   it('charges each field pair before its memo can skip a repeated comparison', () => {
@@ -232,24 +281,33 @@ describe('Spec §5.3.2', () => {
   });
 
   it('reports one conflict across multiple paths, even with cyclic or missing spreads', () => {
-    expect(conflicts(`
+    expect(
+      conflicts(`
       query A { box { ...Left ...Right } }
       query B { box { ...Right ...Left } }
       fragment Left on Box { ...Left ...Missing x: name }
       fragment Right on Box { ...Left x: label }
-    `)).toHaveLength(1);
+    `),
+    ).toHaveLength(1);
   });
 
   it('keeps scopes 32 slots apart distinct and resets visitation between collections', () => {
-    const fragments = Array.from({ length: 33 }, (_, index) =>
-      'fragment F' + index + ' on Box { ' +
-      (index === 0 ? 'x: name' : index === 32 ? 'y: name ...F0' : 'name') + ' }',
+    const fragments = Array.from(
+      { length: 33 },
+      (_, index) =>
+        'fragment F' +
+        index +
+        ' on Box { ' +
+        (index === 0 ? 'x: name' : index === 32 ? 'y: name ...F0' : 'name') +
+        ' }',
     );
-    expect(conflicts(`
+    expect(
+      conflicts(`
       query A { box { ...F0 ...F32 y: label } }
       query B { box { ...F32 x: label } }
       ${fragments.join('\n')}
-    `).map(error => error.message)).toEqual([
+    `).map(error => error.message),
+    ).toEqual([
       'Fields with response name "y" conflict because "label" and "name" are different fields.',
       'Fields with response name "x" conflict because "label" and "name" are different fields.',
     ]);
@@ -258,6 +316,8 @@ describe('Spec §5.3.2', () => {
   it('checks nested shapes beyond the oracle model’s recursion bound', () => {
     const depth = 12;
     const nested = (leaf: string) => 'child { '.repeat(depth) + leaf + ' }'.repeat(depth);
-    expect(conflicts(`{ box { ${nested('x: name')} } box { ${nested('x: count')} } }`)).toHaveLength(1);
+    expect(
+      conflicts(`{ box { ${nested('x: name')} } box { ${nested('x: count')} } }`),
+    ).toHaveLength(1);
   });
 });

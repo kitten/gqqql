@@ -4,32 +4,56 @@ import { fromNativeNode, toNativeNode } from '../language/index';
 import { foldLists } from '../language/lists';
 import { untypedLiteral } from './untyped';
 import {
-  isEnumType, isInputObjectType, isListType, isNonNullType, type GraphQLInputType, type GraphQLNamedInputType,
+  isEnumType,
+  isInputObjectType,
+  isListType,
+  isNonNullType,
+  type GraphQLInputType,
+  type GraphQLNamedInputType,
 } from './types';
 
 export function inputLiteral<T>(
-  value: unknown, type: GraphQLInputType, nullNode: () => T, invalid: T | undefined,
-  named: (value: NonNullable<unknown>, type: GraphQLNamedInputType) => T | undefined, list: (items: T[]) => T,
+  value: unknown,
+  type: GraphQLInputType,
+  nullNode: () => T,
+  invalid: T | undefined,
+  named: (value: NonNullable<unknown>, type: GraphQLNamedInputType) => T | undefined,
+  list: (items: T[]) => T,
 ): T | undefined {
-  return foldLists<unknown, GraphQLInputType, T>(value, type, (input, type) => {
-    if (input == null) {
-      if (input === null && !isNonNullType(type)) return { value: nullNode() };
-      return invalid === undefined ? undefined : { value: invalid };
-    }
-    while (isNonNullType(type) || isListType(type)) {
-      if (isListType(type) && Array.isArray(input)) return { items: input, context: type.ofType };
-      type = type.ofType;
-    }
-    const value = named(input, type) ?? invalid;
-    return value === undefined ? undefined : { value };
-  }, list);
+  return foldLists<unknown, GraphQLInputType, T>(
+    value,
+    type,
+    (input, type) => {
+      if (input == null) {
+        if (input === null && !isNonNullType(type)) return { value: nullNode() };
+        return invalid === undefined ? undefined : { value: invalid };
+      }
+      while (isNonNullType(type) || isListType(type)) {
+        if (isListType(type) && Array.isArray(input)) return { items: input, context: type.ofType };
+        type = type.ofType;
+      }
+      const value = named(input, type) ?? invalid;
+      return value === undefined ? undefined : { value };
+    },
+    list,
+  );
 }
 
 export function literalValue(value: unknown, type: GraphQLInputType): ConstValue | undefined {
-  return inputLiteral<ConstValue>(value, type, () => nullValue, undefined, namedLiteral, items => ({ kind: Kind.List, items }));
+  return inputLiteral<ConstValue>(
+    value,
+    type,
+    () => nullValue,
+    undefined,
+    namedLiteral,
+    items => ({ kind: Kind.List, items }),
+  );
 }
 
-function namedLiteral(value: NonNullable<unknown>, type: GraphQLNamedInputType): ConstValue | undefined {
+function namedLiteral(
+  value: NonNullable<unknown>,
+  type: GraphQLNamedInputType,
+): ConstValue | undefined {
   if (isInputObjectType(type)) {
     if (typeof value !== 'object' || Array.isArray(value)) return undefined;
     const fields: { kind: typeof Kind.ObjectField; name: string; value: ConstValue }[] = [];
@@ -50,12 +74,18 @@ function namedLiteral(value: NonNullable<unknown>, type: GraphQLNamedInputType):
 }
 
 export function readLiteral(type: GraphQLInputType, value: ConstValue): unknown {
-  return foldLists<ConstValue, GraphQLInputType, unknown>(value, type, (node, type) => {
-    if (node.kind === Kind.Null) return { value: isNonNullType(type) ? undefined : null };
-    if (isNonNullType(type)) type = type.ofType;
-    if (isListType(type)) return { items: node.kind === Kind.List ? node.items : [node], context: type.ofType };
-    return { value: readNamed(type, node) };
-  }, items => items);
+  return foldLists<ConstValue, GraphQLInputType, unknown>(
+    value,
+    type,
+    (node, type) => {
+      if (node.kind === Kind.Null) return { value: isNonNullType(type) ? undefined : null };
+      if (isNonNullType(type)) type = type.ofType;
+      if (isListType(type))
+        return { items: node.kind === Kind.List ? node.items : [node], context: type.ofType };
+      return { value: readNamed(type, node) };
+    },
+    items => items,
+  );
 }
 
 function readNamed(type: GraphQLNamedInputType, value: ConstValue): unknown {

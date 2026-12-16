@@ -1,9 +1,29 @@
-import type { ASTNode as GraphQLASTNode, ASTVisitor as GraphQLASTVisitor, DocumentNode as GraphQLDocumentNode,
-  ParseOptions as GraphQLParseOptions } from 'graphql';
+import type {
+  ASTNode as GraphQLASTNode,
+  ASTVisitor as GraphQLASTVisitor,
+  DocumentNode as GraphQLDocumentNode,
+  ParseOptions as GraphQLParseOptions,
+} from 'graphql';
 import { expectTypeOf } from 'vitest';
-import { Kind, parse, print, visit, type ASTKindToNode, type ASTNode, type ASTVisitor, type ConstDirectiveNode,
-  type ConstListValueNode, type ConstObjectFieldNode, type ConstValueNode, type DocumentNode, type ParseOptions,
-  type SchemaDefinitionNode, type SchemaExtensionNode, type SelectionSetNode, type VariableNode } from '../index';
+import {
+  Kind,
+  parse,
+  print,
+  visit,
+  type ASTKindToNode,
+  type ASTNode,
+  type ASTVisitor,
+  type ConstDirectiveNode,
+  type ConstListValueNode,
+  type ConstObjectFieldNode,
+  type ConstValueNode,
+  type DocumentNode,
+  type ParseOptions,
+  type SchemaDefinitionNode,
+  type SchemaExtensionNode,
+  type SelectionSetNode,
+  type VariableNode,
+} from '../index';
 
 expectTypeOf<ASTNode>().toExtend<GraphQLASTNode>();
 expectTypeOf<GraphQLASTNode>().toExtend<ASTNode>();
@@ -23,14 +43,20 @@ declare module '../ast' {
     readonly [sourceFile]?: string;
   }
 }
-expectTypeOf<ASTKindToNode[Kind.OBJECT_TYPE_EXTENSION][typeof sourceFile]>().toEqualTypeOf<string | undefined>();
+expectTypeOf<ASTKindToNode[Kind.OBJECT_TYPE_EXTENSION][typeof sourceFile]>().toEqualTypeOf<
+  string | undefined
+>();
 expectTypeOf<typeof sourceFile>().not.toExtend<keyof ASTKindToNode[Kind.OBJECT_TYPE_DEFINITION]>();
 expectTypeOf<keyof ASTKindToNode>().toEqualTypeOf<Kind>();
 expectTypeOf<ConstListValueNode['values'][number]>().toEqualTypeOf<ConstValueNode>();
 expectTypeOf<ConstObjectFieldNode['value']>().toEqualTypeOf<ConstValueNode>();
-expectTypeOf<NonNullable<ConstDirectiveNode['arguments']>[number]['value']>().toEqualTypeOf<ConstValueNode>();
+expectTypeOf<
+  NonNullable<ConstDirectiveNode['arguments']>[number]['value']
+>().toEqualTypeOf<ConstValueNode>();
 expectTypeOf<VariableNode>().not.toExtend<ConstValueNode>();
-expectTypeOf<SchemaDefinitionNode['operationTypes']>().toEqualTypeOf<NonNullable<SchemaExtensionNode['operationTypes']>>();
+expectTypeOf<SchemaDefinitionNode['operationTypes']>().toEqualTypeOf<
+  NonNullable<SchemaExtensionNode['operationTypes']>
+>();
 expectTypeOf<undefined>().toExtend<SchemaExtensionNode['operationTypes']>();
 
 declare const set: SelectionSetNode;

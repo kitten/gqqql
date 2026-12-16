@@ -14,7 +14,8 @@ const root = { values: [1, 2, 3], item: {} };
 const resolvers = {
   'Query.echo': (_: unknown, args: Readonly<Record<string, unknown>>) => args.n,
   'Item.echo': (_: unknown, args: Readonly<Record<string, unknown>>) => args.n,
-  'Query.choice': (_: unknown, args: Readonly<Record<string, unknown>>) => Object.keys(args.value as object).length,
+  'Query.choice': (_: unknown, args: Readonly<Record<string, unknown>>) =>
+    Object.keys(args.value as object).length,
 };
 
 const fragmentRuntime = createGraphQL({ features: { fragmentArguments: true } });
@@ -23,7 +24,8 @@ const schema = fragmentRuntime.schemaFromSDL(sdl);
 
 function post(query: string, variables?: object, accept = 'application/graphql-response+json') {
   return new Request('http://localhost/graphql', {
-    method: 'POST', headers: { 'content-type': 'application/json', accept },
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept },
     body: JSON.stringify({ query, variables }),
   });
 }
@@ -49,7 +51,9 @@ describe('fragment argument profile', () => {
     });
     expect(() => ordinary.parse(source)).toThrow();
     const offSchema = ordinary.schemaFromSDL(sdl);
-    expect(ordinary.validate(offSchema, document)).toEqual([{ message: 'Fragment arguments are disabled.' }]);
+    expect(ordinary.validate(offSchema, document)).toEqual([
+      { message: 'Fragment arguments are disabled.' },
+    ]);
     expect(await ordinary.execute({ schema: offSchema, document, validate: false })).toEqual({
       errors: [{ message: 'Fragment arguments are disabled.' }],
     });
@@ -82,15 +86,24 @@ describe('fragment argument profile', () => {
     ['...F(n: $missing)', /not defined/],
     ['...F(n: 1) ...F(n: 2)', /Spreads of fragment F conflict/],
   ])('validates spread %s', (selection, message) => {
-    const document = fragmentRuntime.parse(`{ ${selection} } fragment F($n: Int!) on Query { echo(n: $n) }`);
-    expect(fragmentRuntime.validate(schema, document).map(error => error.message).join('\n')).toMatch(message);
+    const document = fragmentRuntime.parse(
+      `{ ${selection} } fragment F($n: Int!) on Query { echo(n: $n) }`,
+    );
+    expect(
+      fragmentRuntime
+        .validate(schema, document)
+        .map(error => error.message)
+        .join('\n'),
+    ).toMatch(message);
   });
 
   test('merges equal scopes and rejects different lexical scopes under merged child fields', async () => {
     const unchanged = 'fragment F($n: Int!) on Query { echo(n: $n) }';
     const equal = fragmentRuntime.parse(`{ ...F(n: 2) ...F(n: 2) } ${unchanged}`);
     expect(fragmentRuntime.validate(schema, equal)).toEqual([]);
-    expect(await fragmentRuntime.execute({ schema, document: equal, resolvers })).toEqual({ data: { echo: 2 } });
+    expect(await fragmentRuntime.execute({ schema, document: equal, resolvers })).toEqual({
+      data: { echo: 2 },
+    });
     const distinct = fragmentRuntime.parse(`{ ...Left(n: 2) ...Right(n: 2) }
       fragment Left($n: Int!) on Query { item { echo(n: $n) } }
       fragment Right($n: Int!) on Query { item { echo(n: $n) } }`);
@@ -104,7 +117,12 @@ describe('fragment argument profile', () => {
       const echo = vi.fn(() => 5);
       const document = fragmentRuntime.parse(source);
       const result = await fragmentRuntime.execute({
-        schema, document, root, resolvers: { 'Item.echo': echo, 'Query.echo': echo }, variables: { v: null }, validate: true,
+        schema,
+        document,
+        root,
+        resolvers: { 'Item.echo': echo, 'Query.echo': echo },
+        variables: { v: null },
+        validate: true,
       });
       expect(echo).not.toHaveBeenCalled();
       return result;
@@ -122,7 +140,11 @@ describe('fragment argument profile', () => {
   test('keeps fragment syntax confined to its namespace in a shared host cache', async () => {
     const parseCache = new Map<string, Document>();
     const query = '{ ...F(n: 5) } fragment F($n: Int!) on Query { echo(n: $n) }';
-    const off = ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), resolvers, parseCache });
+    const off = ordinary.createRunner({
+      schema: ordinary.schemaFromSDL(sdl),
+      resolvers,
+      parseCache,
+    });
     const on = fragmentRuntime.createRunner({ schema, resolvers, parseCache });
     expect(await (await on(post(query))).json()).toEqual({ data: { echo: 5 } });
     expect(parseCache.size).toBe(1);
@@ -142,12 +164,18 @@ describe('fragment argument profile', () => {
     const seen = new Set<Document>();
     for (let mask = 0; mask < 8; mask++) {
       const features = {
-        fragmentArguments: Boolean(mask & 1), oneOf: Boolean(mask & 2), incrementalDelivery: Boolean(mask & 4),
+        fragmentArguments: Boolean(mask & 1),
+        oneOf: Boolean(mask & 2),
+        incrementalDelivery: Boolean(mask & 4),
       };
       const first = createGraphQL({ features });
       const second = createGraphQL({ features });
       const run = first.createRunner({ schema: first.schemaFromSDL(sdl), resolvers, parseCache });
-      const reuse = second.createRunner({ schema: second.schemaFromSDL(sdl), resolvers, parseCache });
+      const reuse = second.createRunner({
+        schema: second.schemaFromSDL(sdl),
+        resolvers,
+        parseCache,
+      });
       expect(await (await run(post(query))).json()).toEqual({ data: { echo: 5 } });
       const [key, document] = [...parseCache].at(-1)!;
       expect(key).toBe(mask + ':' + query);
@@ -168,71 +196,111 @@ describe('OneOf profile', () => {
     const onSchema = ordinary.schemaFromSDL(marked);
     expect(() => off.schemaFromSDL(marked)).toThrow(/@oneOf.*disabled/);
     const offSchema = off.schemaFromSDL(sdl);
-    expect(() => off.extendSchema(offSchema, 'extend input Choice @oneOf')).toThrow(/@oneOf.*disabled/);
-    expect(() => off.schemaFromConfig({
-      types: off.parseSchema(marked).definitions.filter(def => def.kind === Kind.InputObjectType),
-    })).toThrow(/@oneOf.*disabled/);
+    expect(() => off.extendSchema(offSchema, 'extend input Choice @oneOf')).toThrow(
+      /@oneOf.*disabled/,
+    );
+    expect(() =>
+      off.schemaFromConfig({
+        types: off.parseSchema(marked).definitions.filter(def => def.kind === Kind.InputObjectType),
+      }),
+    ).toThrow(/@oneOf.*disabled/);
     const on = ordinary.createRunner({ schema: onSchema, resolvers });
     const runOff = off.createRunner({ schema: offSchema, resolvers });
     const literal = '{ choice(value: {number: 1 label: "x"}) }';
     expect((await on(post(literal))).status).toBe(422);
     expect(await (await runOff(post(literal))).json()).toEqual({ data: { choice: 2 } });
     const variable = 'query($value: Choice) { choice(value: $value) }';
-    expect(await (await on(post(variable, { value: { number: 1 } }))).json()).toEqual({ data: { choice: 1 } });
+    expect(await (await on(post(variable, { value: { number: 1 } }))).json()).toEqual({
+      data: { choice: 1 },
+    });
     expect((await on(post(variable, { value: { number: 1, label: 'x' } }))).status).toBe(422);
-    expect(await (await runOff(post(variable, { value: { number: 1, label: 'x' } }))).json())
-      .toEqual({ data: { choice: 2 } });
-    expect(await (await on(post('{ __type(name: "Choice") { isOneOf } }'))).json())
-      .toEqual({ data: { __type: { isOneOf: true } } });
+    expect(
+      await (await runOff(post(variable, { value: { number: 1, label: 'x' } }))).json(),
+    ).toEqual({ data: { choice: 2 } });
+    expect(await (await on(post('{ __type(name: "Choice") { isOneOf } }'))).json()).toEqual({
+      data: { __type: { isOneOf: true } },
+    });
     expect((await runOff(post('{ __type(name: "Choice") { isOneOf } }'))).status).toBe(422);
-    const inspected = await (await runOff(post('{ __schema { directives { name } } __type(name: "__Type") { fields { name } } }'))).text();
+    const inspected = await (
+      await runOff(
+        post('{ __schema { directives { name } } __type(name: "__Type") { fields { name } } }'),
+      )
+    ).text();
     expect(inspected).not.toContain('oneOf');
     expect(inspected).not.toContain('isOneOf');
   });
 });
 
 describe('incremental delivery profile', () => {
-  test.each(['text/event-stream', 'multipart/mixed'])('delivers scoped @stream via %s only when enabled', async accept => {
-    const on = createGraphQL({ features: { fragmentArguments: true, incrementalDelivery: true } });
-    const off = createGraphQL({ features: { fragmentArguments: true } });
-    const query = '{ ...F(count: 2) } fragment F($count: Int!) on Query { values @stream(initialCount: $count) }';
-    const enabled = on.createRunner({ schema: on.schemaFromSDL(sdl), root });
-    const disabled = off.createRunner({ schema: off.schemaFromSDL(sdl), root });
-    const staged = await enabled(post(query, undefined, accept));
-    expect(staged.headers.get('content-type')).toContain(accept);
-    const text = await staged.text();
-    expect(text).toContain('"values":[1,2]');
-    expect(text).toContain('"items":[3]');
-    expect(await (await enabled(post(query))).json()).toEqual({ data: { values: [1, 2, 3] } });
-    expect((await disabled(post(query))).status).toBe(422);
-    expect(await off.executeIncrementally({ schema: off.schemaFromSDL(sdl), document: off.parse(query) }))
-      .toEqual({ errors: [{ message: 'Incremental delivery is disabled.' }] });
-  });
+  test.each(['text/event-stream', 'multipart/mixed'])(
+    'delivers scoped @stream via %s only when enabled',
+    async accept => {
+      const on = createGraphQL({
+        features: { fragmentArguments: true, incrementalDelivery: true },
+      });
+      const off = createGraphQL({ features: { fragmentArguments: true } });
+      const query =
+        '{ ...F(count: 2) } fragment F($count: Int!) on Query { values @stream(initialCount: $count) }';
+      const enabled = on.createRunner({ schema: on.schemaFromSDL(sdl), root });
+      const disabled = off.createRunner({ schema: off.schemaFromSDL(sdl), root });
+      const staged = await enabled(post(query, undefined, accept));
+      expect(staged.headers.get('content-type')).toContain(accept);
+      const text = await staged.text();
+      expect(text).toContain('"values":[1,2]');
+      expect(text).toContain('"items":[3]');
+      expect(await (await enabled(post(query))).json()).toEqual({ data: { values: [1, 2, 3] } });
+      expect((await disabled(post(query))).status).toBe(422);
+      expect(
+        await off.executeIncrementally({
+          schema: off.schemaFromSDL(sdl),
+          document: off.parse(query),
+        }),
+      ).toEqual({ errors: [{ message: 'Incremental delivery is disabled.' }] });
+    },
+  );
 
-  test.each(Array.from({ length: 8 }, (_, i) => i))('executes a regular request in profile %i', async i => {
-    const runtime = createGraphQL({
-      features: { fragmentArguments: !!(i & 1), oneOf: !!(i & 2), incrementalDelivery: !!(i & 4) },
-    });
-    const run = runtime.createRunner({ schema: runtime.schemaFromSDL(sdl), root });
-    expect(await (await run(post('{ values }'))).json()).toEqual({ data: { values: [1, 2, 3] } });
-  });
+  test.each(Array.from({ length: 8 }, (_, i) => i))(
+    'executes a regular request in profile %i',
+    async i => {
+      const runtime = createGraphQL({
+        features: {
+          fragmentArguments: !!(i & 1),
+          oneOf: !!(i & 2),
+          incrementalDelivery: !!(i & 4),
+        },
+      });
+      const run = runtime.createRunner({ schema: runtime.schemaFromSDL(sdl), root });
+      expect(await (await run(post('{ values }'))).json()).toEqual({ data: { values: [1, 2, 3] } });
+    },
+  );
 });
 
 test('isolates introspection imports from OneOf schema support', () => {
   const off = createGraphQL({ features: { oneOf: false } });
   const input = {
     __schema: {
-      queryType: { name: 'Query' }, types: [
+      queryType: { name: 'Query' },
+      types: [
         { kind: 'OBJECT' as const, name: 'Query', fields: [] },
         { kind: 'INPUT_OBJECT' as const, name: 'Choice', inputFields: [], isOneOf: true },
-      ], directives: [],
+      ],
+      directives: [],
     },
   };
   expect(() => off.schemaFromIntrospection(input)).toThrow(/@oneOf.*disabled/);
-  expect(ordinary.schemaFromIntrospection(input).types.get('Choice')).toMatchObject({ isOneOf: true });
-  expect(off.schemaFromIntrospection({
-    __schema: { ...input.__schema, types: [input.__schema.types[0], { ...input.__schema.types[1], isOneOf: false }] },
-  }).types.get('Choice')).toMatchObject({ isOneOf: false });
+  expect(ordinary.schemaFromIntrospection(input).types.get('Choice')).toMatchObject({
+    isOneOf: true,
+  });
+  expect(
+    off
+      .schemaFromIntrospection({
+        __schema: {
+          ...input.__schema,
+          types: [input.__schema.types[0], { ...input.__schema.types[1], isOneOf: false }],
+        },
+      })
+      .types.get('Choice'),
+  ).toMatchObject({ isOneOf: false });
 });
 
 test('validates and plans trusted sources with the endpoint profile before serving', async () => {
@@ -240,23 +308,45 @@ test('validates and plans trusted sources with the endpoint profile before servi
   const trustedDocuments = new Map([['query', source]]);
   const enabled = fragmentRuntime.createRunner({ schema, trustedDocuments, resolvers });
   const url = 'http://localhost/graphql?documentId=query';
-  expect(await (await enabled(new Request(url, { headers: { 'GraphQL-Require-Preflight': '1' } }))).json()).toEqual({ data: { echo: 4 } });
-  expect(() => ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), trustedDocuments })).toThrow();
+  expect(
+    await (
+      await enabled(new Request(url, { headers: { 'GraphQL-Require-Preflight': '1' } }))
+    ).json(),
+  ).toEqual({ data: { echo: 4 } });
+  expect(() =>
+    ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), trustedDocuments }),
+  ).toThrow();
 
   const incremental = createGraphQL({ features: { incrementalDelivery: true } });
   const streamed = new Map([['query', '{ values @stream(initialCount: 1) }']]);
-  const handler = incremental.createRunner({ schema: incremental.schemaFromSDL(sdl), root, trustedDocuments: streamed });
+  const handler = incremental.createRunner({
+    schema: incremental.schemaFromSDL(sdl),
+    root,
+    trustedDocuments: streamed,
+  });
   const accept = { accept: 'multipart/mixed' };
-  expect(await (await handler(new Request(url, { headers: { ...accept, 'GraphQL-Require-Preflight': '1' } }))).text()).toContain('"items":[2]');
-  expect(() => ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), trustedDocuments: streamed })).toThrow(/@stream/);
+  expect(
+    await (
+      await handler(new Request(url, { headers: { ...accept, 'GraphQL-Require-Preflight': '1' } }))
+    ).text(),
+  ).toContain('"items":[2]');
+  expect(() =>
+    ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), trustedDocuments: streamed }),
+  ).toThrow(/@stream/);
 });
 
 test.each([false, true])('WebSocket observes incremental profile %s', async incrementalDelivery => {
   const runtime = createGraphQL({ features: { incrementalDelivery } });
-  const attach = runtime.createWebSocketRunner({ schema: runtime.schemaFromSDL(sdl), root, connectionInitWaitTimeout: 0 });
+  const attach = runtime.createWebSocketRunner({
+    schema: runtime.schemaFromSDL(sdl),
+    root,
+    connectionInitWaitTimeout: 0,
+  });
   const messages: { type: string; payload?: unknown }[] = [];
   let finish!: () => void;
-  const completed = new Promise<void>(resolve => { finish = resolve; });
+  const completed = new Promise<void>(resolve => {
+    finish = resolve;
+  });
   const local = attach({
     protocol: 'graphql-transport-ws',
     send(text) {
@@ -264,18 +354,30 @@ test.each([false, true])('WebSocket observes incremental profile %s', async incr
       messages.push(message);
       if (message.type === 'complete' || message.type === 'error') finish();
     },
-    close() { finish(); },
+    close() {
+      finish();
+    },
   });
   try {
     await local.receive('{"type":"connection_init"}');
-    await local.receive(JSON.stringify({ id: 'stream', type: 'subscribe', payload: { query: '{ values @stream(initialCount: 1) }' } }));
+    await local.receive(
+      JSON.stringify({
+        id: 'stream',
+        type: 'subscribe',
+        payload: { query: '{ values @stream(initialCount: 1) }' },
+      }),
+    );
     await completed;
     expect(messages.map(message => message.type)).toEqual(
-      incrementalDelivery ? ['connection_ack', 'next', 'next', 'next', 'next', 'complete'] : ['connection_ack', 'error'],
+      incrementalDelivery
+        ? ['connection_ack', 'next', 'next', 'next', 'next', 'complete']
+        : ['connection_ack', 'error'],
     );
-    expect(messages[1].payload).toEqual(incrementalDelivery
-      ? { data: { values: [1] }, pending: [{ id: '0', path: ['values'] }], hasNext: true }
-      : [{ message: 'Unknown directive @stream.' }]);
+    expect(messages[1].payload).toEqual(
+      incrementalDelivery
+        ? { data: { values: [1] }, pending: [{ id: '0', path: ['values'] }], hasNext: true }
+        : [{ message: 'Unknown directive @stream.' }],
+    );
   } finally {
     local.closed();
   }
@@ -285,11 +387,23 @@ test('binds unprofiled graphs without projecting source, rebuilding user records
   const input = ordinary.parseSchema('type Query { value: Int }');
   const base = schemaFromSDL(input, { fieldPolicies: { 'Query.value': { costWeight: 1 } } });
   const schema = Object.defineProperties(base, {
-    source: { get(): never { throw new Error('Unexpected source projection'); } },
-    document: { get(): never { throw new Error('Unexpected document projection'); } },
+    source: {
+      get(): never {
+        throw new Error('Unexpected source projection');
+      },
+    },
+    document: {
+      get(): never {
+        throw new Error('Unexpected document projection');
+      },
+    },
   });
   for (let mask = 0; mask < 8; mask++) {
-    const features = { oneOf: !!(mask & 1), incrementalDelivery: !!(mask & 2), fragmentArguments: !!(mask & 4) };
+    const features = {
+      oneOf: !!(mask & 1),
+      incrementalDelivery: !!(mask & 2),
+      fragmentArguments: !!(mask & 4),
+    };
     const api = createGraphQL({ features });
     const document = api.parse('{ value }');
     const bound = api.plan(schema, document).schema;
@@ -298,7 +412,8 @@ test('binds unprofiled graphs without projecting source, rebuilding user records
     expect(bound.fieldPolicies).toBe(schema.fieldPolicies);
     expect(bound.interfaceImplementations).toBe(schema.interfaceImplementations);
     if (features.oneOf) expect(bound.types).toBe(schema.types);
-    if (features.oneOf && !features.incrementalDelivery) expect(bound.directives).toBe(schema.directives);
+    if (features.oneOf && !features.incrementalDelivery)
+      expect(bound.directives).toBe(schema.directives);
     const type = bound.types.get('__Type');
     expect(bound.possibleTypes.get('__Type')?.[0]).toBe(type);
     expect(type?.kind === Kind.ObjectType && type.fieldMap.has('isOneOf')).toBe(features.oneOf);
@@ -317,11 +432,15 @@ test('binds unprofiled graphs without projecting source, rebuilding user records
 test('checks disabled names and resolves incremental extension targets during profile import', () => {
   const on = createGraphQL({ features: { incrementalDelivery: true } });
   const off = createGraphQL({ features: { oneOf: false } });
-  const marked = schemaFromSDL(ordinary.parseSchema('input Choice @oneOf { x: Int } type Query { ok: Int }'));
+  const marked = schemaFromSDL(
+    ordinary.parseSchema('input Choice @oneOf { x: Int } type Query { ok: Int }'),
+  );
   expect(() => off.validateSchema(marked)).toThrow(/@oneOf.*disabled/);
   const nested = schemaFromSDL(ordinary.parseSchema('type Query { q(x: Int @stream): Int }'));
   expect(() => ordinary.validateSchema(nested)).toThrow(/@stream.*disabled/);
-  const custom = schemaFromSDL(ordinary.parseSchema('directive @defer on FIELD type Query { q: Int }'));
+  const custom = schemaFromSDL(
+    ordinary.parseSchema('directive @defer on FIELD type Query { q: Int }'),
+  );
   expect(() => ordinary.validateSchema(custom)).toThrow(/@defer.*disabled/);
   const bound = on.plan(custom, on.parse('{ q }')).schema;
   expect(bound.directives.get('defer')?.locations).toEqual(['FIELD']);
@@ -334,7 +453,9 @@ test('checks disabled names and resolves incremental extension targets during pr
   const extended = schemaFromSDL(input);
   expect(validateSchema(extended).map(issue => issue.code)).toContain('directiveExtensionDefined');
   expect(on.validateSchema(extended)).toEqual([]);
-  expect(on.plan(extended, on.parse('{ q }')).schema.directives.get('defer')?.directives[0].name).toBe('tag');
+  expect(
+    on.plan(extended, on.parse('{ q }')).schema.directives.get('defer')?.directives[0].name,
+  ).toBe('tag');
   expect(() => ordinary.validateSchema(extended)).toThrow(/@defer.*disabled/);
 });
 
@@ -355,7 +476,10 @@ test('applies newly enabled directive extensions locally and retains independent
   expect(imported.directives.get('stream')?.directives).toHaveLength(1);
   expect(base.directives.has('defer')).toBe(false);
   expect(base.buildErrors).toHaveLength(4);
-  const codes = (schema: typeof imported) => validateSchema(schema).map(issue => [issue.code, issue.coordinate]).sort();
+  const codes = (schema: typeof imported) =>
+    validateSchema(schema)
+      .map(issue => [issue.code, issue.coordinate])
+      .sort();
   expect(codes(imported)).toEqual(codes(on.schemaFromSDL(input)));
   expect(codes(imported)).toContainEqual(['directiveExtensionDefined', '@unknown']);
   expect(codes(imported)).toContainEqual(['directiveExtensionNotReapplied', '@defer']);
@@ -367,54 +491,88 @@ test('retains unresolved introspection extensions when replacing the OneOf intro
   const off = createGraphQL({ features: { oneOf: false, incrementalDelivery: true } });
   const base = schemaFromSDL(input);
   const expected = off.validateSchema(off.schemaFromSDL(input));
-  expect(expected.map(issue => issue.code)).toEqual(['extensionTargetDefined', 'directivesDefined']);
+  expect(expected.map(issue => issue.code)).toEqual([
+    'extensionTargetDefined',
+    'directivesDefined',
+  ]);
   expect(off.validateSchema(base)).toEqual(expected);
-  expect(off.validateSchema(off.extendSchema(base, 'extend type Query { y: Int }'))).toEqual(expected);
+  expect(off.validateSchema(off.extendSchema(base, 'extend type Query { y: Int }'))).toEqual(
+    expected,
+  );
   expect(validateSchema(base)).toEqual(expected);
 });
 
 test('ignores enumerable inspection getters on structural imports', () => {
   const schema = {
     ...schemaFromSDL(ordinary.parseSchema('type Query { value: Int }')),
-    get source(): never { throw new Error('read source'); },
-    get document(): never { throw new Error('read document'); },
+    get source(): never {
+      throw new Error('read source');
+    },
+    get document(): never {
+      throw new Error('read document');
+    },
   };
-  for (const api of [ordinary, createGraphQL({ features: { oneOf: false, incrementalDelivery: true } })]) {
+  for (const api of [
+    ordinary,
+    createGraphQL({ features: { oneOf: false, incrementalDelivery: true } }),
+  ]) {
     expect(api.validateSchema(schema)).toEqual([]);
   }
 });
 
 test.each([
-  ['defer', '(if: Boolean! = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT', '{ ... @defer { q } }'],
-  ['stream', '(if: Boolean! = true, label: String, initialCount: Int! = 0) on FIELD', '{ q @stream }'],
-])('rejects a visible standard @%s without applications on ordinary import', (name, signature, query) => {
-  const on = createGraphQL({ features: { incrementalDelivery: true } });
-  const base = schemaFromSDL(ordinary.parseSchema('type Query { q: [Int] } directive @' + name + signature));
-  for (const schema of [base, { ...base }]) {
-    expect(() => ordinary.validateSchema(schema)).toThrow('The @' + name + ' directive is disabled.');
-    expect(() => ordinary.validate(schema, ordinary.parse(query))).toThrow(/disabled/);
-    expect(on.validate(schema, on.parse(query))).toEqual([]);
-  }
-});
-
-test.each(['defer', 'stream'])('reconstructs moved implicit @%s applications as extensions', name => {
-  const on = createGraphQL({ features: { incrementalDelivery: true } });
-  const source = 'type Query { q: Int } directive @tag on DIRECTIVE_DEFINITION';
-  const base = schemaFromSDL(parseSchemaExtension(source));
-  const extension = 'extend directive @' + name + ' @tag';
-  const donor = on.schemaFromSDL(parseSchemaExtension(source + ' ' + extension));
-  const directive = donor.directives.get(name)!;
-  for (const record of [directive, { ...directive }]) {
-    const copy = { ...base, directives: new Map(base.directives).set(name, record) };
-    const bound = on.plan(copy, on.parse('{ q }')).schema;
-    expect(on.validateSchema(copy)).toEqual([]);
-    for (const graph of [copy, bound, on.extendSchema(bound, 'extend type Query { x: String }')]) {
-      expect(printSchema(graph)).toContain(extension);
-      expect(printSchema(graph)).not.toContain('directive @' + name + '(');
+  [
+    'defer',
+    '(if: Boolean! = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT',
+    '{ ... @defer { q } }',
+  ],
+  [
+    'stream',
+    '(if: Boolean! = true, label: String, initialCount: Int! = 0) on FIELD',
+    '{ q @stream }',
+  ],
+])(
+  'rejects a visible standard @%s without applications on ordinary import',
+  (name, signature, query) => {
+    const on = createGraphQL({ features: { incrementalDelivery: true } });
+    const base = schemaFromSDL(
+      ordinary.parseSchema('type Query { q: [Int] } directive @' + name + signature),
+    );
+    for (const schema of [base, { ...base }]) {
+      expect(() => ordinary.validateSchema(schema)).toThrow(
+        'The @' + name + ' directive is disabled.',
+      );
+      expect(() => ordinary.validate(schema, ordinary.parse(query))).toThrow(/disabled/);
+      expect(on.validate(schema, on.parse(query))).toEqual([]);
     }
-    expect(() => ordinary.validateSchema(copy)).toThrow(/disabled/);
-  }
-});
+  },
+);
+
+test.each(['defer', 'stream'])(
+  'reconstructs moved implicit @%s applications as extensions',
+  name => {
+    const on = createGraphQL({ features: { incrementalDelivery: true } });
+    const source = 'type Query { q: Int } directive @tag on DIRECTIVE_DEFINITION';
+    const base = schemaFromSDL(parseSchemaExtension(source));
+    const extension = 'extend directive @' + name + ' @tag';
+    const donor = on.schemaFromSDL(parseSchemaExtension(source + ' ' + extension));
+    const directive = donor.directives.get(name)!;
+    for (const record of [directive, { ...directive }]) {
+      const copy = { ...base, directives: new Map(base.directives).set(name, record) };
+      const bound = on.plan(copy, on.parse('{ q }')).schema;
+      expect(on.validateSchema(copy)).toEqual([]);
+      for (const graph of [
+        copy,
+        bound,
+        on.extendSchema(bound, 'extend type Query { x: String }'),
+      ]) {
+        expect(printSchema(graph)).toContain(extension);
+        expect(printSchema(graph)).not.toContain('directive @' + name + '(');
+      }
+      expect(() => ordinary.validateSchema(copy)).toThrow(/disabled/);
+    }
+  },
+);
 
 test('rebuilds stale derived indexes even when a structural import has the requested profile', () => {
   const base = ordinary.schemaFromSDL('type Query { old: Int }');
@@ -433,7 +591,9 @@ test('rebuilds stale derived indexes even when a structural import has the reque
 
 test('rejects duplicate foreign names before checking directives on discarded records', () => {
   const source = ordinary.parseSchema('type Query { q: Int }');
-  const duplicate = schemaFromSDL(ordinary.parseSchema('type Query @defer { z: Int }')).types.get('Query')!;
+  const duplicate = schemaFromSDL(ordinary.parseSchema('type Query @defer { z: Int }')).types.get(
+    'Query',
+  )!;
   for (const base of [ordinary.schemaFromSDL(source), schemaFromSDL(source)]) {
     const copy = { ...base, types: new Map(base.types).set('extra', duplicate) };
     const extended = ordinary.extendSchema(copy, 'extend type Query { y: Int }');
@@ -449,13 +609,18 @@ test('takes the receiving profile on structural imports and keeps owned profiles
   const bound = fragmentRuntime.schemaFromSDL('type Query { q: Int }');
   const copy = { ...bound };
   expect(schemaProfile(copy)).toBeUndefined();
-  const descriptors = Object.create(Object.getPrototypeOf(bound), Object.getOwnPropertyDescriptors(bound));
+  const descriptors = Object.create(
+    Object.getPrototypeOf(bound),
+    Object.getOwnPropertyDescriptors(bound),
+  );
   expect(schemaProfile(descriptors)).toBeUndefined();
   expect(ordinary.validateSchema(descriptors)).toEqual([]);
   expect(() => ordinary.validateSchema(bound)).toThrow('different feature profile');
   expect(ordinary.validateSchema(copy)).toEqual([]);
   const source = 'query { ...F(n: 1) } fragment F($n: Int) on Query { q }';
   const document = fragmentRuntime.parse(source);
-  expect(ordinary.validate(copy, document)[0]?.message).toContain('Fragment arguments are disabled');
+  expect(ordinary.validate(copy, document)[0]?.message).toContain(
+    'Fragment arguments are disabled',
+  );
   expect(() => ordinary.plan(copy, document)).toThrow();
 });

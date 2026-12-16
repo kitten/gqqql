@@ -1,6 +1,13 @@
 // @ref LLP 0018#construction-and-scope
 import { Kind, type TypeRef, type InputValueDefinition } from '@gqqql/ast';
-import { getField, isCompositeType, isOutputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
+import {
+  getField,
+  isCompositeType,
+  isOutputType,
+  type Field,
+  type OutputType,
+  type Schema,
+} from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation/internal';
 
 /** Limits on selection depth, list nesting and repeated fields along a path. */
@@ -59,7 +66,6 @@ export interface ResolvedSecurity {
   readonly validation: ValidationOptions;
 }
 
-
 const defaultDepth: DepthLimits = { maxDepth: 12, maxListDepth: 4, maxSelfReferences: 1 };
 const defaultIntrospection: DepthLimits = { maxDepth: 15, maxListDepth: 3, maxSelfReferences: 2 };
 const defaultLimits = {
@@ -79,54 +85,118 @@ const defaultLimits = {
   maxValidationErrors: 20,
   maxOperationCost: Infinity,
 };
-const defaultDeadlines: Deadlines = { queryMs: 15_000, mutationMs: 60_000, subscriptionEventMs: 15_000 };
-const defaultHTTP: Omit<HTTPPolicy, 'preflightHeader'> = { maxBodyBytes: 1024 * 1024, maxRequestTargetBytes: 8 * 1024 };
+const defaultDeadlines: Deadlines = {
+  queryMs: 15_000,
+  mutationMs: 60_000,
+  subscriptionEventMs: 15_000,
+};
+const defaultHTTP: Omit<HTTPPolicy, 'preflightHeader'> = {
+  maxBodyBytes: 1024 * 1024,
+  maxRequestTargetBytes: 8 * 1024,
+};
 
 const headerToken = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
 const unavailableHeaders = new Set([
-  'accept', 'accept-language', 'content-language', 'content-type', 'range', 'accept-charset',
-  'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection',
-  'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin',
-  'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via',
-  'x-http-method', 'x-http-method-override', 'x-method-override',
+  'accept',
+  'accept-language',
+  'content-language',
+  'content-type',
+  'range',
+  'accept-charset',
+  'accept-encoding',
+  'access-control-request-headers',
+  'access-control-request-method',
+  'connection',
+  'content-length',
+  'cookie',
+  'cookie2',
+  'date',
+  'dnt',
+  'expect',
+  'host',
+  'keep-alive',
+  'origin',
+  'referer',
+  'set-cookie',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'via',
+  'x-http-method',
+  'x-http-method-override',
+  'x-method-override',
 ]);
 
-function group(name: string, value: object | undefined, defaults: object, extra: readonly string[] = []): void {
+function group(
+  name: string,
+  value: object | undefined,
+  defaults: object,
+  extra: readonly string[] = [],
+): void {
   if (value === undefined) return;
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Expected ' + name + ' to be an object.');
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw new TypeError('Expected ' + name + ' to be an object.');
   for (const key of Object.keys(value)) {
-    if (!Object.hasOwn(defaults, key) && !extra.includes(key)) throw new TypeError('Unknown security policy setting: ' + key + '.');
+    if (!Object.hasOwn(defaults, key) && !extra.includes(key))
+      throw new TypeError('Unknown security policy setting: ' + key + '.');
   }
 }
 
-function numericSetting(value: number, name: string, group: 'limits' | 'deadlines' | undefined): number {
-  const allowZero = group === 'deadlines' || (group === 'limits' && (name === 'maxAliasesPerOperation' || name === 'maxDirectivesPerDocument' ||
-    name === 'maxDirectivesPerLocation' || name === 'maxSelfReferences'));
+function numericSetting(
+  value: number,
+  name: string,
+  group: 'limits' | 'deadlines' | undefined,
+): number {
+  const allowZero =
+    group === 'deadlines' ||
+    (group === 'limits' &&
+      (name === 'maxAliasesPerOperation' ||
+        name === 'maxDirectivesPerDocument' ||
+        name === 'maxDirectivesPerLocation' ||
+        name === 'maxSelfReferences'));
   if (allowZero && value === 0) return group === 'deadlines' ? Infinity : 0;
   if (value !== Infinity && (!Number.isSafeInteger(value) || value <= 0)) {
-    throw new RangeError(name + ' must be a ' + (allowZero ? 'nonnegative' : 'positive') + ' safe integer or Infinity.');
+    throw new RangeError(
+      name +
+        ' must be a ' +
+        (allowZero ? 'nonnegative' : 'positive') +
+        ' safe integer or Infinity.',
+    );
   }
   return value;
 }
 
 function numbers<Key extends string>(
-  defaults: Readonly<Record<Key, number>>, input: Readonly<Partial<Record<NoInfer<Key>, number>>> | undefined,
+  defaults: Readonly<Record<Key, number>>,
+  input: Readonly<Partial<Record<NoInfer<Key>, number>>> | undefined,
   group?: 'limits' | 'deadlines',
 ): Readonly<Record<Key, number>> {
   if (input === undefined) return defaults;
-  return Object.fromEntries((Object.keys(defaults) as Key[]).map(key => [
-    key, numericSetting(input[key] === undefined ? defaults[key] : input[key], key, group),
-  ])) as Readonly<Record<Key, number>>;
+  return Object.fromEntries(
+    (Object.keys(defaults) as Key[]).map(key => [
+      key,
+      numericSetting(input[key] === undefined ? defaults[key] : input[key], key, group),
+    ]),
+  ) as Readonly<Record<Key, number>>;
 }
 
-function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: CoordinateOverrides | undefined, introspection: boolean) {
-  if (input !== undefined && (input === null || typeof input !== 'object' || Array.isArray(input))) {
+function compileDepthPolicy(
+  schema: Schema,
+  defaults: DepthLimits,
+  input: CoordinateOverrides | undefined,
+  introspection: boolean,
+) {
+  if (
+    input !== undefined &&
+    (input === null || typeof input !== 'object' || Array.isArray(input))
+  ) {
     throw new TypeError('Expected a coordinate override record.');
   }
   let fields: Map<OutputType, Map<Field, DepthLimits>> | undefined;
   function overrides(type: OutputType): Map<Field, DepthLimits> {
     let values = (fields ??= new Map()).get(type);
-    if (!values) fields.set(type, values = new Map());
+    if (!values) fields.set(type, (values = new Map()));
     return values;
   }
 
@@ -135,28 +205,37 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
     const field = isOutputType(type) && getField(schema, type, 'ofType');
     if (field) overrides(type).set(field, { ...defaults, maxSelfReferences: 9 });
   }
-  if (input) for (const [coordinate, config] of Object.entries(input)) {
-    const [typeName, fieldName, extra] = coordinate.split('.');
-    const type = schema.types.get(typeName);
-    const field = extra === undefined && fieldName && isOutputType(type) && getField(schema, type, fieldName);
-    if (!field) throw new TypeError('Unknown security coordinate: ' + coordinate + '.');
-    group('coordinate override ' + coordinate, config, defaultDepth);
-    const entries = overrides(type);
-    const mapped = { ...(entries.get(field) ?? defaults) };
-    for (const key of Object.keys(config) as (keyof DepthLimits)[]) {
-      const limit = config[key];
-      if (limit !== undefined) mapped[key] = numericSetting(limit, key, introspection ? undefined : 'limits');
+  if (input)
+    for (const [coordinate, config] of Object.entries(input)) {
+      const [typeName, fieldName, extra] = coordinate.split('.');
+      const type = schema.types.get(typeName);
+      const field =
+        extra === undefined && fieldName && isOutputType(type) && getField(schema, type, fieldName);
+      if (!field) throw new TypeError('Unknown security coordinate: ' + coordinate + '.');
+      group('coordinate override ' + coordinate, config, defaultDepth);
+      const entries = overrides(type);
+      const mapped = { ...(entries.get(field) ?? defaults) };
+      for (const key of Object.keys(config) as (keyof DepthLimits)[]) {
+        const limit = config[key];
+        if (limit !== undefined)
+          mapped[key] = numericSetting(limit, key, introspection ? undefined : 'limits');
+      }
+      entries.set(field, mapped);
     }
-    entries.set(field, mapped);
-  }
   let { maxDepth, maxListDepth, maxSelfReferences } = defaults;
-  if (fields) for (const entries of fields.values()) for (const limits of entries.values()) {
-    maxDepth = Math.min(maxDepth, limits.maxDepth);
-    maxListDepth = Math.min(maxListDepth, limits.maxListDepth);
-    maxSelfReferences = Math.min(maxSelfReferences, limits.maxSelfReferences);
-  }
+  if (fields)
+    for (const entries of fields.values())
+      for (const limits of entries.values()) {
+        maxDepth = Math.min(maxDepth, limits.maxDepth);
+        maxListDepth = Math.min(maxListDepth, limits.maxListDepth);
+        maxSelfReferences = Math.min(maxSelfReferences, limits.maxSelfReferences);
+      }
   return {
-    defaults, fields, maxDepth, maxListDepth, maxSelfReferences,
+    defaults,
+    fields,
+    maxDepth,
+    maxListDepth,
+    maxSelfReferences,
     bounded: maxDepth !== Infinity || maxListDepth !== Infinity || maxSelfReferences !== Infinity,
   };
 }
@@ -192,7 +271,8 @@ function measureSchemaLists(schema: Schema, needInputDepth: boolean) {
       }
     }
   }
-  if (needInputDepth) for (const directive of schema.directives.values()) measure(directive.arguments);
+  if (needInputDepth)
+    for (const directive of schema.directives.values()) measure(directive.arguments);
   return { inputDepth, maxListWidth };
 }
 
@@ -200,32 +280,41 @@ function depthLimits({ maxDepth, maxListDepth, maxSelfReferences }: DepthLimits)
   return { maxDepth, maxListDepth, maxSelfReferences };
 }
 
-type AdmissionFields = Map<string, {
-  readonly field: Field;
-  readonly next: Scope | undefined;
-  readonly listDepth: number;
-  readonly introspectionRoot: boolean;
-  readonly ordinary: DepthLimits;
-  readonly introspection: DepthLimits;
-}>;
+type AdmissionFields = Map<
+  string,
+  {
+    readonly field: Field;
+    readonly next: Scope | undefined;
+    readonly listDepth: number;
+    readonly introspectionRoot: boolean;
+    readonly ordinary: DepthLimits;
+    readonly introspection: DepthLimits;
+  }
+>;
 
 class Scope {
   private compiled?: AdmissionFields;
 
-  constructor(readonly type: OutputType, private readonly compile: (type: OutputType) => AdmissionFields) {}
+  constructor(
+    readonly type: OutputType,
+    private readonly compile: (type: OutputType) => AdmissionFields,
+  ) {}
 
   get fields() {
-    return this.compiled ??= this.compile(this.type);
+    return (this.compiled ??= this.compile(this.type));
   }
 }
 
 function compileFieldAdmission(
-  schema: Schema, maxListWidth: number, ordinary: ReturnType<typeof compileDepthPolicy>, introspection: ReturnType<typeof compileDepthPolicy>,
+  schema: Schema,
+  maxListWidth: number,
+  ordinary: ReturnType<typeof compileDepthPolicy>,
+  introspection: ReturnType<typeof compileDepthPolicy>,
 ) {
   const scopes = new Map<OutputType, Scope>();
   function get(type: OutputType): Scope {
     let scope = scopes.get(type);
-    if (!scope) scopes.set(type, scope = new Scope(type, compile));
+    if (!scope) scopes.set(type, (scope = new Scope(type, compile)));
     return scope;
   }
 
@@ -247,7 +336,10 @@ function compileFieldAdmission(
       }
       const next = schema.types.get(ref.name);
       fields.set(field.name, {
-        field, next: isOutputType(next) ? get(next) : undefined, listDepth, introspectionRoot,
+        field,
+        next: isOutputType(next) ? get(next) : undefined,
+        listDepth,
+        introspectionRoot,
         ordinary: service?.get(field) ?? ordinary.defaults,
         introspection: inspection?.get(field) ?? introspection.defaults,
       });
@@ -265,44 +357,78 @@ function compileFieldAdmission(
     return fields;
   }
   return {
-    scopes: { get }, proofDepth: { maxDepth, maxListDepth, maxSelfReferences }, maxListWidth,
+    scopes: { get },
+    proofDepth: { maxDepth, maxListDepth, maxSelfReferences },
+    maxListWidth,
     safeNesting: Math.min(maxDepth, Math.floor(maxListDepth / maxListWidth), maxSelfReferences + 1),
   };
 }
 
-export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | undefined, trusted: boolean): ResolvedSecurity {
+export function resolveSecurity(
+  schema: Schema,
+  options: RunnerSecurityPolicy | undefined,
+  trusted: boolean,
+): ResolvedSecurity {
   group('security', options, {}, ['limits', 'introspection', 'deadlines', 'http', 'maskErrors']);
   const { limits, introspection, deadlines, http, maskErrors = true } = options ?? {};
   const defaults = { ...defaultLimits, maxVariableListDepth: Infinity };
   group('security.limits', limits, defaults, ['coordinateOverrides']);
-  group('security.introspection', introspection, defaultIntrospection, ['coordinateOverrides', 'mode']);
+  group('security.introspection', introspection, defaultIntrospection, [
+    'coordinateOverrides',
+    'mode',
+  ]);
   group('security.deadlines', deadlines, defaultDeadlines);
   group('security.http', http, defaultHTTP, ['preflightHeader']);
   if (typeof maskErrors !== 'boolean') throw new TypeError('maskErrors must be a boolean.');
 
-  const mode = introspection?.mode === undefined ? (trusted ? 'manifest' : 'bounded') : introspection.mode;
+  const mode =
+    introspection?.mode === undefined ? (trusted ? 'manifest' : 'bounded') : introspection.mode;
   if (mode !== 'deny' && mode !== (trusted ? 'manifest' : 'bounded')) {
-    throw new TypeError(trusted ? 'Trusted documents require introspection mode manifest or deny.' :
-      'Open queries require introspection mode bounded or deny.');
+    throw new TypeError(
+      trusted
+        ? 'Trusted documents require introspection mode manifest or deny.'
+        : 'Open queries require introspection mode bounded or deny.',
+    );
   }
-  const preflightHeader = http?.preflightHeader === undefined ? 'GraphQL-Require-Preflight' : http.preflightHeader;
-  if (typeof preflightHeader !== 'string' || !headerToken.test(preflightHeader) ||
-      unavailableHeaders.has(preflightHeader.toLowerCase()) || /^(?:sec-|proxy-)/i.test(preflightHeader)) {
-    throw new TypeError('preflightHeader must be a browser-settable, non-safelisted HTTP header name.');
+  const preflightHeader =
+    http?.preflightHeader === undefined ? 'GraphQL-Require-Preflight' : http.preflightHeader;
+  if (
+    typeof preflightHeader !== 'string' ||
+    !headerToken.test(preflightHeader) ||
+    unavailableHeaders.has(preflightHeader.toLowerCase()) ||
+    /^(?:sec-|proxy-)/i.test(preflightHeader)
+  ) {
+    throw new TypeError(
+      'preflightHeader must be a browser-settable, non-safelisted HTTP header name.',
+    );
   }
 
-  const lists = !trusted && limits?.maxVariableListDepth === undefined ? measureSchemaLists(schema, true) : undefined;
+  const lists =
+    !trusted && limits?.maxVariableListDepth === undefined
+      ? measureSchemaLists(schema, true)
+      : undefined;
   if (lists) defaults.maxVariableListDepth = lists.inputDepth;
   const limitPolicy = numbers(defaults, limits, 'limits');
   const ordinaryDepth = depthLimits(limitPolicy);
   const introspectionDepth = numbers(defaultIntrospection, introspection);
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
-  const inspection = compileDepthPolicy(schema, introspectionDepth, introspection?.coordinateOverrides, !trusted);
+  const inspection = compileDepthPolicy(
+    schema,
+    introspectionDepth,
+    introspection?.coordinateOverrides,
+    !trusted,
+  );
   const denyIntrospection = mode === 'deny';
-  const inspectAdmission = denyIntrospection || ordinary.bounded || inspection.bounded ||
-    limitPolicy.maxAliasesPerOperation !== Infinity || limitPolicy.maxDirectivesPerDocument !== Infinity ||
-    limitPolicy.maxDirectivesPerLocation !== Infinity || limitPolicy.maxQueryRootKeys !== Infinity ||
-    limitPolicy.maxMutationRootKeys !== Infinity || limitPolicy.maxExpandedSelections !== Infinity ||
+  const inspectAdmission =
+    denyIntrospection ||
+    ordinary.bounded ||
+    inspection.bounded ||
+    limitPolicy.maxAliasesPerOperation !== Infinity ||
+    limitPolicy.maxDirectivesPerDocument !== Infinity ||
+    limitPolicy.maxDirectivesPerLocation !== Infinity ||
+    limitPolicy.maxQueryRootKeys !== Infinity ||
+    limitPolicy.maxMutationRootKeys !== Infinity ||
+    limitPolicy.maxExpandedSelections !== Infinity ||
     limitPolicy.maxFieldMergeComparisons !== Infinity;
   return {
     identity: Symbol(),
@@ -315,14 +441,28 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
       maxErrors: limitPolicy.maxValidationErrors,
       workLimitError: message => ({ message, extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }),
       documentLimits: trusted ? undefined : limitPolicy,
-      admission: !trusted && inspectAdmission ? {
-        limits: limitPolicy,
-        denyIntrospection,
-        ...compileFieldAdmission(schema, lists?.maxListWidth ?? measureSchemaLists(schema, false).maxListWidth, ordinary, inspection),
-        safeTokens: Math.min(limitPolicy.maxExpandedSelections, 3 * limitPolicy.maxAliasesPerOperation + 2,
-          2 * limitPolicy.maxDirectivesPerDocument + 1),
-        safeRootTokens: Math.min(limitPolicy.maxQueryRootKeys, limitPolicy.maxMutationRootKeys),
-      } : undefined,
+      admission:
+        !trusted && inspectAdmission
+          ? {
+              limits: limitPolicy,
+              denyIntrospection,
+              ...compileFieldAdmission(
+                schema,
+                lists?.maxListWidth ?? measureSchemaLists(schema, false).maxListWidth,
+                ordinary,
+                inspection,
+              ),
+              safeTokens: Math.min(
+                limitPolicy.maxExpandedSelections,
+                3 * limitPolicy.maxAliasesPerOperation + 2,
+                2 * limitPolicy.maxDirectivesPerDocument + 1,
+              ),
+              safeRootTokens: Math.min(
+                limitPolicy.maxQueryRootKeys,
+                limitPolicy.maxMutationRootKeys,
+              ),
+            }
+          : undefined,
     },
   };
 }

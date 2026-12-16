@@ -1,3 +1,9 @@
 export {
-  isSpecifiedScalarType, GraphQLInt, GraphQLFloat, GraphQLString, GraphQLBoolean, GraphQLID, specifiedScalarTypes,
+  isSpecifiedScalarType,
+  GraphQLInt,
+  GraphQLFloat,
+  GraphQLString,
+  GraphQLBoolean,
+  GraphQLID,
+  specifiedScalarTypes,
 } from '../../schema/index';

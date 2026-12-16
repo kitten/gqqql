@@ -1,10 +1,23 @@
 import type {
-  ConstValueNode, DirectiveDefinitionNode, DirectiveExtensionNode, EnumTypeDefinitionNode, EnumTypeExtensionNode,
-  EnumValueDefinitionNode, FieldDefinitionNode,
-  InputObjectTypeDefinitionNode, InputObjectTypeExtensionNode, InputValueDefinitionNode,
-  InterfaceTypeDefinitionNode, InterfaceTypeExtensionNode, ObjectTypeDefinitionNode,
-  ObjectTypeExtensionNode, ScalarTypeDefinitionNode, ScalarTypeExtensionNode,
-  UnionTypeDefinitionNode, UnionTypeExtensionNode, ValueNode,
+  ConstValueNode,
+  DirectiveDefinitionNode,
+  DirectiveExtensionNode,
+  EnumTypeDefinitionNode,
+  EnumTypeExtensionNode,
+  EnumValueDefinitionNode,
+  FieldDefinitionNode,
+  InputObjectTypeDefinitionNode,
+  InputObjectTypeExtensionNode,
+  InputValueDefinitionNode,
+  InterfaceTypeDefinitionNode,
+  InterfaceTypeExtensionNode,
+  ObjectTypeDefinitionNode,
+  ObjectTypeExtensionNode,
+  ScalarTypeDefinitionNode,
+  ScalarTypeExtensionNode,
+  UnionTypeDefinitionNode,
+  UnionTypeExtensionNode,
+  ValueNode,
 } from '../language/index';
 import { toNativeNode } from '../language/conversion';
 import type { GraphQLFieldResolver, GraphQLIsTypeOfFn, GraphQLTypeResolver } from '../execution';
@@ -24,7 +37,10 @@ function evaluate<T>(value: Thunk<T>): T {
   return typeof value === 'function' ? (value as () => T)() : value;
 }
 
-function mapEntries<T, U>(record: Record<string, T>, project: (value: T, name: string) => U): Record<string, U> {
+function mapEntries<T, U>(
+  record: Record<string, T>,
+  project: (value: T, name: string) => U,
+): Record<string, U> {
   const result: Record<string, U> = Object.create(null);
   for (const [name, value] of Object.entries(record)) result[name] = project(value, name);
   return result;
@@ -51,22 +67,35 @@ class Named<Node, Extension = never> {
     this.extensions = metadata.extensions ?? Object.create(null);
   }
 
-  get astNode(): Maybe<Node> { return this.metadata.astNode; }
-  get extensionASTNodes(): readonly Extension[] { return this.metadata.extensionASTNodes ?? []; }
+  get astNode(): Maybe<Node> {
+    return this.metadata.astNode;
+  }
+  get extensionASTNodes(): readonly Extension[] {
+    return this.metadata.extensionASTNodes ?? [];
+  }
 
-  toString(): string { return this.name; }
-  toJSON(): string { return this.name; }
+  toString(): string {
+    return this.name;
+  }
+  toJSON(): string {
+    return this.name;
+  }
 
   protected namedConfig() {
     return {
-      name: this.name, description: this.description, extensions: this.extensions,
-      astNode: this.astNode, extensionASTNodes: this.extensionASTNodes,
+      name: this.name,
+      description: this.description,
+      extensions: this.extensions,
+      astNode: this.astNode,
+      extensionASTNodes: this.extensionASTNodes,
     };
   }
 }
 
 /** A default input expressed as a runtime value or constant literal. */
-export type GraphQLDefaultInput = { value: unknown; literal?: never } | { literal: ConstValueNode; value?: never };
+export type GraphQLDefaultInput =
+  | { value: unknown; literal?: never }
+  | { literal: ConstValueNode; value?: never };
 
 /** The type, default and metadata of a field or directive argument. */
 export interface GraphQLArgumentConfig extends Metadata<InputValueDefinitionNode> {
@@ -88,22 +117,45 @@ export interface GraphQLArgument extends GraphQLArgumentConfig {
 
 function makeArgument(config: GraphQLArgumentConfig, name: string): GraphQLArgument {
   return {
-    name, type: config.type, description: config.description,
-    get default() { return config.default; },
+    name,
+    type: config.type,
+    description: config.description,
+    get default() {
+      return config.default;
+    },
     set default(value) {
-      Object.defineProperty(this, 'default', { value, writable: true, enumerable: true, configurable: true });
+      Object.defineProperty(this, 'default', {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     },
-    get defaultValue() { return config.defaultValue; },
+    get defaultValue() {
+      return config.defaultValue;
+    },
     set defaultValue(value) {
-      Object.defineProperty(this, 'defaultValue', { value, writable: true, enumerable: true, configurable: true });
+      Object.defineProperty(this, 'defaultValue', {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     },
-    deprecationReason: config.deprecationReason, extensions: config.extensions ?? Object.create(null),
-    get astNode() { return config.astNode; },
+    deprecationReason: config.deprecationReason,
+    extensions: config.extensions ?? Object.create(null),
+    get astNode() {
+      return config.astNode;
+    },
   };
 }
 
 /** The return type, arguments and resolvers of an output field. */
-export interface GraphQLFieldConfig<TSource, TContext, TArgs = any> extends Metadata<FieldDefinitionNode> {
+export interface GraphQLFieldConfig<
+  TSource,
+  TContext,
+  TArgs = any,
+> extends Metadata<FieldDefinitionNode> {
   type: GraphQLOutputType;
   args?: GraphQLFieldConfigArgumentMap;
   resolve?: GraphQLFieldResolver<TSource, TContext, TArgs>;
@@ -112,11 +164,16 @@ export interface GraphQLFieldConfig<TSource, TContext, TArgs = any> extends Meta
 }
 
 /** Output field configurations indexed by field name. */
-export type GraphQLFieldConfigMap<TSource, TContext> = Record<string, GraphQLFieldConfig<TSource, TContext>>;
+export type GraphQLFieldConfigMap<TSource, TContext> = Record<
+  string,
+  GraphQLFieldConfig<TSource, TContext>
+>;
 
 /** A named field on an object or interface with its arguments and resolvers. */
-export interface GraphQLField<TSource = any, TContext = any, TArgs = any>
-  extends Omit<GraphQLFieldConfig<TSource, TContext, TArgs>, 'args'> {
+export interface GraphQLField<TSource = any, TContext = any, TArgs = any> extends Omit<
+  GraphQLFieldConfig<TSource, TContext, TArgs>,
+  'args'
+> {
   name: string;
   args: readonly GraphQLArgument[];
   extensions: Extensions;
@@ -132,36 +189,59 @@ function argumentConfigs(args: readonly GraphQLArgument[]): GraphQLFieldConfigAr
 export const members = Symbol('materialized members');
 export const defaultParser = Symbol('default literal parser');
 const direct = Symbol('native fields');
-export function viewFields<T>(read: () => Record<string, T>) { return { [direct]: read }; }
+export function viewFields<T>(read: () => Record<string, T>) {
+  return { [direct]: read };
+}
 
-function makeMembers<T, U>(config: Record<string, T> & { [direct]?: () => Record<string, U> },
-  project: (value: T, name: string) => U): Record<string, U> {
+function makeMembers<T, U>(
+  config: Record<string, T> & { [direct]?: () => Record<string, U> },
+  project: (value: T, name: string) => U,
+): Record<string, U> {
   return config[direct] ? config[direct]() : mapEntries(config, project);
 }
 
-function makeFields<TSource, TContext>(fields: GraphQLFieldConfigMap<TSource, TContext>): GraphQLFieldMap<TSource, TContext> {
+function makeFields<TSource, TContext>(
+  fields: GraphQLFieldConfigMap<TSource, TContext>,
+): GraphQLFieldMap<TSource, TContext> {
   return makeMembers(fields, (config, name) => ({
-    name, type: config.type, description: config.description,
+    name,
+    type: config.type,
+    description: config.description,
     args: Object.values(mapEntries(config.args ?? {}, makeArgument)),
-    resolve: config.resolve, subscribe: config.subscribe, deprecationReason: config.deprecationReason,
-    extensions: config.extensions ?? Object.create(null), get astNode() { return config.astNode; },
+    resolve: config.resolve,
+    subscribe: config.subscribe,
+    deprecationReason: config.deprecationReason,
+    extensions: config.extensions ?? Object.create(null),
+    get astNode() {
+      return config.astNode;
+    },
   }));
 }
 
-function fieldConfigs<TSource, TContext>(fields: GraphQLFieldMap<TSource, TContext>): GraphQLFieldConfigMap<TSource, TContext> {
-  return mapEntries(fields, ({ name: _name, args, ...field }) => ({ ...field, args: argumentConfigs(args) }));
+function fieldConfigs<TSource, TContext>(
+  fields: GraphQLFieldMap<TSource, TContext>,
+): GraphQLFieldConfigMap<TSource, TContext> {
+  return mapEntries(fields, ({ name: _name, args, ...field }) => ({
+    ...field,
+    args: argumentConfigs(args),
+  }));
 }
 
 /** Fields, interfaces and runtime type checks for an object type. */
-export interface GraphQLObjectTypeConfig<TSource, TContext>
-  extends NamedConfig<ObjectTypeDefinitionNode, ObjectTypeExtensionNode> {
+export interface GraphQLObjectTypeConfig<TSource, TContext> extends NamedConfig<
+  ObjectTypeDefinitionNode,
+  ObjectTypeExtensionNode
+> {
   fields: ThunkObjMap<GraphQLFieldConfig<TSource, TContext>>;
   interfaces?: ThunkReadonlyArray<GraphQLInterfaceType>;
   isTypeOf?: GraphQLIsTypeOfFn<TSource, TContext>;
 }
 
 /** A concrete output type with fields and optional interfaces. */
-export class GraphQLObjectType<TSource = any, TContext = any> extends Named<ObjectTypeDefinitionNode, ObjectTypeExtensionNode> {
+export class GraphQLObjectType<TSource = any, TContext = any> extends Named<
+  ObjectTypeDefinitionNode,
+  ObjectTypeExtensionNode
+> {
   [members]?: GraphQLFieldMap<TSource, TContext>;
   #interfaces?: readonly GraphQLInterfaceType[];
   isTypeOf: GraphQLIsTypeOfFn<TSource, TContext> | undefined;
@@ -171,24 +251,38 @@ export class GraphQLObjectType<TSource = any, TContext = any> extends Named<Obje
     this.isTypeOf = config.isTypeOf;
   }
 
-  getFields(): GraphQLFieldMap<TSource, TContext> { return this[members] ??= makeFields(evaluate(this.config.fields)); }
-  getInterfaces(): readonly GraphQLInterfaceType[] { return this.#interfaces ??= evaluate(this.config.interfaces ?? []); }
+  getFields(): GraphQLFieldMap<TSource, TContext> {
+    return (this[members] ??= makeFields(evaluate(this.config.fields)));
+  }
+  getInterfaces(): readonly GraphQLInterfaceType[] {
+    return (this.#interfaces ??= evaluate(this.config.interfaces ?? []));
+  }
 
   toConfig() {
-    return { ...this.namedConfig(), fields: fieldConfigs(this.getFields()), interfaces: this.getInterfaces(), isTypeOf: this.isTypeOf };
+    return {
+      ...this.namedConfig(),
+      fields: fieldConfigs(this.getFields()),
+      interfaces: this.getInterfaces(),
+      isTypeOf: this.isTypeOf,
+    };
   }
 }
 
 /** Fields, parent interfaces and type resolution for an interface. */
-export interface GraphQLInterfaceTypeConfig<TSource, TContext>
-  extends NamedConfig<InterfaceTypeDefinitionNode, InterfaceTypeExtensionNode> {
+export interface GraphQLInterfaceTypeConfig<TSource, TContext> extends NamedConfig<
+  InterfaceTypeDefinitionNode,
+  InterfaceTypeExtensionNode
+> {
   fields: ThunkObjMap<GraphQLFieldConfig<TSource, TContext>>;
   interfaces?: ThunkReadonlyArray<GraphQLInterfaceType>;
   resolveType?: GraphQLTypeResolver<TSource, TContext>;
 }
 
 /** An abstract type describing fields shared by its implementations. */
-export class GraphQLInterfaceType<TSource = any, TContext = any> extends Named<InterfaceTypeDefinitionNode, InterfaceTypeExtensionNode> {
+export class GraphQLInterfaceType<TSource = any, TContext = any> extends Named<
+  InterfaceTypeDefinitionNode,
+  InterfaceTypeExtensionNode
+> {
   [members]?: GraphQLFieldMap<TSource, TContext>;
   #interfaces?: readonly GraphQLInterfaceType[];
   resolveType: GraphQLTypeResolver<TSource, TContext> | undefined;
@@ -198,22 +292,37 @@ export class GraphQLInterfaceType<TSource = any, TContext = any> extends Named<I
     this.resolveType = config.resolveType;
   }
 
-  getFields(): GraphQLFieldMap<TSource, TContext> { return this[members] ??= makeFields(evaluate(this.config.fields)); }
-  getInterfaces(): readonly GraphQLInterfaceType[] { return this.#interfaces ??= evaluate(this.config.interfaces ?? []); }
+  getFields(): GraphQLFieldMap<TSource, TContext> {
+    return (this[members] ??= makeFields(evaluate(this.config.fields)));
+  }
+  getInterfaces(): readonly GraphQLInterfaceType[] {
+    return (this.#interfaces ??= evaluate(this.config.interfaces ?? []));
+  }
 
   toConfig() {
-    return { ...this.namedConfig(), fields: fieldConfigs(this.getFields()), interfaces: this.getInterfaces(), resolveType: this.resolveType };
+    return {
+      ...this.namedConfig(),
+      fields: fieldConfigs(this.getFields()),
+      interfaces: this.getInterfaces(),
+      resolveType: this.resolveType,
+    };
   }
 }
 
 /** Member types and type resolution for a union. */
-export interface GraphQLUnionTypeConfig<TSource, TContext> extends NamedConfig<UnionTypeDefinitionNode, UnionTypeExtensionNode> {
+export interface GraphQLUnionTypeConfig<TSource, TContext> extends NamedConfig<
+  UnionTypeDefinitionNode,
+  UnionTypeExtensionNode
+> {
   types: ThunkReadonlyArray<GraphQLObjectType>;
   resolveType?: GraphQLTypeResolver<TSource, TContext>;
 }
 
 /** A union of object types. */
-export class GraphQLUnionType<TSource = any, TContext = any> extends Named<UnionTypeDefinitionNode, UnionTypeExtensionNode> {
+export class GraphQLUnionType<TSource = any, TContext = any> extends Named<
+  UnionTypeDefinitionNode,
+  UnionTypeExtensionNode
+> {
   #types?: readonly GraphQLObjectType[];
   resolveType: GraphQLTypeResolver<TSource, TContext> | undefined;
 
@@ -222,8 +331,12 @@ export class GraphQLUnionType<TSource = any, TContext = any> extends Named<Union
     this.resolveType = config.resolveType;
   }
 
-  getTypes(): readonly GraphQLObjectType[] { return this.#types ??= evaluate(this.config.types); }
-  toConfig() { return { ...this.namedConfig(), types: this.getTypes(), resolveType: this.resolveType }; }
+  getTypes(): readonly GraphQLObjectType[] {
+    return (this.#types ??= evaluate(this.config.types));
+  }
+  toConfig() {
+    return { ...this.namedConfig(), types: this.getTypes(), resolveType: this.resolveType };
+  }
 }
 
 /** The type, default and metadata of an input object field. */
@@ -235,13 +348,19 @@ export type GraphQLInputFieldConfigMap = Record<string, GraphQLInputFieldConfig>
 /** Input object fields indexed by name. */
 export type GraphQLInputFieldMap = Record<string, GraphQLInputField>;
 /** Fields and optional OneOf semantics for an input object. */
-export interface GraphQLInputObjectTypeConfig extends NamedConfig<InputObjectTypeDefinitionNode, InputObjectTypeExtensionNode> {
+export interface GraphQLInputObjectTypeConfig extends NamedConfig<
+  InputObjectTypeDefinitionNode,
+  InputObjectTypeExtensionNode
+> {
   fields: ThunkObjMap<GraphQLInputFieldConfig>;
   isOneOf?: boolean;
 }
 
 /** A structured input type with named fields. */
-export class GraphQLInputObjectType extends Named<InputObjectTypeDefinitionNode, InputObjectTypeExtensionNode> {
+export class GraphQLInputObjectType extends Named<
+  InputObjectTypeDefinitionNode,
+  InputObjectTypeExtensionNode
+> {
   [members]?: GraphQLInputFieldMap;
   readonly isOneOf: boolean;
 
@@ -250,11 +369,14 @@ export class GraphQLInputObjectType extends Named<InputObjectTypeDefinitionNode,
     this.isOneOf = config.isOneOf ?? false;
   }
 
-  getFields(): GraphQLInputFieldMap { return this[members] ??= makeMembers(evaluate(this.config.fields), makeArgument); }
+  getFields(): GraphQLInputFieldMap {
+    return (this[members] ??= makeMembers(evaluate(this.config.fields), makeArgument));
+  }
 
   toConfig() {
     return {
-      ...this.namedConfig(), fields: argumentConfigs(Object.values(this.getFields())),
+      ...this.namedConfig(),
+      fields: argumentConfigs(Object.values(this.getFields())),
       isOneOf: this.isOneOf,
     };
   }
@@ -274,7 +396,10 @@ export interface GraphQLEnumValue extends GraphQLEnumValueConfig {
 /** Enum value configurations indexed by GraphQL name. */
 export type GraphQLEnumValueConfigMap = Record<string, GraphQLEnumValueConfig>;
 /** Values and metadata for an enum type. */
-export interface GraphQLEnumTypeConfig extends NamedConfig<EnumTypeDefinitionNode, EnumTypeExtensionNode> {
+export interface GraphQLEnumTypeConfig extends NamedConfig<
+  EnumTypeDefinitionNode,
+  EnumTypeExtensionNode
+> {
   values: ThunkObjMap<GraphQLEnumValueConfig>;
 }
 
@@ -283,18 +408,29 @@ export class GraphQLEnumType extends Named<EnumTypeDefinitionNode, EnumTypeExten
   [members]?: Record<string, GraphQLEnumValue>;
   #valueList?: readonly GraphQLEnumValue[];
 
-  constructor(private readonly config: GraphQLEnumTypeConfig) { super(config); }
-
-  #valueMap() {
-    return this[members] ??= makeMembers(evaluate(this.config.values), (value, name) => ({
-      name, value: value.value === undefined ? name : value.value, description: value.description,
-      deprecationReason: value.deprecationReason, extensions: value.extensions ?? Object.create(null),
-      get astNode() { return value.astNode; },
-    }));
+  constructor(private readonly config: GraphQLEnumTypeConfig) {
+    super(config);
   }
 
-  getValues(): readonly GraphQLEnumValue[] { return this.#valueList ??= Object.values(this.#valueMap()); }
-  getValue(name: string): GraphQLEnumValue | undefined { return this.#valueMap()[name]; }
+  #valueMap() {
+    return (this[members] ??= makeMembers(evaluate(this.config.values), (value, name) => ({
+      name,
+      value: value.value === undefined ? name : value.value,
+      description: value.description,
+      deprecationReason: value.deprecationReason,
+      extensions: value.extensions ?? Object.create(null),
+      get astNode() {
+        return value.astNode;
+      },
+    })));
+  }
+
+  getValues(): readonly GraphQLEnumValue[] {
+    return (this.#valueList ??= Object.values(this.#valueMap()));
+  }
+  getValue(name: string): GraphQLEnumValue | undefined {
+    return this.#valueMap()[name];
+  }
 
   coerceOutputValue(value: unknown): string {
     const entries = this.getValues();
@@ -312,19 +448,28 @@ export class GraphQLEnumType extends Named<EnumTypeDefinitionNode, EnumTypeExten
   }
 
   coerceInputLiteral(node: ConstValueNode): any {
-    if (node.kind !== 'EnumValue') throw new TypeError(`Expected an enum literal for ${this.name}.`);
+    if (node.kind !== 'EnumValue')
+      throw new TypeError(`Expected an enum literal for ${this.name}.`);
     return this.coerceInputValue(node.value);
   }
 
-  serialize(value: unknown) { return this.coerceOutputValue(value); }
-  parseValue(value: unknown) { return this.coerceInputValue(value); }
+  serialize(value: unknown) {
+    return this.coerceOutputValue(value);
+  }
+  parseValue(value: unknown) {
+    return this.coerceInputValue(value);
+  }
   parseLiteral(node: ValueNode) {
-    if (node.kind !== 'EnumValue') throw new TypeError(`Expected an enum literal for ${this.name}.`);
+    if (node.kind !== 'EnumValue')
+      throw new TypeError(`Expected an enum literal for ${this.name}.`);
     return this.coerceInputValue(node.value);
   }
 
   toConfig() {
-    return { ...this.namedConfig(), values: mapEntries(this.#valueMap(), ({ name: _name, ...value }) => value) };
+    return {
+      ...this.namedConfig(),
+      values: mapEntries(this.#valueMap(), ({ name: _name, ...value }) => value),
+    };
   }
 }
 
@@ -333,7 +478,10 @@ export type GraphQLScalarSerializer<T> = (value: unknown) => Maybe<T>;
 /** Parses a variable value into a scalar's internal representation. */
 export type GraphQLScalarValueParser<T> = (value: unknown) => Maybe<T>;
 /** Parses a scalar literal with optional variable bindings. */
-export type GraphQLScalarLiteralParser<T> = (node: ValueNode, variables?: Maybe<Readonly<Record<string, unknown>>>) => Maybe<T>;
+export type GraphQLScalarLiteralParser<T> = (
+  node: ValueNode,
+  variables?: Maybe<Readonly<Record<string, unknown>>>,
+) => Maybe<T>;
 /** Coerces a resolver result to a scalar's external representation. */
 export type GraphQLScalarOutputValueCoercer<T> = GraphQLScalarSerializer<T>;
 /** Coerces an external input value to a scalar's internal representation. */
@@ -344,8 +492,10 @@ export type GraphQLScalarInputLiteralCoercer<T> = (node: ConstValueNode) => Mayb
 export type GraphQLScalarValueToLiteral = (value: unknown) => ConstValueNode | undefined;
 
 /** Input and output coercion hooks and metadata for a scalar. */
-export interface GraphQLScalarTypeConfig<TInternal = any, TExternal = any>
-  extends NamedConfig<ScalarTypeDefinitionNode, ScalarTypeExtensionNode> {
+export interface GraphQLScalarTypeConfig<TInternal = any, TExternal = any> extends NamedConfig<
+  ScalarTypeDefinitionNode,
+  ScalarTypeExtensionNode
+> {
   specifiedByURL?: Maybe<string>;
   serialize?: GraphQLScalarSerializer<TExternal>;
   parseValue?: GraphQLScalarValueParser<TInternal>;
@@ -358,7 +508,10 @@ export interface GraphQLScalarTypeConfig<TInternal = any, TExternal = any>
 
 const identity = <T>(value: unknown) => value as T;
 /** A leaf type with custom input and output coercion. */
-export class GraphQLScalarType<TInternal = any, TExternal = any> extends Named<ScalarTypeDefinitionNode, ScalarTypeExtensionNode> {
+export class GraphQLScalarType<TInternal = any, TExternal = any> extends Named<
+  ScalarTypeDefinitionNode,
+  ScalarTypeExtensionNode
+> {
   specifiedByURL: Maybe<string>;
   coerceOutputValue: GraphQLScalarOutputValueCoercer<TExternal>;
   coerceInputValue: GraphQLScalarInputValueCoercer<TInternal>;
@@ -373,33 +526,50 @@ export class GraphQLScalarType<TInternal = any, TExternal = any> extends Named<S
     this.coerceInputValue = config.coerceInputValue ?? config.parseValue ?? identity<TInternal>;
     this.coerceInputLiteral = config.coerceInputLiteral;
     this.valueToLiteral = config.valueToLiteral;
-    this.parseLiteral = config.parseLiteral ?? ((node, variables) => {
-      if (this.coerceInputLiteral) {
-        const literal = replaceVariables(toNativeNode(node), variables);
-        return literal === undefined ? undefined : this.coerceInputLiteral(literal);
-      }
-      return this.coerceInputValue(valueFromASTUntyped(node, variables));
-    });
-    if (!config.parseLiteral) Object.defineProperty(this.parseLiteral, defaultParser, { value: true });
+    this.parseLiteral =
+      config.parseLiteral ??
+      ((node, variables) => {
+        if (this.coerceInputLiteral) {
+          const literal = replaceVariables(toNativeNode(node), variables);
+          return literal === undefined ? undefined : this.coerceInputLiteral(literal);
+        }
+        return this.coerceInputValue(valueFromASTUntyped(node, variables));
+      });
+    if (!config.parseLiteral)
+      Object.defineProperty(this.parseLiteral, defaultParser, { value: true });
   }
 
-  get serialize(): GraphQLScalarSerializer<TExternal> { return this.coerceOutputValue; }
-  set serialize(coerce: GraphQLScalarSerializer<TExternal>) { this.coerceOutputValue = coerce; }
-  get parseValue(): GraphQLScalarValueParser<TInternal> { return this.coerceInputValue; }
-  set parseValue(coerce: GraphQLScalarValueParser<TInternal>) { this.coerceInputValue = coerce; }
+  get serialize(): GraphQLScalarSerializer<TExternal> {
+    return this.coerceOutputValue;
+  }
+  set serialize(coerce: GraphQLScalarSerializer<TExternal>) {
+    this.coerceOutputValue = coerce;
+  }
+  get parseValue(): GraphQLScalarValueParser<TInternal> {
+    return this.coerceInputValue;
+  }
+  set parseValue(coerce: GraphQLScalarValueParser<TInternal>) {
+    this.coerceInputValue = coerce;
+  }
 
   toConfig() {
     return {
-      ...this.namedConfig(), specifiedByURL: this.specifiedByURL,
-      serialize: this.serialize, parseValue: this.parseValue, parseLiteral: this.parseLiteral,
-      coerceOutputValue: this.coerceOutputValue, coerceInputValue: this.coerceInputValue,
-      coerceInputLiteral: this.coerceInputLiteral, valueToLiteral: this.valueToLiteral,
+      ...this.namedConfig(),
+      specifiedByURL: this.specifiedByURL,
+      serialize: this.serialize,
+      parseValue: this.parseValue,
+      parseLiteral: this.parseLiteral,
+      coerceOutputValue: this.coerceOutputValue,
+      coerceInputValue: this.coerceInputValue,
+      coerceInputLiteral: this.coerceInputLiteral,
+      valueToLiteral: this.valueToLiteral,
     };
   }
 }
 
 function typeString(type: GraphQLType): string {
-  let lists = 0, suffix = '';
+  let lists = 0,
+    suffix = '';
   while (isWrappingType(type)) {
     if (isListType(type)) lists++;
     suffix = (isListType(type) ? ']' : '!') + suffix;
@@ -411,8 +581,12 @@ function typeString(type: GraphQLType): string {
 /** A list whose items have the given type. */
 export class GraphQLList<T extends GraphQLType> {
   constructor(readonly ofType: T) {}
-  toString(): string { return typeString(this); }
-  toJSON(): string { return this.toString(); }
+  toString(): string {
+    return typeString(this);
+  }
+  toJSON(): string {
+    return this.toString();
+  }
 }
 
 /** A type wrapper that excludes `null`. */
@@ -420,8 +594,12 @@ export class GraphQLNonNull<T extends GraphQLNullableType> {
   constructor(readonly ofType: T) {
     if (isNonNullType(ofType)) throw new TypeError('A non-null type cannot wrap a non-null type.');
   }
-  toString(): string { return typeString(this); }
-  toJSON(): string { return this.toString(); }
+  toString(): string {
+    return typeString(this);
+  }
+  toJSON(): string {
+    return this.toString();
+  }
 }
 
 /** A scalar or enum type. */
@@ -443,7 +621,9 @@ export type GraphQLNullableOutputType = GraphQLNamedOutputType | GraphQLList<Gra
 /** A type for arguments, input fields and variables. */
 export type GraphQLInputType = GraphQLNullableInputType | GraphQLNonNull<GraphQLNullableInputType>;
 /** A field result type, including list and non-null wrappers. */
-export type GraphQLOutputType = GraphQLNullableOutputType | GraphQLNonNull<GraphQLNullableOutputType>;
+export type GraphQLOutputType =
+  | GraphQLNullableOutputType
+  | GraphQLNonNull<GraphQLNullableOutputType>;
 /** A named type or list that accepts null. */
 export type GraphQLNullableType = GraphQLNamedType | GraphQLList<GraphQLType>;
 /** A list or non-null wrapper around another type. */
@@ -452,39 +632,54 @@ export type GraphQLWrappingType = GraphQLList<GraphQLType> | GraphQLNonNull<Grap
 export type GraphQLType = GraphQLNamedType | GraphQLWrappingType;
 
 /** Tests whether a value is a scalar type. */
-export const isScalarType = (type: unknown): type is GraphQLScalarType => type instanceof GraphQLScalarType;
+export const isScalarType = (type: unknown): type is GraphQLScalarType =>
+  type instanceof GraphQLScalarType;
 /** Tests whether a value is an object type. */
-export const isObjectType = (type: unknown): type is GraphQLObjectType => type instanceof GraphQLObjectType;
+export const isObjectType = (type: unknown): type is GraphQLObjectType =>
+  type instanceof GraphQLObjectType;
 /** Tests whether a value is an interface type. */
-export const isInterfaceType = (type: unknown): type is GraphQLInterfaceType => type instanceof GraphQLInterfaceType;
+export const isInterfaceType = (type: unknown): type is GraphQLInterfaceType =>
+  type instanceof GraphQLInterfaceType;
 /** Tests whether a value is a union type. */
-export const isUnionType = (type: unknown): type is GraphQLUnionType => type instanceof GraphQLUnionType;
+export const isUnionType = (type: unknown): type is GraphQLUnionType =>
+  type instanceof GraphQLUnionType;
 /** Tests whether a value is an enum type. */
-export const isEnumType = (type: unknown): type is GraphQLEnumType => type instanceof GraphQLEnumType;
+export const isEnumType = (type: unknown): type is GraphQLEnumType =>
+  type instanceof GraphQLEnumType;
 /** Tests whether a value is an input object type. */
-export const isInputObjectType = (type: unknown): type is GraphQLInputObjectType => type instanceof GraphQLInputObjectType;
+export const isInputObjectType = (type: unknown): type is GraphQLInputObjectType =>
+  type instanceof GraphQLInputObjectType;
 /** Tests whether a type has an outer list wrapper. */
 export function isListType(type: GraphQLInputType): type is GraphQLList<GraphQLInputType>;
 export function isListType(type: GraphQLOutputType): type is GraphQLList<GraphQLOutputType>;
 export function isListType(type: unknown): type is GraphQLList<GraphQLType>;
-export function isListType(type: unknown): boolean { return type instanceof GraphQLList; }
+export function isListType(type: unknown): boolean {
+  return type instanceof GraphQLList;
+}
 /** Tests whether a type has an outer non-null wrapper. */
-export const isNonNullType = (type: unknown): type is GraphQLNonNull<GraphQLNullableType> => type instanceof GraphQLNonNull;
+export const isNonNullType = (type: unknown): type is GraphQLNonNull<GraphQLNullableType> =>
+  type instanceof GraphQLNonNull;
 /** Tests whether a type is a scalar or enum. */
-export const isLeafType = (type: unknown): type is GraphQLLeafType => isScalarType(type) || isEnumType(type);
+export const isLeafType = (type: unknown): type is GraphQLLeafType =>
+  isScalarType(type) || isEnumType(type);
 /** Tests whether a type is an interface or union. */
-export const isAbstractType = (type: unknown): type is GraphQLAbstractType => isInterfaceType(type) || isUnionType(type);
+export const isAbstractType = (type: unknown): type is GraphQLAbstractType =>
+  isInterfaceType(type) || isUnionType(type);
 /** Tests whether a type is an object, interface or union. */
-export const isCompositeType = (type: unknown): type is GraphQLCompositeType => isObjectType(type) || isAbstractType(type);
+export const isCompositeType = (type: unknown): type is GraphQLCompositeType =>
+  isObjectType(type) || isAbstractType(type);
 /** Tests whether a type is a list or non-null wrapper. */
-export const isWrappingType = (type: unknown): type is GraphQLWrappingType => isListType(type) || isNonNullType(type);
+export const isWrappingType = (type: unknown): type is GraphQLWrappingType =>
+  isListType(type) || isNonNullType(type);
 /** Tests whether a value is a named GraphQL type. */
 export const isNamedType = (type: unknown): type is GraphQLNamedType =>
   isLeafType(type) || isCompositeType(type) || isInputObjectType(type);
 /** Tests whether a value is a named or wrapped GraphQL type. */
-export const isType = (type: unknown): type is GraphQLType => isNamedType(type) || isWrappingType(type);
+export const isType = (type: unknown): type is GraphQLType =>
+  isNamedType(type) || isWrappingType(type);
 /** Tests whether a value is a named type or list that accepts null. */
-export const isNullableType = (type: unknown): type is GraphQLNullableType => isNamedType(type) || isListType(type);
+export const isNullableType = (type: unknown): type is GraphQLNullableType =>
+  isNamedType(type) || isListType(type);
 
 /** Removes all list and non-null wrappers to reveal the named type. */
 export function getNamedType(type: GraphQLType): GraphQLNamedType;
@@ -498,7 +693,7 @@ export function getNamedType(type: Maybe<GraphQLType>): GraphQLNamedType | undef
 export function getNullableType(type: GraphQLType): GraphQLNullableType;
 export function getNullableType(type: Maybe<GraphQLType>): GraphQLNullableType | undefined;
 export function getNullableType(type: Maybe<GraphQLType>): GraphQLNullableType | undefined {
-  return isNonNullType(type) ? type.ofType : type ?? undefined;
+  return isNonNullType(type) ? type.ofType : (type ?? undefined);
 }
 
 /** Tests whether a type can describe a GraphQL input value. */
@@ -510,19 +705,43 @@ export function isOutputType(type: unknown): type is GraphQLOutputType {
   return isType(type) && !isInputObjectType(getNamedType(type));
 }
 /** Checks whether a type name starts with `__`. */
-export function isIntrospectionType(type: GraphQLNamedType): boolean { return type.name.startsWith('__'); }
+export function isIntrospectionType(type: GraphQLNamedType): boolean {
+  return type.name.startsWith('__');
+}
 
 const locations = [
-  'QUERY', 'MUTATION', 'SUBSCRIPTION', 'FIELD', 'FRAGMENT_DEFINITION', 'FRAGMENT_SPREAD', 'INLINE_FRAGMENT',
-  'VARIABLE_DEFINITION', 'SCHEMA', 'SCALAR', 'OBJECT', 'FIELD_DEFINITION', 'ARGUMENT_DEFINITION', 'INTERFACE',
-  'UNION', 'ENUM', 'ENUM_VALUE', 'INPUT_OBJECT', 'INPUT_FIELD_DEFINITION', 'DIRECTIVE_DEFINITION',
+  'QUERY',
+  'MUTATION',
+  'SUBSCRIPTION',
+  'FIELD',
+  'FRAGMENT_DEFINITION',
+  'FRAGMENT_SPREAD',
+  'INLINE_FRAGMENT',
+  'VARIABLE_DEFINITION',
+  'SCHEMA',
+  'SCALAR',
+  'OBJECT',
+  'FIELD_DEFINITION',
+  'ARGUMENT_DEFINITION',
+  'INTERFACE',
+  'UNION',
+  'ENUM',
+  'ENUM_VALUE',
+  'INPUT_OBJECT',
+  'INPUT_FIELD_DEFINITION',
+  'DIRECTIVE_DEFINITION',
 ] as const;
 /** The positions where a directive can appear in a GraphQL document. */
-export type DirectiveLocation = typeof locations[number];
-export const DirectiveLocation = Object.fromEntries(locations.map(name => [name, name])) as { [K in DirectiveLocation]: K };
+export type DirectiveLocation = (typeof locations)[number];
+export const DirectiveLocation = Object.fromEntries(locations.map(name => [name, name])) as {
+  [K in DirectiveLocation]: K;
+};
 
 /** Locations, arguments and repeatability for a directive definition. */
-export interface GraphQLDirectiveConfig extends NamedConfig<DirectiveDefinitionNode, DirectiveExtensionNode> {
+export interface GraphQLDirectiveConfig extends NamedConfig<
+  DirectiveDefinitionNode,
+  DirectiveExtensionNode
+> {
   locations: readonly DirectiveLocation[];
   args?: GraphQLFieldConfigArgumentMap;
   isRepeatable?: boolean;
@@ -543,16 +762,24 @@ export class GraphQLDirective extends Named<DirectiveDefinitionNode, DirectiveEx
     this.deprecationReason = config.deprecationReason;
   }
 
-  get args() { return this[members] ??= Object.values(makeMembers(this.config.args ?? {}, makeArgument)); }
-  toString(): string { return '@' + this.name; }
+  get args() {
+    return (this[members] ??= Object.values(makeMembers(this.config.args ?? {}, makeArgument)));
+  }
+  toString(): string {
+    return '@' + this.name;
+  }
 
   toConfig() {
     return {
-      ...this.namedConfig(), locations: this.locations, isRepeatable: this.isRepeatable,
-      deprecationReason: this.deprecationReason, args: argumentConfigs(this.args),
+      ...this.namedConfig(),
+      locations: this.locations,
+      isRepeatable: this.isRepeatable,
+      deprecationReason: this.deprecationReason,
+      args: argumentConfigs(this.args),
     };
   }
 }
 
 /** Tests whether a value is a directive instance. */
-export const isDirective = (value: unknown): value is GraphQLDirective => value instanceof GraphQLDirective;
+export const isDirective = (value: unknown): value is GraphQLDirective =>
+  value instanceof GraphQLDirective;

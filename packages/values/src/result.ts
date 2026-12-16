@@ -2,9 +2,11 @@ import type { ErrorRecord } from '@gqqql/errors';
 
 export type { ErrorRecord } from '@gqqql/errors';
 
-type ReadonlyInput<T> = T extends (...args: never[]) => unknown ? T
-  : T extends object ? { readonly [Key in keyof T]: ReadonlyInput<T[Key]> }
-  : T;
+type ReadonlyInput<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends object
+    ? { readonly [Key in keyof T]: ReadonlyInput<T[Key]> }
+    : T;
 
 /** An input map with read-only properties at every level. */
 export type ValueMap<T = Record<string, unknown>> = ReadonlyInput<T>;
@@ -35,18 +37,21 @@ class InputFailure implements CoercionFailure {
     this.#segment = segment;
     this.#extensions = cause instanceof InputFailure ? cause.#extensions : cause.error.extensions;
     const head = this;
-    this.error = { ...cause.error, extensions: {
-      ...this.#extensions,
-      get inputPath() {
-        const path = [];
-        let next: CoercionFailure = head;
-        while (next instanceof InputFailure) {
-          path.push(next.#segment);
-          next = next.#cause;
-        }
-        return path;
+    this.error = {
+      ...cause.error,
+      extensions: {
+        ...this.#extensions,
+        get inputPath() {
+          const path = [];
+          let next: CoercionFailure = head;
+          while (next instanceof InputFailure) {
+            path.push(next.#segment);
+            next = next.#cause;
+          }
+          return path;
+        },
       },
-    } };
+    };
   }
 }
 

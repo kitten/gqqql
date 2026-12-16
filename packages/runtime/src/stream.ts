@@ -9,7 +9,8 @@ const done = { done: true, value: undefined } as const;
 const encoder = new TextEncoder();
 
 export function streamBody(
-  chunks: AsyncIterable<Chunk>, signal: AbortSignal,
+  chunks: AsyncIterable<Chunk>,
+  signal: AbortSignal,
 ): ReadableStream<Chunk> {
   const iterator = chunks[Symbol.asyncIterator]();
   let closed = false;
@@ -22,44 +23,49 @@ export function streamBody(
     return true;
   }
 
-  return new ReadableStream<Chunk>({
-    start(controller) {
-      abort = () => {
-        if (!stop()) return;
-        controller.close();
-        void iterator.return?.().catch(() => undefined);
-      };
-      if (signal.aborted) abort();
-      else signal.addEventListener('abort', abort, { once: true });
-    },
-    async pull(controller) {
-      try {
-        const chunk = await iterator.next();
-        if (closed) return;
-        if (chunk.done) {
-          stop();
+  return new ReadableStream<Chunk>(
+    {
+      start(controller) {
+        abort = () => {
+          if (!stop()) return;
           controller.close();
-        } else {
-          controller.enqueue(chunk.value);
-        }
-      } catch (error) {
-        if (stop()) {
-          controller.error(error);
           void iterator.return?.().catch(() => undefined);
+        };
+        if (signal.aborted) abort();
+        else signal.addEventListener('abort', abort, { once: true });
+      },
+      async pull(controller) {
+        try {
+          const chunk = await iterator.next();
+          if (closed) return;
+          if (chunk.done) {
+            stop();
+            controller.close();
+          } else {
+            controller.enqueue(chunk.value);
+          }
+        } catch (error) {
+          if (stop()) {
+            controller.error(error);
+            void iterator.return?.().catch(() => undefined);
+          }
         }
-      }
+      },
+      async cancel() {
+        if (stop()) await iterator.return?.();
+      },
     },
-    async cancel() {
-      if (stop()) await iterator.return?.();
-    },
-  }, { highWaterMark: 0 });
+    { highWaterMark: 0 },
+  );
 }
 
 export function prepend<T>(initial: T, source?: AsyncIterator<T>): AsyncIterableIterator<T> {
   let first = true;
   let closed = false;
   return {
-    [Symbol.asyncIterator]() { return this; },
+    [Symbol.asyncIterator]() {
+      return this;
+    },
     next() {
       if (closed) return Promise.resolve(done);
       if (first) {
@@ -79,7 +85,10 @@ export function prepend<T>(initial: T, source?: AsyncIterator<T>): AsyncIterable
 }
 
 export function subscriptionEvents(
-  source: AsyncIterator<GraphQLResult>, format?: ResultFormatter, maskPhase?: string, abort?: () => void,
+  source: AsyncIterator<GraphQLResult>,
+  format?: ResultFormatter,
+  maskPhase?: string,
+  abort?: () => void,
 ): AsyncIterableIterator<Chunk> {
   let closed = false;
   let complete = false;
@@ -90,7 +99,9 @@ export function subscriptionEvents(
   }
 
   return {
-    [Symbol.asyncIterator]() { return this; },
+    [Symbol.asyncIterator]() {
+      return this;
+    },
     async next() {
       if (closed) return done;
       if (complete) {
@@ -104,9 +115,16 @@ export function subscriptionEvents(
       } catch (cause) {
         if (closed) return done;
         complete = true;
-        try { void cleanup()?.catch(() => undefined); } catch {}
-        const failure = { errors: [formatError({ message: 'The subscription source failed.', cause })] };
-        return { done: false, value: nextEvent(format ? format(failure) : maskPhase ? maskResult(failure) : failure) };
+        try {
+          void cleanup()?.catch(() => undefined);
+        } catch {}
+        const failure = {
+          errors: [formatError({ message: 'The subscription source failed.', cause })],
+        };
+        return {
+          done: false,
+          value: nextEvent(format ? format(failure) : maskPhase ? maskResult(failure) : failure),
+        };
       }
       if (closed) return done;
       if (result.done) {
@@ -114,8 +132,16 @@ export function subscriptionEvents(
         return { done: false, value: encoder.encode('event: complete\ndata:\n\n') };
       }
       const value = result.value;
-      return { done: false, value: nextEvent(format ? format(value) :
-        maskPhase && value.errors?.length ? maskResult(value, maskPhase) : value) };
+      return {
+        done: false,
+        value: nextEvent(
+          format
+            ? format(value)
+            : maskPhase && value.errors?.length
+              ? maskResult(value, maskPhase)
+              : value,
+        ),
+      };
     },
     async return() {
       if (!closed) {

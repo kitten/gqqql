@@ -37,7 +37,14 @@ export type ObjectRef<N extends string, M> = NamedRef<'object', N, M, never, M, 
   readonly [objectRefData]: { readonly role: 'object' };
 };
 /** An interface reference whose model covers all implementing types. */
-export type InterfaceRef<N extends string, M extends object> = NamedRef<'interface', N, M, never, M, never>;
+export type InterfaceRef<N extends string, M extends object> = NamedRef<
+  'interface',
+  N,
+  M,
+  never,
+  M,
+  never
+>;
 /** A union reference with the models of its member types. */
 export type UnionRef<N extends string, M extends object> = NamedRef<'union', N, M, never, M, never>;
 /** An enum reference with its allowed string values. */
@@ -84,9 +91,8 @@ type ResultOf<T extends AnyRef> = T[typeof refDomains]['result'];
 type InputOf<T extends AnyRef> = T[typeof refDomains]['input'];
 type Model<T> = T extends AnyRef ? T[typeof refDomains]['model'] : never;
 type OutputBase<T, P extends boolean, C> = T extends readonly [infer I]
-  ?
-      | (Iterable<ResolveOutput<I, P, C>> & object)
-      | ([P] extends [true] ? AsyncIterable<ResolveOutput<I, P, C>> : never)
+  ? | (Iterable<ResolveOutput<I, P, C>> & object)
+    | ([P] extends [true] ? AsyncIterable<ResolveOutput<I, P, C>> : never)
   : T extends AnyRef
     ? T['kind'] extends 'interface' | 'union'
       ? ResultOf<T> & object
@@ -146,7 +152,9 @@ export interface Definition<R, Uses, Signatures, Metadata = {}> {
     readonly signatures: Signatures;
     readonly metadata: Metadata;
   };
-  readonly [definitionInvariant]: (data: readonly [R, Uses, Signatures, Metadata]) => readonly [R, Uses, Signatures, Metadata];
+  readonly [definitionInvariant]: (
+    data: readonly [R, Uses, Signatures, Metadata],
+  ) => readonly [R, Uses, Signatures, Metadata];
 }
 interface InputDefinition<T, D extends boolean> {
   readonly [inputData]: {
@@ -222,14 +230,15 @@ type RawOptions = {
   readonly [fieldData]?: never;
   readonly [inputData]?: never;
 };
-type Base<T, A extends ArgMap, N extends boolean> = CheckArgMap<A> & RawOptions & {
-  readonly type: T;
-  readonly args?: A;
-  readonly nonNull?: N;
-  readonly fieldPolicies?: FieldPolicy<A>;
-  readonly description?: string;
-  readonly deprecationReason?: string;
-};
+type Base<T, A extends ArgMap, N extends boolean> = CheckArgMap<A> &
+  RawOptions & {
+    readonly type: T;
+    readonly args?: A;
+    readonly nonNull?: N;
+    readonly fieldPolicies?: FieldPolicy<A>;
+    readonly description?: string;
+    readonly deprecationReason?: string;
+  };
 interface FieldDefinition<
   T,
   A,
@@ -371,20 +380,29 @@ export interface InterfaceFieldBuilder<P extends boolean = false> {
   readonly float: ScalarDeclaration<FloatRef, P>;
   readonly boolean: ScalarDeclaration<BooleanRef, P>;
 }
-type ExternalVariant<T> = T extends NonNullRef<infer I>
-  ? NonNullable<External<I>>
-  : T extends readonly [infer I]
-    ? readonly External<I>[] | null
-    : T extends StringRef | IDRef | IntRef | FloatRef | BooleanRef
-      ? InputOf<T> | null
-      : T extends EnumRef<string, infer V>
-        ? V | null
-        : never;
-type External<T> = 0 extends 1 & T ? never
-  : [T] extends [never] ? never
-    : (T extends unknown ? (value: ExternalVariant<T>) => void : never) extends (value: infer V) => void ? V : never;
+type ExternalVariant<T> =
+  T extends NonNullRef<infer I>
+    ? NonNullable<External<I>>
+    : T extends readonly [infer I]
+      ? readonly External<I>[] | null
+      : T extends StringRef | IDRef | IntRef | FloatRef | BooleanRef
+        ? InputOf<T> | null
+        : T extends EnumRef<string, infer V>
+          ? V | null
+          : never;
+type External<T> = 0 extends 1 & T
+  ? never
+  : [T] extends [never]
+    ? never
+    : (T extends unknown ? (value: ExternalVariant<T>) => void : never) extends (
+          value: infer V,
+        ) => void
+      ? V
+      : never;
 type InvalidDefault<T, D> = T extends unknown
-  ? [D] extends [ExternalVariant<T>] ? never : T
+  ? [D] extends [ExternalVariant<T>]
+    ? never
+    : T
   : never;
 type InputOptions<T, N extends boolean> = RawOptions & {
   readonly type: T;
@@ -397,10 +415,9 @@ type NoDefault<T> = {
   readonly default?: never;
   readonly defaultLiteral?: never;
 };
-type LiteralDefault<T, N extends boolean> =
-  [Extract<Apply<T, N>, NonNullRef>] extends [never]
-    ? ConstValue
-    : Exclude<ConstValue, { readonly kind: typeof Kind.Null }>;
+type LiteralDefault<T, N extends boolean> = [Extract<Apply<T, N>, NonNullRef>] extends [never]
+  ? ConstValue
+  : Exclude<ConstValue, { readonly kind: typeof Kind.Null }>;
 interface InputField {
   <const T extends InputTypeUse, const N extends boolean = false>(
     options: InputOptions<T, N> & NoDefault<Apply<T, N>> & CheckOuter<T, N>,
@@ -409,13 +426,14 @@ interface InputField {
     options: InputOptions<T, N> & {
       readonly default: D;
       readonly defaultLiteral?: never;
-    } & CheckOuter<T, N> & NoInfer<
-      [RefUse<T>] extends [Builtin | EnumRef<string, string>]
-        ? [InvalidDefault<Apply<T, N>, D>] extends [never]
-          ? unknown
-          : Error<'Invalid default for declared input type'>
-        : Error<'Use defaultLiteral for custom scalars and named input objects'>
-    >
+    } & CheckOuter<T, N> &
+      NoInfer<
+        [RefUse<T>] extends [Builtin | EnumRef<string, string>]
+          ? [InvalidDefault<Apply<T, N>, D>] extends [never]
+            ? unknown
+            : Error<'Invalid default for declared input type'>
+          : Error<'Use defaultLiteral for custom scalars and named input objects'>
+      >,
   ): InputDefinition<Apply<T, N>, true>;
   <const T extends InputTypeUse, const N extends boolean = false>(
     options: InputOptions<T, N> & {
@@ -531,20 +549,35 @@ type AnyDefinition = DefinitionView<any, any, any, any> & {
 };
 type RefOfKind<K extends RefKind> = NamedRef<K, string, any, any, any, any>;
 type Like<K extends RefKind> = RefOfKind<K> | (AnyDefinition & DefinitionView<RefOfKind<K>>);
-type ObjectDefinition = AnyDefinition & DefinitionView<ObjectRef<string, any>, unknown, unknown, {
-  readonly role: 'object';
-  readonly interfaces: readonly unknown[];
-}>;
-type SubscriptionDefinition = AnyDefinition & DefinitionView<ObjectRef<string, any>, unknown, unknown, {
-  readonly role: 'subscription';
-}>;
+type ObjectDefinition = AnyDefinition &
+  DefinitionView<
+    ObjectRef<string, any>,
+    unknown,
+    unknown,
+    {
+      readonly role: 'object';
+      readonly interfaces: readonly unknown[];
+    }
+  >;
+type SubscriptionDefinition = AnyDefinition &
+  DefinitionView<
+    ObjectRef<string, any>,
+    unknown,
+    unknown,
+    {
+      readonly role: 'subscription';
+    }
+  >;
 type Ordinary = ObjectRef<string, any> | ObjectDefinition;
 type SubscriptionRoot = ObjectRef<string, any> | SubscriptionDefinition;
-type PropertyType<T> = T extends NonNullRef<infer U>
-  ? NonNullRef<PropertyType<U>>
-  : T extends readonly [infer U]
-    ? readonly [PropertyType<U>]
-    : T extends IDRef ? ScalarRef<'ID', string, string | number, string> : T;
+type PropertyType<T> =
+  T extends NonNullRef<infer U>
+    ? NonNullRef<PropertyType<U>>
+    : T extends readonly [infer U]
+      ? readonly [PropertyType<U>]
+      : T extends IDRef
+        ? ScalarRef<'ID', string, string | number, string>
+        : T;
 type DefaultPropertyVariantError<V, M, T, A, P extends boolean, C> = V extends Function
   ? V extends (
       this: M,
@@ -557,12 +590,11 @@ type DefaultPropertyVariantError<V, M, T, A, P extends boolean, C> = V extends F
   : V extends ResolveOutput<T, P, C>
     ? never
     : true;
-type PropertyError<M, T, A, K extends PropertyKey, P extends boolean, C> =
-  [M] extends [object]
-    ? K extends keyof M
-      ? DefaultPropertyVariantError<M[K], M, PropertyType<T>, A, P, C>
-      : true
-    : true;
+type PropertyError<M, T, A, K extends PropertyKey, P extends boolean, C> = [M] extends [object]
+  ? K extends keyof M
+    ? DefaultPropertyVariantError<M[K], M, PropertyType<T>, A, P, C>
+    : true
+  : true;
 type DefaultPropertyError<M, Field, K extends PropertyKey, P extends boolean, C> =
   Field extends FieldDefinition<infer T, infer A, 'default'>
     ? PropertyError<M, T, A, K, P, C>
@@ -636,17 +668,30 @@ type Matching<U, D> = D extends AnyDefinition
       : never
   : never;
 type ExactBuiltin<U, B = Builtin> = B extends AnyRef
-  ? Equal<U, B> extends true ? B : never
+  ? Equal<U, B> extends true
+    ? B
+    : never
   : never;
-type GuaranteedNames<I extends readonly unknown[]> =
-  (I extends unknown ? (name: {
-    [K in keyof I]: RefNames<RefOf<I[K]>> extends infer N extends string
-      ? SingletonName<N> extends true ? N : never
-      : never;
-  }[number]) => void : never) extends (name: infer N) => void ? N : never;
+type GuaranteedNames<I extends readonly unknown[]> = (
+  I extends unknown
+    ? (
+        name: {
+          [K in keyof I]: RefNames<RefOf<I[K]>> extends infer N extends string
+            ? SingletonName<N> extends true
+              ? N
+              : never
+            : never;
+        }[number],
+      ) => void
+    : never
+) extends (name: infer N) => void
+  ? N
+  : never;
 type Missing<D, U = Uses<D>> = U extends AnyRef
   ? [ExactBuiltin<U>] extends [never]
-    ? [Matching<U, D>] extends [never] ? U['name'] : never
+    ? [Matching<U, D>] extends [never]
+      ? U['name']
+      : never
     : never
   : never;
 type Implementers<D, N> =
@@ -689,54 +734,75 @@ type SameNameConflicts<R, All = R> = R extends AnyRef
       : never
     : never
   : never;
-type DefinitionRole<D> = PriorMeta<D> extends { readonly role: infer Role }
-  ? Role
-  : RefOf<D> extends AnyRef ? RefOf<D>['kind'] : never;
+type DefinitionRole<D> =
+  PriorMeta<D> extends { readonly role: infer Role }
+    ? Role
+    : RefOf<D> extends AnyRef
+      ? RefOf<D>['kind']
+      : never;
 type ConflictingRoles<D, All = D> = D extends AnyDefinition
   ? All extends AnyDefinition
     ? [RefNames<RefOf<D>> & RefNames<RefOf<All>>] extends [never]
       ? never
-      : Equal<DefinitionRole<D>, DefinitionRole<All>> extends true ? never : RefNames<RefOf<D>> & RefNames<RefOf<All>>
+      : Equal<DefinitionRole<D>, DefinitionRole<All>> extends true
+        ? never
+        : RefNames<RefOf<D>> & RefNames<RefOf<All>>
     : never
   : never;
 type DefinitionsNamed<D, N> = D extends AnyDefinition
-  ? RefNames<RefOf<D>> extends N ? D : never
+  ? RefNames<RefOf<D>> extends N
+    ? D
+    : never
   : never;
-type PossibleFields<D> = D extends DefinitionView<any, any, infer F, any>
-  ? F extends unknown ? Extract<keyof F, string> : never
-  : never;
+type PossibleFields<D> =
+  D extends DefinitionView<any, any, infer F, any>
+    ? F extends unknown
+      ? Extract<keyof F, string>
+      : never
+    : never;
 // NOTE(@kitten): keyof intersects conditional maps; the outer conditional joins fragments.
-type GuaranteedFields<D> = D extends DefinitionView<any, any, infer F, any>
-  ? Extract<keyof F, string>
-  : never;
+type GuaranteedFields<D> =
+  D extends DefinitionView<any, any, infer F, any> ? Extract<keyof F, string> : never;
 type FieldVariantAt<F, K extends PropertyKey> = F extends unknown
-  ? K extends keyof F ? F[K] : never
-  : never;
-type FieldsAt<D, K extends PropertyKey> = D extends DefinitionView<any, any, infer F, any>
-  ? FieldVariantAt<F, K>
-  : never;
-type InterfaceNames<D> = D extends DefinitionView<any, any, any, infer Meta>
-  ? Meta extends { readonly interfaces: infer I extends readonly unknown[] }
-    ? GuaranteedNames<I>
+  ? K extends keyof F
+    ? F[K]
     : never
   : never;
-type UnionMemberNames<D> = D extends DefinitionView<infer R, any, infer Members, any>
-  ? R extends UnionRef<string, any>
-    ? Members extends readonly unknown[] ? RefNames<RefOf<Members[number]>> : never
-    : never
-  : never;
-type SingletonName<N extends string> = {} extends Record<N, never>
-  ? false
-  : IsUnion<N> extends true ? false : true;
+type FieldsAt<D, K extends PropertyKey> =
+  D extends DefinitionView<any, any, infer F, any> ? FieldVariantAt<F, K> : never;
+type InterfaceNames<D> =
+  D extends DefinitionView<any, any, any, infer Meta>
+    ? Meta extends { readonly interfaces: infer I extends readonly unknown[] }
+      ? GuaranteedNames<I>
+      : never
+    : never;
+type UnionMemberNames<D> =
+  D extends DefinitionView<infer R, any, infer Members, any>
+    ? R extends UnionRef<string, any>
+      ? Members extends readonly unknown[]
+        ? RefNames<RefOf<Members[number]>>
+        : never
+      : never
+    : never;
+type SingletonName<N extends string> =
+  {} extends Record<N, never> ? false : IsUnion<N> extends true ? false : true;
 // NOTE(@kitten): Widened names and maps defer their contract to native graph checks.
-type SameGraphQLType<A, E> = 0 extends 1 & A ? true
-  : 0 extends 1 & E ? true
+type SameGraphQLType<A, E> = 0 extends 1 & A
+  ? true
+  : 0 extends 1 & E
+    ? true
     : A extends NonNullRef<infer AI>
-      ? E extends NonNullRef<infer EI> ? SameGraphQLType<AI, EI> : false
-      : E extends NonNullRef ? false
+      ? E extends NonNullRef<infer EI>
+        ? SameGraphQLType<AI, EI>
+        : false
+      : E extends NonNullRef
+        ? false
         : A extends readonly [infer AI]
-          ? E extends readonly [infer EI] ? SameGraphQLType<AI, EI> : false
-          : E extends readonly [unknown] ? false
+          ? E extends readonly [infer EI]
+            ? SameGraphQLType<AI, EI>
+            : false
+          : E extends readonly [unknown]
+            ? false
             : A extends AnyRef
               ? E extends AnyRef
                 ? [SingletonName<A['name']>, SingletonName<E['name']>] extends [true, true]
@@ -744,82 +810,131 @@ type SameGraphQLType<A, E> = 0 extends 1 & A ? true
                   : true
                 : false
               : false;
-type GraphQLSubtype<A, E, D> = 0 extends 1 & A ? true
-  : 0 extends 1 & E ? true
+type GraphQLSubtype<A, E, D> = 0 extends 1 & A
+  ? true
+  : 0 extends 1 & E
+    ? true
     : A extends NonNullRef<infer AI>
-      ? E extends NonNullRef<infer EI> ? GraphQLSubtype<AI, EI, D> : GraphQLSubtype<AI, E, D>
-      : E extends NonNullRef ? false
+      ? E extends NonNullRef<infer EI>
+        ? GraphQLSubtype<AI, EI, D>
+        : GraphQLSubtype<AI, E, D>
+      : E extends NonNullRef
+        ? false
         : A extends readonly [infer AI]
-          ? E extends readonly [infer EI] ? GraphQLSubtype<AI, EI, D> : false
-          : E extends readonly [unknown] ? false
+          ? E extends readonly [infer EI]
+            ? GraphQLSubtype<AI, EI, D>
+            : false
+          : E extends readonly [unknown]
+            ? false
             : A extends AnyRef
               ? E extends AnyRef
                 ? [SingletonName<A['name']>, SingletonName<E['name']>] extends [true, true]
-                  ? Equal<A['name'], E['name']> extends true ? true
+                  ? Equal<A['name'], E['name']> extends true
+                    ? true
                     : E['kind'] extends 'interface'
                       ? A['kind'] extends 'object' | 'interface'
-                        ? E['name'] extends InterfaceNames<DefinitionsNamed<D, A['name']>> ? true : false
+                        ? E['name'] extends InterfaceNames<DefinitionsNamed<D, A['name']>>
+                          ? true
+                          : false
                         : false
                       : E['kind'] extends 'union'
                         ? A['kind'] extends 'object'
-                          ? A['name'] extends UnionMemberNames<DefinitionsNamed<D, E['name']>> ? true : false
+                          ? A['name'] extends UnionMemberNames<DefinitionsNamed<D, E['name']>>
+                            ? true
+                            : false
                           : false
                         : false
                   : true
                 : false
               : false;
-type ArgumentTypeError<A, E> = A extends InputDefinition<infer AT, boolean>
-  ? E extends InputDefinition<infer ET, boolean>
-    ? [SameGraphQLType<AT, ET>] extends [true] ? never : true
-    : true
-  : true;
-type RequiredArgumentError<A> = A extends InputDefinition<infer T, infer Default>
-  ? T extends NonNullRef ? Default extends true ? never : true : never
-  : true;
-type ArgumentContractErrors<A, E> = A extends unknown ? E extends unknown
-  ? string extends keyof A | keyof E ? never
-    : Exclude<keyof E, keyof A>
-      | { [K in keyof A & keyof E]: [ArgumentTypeError<A[K], E[K]>] extends [never] ? never : K }[keyof A & keyof E]
-      | { [K in Exclude<keyof A, keyof E>]: [RequiredArgumentError<A[K]>] extends [never] ? never : K }[Exclude<keyof A, keyof E>]
-  : never : never;
-type FieldContractError<A, E, D> = A extends FieldDefinition<infer AT, infer AA, any, any>
-  ? E extends FieldDefinition<infer ET, infer EA, any, any>
-    ? [GraphQLSubtype<AT, ET, D>] extends [true]
-      ? [ArgumentContractErrors<AA, EA>] extends [never] ? never : true
+type ArgumentTypeError<A, E> =
+  A extends InputDefinition<infer AT, boolean>
+    ? E extends InputDefinition<infer ET, boolean>
+      ? [SameGraphQLType<AT, ET>] extends [true]
+        ? never
+        : true
       : true
-    : true
-  : true;
+    : true;
+type RequiredArgumentError<A> =
+  A extends InputDefinition<infer T, infer Default>
+    ? T extends NonNullRef
+      ? Default extends true
+        ? never
+        : true
+      : never
+    : true;
+type ArgumentContractErrors<A, E> = A extends unknown
+  ? E extends unknown
+    ? string extends keyof A | keyof E
+      ? never
+      : | Exclude<keyof E, keyof A>
+        | {
+            [K in keyof A & keyof E]: [ArgumentTypeError<A[K], E[K]>] extends [never] ? never : K;
+          }[keyof A & keyof E]
+        | {
+            [K in Exclude<keyof A, keyof E>]: [RequiredArgumentError<A[K]>] extends [never]
+              ? never
+              : K;
+          }[Exclude<keyof A, keyof E>]
+    : never
+  : never;
+type FieldContractError<A, E, D> =
+  A extends FieldDefinition<infer AT, infer AA, any, any>
+    ? E extends FieldDefinition<infer ET, infer EA, any, any>
+      ? [GraphQLSubtype<AT, ET, D>] extends [true]
+        ? [ArgumentContractErrors<AA, EA>] extends [never]
+          ? never
+          : true
+        : true
+      : true
+    : true;
 type InterfaceFieldErrors<A, E, D, K = PossibleFields<E>> = K extends string
-  ? string extends PossibleFields<A> | PossibleFields<E> ? never
+  ? string extends PossibleFields<A> | PossibleFields<E>
+    ? never
     : K extends GuaranteedFields<A>
-      ? [FieldContractError<FieldsAt<A, K>, FieldsAt<E, K>, D>] extends [never] ? never : K
+      ? [FieldContractError<FieldsAt<A, K>, FieldsAt<E, K>, D>] extends [never]
+        ? never
+        : K
       : K
   : never;
-type InterfaceContractErrors<D, All = D> = D extends DefinitionView<infer R, any, any, infer Meta>
-  ? Meta extends { readonly interfaces: infer I extends readonly unknown[] }
-    ? RefOf<I[number]> extends infer IR
-      ? IR extends AnyRef
-        ? InterfaceFieldErrors<DefinitionsNamed<All, RefNames<R>>, DefinitionsNamed<All, IR['name']>, All> extends infer K
-          ? K extends string ? `${Extract<RefNames<R>, string>}.${K}` : never
+type InterfaceContractErrors<D, All = D> =
+  D extends DefinitionView<infer R, any, any, infer Meta>
+    ? Meta extends { readonly interfaces: infer I extends readonly unknown[] }
+      ? RefOf<I[number]> extends infer IR
+        ? IR extends AnyRef
+          ? InterfaceFieldErrors<
+              DefinitionsNamed<All, RefNames<R>>,
+              DefinitionsNamed<All, IR['name']>,
+              All
+            > extends infer K
+            ? K extends string
+              ? `${Extract<RefNames<R>, string>}.${K}`
+              : never
+            : never
           : never
         : never
       : never
-    : never
-  : never;
-type KnownEmptyTypes<D, All = D> = D extends DefinitionView<infer R, any, any, any>
-  ? R extends AnyRef
-    ? R['kind'] extends 'object' | 'interface' | 'input'
-      ? [PossibleFields<DefinitionsNamed<All, R['name']>>] extends [never] ? R['name'] : never
+    : never;
+type KnownEmptyTypes<D, All = D> =
+  D extends DefinitionView<infer R, any, any, any>
+    ? R extends AnyRef
+      ? R['kind'] extends 'object' | 'interface' | 'input'
+        ? [PossibleFields<DefinitionsNamed<All, R['name']>>] extends [never]
+          ? R['name']
+          : never
+        : never
       : never
-    : never
-  : never;
-type SameRootName<A, B> = RefNames<RefOf<A>> extends infer AN extends string
-  ? RefNames<RefOf<B>> extends infer BN extends string
-    ? [SingletonName<AN>, SingletonName<BN>] extends [true, true]
-      ? Equal<AN, BN> extends true ? AN : never
+    : never;
+type SameRootName<A, B> =
+  RefNames<RefOf<A>> extends infer AN extends string
+    ? RefNames<RefOf<B>> extends infer BN extends string
+      ? [SingletonName<AN>, SingletonName<BN>] extends [true, true]
+        ? Equal<AN, BN> extends true
+          ? AN
+          : never
+        : never
       : never
-    : never
-  : never;
+    : never;
 type DuplicateRootNames<Q, M, S> = SameRootName<Q, M> | SameRootName<Q, S> | SameRootName<M, S>;
 type CheckRootNames<Q, M, S> = [DuplicateRootNames<Q, M, S>] extends [never]
   ? unknown
@@ -827,13 +942,13 @@ type CheckRootNames<Q, M, S> = [DuplicateRootNames<Q, M, S>] extends [never]
 type Complete<D> = [SameNameConflicts<AllRefs<D>>] extends [never]
   ? [ConflictingRoles<D>] extends [never]
     ? [Missing<D>] extends [never]
-    ? [InterfaceErrors<D>] extends [never]
-      ? [InterfaceContractErrors<D>] extends [never]
-        ? [KnownEmptyTypes<D>] extends [never]
-          ? unknown
-          : Error<`Types must define at least one field: ${Extract<KnownEmptyTypes<D>, string>}`>
-        : Error<`Invalid interface field contract: ${Extract<InterfaceContractErrors<D>, string>}`>
-      : Error<`Invalid interface resolution: ${Extract<InterfaceErrors<D>, string>}`>
+      ? [InterfaceErrors<D>] extends [never]
+        ? [InterfaceContractErrors<D>] extends [never]
+          ? [KnownEmptyTypes<D>] extends [never]
+            ? unknown
+            : Error<`Types must define at least one field: ${Extract<KnownEmptyTypes<D>, string>}`>
+          : Error<`Invalid interface field contract: ${Extract<InterfaceContractErrors<D>, string>}`>
+        : Error<`Invalid interface resolution: ${Extract<InterfaceErrors<D>, string>}`>
       : Error<`Types referenced but missing from schema({ types }): ${Extract<Missing<D>, string>}`>
     : Error<`Conflicting definition roles: ${Extract<ConflictingRoles<D>, string>}`>
   : Error<`Incompatible refs with the same name: ${Extract<SameNameConflicts<AllRefs<D>>, string>}`>;
@@ -848,8 +963,11 @@ type ContextErrors<D, C> =
 type CheckContexts<D, C> = [ContextErrors<D, C>] extends [never]
   ? unknown
   : Error<`Schema context does not satisfy definitions: ${Extract<ContextErrors<D, C>, string>}`>;
-type RootRequirement<D> =
-  (D extends unknown ? (root: D extends undefined ? unknown : Model<RefOf<D>>) => void : never) extends (root: infer R) => void ? R : never;
+type RootRequirement<D> = (
+  D extends unknown ? (root: D extends undefined ? unknown : Model<RefOf<D>>) => void : never
+) extends (root: infer R) => void
+  ? R
+  : never;
 type RootModel<Q, M, S> = RootRequirement<Q> & RootRequirement<M> & RootRequirement<S>;
 type RootOption<R> = {} extends R
   ? {
@@ -864,28 +982,34 @@ type DeclaredInput<R> = RefOf<R> extends AnyRef ? InputOf<RefOf<R>> : never;
 type BadInputDeclarations<F> = {
   [K in keyof F]-?: [F[K]] extends [InputDefinition<any, boolean>] ? never : K;
 }[keyof F];
-type InputMapError<F> = F extends Readonly<Record<string, unknown>>
-  ? string extends keyof F
-    ? Error<'Input field names must be a finite literal map'>
-    : [BadInputDeclarations<F>] extends [never]
-      ? never
-      : Error<`Input fields require builder declarations: ${Extract<BadInputDeclarations<F>, string>}`>
-  : Error<'Input fields require a declaration map'>;
+type InputMapError<F> =
+  F extends Readonly<Record<string, unknown>>
+    ? string extends keyof F
+      ? Error<'Input field names must be a finite literal map'>
+      : [BadInputDeclarations<F>] extends [never]
+        ? never
+        : Error<`Input fields require builder declarations: ${Extract<BadInputDeclarations<F>, string>}`>
+    : Error<'Input fields require a declaration map'>;
 type MismatchedKeys<A, B> = Exclude<keyof A, keyof B> | Exclude<keyof B, keyof A>;
 type MismatchedFields<A, B> = {
   [K in keyof A & keyof B]-?: Equal<Pick<A, K>, Pick<B, K>> extends true ? never : K;
 }[keyof A & keyof B];
-type InputError<R, F> = R extends unknown ? F extends unknown
-  ? [InputMapError<F>] extends [never]
-    ? Equal<keyof DeclaredInput<R>, keyof F> extends true
-      ? Equal<DeclaredInput<R>, InputShape<F>> extends true
-        ? never
-        : Error<`Input fields do not match declared input shape: ${Extract<MismatchedFields<DeclaredInput<R>, InputShape<F>>, string>}`>
-      : Error<`Input field names do not match declared input shape: ${Extract<MismatchedKeys<F, DeclaredInput<R>>, string>}`>
-    : InputMapError<F>
-  : never : never;
-type CheckInput<R, F> = 0 extends 1 & F ? unknown
-  : [InputError<R, F>] extends [never] ? unknown : InputError<R, F>;
+type InputError<R, F> = R extends unknown
+  ? F extends unknown
+    ? [InputMapError<F>] extends [never]
+      ? Equal<keyof DeclaredInput<R>, keyof F> extends true
+        ? Equal<DeclaredInput<R>, InputShape<F>> extends true
+          ? never
+          : Error<`Input fields do not match declared input shape: ${Extract<MismatchedFields<DeclaredInput<R>, InputShape<F>>, string>}`>
+        : Error<`Input field names do not match declared input shape: ${Extract<MismatchedKeys<F, DeclaredInput<R>>, string>}`>
+      : InputMapError<F>
+    : never
+  : never;
+type CheckInput<R, F> = 0 extends 1 & F
+  ? unknown
+  : [InputError<R, F>] extends [never]
+    ? unknown
+    : InputError<R, F>;
 /** An input with exactly one field whose value is non-null. */
 export type OneOf<T> = {
   [K in keyof T]-?: {
@@ -924,35 +1048,43 @@ type OneOfVariantError<V, F> = V extends unknown
       : never
     : true
   : never;
-type OneOfError<R, F> = R extends unknown ? F extends unknown
-  ? [InputMapError<F>] extends [never]
-    ? [BadOneOf<F>] extends [never]
-      ? [OneOfVariantError<DeclaredInput<R>, F>] extends [never]
-        ? Equal<DeclaredInput<R>, OneOf<InputShape<F>>> extends true
-          ? never
+type OneOfError<R, F> = R extends unknown
+  ? F extends unknown
+    ? [InputMapError<F>] extends [never]
+      ? [BadOneOf<F>] extends [never]
+        ? [OneOfVariantError<DeclaredInput<R>, F>] extends [never]
+          ? Equal<DeclaredInput<R>, OneOf<InputShape<F>>> extends true
+            ? never
+            : Error<'OneOf input must be an exclusive union'>
           : Error<'OneOf input must be an exclusive union'>
-        : Error<'OneOf input must be an exclusive union'>
-      : Error<`OneOf fields must be nullable without defaults: ${Extract<BadOneOf<F>, string>}`>
-    : InputMapError<F>
-  : never : never;
-type CheckOneOf<R, F> = 0 extends 1 & F ? unknown
-  : [OneOfError<R, F>] extends [never] ? unknown : OneOfError<R, F>;
+        : Error<`OneOf fields must be nullable without defaults: ${Extract<BadOneOf<F>, string>}`>
+      : InputMapError<F>
+    : never
+  : never;
+type CheckOneOf<R, F> = 0 extends 1 & F
+  ? unknown
+  : [OneOfError<R, F>] extends [never]
+    ? unknown
+    : OneOfError<R, F>;
 type EnumNames<R> = RefOf<R> extends EnumRef<string, infer V> ? V : never;
-type EnumValue<N extends string = string> = N | {
-  readonly name: N;
-  readonly description?: string;
-  readonly deprecationReason?: string;
-  readonly value?: never;
-};
+type EnumValue<N extends string = string> =
+  | N
+  | {
+      readonly name: N;
+      readonly description?: string;
+      readonly deprecationReason?: string;
+      readonly value?: never;
+    };
 type EnumName<V> = V extends { readonly name: infer N extends string } ? N : V;
 type EnumNamesOf<V extends readonly EnumValue[]> = { [K in keyof V]: EnumName<V[K]> };
 type EnumError<R, V extends readonly string[]> = V extends unknown
-  ? V extends readonly [] ? Error<'Enums must define at least one value'>
+  ? V extends readonly []
+    ? Error<'Enums must define at least one value'>
     : Exclude<EnumNames<R>, V[number]> extends never
-    ? number extends V['length']
-      ? Error<'Enum values must be a literal tuple'>
-      : TupleUnique<V>
-    : Error<`Missing enum values: ${Exclude<EnumNames<R>, V[number]>}`>
+      ? number extends V['length']
+        ? Error<'Enum values must be a literal tuple'>
+        : TupleUnique<V>
+      : Error<`Missing enum values: ${Exclude<EnumNames<R>, V[number]>}`>
   : never;
 type EnumCheck<R, V extends readonly string[]> = [EnumError<R, V>] extends [never]
   ? unknown
@@ -995,21 +1127,31 @@ type CheckInterfaceTuple<I extends readonly unknown[]> = number extends I['lengt
   ? Error<'Interfaces must be a finite literal tuple'>
   : unknown;
 type CheckInterfaces<R, I extends readonly unknown[]> = CheckInterfaceTuple<I> &
-  ([BadInterfaces<R, I>] extends [never] ? unknown : Error<`Backing model does not implement interface: ${BadInterfaces<R, I>}`>);
+  ([BadInterfaces<R, I>] extends [never]
+    ? unknown
+    : Error<`Backing model does not implement interface: ${BadInterfaces<R, I>}`>);
 type UniqueUnionMembers<M extends readonly unknown[], Seen = never> = number extends M['length']
   ? unknown
   : M extends readonly [infer H, ...infer Rest]
     ? RefNames<RefOf<H>> extends infer N extends string
       ? SingletonName<N> extends true
-        ? N extends Seen ? Error<`Duplicate union member: ${N}`> : UniqueUnionMembers<Rest, Seen | N>
+        ? N extends Seen
+          ? Error<`Duplicate union member: ${N}`>
+          : UniqueUnionMembers<Rest, Seen | N>
         : UniqueUnionMembers<Rest, Seen>
       : never
     : unknown;
-type UnionTypename<R> = Model<R> extends { readonly __typename: infer N extends string }
-  ? string extends N ? string : N
-  : string;
-type UnionResolution<R, Members extends readonly unknown[]> =
-  [UnionTypename<R>] extends [GuaranteedNames<Members>] ? unknown : { readonly resolveType: {} };
+type UnionTypename<R> =
+  Model<R> extends { readonly __typename: infer N extends string }
+    ? string extends N
+      ? string
+      : N
+    : string;
+type UnionResolution<R, Members extends readonly unknown[]> = [UnionTypename<R>] extends [
+  GuaranteedNames<Members>,
+]
+  ? unknown
+  : { readonly resolveType: {} };
 type UnionModels<R, M extends readonly unknown[]> =
   Equal<Model<RefOf<R>>, Model<RefOf<M[number]>>> extends true
     ? unknown
@@ -1069,13 +1211,16 @@ export interface Builder<C, P extends boolean = false> {
   readonly float: FloatRef;
   readonly boolean: BooleanRef;
   nonNull<const T extends NullableTypeUse>(type: T): NonNullRef<ReadonlyUse<T>>;
-  objectRef<M>(...args: [] | [name: Error<"Use t.objectRef<Model>()('Name')">]):
-    <const N extends string>(name: N & Literal<N>) => ObjectRef<N, M>;
+  objectRef<M>(
+    ...args: [] | [name: Error<"Use t.objectRef<Model>()('Name')">]
+  ): <const N extends string>(name: N & Literal<N>) => ObjectRef<N, M>;
   objectRef<const N extends string, K, V>(
     name: N & Literal<N>,
     loader: LoaderHandle<K, C, V> & LoadedCheck<V>,
   ): LoadableObjectRef<N, Loaded<V> & object, K, C, V>;
-  interfaceRef<M extends object>(): <const N extends string>(name: N & Literal<N>) => InterfaceRef<N, M>;
+  interfaceRef<M extends object>(): <const N extends string>(
+    name: N & Literal<N>,
+  ) => InterfaceRef<N, M>;
   unionRef<M extends object>(): <const N extends string>(name: N & Literal<N>) => UnionRef<N, M>;
   inputRef<I>(): <const N extends string>(name: N & Literal<N>) => InputRef<N, I>;
   enumRef<V extends string>(): <const N extends string>(name: N & Literal<N>) => EnumRef<N, V>;
@@ -1090,19 +1235,20 @@ export interface Builder<C, P extends boolean = false> {
     const I extends readonly Like<'interface'>[] = readonly [],
   >(
     ref: R,
-    config: ObjConfig<NoInfer<R>, F, I, C, P> & NoInfer<
-      CheckObject<R, F, P, C> &
-        CheckContexts<R, C> &
-        CheckFieldSources<R, F, C, P> &
-        CheckFields<F, 'default' | 'resolve' | 'batch'> &
-        Duplicate<R, F> &
-        CheckInterfaces<R, I> &
-        (RefOf<R> extends {
-          readonly loader: unknown;
-        }
-          ? Error<'Use loadableObject with loader-backed refs'>
-          : unknown)
-    >
+    config: ObjConfig<NoInfer<R>, F, I, C, P> &
+      NoInfer<
+        CheckObject<R, F, P, C> &
+          CheckContexts<R, C> &
+          CheckFieldSources<R, F, C, P> &
+          CheckFields<F, 'default' | 'resolve' | 'batch'> &
+          Duplicate<R, F> &
+          CheckInterfaces<R, I> &
+          (RefOf<R> extends {
+            readonly loader: unknown;
+          }
+            ? Error<'Use loadableObject with loader-backed refs'>
+            : unknown)
+      >,
   ): Def<R, F, I, 'object', C>;
   readonly objectType: Builder<C, P>['object'];
   readonly queryType: Builder<C, P>['object'];
@@ -1113,22 +1259,28 @@ export interface Builder<C, P extends boolean = false> {
         | {
             readonly loader: LoaderHandle<any, C, any>;
           }
-        | (AnyDefinition & DefinitionView<{
-            readonly loader: LoaderHandle<any, C, any>;
-          } & AnyRef>)
+        | (AnyDefinition &
+            DefinitionView<
+              {
+                readonly loader: LoaderHandle<any, C, any>;
+              } & AnyRef
+            >)
       ),
     const F extends FieldMap,
     const I extends readonly Like<'interface'>[] = readonly [],
   >(
     ref: R,
-    config: ObjConfig<NoInfer<R>, F, I, C, P> & KeyConfig<R> & KeyOverlap<R> & NoInfer<
-      CheckObject<R, F, P, C> &
-        CheckContexts<R, C> &
-        CheckFieldSources<R, F, C, P> &
-        Duplicate<R, F> &
-        CheckFields<F, 'default' | 'resolve' | 'batch'> &
-        CheckInterfaces<R, I>
-    >
+    config: ObjConfig<NoInfer<R>, F, I, C, P> &
+      KeyConfig<R> &
+      KeyOverlap<R> &
+      NoInfer<
+        CheckObject<R, F, P, C> &
+          CheckContexts<R, C> &
+          CheckFieldSources<R, F, C, P> &
+          Duplicate<R, F> &
+          CheckFields<F, 'default' | 'resolve' | 'batch'> &
+          CheckInterfaces<R, I>
+      >,
   ): Def<R, F, I, 'loadable', C>;
   interface<
     const R extends Like<'interface'>,
@@ -1147,19 +1299,19 @@ export interface Builder<C, P extends boolean = false> {
       ) => PromiseOrValue<RN | null | undefined>;
       readonly description?: string;
     } & NoInfer<
-      Duplicate<R, F> &
-        CheckInterfaceTuple<I> &
-        CheckContexts<R, C> &
-        CheckFields<F, 'declaration'> &
-        CheckFieldSources<R, F, C, P> &
-        ([RN | PriorResolveNames<R>] extends [never]
-          ? Model<RefOf<R>> extends {
-              readonly __typename: string;
-            }
-            ? unknown
-            : Error<'Interface requires resolveType or literal __typename'>
-          : unknown)
-    >
+        Duplicate<R, F> &
+          CheckInterfaceTuple<I> &
+          CheckContexts<R, C> &
+          CheckFields<F, 'declaration'> &
+          CheckFieldSources<R, F, C, P> &
+          ([RN | PriorResolveNames<R>] extends [never]
+            ? Model<RefOf<R>> extends {
+                readonly __typename: string;
+              }
+              ? unknown
+              : Error<'Interface requires resolveType or literal __typename'>
+            : unknown)
+      >,
   ): Definition<
     RefOf<R>,
     Deps<R> | FieldUses<F> | RefOf<I[number]>,
@@ -1186,10 +1338,13 @@ export interface Builder<C, P extends boolean = false> {
         field: ResolverField,
       ) => PromiseOrValue<RN | null | undefined>;
       readonly description?: string;
-    } & UnionResolution<R, Members> & NoInfer<
-        UnionModels<R, Members> & CheckOutputMembers<Members> & UniqueUnionMembers<Members> &
-        (Members extends readonly [] ? Error<'Unions must define at least one member'> : unknown)
-      >
+    } & UnionResolution<R, Members> &
+      NoInfer<
+        UnionModels<R, Members> &
+          CheckOutputMembers<Members> &
+          UniqueUnionMembers<Members> &
+          (Members extends readonly [] ? Error<'Unions must define at least one member'> : unknown)
+      >,
   ): Definition<
     RefOf<R>,
     RefOf<Members[number]>,
@@ -1221,7 +1376,7 @@ export interface Builder<C, P extends boolean = false> {
       readonly fields: Make;
       readonly oneOf?: false;
       readonly description?: string;
-    } & NoInfer<CheckInput<R, ReturnType<Make>>>
+    } & NoInfer<CheckInput<R, ReturnType<Make>>>,
   ): Definition<
     RefOf<R>,
     InputUses<ReturnType<Make>>,
@@ -1236,7 +1391,7 @@ export interface Builder<C, P extends boolean = false> {
       readonly fields: Make;
       readonly oneOf: true;
       readonly description?: string;
-    } & NoInfer<CheckOneOf<R, ReturnType<Make>>>
+    } & NoInfer<CheckOneOf<R, ReturnType<Make>>>,
   ): Definition<
     RefOf<R>,
     InputUses<ReturnType<Make>>,
@@ -1250,7 +1405,10 @@ export interface Builder<C, P extends boolean = false> {
     ref: R,
     config: RawOptions & {
       readonly coerceInput?: (raw: unknown) => InputOf<RefOf<R>> | undefined;
-      readonly coerceLiteral?: (literal: Value, variables: ValueMap) => InputOf<RefOf<R>> | undefined;
+      readonly coerceLiteral?: (
+        literal: Value,
+        variables: ValueMap,
+      ) => InputOf<RefOf<R>> | undefined;
       readonly coerceResult?: (
         value: ResultOf<RefOf<R>>,
       ) => RefOf<R>[typeof refDomains]['serialized'] | undefined;
@@ -1272,15 +1430,15 @@ export interface Builder<C, P extends boolean = false> {
       readonly fields: (f: Readonly<SubscriptionFieldBuilder<Model<RefOf<R>>, C, P>>) => F;
       readonly description?: string;
     } & NoInfer<
-      Duplicate<R, F> &
-        CheckContexts<R, C> &
-        CheckFields<F, 'subscription' | 'subscriptionDefault'> &
-        CheckObject<R, F, P, C> &
-        CheckFieldSources<R, F, C, P> &
-        (RefOf<R> extends { readonly loader: unknown }
-          ? Error<'Subscription roots cannot use loader-backed refs'>
-          : unknown)
-    >
+        Duplicate<R, F> &
+          CheckContexts<R, C> &
+          CheckFields<F, 'subscription' | 'subscriptionDefault'> &
+          CheckObject<R, F, P, C> &
+          CheckFieldSources<R, F, C, P> &
+          (RefOf<R> extends { readonly loader: unknown }
+            ? Error<'Subscription roots cannot use loader-backed refs'>
+            : unknown)
+      >,
   ): Definition<
     RefOf<R>,
     Deps<R> | FieldUses<F>,

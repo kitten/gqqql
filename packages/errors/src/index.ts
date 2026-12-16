@@ -34,7 +34,8 @@ export interface ResponseError {
 
 /** Marks the message and optional extensions as safe to expose and returns the original error. */
 export function markSafeError<ErrorValue extends { readonly message: string }>(
-  error: ErrorValue, extensions?: ResponseError['extensions'],
+  error: ErrorValue,
+  extensions?: ResponseError['extensions'],
 ): ErrorValue {
   if (typeof error !== 'object' || error === null || typeof error.message !== 'string') {
     throw new TypeError('markSafeError requires an error object with a message.');
@@ -56,10 +57,16 @@ export function syntaxError(source: string, offset: number, message: string): Sy
 type SyntaxLocationFields = Pick<SyntaxErrorRecord, 'kind' | 'source' | 'offset'>;
 
 function hasSyntaxLocation(error: unknown): error is SyntaxLocationFields {
-  return error !== null && typeof error === 'object' &&
-    'kind' in error && error.kind === 'syntax' &&
-    'offset' in error && typeof error.offset === 'number' &&
-    'source' in error && typeof error.source === 'string';
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    'kind' in error &&
+    error.kind === 'syntax' &&
+    'offset' in error &&
+    typeof error.offset === 'number' &&
+    'source' in error &&
+    typeof error.source === 'string'
+  );
 }
 
 /** Checks whether a value is a syntax error record. */
@@ -68,9 +75,13 @@ export function isSyntaxError(error: unknown): error is SyntaxErrorRecord {
 }
 
 /** Finds the line and column at a UTF-16 offset, counting columns in Unicode code points. */
-export function syntaxLocation({ source, offset }: Pick<SyntaxErrorRecord, 'source' | 'offset'>): SourceLocation {
+export function syntaxLocation({
+  source,
+  offset,
+}: Pick<SyntaxErrorRecord, 'source' | 'offset'>): SourceLocation {
   const prefix = source.slice(0, Math.max(0, offset));
-  let line = 1, start = 0;
+  let line = 1,
+    start = 0;
   for (let lf = prefix.indexOf('\n'); lf !== -1; lf = prefix.indexOf('\n', start)) {
     line++;
     start = lf + 1;

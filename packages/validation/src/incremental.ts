@@ -25,7 +25,8 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
         for (const directive of selection.directives) {
           if (directive.name === 'skip' || directive.name === 'include') {
             const condition = argument(directive, 'if');
-            guarded ||= condition?.kind !== Kind.Boolean || condition.value === (directive.name === 'skip');
+            guarded ||=
+              condition?.kind !== Kind.Boolean || condition.value === (directive.name === 'skip');
           }
         }
         for (const directive of selection.directives) {
@@ -33,10 +34,17 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
           if (reported.has(directive)) continue;
           const condition = argument(directive, 'if');
           if (isRoot) {
-            context.report('Directive @' + directive.name + ' cannot be used on a mutation or subscription root selection.');
+            context.report(
+              'Directive @' +
+                directive.name +
+                ' cannot be used on a mutation or subscription root selection.',
+            );
             reported.add(directive);
-          } else if (subscription && !guarded &&
-            (condition === undefined || (condition.kind === Kind.Boolean && condition.value))) {
+          } else if (
+            subscription &&
+            !guarded &&
+            (condition === undefined || (condition.kind === Kind.Boolean && condition.value))
+          ) {
             context.report('Directive @' + directive.name + ' must be disabled in a subscription.');
             reported.add(directive);
           }
@@ -49,8 +57,15 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
             visited.set(selection.name, seen | state);
             queue.push({ set: fragment.selectionSet, isRoot, conditional: guarded });
           }
-        } else if (selection.selectionSet && (selection.kind === Kind.InlineFragment || subscription)) {
-          queue.push({ set: selection.selectionSet, isRoot: isRoot && selection.kind === Kind.InlineFragment, conditional: guarded });
+        } else if (
+          selection.selectionSet &&
+          (selection.kind === Kind.InlineFragment || subscription)
+        ) {
+          queue.push({
+            set: selection.selectionSet,
+            isRoot: isRoot && selection.kind === Kind.InlineFragment,
+            conditional: guarded,
+          });
         }
       }
     }
@@ -58,23 +73,34 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
   }
 
   return node => {
-    if (node.kind === Kind.Operation && node.operation !== 'query' &&
-        (incrementalSelections ??= requiresIncrementalDelivery(context.document))) {
+    if (
+      node.kind === Kind.Operation &&
+      node.operation !== 'query' &&
+      (incrementalSelections ??= requiresIncrementalDelivery(context.document))
+    ) {
       checkOperation(node.selectionSet, node.operation === 'subscription');
     }
     if (node.kind === Kind.Directive && (node.name === 'defer' || node.name === 'stream')) {
       const label = argument(node, 'label');
       if (label?.kind === Kind.Variable) {
-        context.report('An incremental directive label must be a string literal.', '@' + node.name + '(label:)');
+        context.report(
+          'An incremental directive label must be a string literal.',
+          '@' + node.name + '(label:)',
+        );
       } else if (label?.kind === Kind.String) {
         checkIncrementalLabel(label.value, labelLimit);
-        if (labels?.has(label.value)) context.report('Incremental directive labels must be unique.', '@' + node.name + '(label:)');
+        if (labels?.has(label.value))
+          context.report(
+            'Incremental directive labels must be unique.',
+            '@' + node.name + '(label:)',
+          );
         (labels ??= new Set()).add(label.value);
       }
       const field = context.parent?.field;
       if (node.name === 'stream' && field) {
         const type = field.type.kind === Kind.NonNullType ? field.type.type : field.type;
-        if (type.kind !== Kind.ListType) context.report('Directive @stream requires a list field.', frameOwner(context.parent));
+        if (type.kind !== Kind.ListType)
+          context.report('Directive @stream requires a list field.', frameOwner(context.parent));
       }
     }
   };

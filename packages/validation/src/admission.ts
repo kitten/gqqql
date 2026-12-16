@@ -1,8 +1,24 @@
 import { admissionBoundsOf } from '@gqqql/query-parser/internal';
 // @ref LLP 0018#admission-pipeline
-import { Kind, type Document, type ExecutableDefinition, type Field, type Fragment, type OperationKind, type SelectionSet, type TypeRef } from '@gqqql/ast';
+import {
+  Kind,
+  type Document,
+  type ExecutableDefinition,
+  type Field,
+  type Fragment,
+  type OperationKind,
+  type SelectionSet,
+  type TypeRef,
+} from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import { isCompositeType, rootType, type Field as SchemaField, type OutputType, type Schema, type SchemaPointer } from '@gqqql/schema/internal';
+import {
+  isCompositeType,
+  rootType,
+  type Field as SchemaField,
+  type OutputType,
+  type Schema,
+  type SchemaPointer,
+} from '@gqqql/schema/internal';
 
 interface DepthBudget {
   readonly maxDepth: number;
@@ -47,7 +63,6 @@ export interface AdmissionPolicy {
   readonly scopes: Pick<ReadonlyMap<OutputType, AdmissionScope>, 'get'>;
 }
 
-
 const enum Check {
   Depth = 1,
   Lists = 2,
@@ -64,7 +79,9 @@ const enum Check {
 }
 
 export function createAdmissionPointer(
-  schema: Schema, policy: AdmissionPolicy, root: OperationKind | { readonly typeCondition: string },
+  schema: Schema,
+  policy: AdmissionPolicy,
+  root: OperationKind | { readonly typeCondition: string },
 ): AdmissionPointer {
   const { scopes } = policy;
   const stack: (AdmissionScope | undefined)[] = [];
@@ -73,11 +90,15 @@ export function createAdmissionPointer(
     return isCompositeType(type) ? scopes.get(type) : undefined;
   }
   const type = typeof root === 'string' ? rootType(schema, root) : undefined;
-  let current = typeof root === 'string' ? (type && scopes.get(type)) : condition(root.typeCondition);
+  let current = typeof root === 'string' ? type && scopes.get(type) : condition(root.typeCondition);
   let selected: FieldAdmission | undefined;
   return {
-    get current() { return current?.type; },
-    get selected() { return selected; },
+    get current() {
+      return current?.type;
+    },
+    get selected() {
+      return selected;
+    },
     selectField(name) {
       selected = current?.fields.get(name);
       stack.push(current);
@@ -119,8 +140,12 @@ export function pendingAdmissionChecks(document: Document, policy: AdmissionPoli
   if (tokens <= policy.safeRootTokens) return checks;
   for (const definition of document.definitions) {
     if (definition.kind !== Kind.Operation) return Check.All;
-    const root = definition.operation === 'query' ? limits.maxQueryRootKeys :
-      definition.operation === 'mutation' ? limits.maxMutationRootKeys : Infinity;
+    const root =
+      definition.operation === 'query'
+        ? limits.maxQueryRootKeys
+        : definition.operation === 'mutation'
+          ? limits.maxMutationRootKeys
+          : Infinity;
     if (definition.selectionSet.selections.length > root) {
       checks |= Check.Root;
       break;
@@ -130,9 +155,10 @@ export function pendingAdmissionChecks(document: Document, policy: AdmissionPoli
 }
 
 export function comparisonBudget(remaining = Infinity): (() => void) | undefined {
-  if (remaining !== Infinity) return () => {
-    if (remaining-- === 0) reject('maxFieldMergeComparisons');
-  };
+  if (remaining !== Infinity)
+    return () => {
+      if (remaining-- === 0) reject('maxFieldMergeComparisons');
+    };
 }
 
 interface PathCounts {
@@ -145,7 +171,10 @@ type Paths = readonly [ordinary?: PathCounts, introspection?: PathCounts];
 
 const rootPaths: Paths = [{ depth: 0, lists: 0 }];
 
-function mergePaths(left: PathCounts | undefined, right: PathCounts | undefined): PathCounts | undefined {
+function mergePaths(
+  left: PathCounts | undefined,
+  right: PathCounts | undefined,
+): PathCounts | undefined {
   if (!left || !right || left === right) return left ?? right;
   let repeats = left.repeats ?? right.repeats;
   if (left.repeats && right.repeats && left.repeats !== right.repeats) {
@@ -155,7 +184,11 @@ function mergePaths(left: PathCounts | undefined, right: PathCounts | undefined)
     }
     repeats = merged;
   }
-  return { depth: Math.max(left.depth, right.depth), lists: Math.max(left.lists, right.lists), repeats };
+  return {
+    depth: Math.max(left.depth, right.depth),
+    lists: Math.max(left.lists, right.lists),
+    repeats,
+  };
 }
 
 interface Summary {
@@ -179,8 +212,10 @@ export class AdmissionRejection {
 }
 
 function reject(name: string): never {
-  throw new AdmissionRejection({ message: 'GraphQL document exceeds ' + name + '.',
-    extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } });
+  throw new AdmissionRejection({
+    message: 'GraphQL document exceeds ' + name + '.',
+    extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+  });
 }
 
 export function checkIncrementalLabel(label: string, limit: number): void {
@@ -223,13 +258,21 @@ export class Admission {
   }
 
   countDirectives(length: number): void {
-    if ((this.checks & Check.Location) && length > this.policy.limits.maxDirectivesPerLocation) reject('maxDirectivesPerLocation');
-    if ((this.checks & Check.Directives) && (this.directives += length) > this.policy.limits.maxDirectivesPerDocument) reject('maxDirectivesPerDocument');
+    if (this.checks & Check.Location && length > this.policy.limits.maxDirectivesPerLocation)
+      reject('maxDirectivesPerLocation');
+    if (
+      this.checks & Check.Directives &&
+      (this.directives += length) > this.policy.limits.maxDirectivesPerDocument
+    )
+      reject('maxDirectivesPerDocument');
   }
 
   private rootBudget(operation: OperationKind): number {
-    return operation === 'query' ? this.policy.limits.maxQueryRootKeys :
-      operation === 'mutation' ? this.policy.limits.maxMutationRootKeys : Infinity;
+    return operation === 'query'
+      ? this.policy.limits.maxQueryRootKeys
+      : operation === 'mutation'
+        ? this.policy.limits.maxMutationRootKeys
+        : Infinity;
   }
 
   start(node: ExecutableDefinition): void {
@@ -241,7 +284,7 @@ export class Admission {
       this.selections = this.aliases = 0;
       this.path = undefined;
       this.rootKeys = this.rootSelections = undefined;
-      if ((this.checks & Check.Root) && node.kind === Kind.Operation) {
+      if (this.checks & Check.Root && node.kind === Kind.Operation) {
         this.rootKind = node.operation;
         this.rootLimit = this.rootBudget(this.rootKind);
         const items = node.selectionSet.selections;
@@ -261,8 +304,10 @@ export class Admission {
       if (alias) summary.aliases++;
     } else {
       const { limits } = this.policy;
-      if ((this.checks & Check.Selections) && ++this.selections > limits.maxExpandedSelections) reject('maxExpandedSelections');
-      if ((this.checks & Check.Aliases) && alias && ++this.aliases > limits.maxAliasesPerOperation) reject('maxAliasesPerOperation');
+      if (this.checks & Check.Selections && ++this.selections > limits.maxExpandedSelections)
+        reject('maxExpandedSelections');
+      if (this.checks & Check.Aliases && alias && ++this.aliases > limits.maxAliasesPerOperation)
+        reject('maxAliasesPerOperation');
     }
   }
 
@@ -271,7 +316,7 @@ export class Admission {
     if (!items) return;
     const end = items.indexOf(selection);
     if (end < 0) return;
-    const keys = this.rootKeys = new Set();
+    const keys = (this.rootKeys = new Set());
     for (let i = 0; i < end; i++) {
       const item = items[i];
       if (item.kind === Kind.Field) keys.add(item.alias ?? item.name);
@@ -292,9 +337,14 @@ export class Admission {
   field(node: Field, frame: AdmissionFrame, compiled: FieldAdmission | undefined): void {
     if (this.checks & Check.Count) this.countSelection(node.directives.length, node.alias !== null);
     const { name } = node;
-    if ((this.checks & Check.Deny) && this.policy.denyIntrospection && (name === '__type' || name === '__schema')) {
+    if (
+      this.checks & Check.Deny &&
+      this.policy.denyIntrospection &&
+      (name === '__type' || name === '__schema')
+    ) {
       throw new AdmissionRejection({
-        message: 'GraphQL introspection is disabled.', extensions: { code: 'INTROSPECTION_DISABLED' },
+        message: 'GraphQL introspection is disabled.',
+        extensions: { code: 'INTROSPECTION_DISABLED' },
       });
     }
 
@@ -303,14 +353,21 @@ export class Admission {
     if (keys) {
       if (!compiled && node.selectionSet) this.path = frame;
       keys.add(node.alias ?? name);
-      if (keys.size > this.rootLimit) reject(this.rootKind === 'mutation' ? 'maxMutationRootKeys' : 'maxQueryRootKeys');
+      if (keys.size > this.rootLimit)
+        reject(this.rootKind === 'mutation' ? 'maxMutationRootKeys' : 'maxQueryRootKeys');
     }
     if (!(this.checks & Check.Path) || !compiled) return;
     if (this.facts) this.facts.set(node, compiled);
-    else if (this.checkedField(frame, parent, node.selectionSet !== null, compiled)) this.path = frame;
+    else if (this.checkedField(frame, parent, node.selectionSet !== null, compiled))
+      this.path = frame;
   }
 
-  private checkedField(frame: AdmissionFrame, parent: AdmissionFrame | undefined, nested: boolean, compiled: FieldAdmission): boolean {
+  private checkedField(
+    frame: AdmissionFrame,
+    parent: AdmissionFrame | undefined,
+    nested: boolean,
+    compiled: FieldAdmission,
+  ): boolean {
     const field = compiled.field;
     const type = frame.parentType;
     let inIntrospection = parent?.admissionIntrospection === true;
@@ -323,17 +380,18 @@ export class Admission {
     }
     const bounds = inIntrospection ? compiled.introspection : compiled.ordinary;
     lists += compiled.listDepth;
-    if ((this.checks & Check.Depth) && depth > bounds.maxDepth) reject('maxDepth');
-    if ((this.checks & Check.Lists) && lists > bounds.maxListDepth) reject('maxListDepth');
+    if (this.checks & Check.Depth && depth > bounds.maxDepth) reject('maxDepth');
+    if (this.checks & Check.Lists && lists > bounds.maxListDepth) reject('maxListDepth');
 
     if (nested) {
       let repeats = 0;
-      if (this.checks & Check.Repeats) for (let ancestor = parent; ancestor; ancestor = ancestor.admissionParent) {
-        if (ancestor.field === field && ancestor.parentType === type) {
-          repeats = ancestor.admissionRepeats! + 1;
-          break;
+      if (this.checks & Check.Repeats)
+        for (let ancestor = parent; ancestor; ancestor = ancestor.admissionParent) {
+          if (ancestor.field === field && ancestor.parentType === type) {
+            repeats = ancestor.admissionRepeats! + 1;
+            break;
+          }
         }
-      }
       if (repeats > bounds.maxSelfReferences) reject('maxSelfReferences');
       frame.admissionDepth = depth;
       frame.admissionLists = lists;
@@ -345,14 +403,18 @@ export class Admission {
   }
 
   private nextPath(
-    path: PathCounts | undefined, field: FieldAdmission, nested: boolean, introspection: boolean, reset = false,
+    path: PathCounts | undefined,
+    field: FieldAdmission,
+    nested: boolean,
+    introspection: boolean,
+    reset = false,
   ): PathCounts | undefined {
     if (!path) return;
     const depth = reset ? 1 : path.depth + 1;
     const lists = (reset ? 0 : path.lists) + field.listDepth;
     const bounds = introspection ? field.introspection : field.ordinary;
-    if ((this.checks & Check.Depth) && depth > bounds.maxDepth) reject('maxDepth');
-    if ((this.checks & Check.Lists) && lists > bounds.maxListDepth) reject('maxListDepth');
+    if (this.checks & Check.Depth && depth > bounds.maxDepth) reject('maxDepth');
+    if (this.checks & Check.Lists && lists > bounds.maxListDepth) reject('maxListDepth');
     if (!nested) return;
     let repeats: Map<FieldAdmission, number> | undefined;
     if (this.checks & Check.Repeats) {
@@ -377,7 +439,10 @@ export class Admission {
           if (node.kind === Kind.FragmentSpread) {
             const target = this.fragments.get(node.name)!;
             const prior = incoming.get(target);
-            incoming.set(target, prior ? [mergePaths(prior[0], paths[0]), mergePaths(prior[1], paths[1])] : paths);
+            incoming.set(
+              target,
+              prior ? [mergePaths(prior[0], paths[0]), mergePaths(prior[1], paths[1])] : paths,
+            );
           } else if (node.kind === Kind.InlineFragment) {
             stack.push({ set: node.selectionSet, paths });
           } else {
@@ -387,10 +452,15 @@ export class Admission {
             const inspection = this.nextPath(paths[1], field, nested, true);
             if (field.introspectionRoot) {
               const entry = this.nextPath(paths[0], field, nested, true, true);
-              if (node.selectionSet) stack.push({ set: node.selectionSet, paths: [undefined, mergePaths(entry, inspection)] });
+              if (node.selectionSet)
+                stack.push({
+                  set: node.selectionSet,
+                  paths: [undefined, mergePaths(entry, inspection)],
+                });
             } else {
               const ordinary = this.nextPath(paths[0], field, nested, false);
-              if (node.selectionSet) stack.push({ set: node.selectionSet, paths: [ordinary, inspection] });
+              if (node.selectionSet)
+                stack.push({ set: node.selectionSet, paths: [ordinary, inspection] });
             }
           }
         }
@@ -405,7 +475,8 @@ export class Admission {
     if (!max) return;
     const fragments = new Map<Fragment, ReadonlySet<string> | null>();
     for (const definition of order) {
-      const budget = definition.kind === Kind.Fragment ? max : this.rootBudget(definition.operation);
+      const budget =
+        definition.kind === Kind.Fragment ? max : this.rootBudget(definition.operation);
       if (budget === Infinity) continue;
       const keys = new Set<string>();
       const stack = [definition.selectionSet];
@@ -434,7 +505,8 @@ export class Admission {
       }
       overflow ||= keys.size > budget;
       if (definition.kind === Kind.Fragment) fragments.set(definition, overflow ? null : keys);
-      else if (overflow) reject(definition.operation === 'mutation' ? 'maxMutationRootKeys' : 'maxQueryRootKeys');
+      else if (overflow)
+        reject(definition.operation === 'mutation' ? 'maxMutationRootKeys' : 'maxQueryRootKeys');
     }
   }
 
@@ -455,7 +527,8 @@ export class Admission {
           finished.add(frame.facts);
           order.push(frame.definition);
           stack.pop();
-          if (frame.facts.selections > this.policy.limits.maxExpandedSelections) reject('maxExpandedSelections');
+          if (frame.facts.selections > this.policy.limits.maxExpandedSelections)
+            reject('maxExpandedSelections');
           continue;
         }
         const targetDefinition = this.fragments.get(frame.facts.spreads[frame.index])!;
@@ -467,12 +540,23 @@ export class Admission {
           continue;
         }
         frame.index++;
-        frame.facts.selections = limitSum(frame.facts.selections, target.selections, this.policy.limits.maxExpandedSelections);
-        frame.facts.aliases = limitSum(frame.facts.aliases, target.aliases, this.policy.limits.maxAliasesPerOperation);
+        frame.facts.selections = limitSum(
+          frame.facts.selections,
+          target.selections,
+          this.policy.limits.maxExpandedSelections,
+        );
+        frame.facts.aliases = limitSum(
+          frame.facts.aliases,
+          target.aliases,
+          this.policy.limits.maxAliasesPerOperation,
+        );
       }
     }
     for (const [definition, graph] of this.summaries) {
-      if (definition.kind === Kind.Operation && graph.aliases > this.policy.limits.maxAliasesPerOperation) {
+      if (
+        definition.kind === Kind.Operation &&
+        graph.aliases > this.policy.limits.maxAliasesPerOperation
+      ) {
         reject('maxAliasesPerOperation');
       }
     }

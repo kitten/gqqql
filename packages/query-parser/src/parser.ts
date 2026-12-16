@@ -1,14 +1,57 @@
-import { ExecutableRoot, fragmentArguments, incrementalDelivery, namedValue, ParsedRoot } from '@gqqql/ast/internal';
+import {
+  ExecutableRoot,
+  fragmentArguments,
+  incrementalDelivery,
+  namedValue,
+  ParsedRoot,
+} from '@gqqql/ast/internal';
 import { parserAdmissionBounds } from './admission';
 import {
-  EMPTY, Kind,
-  type Argument, type ConstValue, type Directive, type Document, type ExecutableDefinition,
-  type Fragment, type Operation, type OperationKind, type SchemaCoordinate,
-  type Selection, type SelectionSet, type StringValue, type TypeRef, type Value, type VariableDefinition,
+  EMPTY,
+  Kind,
+  type Argument,
+  type ConstValue,
+  type Directive,
+  type Document,
+  type ExecutableDefinition,
+  type Fragment,
+  type Operation,
+  type OperationKind,
+  type SchemaCoordinate,
+  type Selection,
+  type SelectionSet,
+  type StringValue,
+  type TypeRef,
+  type Value,
+  type VariableDefinition,
 } from '@gqqql/ast';
 import {
-  admissionBounds, atEnd, consumeDelimiter, consumePunctuator, eat, eatDelimiter, eatKeyword, expect, expectDelimiter, expectRaw, fail, finish, isNameStart, name, noteDirectiveGroup, numericValue, omitAdmissionBounds, peek, position,
-  rawName, significantTokens, skipIgnored, spread, start, stringValue, take,
+  admissionBounds,
+  atEnd,
+  consumeDelimiter,
+  consumePunctuator,
+  eat,
+  eatDelimiter,
+  eatKeyword,
+  expect,
+  expectDelimiter,
+  expectRaw,
+  fail,
+  finish,
+  isNameStart,
+  name,
+  noteDirectiveGroup,
+  numericValue,
+  omitAdmissionBounds,
+  peek,
+  position,
+  rawName,
+  significantTokens,
+  skipIgnored,
+  spread,
+  start,
+  stringValue,
+  take,
 } from './lexer';
 import type { ParserLimits, ScannerLimits } from './lexer';
 
@@ -111,7 +154,8 @@ function readDirectives(constant: boolean, selection?: boolean): readonly Direct
   const directives: Directive[] = [];
   do {
     const directive = name();
-    if (selection && (directive === 'defer' || directive === 'stream')) features |= incrementalDelivery;
+    if (selection && (directive === 'defer' || directive === 'stream'))
+      features |= incrementalDelivery;
     directives.push({ kind: Kind.Directive, name: directive, arguments: readArguments(constant) });
   } while (eat(Punctuator.At));
   noteDirectiveGroup(directives.length);
@@ -129,7 +173,14 @@ function readVariables(): readonly VariableDefinition[] {
     const type = readType();
     const defaultValue = eat(Punctuator.Equals) ? readValue(true) : null;
     const directives = readDirectives(true);
-    variables.push({ kind: Kind.VariableDefinition, name: variable, description, type, defaultValue, directives });
+    variables.push({
+      kind: Kind.VariableDefinition,
+      name: variable,
+      description,
+      type,
+      defaultValue,
+      directives,
+    });
   } while (!eatDelimiter(Punctuator.RightParen, -1));
   return variables;
 }
@@ -228,9 +279,11 @@ function readSelectionSet(): SelectionSet {
 }
 
 function readSelections(): SelectionSet {
-  if (eatDelimiter(Punctuator.RightBrace, -1)) return { kind: Kind.SelectionSet, selections: EMPTY };
+  if (eatDelimiter(Punctuator.RightBrace, -1))
+    return { kind: Kind.SelectionSet, selections: EMPTY };
   const first = readSelection();
-  if (eatDelimiter(Punctuator.RightBrace, -1)) return { kind: Kind.SelectionSet, selections: [first] };
+  if (eatDelimiter(Punctuator.RightBrace, -1))
+    return { kind: Kind.SelectionSet, selections: [first] };
   const selections = [first, readSelection()];
   while (!eatDelimiter(Punctuator.RightBrace, -1)) selections.push(readSelection());
   return { kind: Kind.SelectionSet, selections };
@@ -283,7 +336,11 @@ function readCoordinate(): SchemaCoordinate {
   if (take(Punctuator.At)) {
     const directive = rawName();
     return take(Punctuator.LeftParen)
-      ? { kind: Kind.DirectiveArgumentCoordinate, name: directive, argument: readCoordinateArgument() }
+      ? {
+          kind: Kind.DirectiveArgumentCoordinate,
+          name: directive,
+          argument: readCoordinateArgument(),
+        }
       : { kind: Kind.DirectiveCoordinate, name: directive };
   }
 
@@ -295,7 +352,14 @@ function readCoordinate(): SchemaCoordinate {
     : { kind: Kind.MemberCoordinate, type, member };
 }
 
-function parseOne<T>(source: string, read: () => T, ignored = true, limits?: ScannerLimits, trackBounds = false, proposal = false): T {
+function parseOne<T>(
+  source: string,
+  read: () => T,
+  ignored = true,
+  limits?: ScannerLimits,
+  trackBounds = false,
+  proposal = false,
+): T {
   start(source, limits, trackBounds);
   proposalArguments = proposal;
   try {
@@ -330,7 +394,6 @@ function readConstValue(): ConstValue {
   return readValue(true);
 }
 
-
 function readExecutableRoot(): Document {
   return new ExecutableRoot(readDefinitions(), features);
 }
@@ -344,15 +407,20 @@ export function parseWithFragmentArguments(source: string): Document {
   return parseOne(source, readDocument, true, undefined, false, true);
 }
 
-
 function readDocumentWithBounds(): Document {
   const document: Document & { [parserAdmissionBounds]?: number } = readDocument();
   if (!(features & fragmentArguments)) document[parserAdmissionBounds] = admissionBounds();
   return document;
 }
 
-export function parseBounded(source: string, limits: ParserLimits, fragmentArguments: boolean, trackBounds = false): Document {
-  const bounds = trackBounds && limits.maxTokens !== Infinity && limits.maxSyntaxNesting !== Infinity;
+export function parseBounded(
+  source: string,
+  limits: ParserLimits,
+  fragmentArguments: boolean,
+  trackBounds = false,
+): Document {
+  const bounds =
+    trackBounds && limits.maxTokens !== Infinity && limits.maxSyntaxNesting !== Infinity;
   const read = bounds ? readDocumentWithBounds : readDocument;
   return parseOne(source, read, true, limits, bounds, fragmentArguments);
 }
@@ -365,14 +433,27 @@ function tokenLimits(maxTokens: number, maxComments?: number): ScannerLimits {
   return { maxTokens, maxComments, maxSourceCodeUnits: Infinity };
 }
 
-export function parseCounted(source: string, fragmentArguments: boolean, maxTokens: number, maxComments?: number) {
+export function parseCounted(
+  source: string,
+  fragmentArguments: boolean,
+  maxTokens: number,
+  maxComments?: number,
+) {
   // NOTE(@kitten): A finite ceiling enables counting even when only comments are limited.
   const limits = tokenLimits(Math.min(maxTokens, source.length), maxComments);
   return parseOne(source, readCountedDocument, true, limits, false, fragmentArguments);
 }
 
-export function parseStandalone(source: string, mode: 'value' | 'const' | 'type', maxTokens: number, maxComments?: number): Value | TypeRef {
-  const limits = maxTokens === Infinity && maxComments === undefined ? undefined : tokenLimits(maxTokens, maxComments);
+export function parseStandalone(
+  source: string,
+  mode: 'value' | 'const' | 'type',
+  maxTokens: number,
+  maxComments?: number,
+): Value | TypeRef {
+  const limits =
+    maxTokens === Infinity && maxComments === undefined
+      ? undefined
+      : tokenLimits(maxTokens, maxComments);
   const read = mode === 'value' ? readInputValue : mode === 'const' ? readConstValue : readType;
   return parseOne<Value | TypeRef>(source, read, true, limits);
 }

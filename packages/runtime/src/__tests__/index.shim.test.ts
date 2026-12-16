@@ -1,4 +1,17 @@
-import { buildSchema, GraphQLDirective, GraphQLSkipDirective, GraphQLSchema, toNativeSchema, GraphQLIncludeDirective, execute as shimExecute, experimentalExecuteIncrementally, graphql, parse, validate, wrapSchema } from '@gqqql/graphql-js';
+import {
+  buildSchema,
+  GraphQLDirective,
+  GraphQLSkipDirective,
+  GraphQLSchema,
+  toNativeSchema,
+  GraphQLIncludeDirective,
+  execute as shimExecute,
+  experimentalExecuteIncrementally,
+  graphql,
+  parse,
+  validate,
+  wrapSchema,
+} from '@gqqql/graphql-js';
 import { expect, test } from 'vitest';
 import { createGraphQL } from '../index';
 
@@ -12,9 +25,13 @@ test('an unbound shim translates fragment argument syntax and a bound schema enf
   const off = createGraphQL();
   const disabled = wrapSchema(off.schemaFromSDL(sdl));
   expect(validate(disabled, document)[0].message).toContain('disabled');
-  expect(await graphql({
-    schema: wrapSchema(enabled.schemaFromSDL(sdl)), source, rootValue: { echo: ({ n }: { n: number }) => n },
-  })).toEqual({ data: { echo: 2 } });
+  expect(
+    await graphql({
+      schema: wrapSchema(enabled.schemaFromSDL(sdl)),
+      source,
+      rootValue: { echo: ({ n }: { n: number }) => n },
+    }),
+  ).toEqual({ data: { echo: 2 } });
 });
 
 test('a bound shim incremental entry cannot enable an off profile', async () => {
@@ -22,9 +39,17 @@ test('a bound shim incremental entry cannot enable an off profile', async () => 
   const off = createGraphQL();
   const document = parse('{ values @stream(initialCount: 1) }');
   const rootValue = { values: [1, 2] };
-  const disabled = await experimentalExecuteIncrementally({ schema: wrapSchema(off.schemaFromSDL(sdl)), document, rootValue });
+  const disabled = await experimentalExecuteIncrementally({
+    schema: wrapSchema(off.schemaFromSDL(sdl)),
+    document,
+    rootValue,
+  });
   expect(disabled).toMatchObject({ errors: [{ message: 'Incremental delivery is disabled.' }] });
-  const enabled = await experimentalExecuteIncrementally({ schema: buildSchema(sdl), document, rootValue });
+  const enabled = await experimentalExecuteIncrementally({
+    schema: buildSchema(sdl),
+    document,
+    rootValue,
+  });
   expect(enabled).toHaveProperty('initialResult.data.values', [1]);
   if ('subsequentResults' in enabled) await enabled.subsequentResults.return?.();
 });
@@ -35,13 +60,22 @@ test('preserves an empty or partial directive selection through import and exten
   const document = api.parse('{ x @skip(if: true) }');
   for (const directives of [[], [GraphQLIncludeDirective]]) {
     const native = toNativeSchema(new GraphQLSchema({ ...config, directives }));
-    for (const graph of [native, { ...native }, { ...api.schemaFromSDL('type Query { x: Int }'), directives: native.directives }]) {
+    for (const graph of [
+      native,
+      { ...native },
+      { ...api.schemaFromSDL('type Query { x: Int }'), directives: native.directives },
+    ]) {
       const child = api.extendSchema(graph, 'extend type Query { y: Int }');
       for (const schema of [graph, child]) {
-        expect([...api.plan(schema, document).schema.directives.keys()]).toEqual(directives.map(node => node.name));
+        expect([...api.plan(schema, document).schema.directives.keys()]).toEqual(
+          directives.map(node => node.name),
+        );
         expect(api.validate(schema, document)[0]?.message).toContain('Unknown directive @skip');
       }
-      const invalid = api.extendSchema(graph, 'directive @tag on DIRECTIVE_DEFINITION extend directive @skip @tag');
+      const invalid = api.extendSchema(
+        graph,
+        'directive @tag on DIRECTIVE_DEFINITION extend directive @skip @tag',
+      );
       expect(invalid.buildErrors.map(issue => issue.code)).toEqual(['directiveExtensionDefined']);
     }
   }
@@ -52,9 +86,17 @@ test('rejects duplicate cloned @skip definitions before shim or native execution
   const config = buildSchema('type Query { x: Int }').toConfig();
   const clone = () => new GraphQLDirective(GraphQLSkipDirective.toConfig());
   const other = new GraphQLDirective({ name: 'skip', locations: ['FIELD'] });
-  for (const directives of [[clone(), clone()], [clone(), other], [other, clone()]]) {
+  for (const directives of [
+    [clone(), clone()],
+    [clone(), other],
+    [other, clone()],
+  ]) {
     const schema = new GraphQLSchema({ ...config, directives });
-    const root = { x() { throw new Error('Unexpected field execution'); } };
+    const root = {
+      x() {
+        throw new Error('Unexpected field execution');
+      },
+    };
     const result = await graphql({ schema, rootValue: root, source: '{ x @skip(if: false) }' });
     expect(result.errors?.map(error => error.message)).toEqual(['Duplicate directive skip.']);
     expect(result.data).toBeUndefined();
@@ -64,6 +106,8 @@ test('rejects duplicate cloned @skip definitions before shim or native execution
     const source = '{ x @skip(if: true) }';
     const shimResult = await shimExecute({ schema, document: parse(source), rootValue: root });
     expect(shimResult).toEqual({ data: {} });
-    expect(await api.execute({ schema: native, document: api.parse(source), root })).toEqual(shimResult);
+    expect(await api.execute({ schema: native, document: api.parse(source), root })).toEqual(
+      shimResult,
+    );
   }
 });

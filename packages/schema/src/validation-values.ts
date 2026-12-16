@@ -22,7 +22,8 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
     if (value.kind === Kind.Null) {
       if (type.kind === Kind.NonNullType) return false;
     } else if (type.kind === Kind.ListType && value.kind === Kind.List) {
-      for (let i = value.items.length - 1; i >= 0; i--) pending.push({ type: type.type, value: value.items[i] });
+      for (let i = value.items.length - 1; i >= 0; i--)
+        pending.push({ type: type.type, value: value.items[i] });
     } else if (!acceptsNamed(schema, type, value, pending)) return false;
     const next = pending.pop();
     if (!next) return true;
@@ -32,7 +33,12 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
   }
 }
 
-function acceptsNamed(schema: Schema, type: TypeRef, value: ConstValue, pending: { type: TypeRef; value: ConstValue }[]): boolean {
+function acceptsNamed(
+  schema: Schema,
+  type: TypeRef,
+  value: ConstValue,
+  pending: { type: TypeRef; value: ConstValue }[],
+): boolean {
   const named = inputType(schema, type);
   if (!named) return false;
   if (named.kind === Kind.EnumType) {
@@ -40,8 +46,13 @@ function acceptsNamed(schema: Schema, type: TypeRef, value: ConstValue, pending:
   }
   if (named.kind === Kind.InputObjectType) {
     if (value.kind !== Kind.Object) return false;
-    if (named.isOneOf &&
-        (value.fields.length !== 1 || value.fields[0]?.value.kind === Kind.Null || value.fields[0] === undefined)) return false;
+    if (
+      named.isOneOf &&
+      (value.fields.length !== 1 ||
+        value.fields[0]?.value.kind === Kind.Null ||
+        value.fields[0] === undefined)
+    )
+      return false;
     const seen = value.fields.length > 1 ? new Set<string>() : undefined;
     for (const entry of value.fields) {
       if (entry === undefined) return false;
@@ -51,15 +62,26 @@ function acceptsNamed(schema: Schema, type: TypeRef, value: ConstValue, pending:
       seen?.add(entry.name);
     }
     for (const field of named.fields) {
-      if (isRequired(field) && !(seen ? seen.has(field.name) : value.fields[0]?.name === field.name)) return false;
+      if (
+        isRequired(field) &&
+        !(seen ? seen.has(field.name) : value.fields[0]?.name === field.name)
+      )
+        return false;
     }
     return true;
   }
   switch (named.name) {
     case 'Int':
-      return value.kind === Kind.Int && Number.isInteger(+value.value) && +value.value >= -2147483648 && +value.value <= 2147483647;
+      return (
+        value.kind === Kind.Int &&
+        Number.isInteger(+value.value) &&
+        +value.value >= -2147483648 &&
+        +value.value <= 2147483647
+      );
     case 'Float':
-      return (value.kind === Kind.Int || value.kind === Kind.Float) && Number.isFinite(+value.value);
+      return (
+        (value.kind === Kind.Int || value.kind === Kind.Float) && Number.isFinite(+value.value)
+      );
     case 'String':
       return value.kind === Kind.String;
     case 'Boolean':
@@ -110,8 +132,14 @@ export function uninhabitableInputs(schema: Schema, types = schema.types): reado
   return pending.size ? [...pending.keys()].filter(type => type.fields.length) : EMPTY;
 }
 
-function* omittedDefaults(schema: Schema, type: InputObject, value: ConstValue): IterableIterator<InputValueDefinition> {
-  const pending: ({ type: InputObject; value: ConstValue } | InputValueDefinition)[] = [{ type, value }];
+function* omittedDefaults(
+  schema: Schema,
+  type: InputObject,
+  value: ConstValue,
+): IterableIterator<InputValueDefinition> {
+  const pending: ({ type: InputObject; value: ConstValue } | InputValueDefinition)[] = [
+    { type, value },
+  ];
   while (pending.length) {
     const next = pending.pop()!;
     if ('kind' in next) {
@@ -120,7 +148,8 @@ function* omittedDefaults(schema: Schema, type: InputObject, value: ConstValue):
     }
     const { type, value } = next;
     if (value.kind === Kind.List) {
-      for (let i = value.items.length - 1; i >= 0; i--) pending.push({ type, value: value.items[i] });
+      for (let i = value.items.length - 1; i >= 0; i--)
+        pending.push({ type, value: value.items[i] });
     } else if (value.kind === Kind.Object) {
       const supplied = new Map(value.fields.map(field => [field.name, field.value]));
       for (let i = type.fields.length - 1; i >= 0; i--) {

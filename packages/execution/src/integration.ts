@@ -25,8 +25,15 @@ export type DirectColumnBinder<Context> = (
   context: Context,
   accessor: DirectColumnAccessor,
 ) => (source: unknown, index: number) => unknown;
-export type MethodAdapter<Context> = (method: Function, source: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
-export interface ExecutionIntegrationOptions<Context = unknown> extends ExecutionRequest<Context>, DeadlineOptions {
+export type MethodAdapter<Context> = (
+  method: Function,
+  source: unknown,
+  args: Arguments,
+  context: Context,
+  field: ResolverField,
+) => unknown;
+export interface ExecutionIntegrationOptions<Context = unknown>
+  extends ExecutionRequest<Context>, DeadlineOptions {
   readonly [inputPlan]?: InputPlan;
   readonly [preparedVariables]?: (variables: ValueMap) => void;
   readonly [subscriptionEventDeadline]?: number;

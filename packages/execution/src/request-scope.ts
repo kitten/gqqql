@@ -6,10 +6,13 @@ export class RequestScope implements SelectionScope {
   #compiled?: SelectionScope['concrete'];
   #view?: SelectionScope;
 
-  constructor(readonly sets: readonly SelectionSet[], readonly index: number) {}
+  constructor(
+    readonly sets: readonly SelectionSet[],
+    readonly index: number,
+  ) {}
 
   get concrete(): SelectionScope['concrete'] {
-    return this.#compiled ??= new WeakMap();
+    return (this.#compiled ??= new WeakMap());
   }
 
   get compiled(): SelectionScope['concrete'] | undefined {
@@ -17,7 +20,7 @@ export class RequestScope implements SelectionScope {
   }
 
   view(): SelectionScope {
-    return this.#view ??= { sets: this.sets, concrete: this.concrete };
+    return (this.#view ??= { sets: this.sets, concrete: this.concrete });
   }
 }
 
@@ -27,11 +30,11 @@ export class RequestScopeIndex implements ScopeIndex {
   #length = 0;
 
   get singles(): WeakMap<SelectionSet, RequestScope> {
-    return this.#singles ??= new WeakMap();
+    return (this.#singles ??= new WeakMap());
   }
 
   get rest(): ScopeIndex['rest'] {
-    return this.#rest ??= new WeakMap();
+    return (this.#rest ??= new WeakMap());
   }
 
   make(sets: readonly SelectionSet[]): RequestScope {

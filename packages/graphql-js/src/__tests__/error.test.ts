@@ -1,7 +1,16 @@
 import { expect, test, vi } from 'vitest';
 import {
-  buildSchema, executeSync, fromErrorRecord, fromResponseError, GraphQLError, Kind, locatedError,
-  parse, Source, syntaxError, TokenKind,
+  buildSchema,
+  executeSync,
+  fromErrorRecord,
+  fromResponseError,
+  GraphQLError,
+  Kind,
+  locatedError,
+  parse,
+  Source,
+  syntaxError,
+  TokenKind,
 } from '../index';
 import { Location, Token } from '../language/source';
 
@@ -19,8 +28,13 @@ test('keeps each located node’s source through wrapping and host reconstructio
   expect(wrapped.nodes).toBe(nodes);
   expect(wrapped.source).toBe(a);
   expect(wrapped.positions).toEqual([0, 2]);
-  expect(wrapped.locations).toEqual([{ line: 1, column: 1 }, { line: 2, column: 1 }]);
-  expect(wrapped.toString()).toBe('bad\n\na:9:3\n 9 |   x\n   |   ^\n10 | y\n\nb:11:1\n10 |  y\n11 | x\n   | ^');
+  expect(wrapped.locations).toEqual([
+    { line: 1, column: 1 },
+    { line: 2, column: 1 },
+  ]);
+  expect(wrapped.toString()).toBe(
+    'bad\n\na:9:3\n 9 |   x\n   |   ^\n10 | y\n\nb:11:1\n10 |  y\n11 | x\n   | ^',
+  );
   const rebuilt = new GraphQLError(wrapped.message, { nodes: wrapped.nodes, path: wrapped.path });
   expect(JSON.stringify(rebuilt)).toBe(JSON.stringify(wrapped));
   const explicit = new GraphQLError('bad', { nodes, source: b, positions: [0] });
@@ -37,7 +51,10 @@ test('allows a host to replace lazy locations, message, stack and extensions bef
   error.stack = 'stack';
   Reflect.set(error, 'extensions', { public: true });
   expect(error.stack).toBe('stack');
-  expect(locatedError(error).toJSON()).toEqual({ message: 'changed', extensions: { public: true } });
+  expect(locatedError(error).toJSON()).toEqual({
+    message: 'changed',
+    extensions: { public: true },
+  });
   expect(read).not.toHaveBeenCalled();
   const locations = [{ line: 1, column: 3 }];
   Reflect.set(error, 'locations', locations);
@@ -52,15 +69,26 @@ test('keeps the thrown node and cause with the execution response path', () => {
   const node = name(source, 3);
   const cause = new GraphQLError('bad', { nodes: node, extensions: { code: 'CUSTOM' } });
   const result = executeSync({
-    schema, document: parse('{ items { alias: value } }'),
-    rootValue: { items: [{ value() { throw cause; } }] },
+    schema,
+    document: parse('{ items { alias: value } }'),
+    rootValue: {
+      items: [
+        {
+          value() {
+            throw cause;
+          },
+        },
+      ],
+    },
   });
   const error = result.errors![0];
   expect(error.originalError).toBe(cause);
   expect(error.cause).toBe(cause);
   expect(error.nodes?.[0]).toBe(node);
   expect(error.toJSON()).toEqual({
-    message: 'bad', path: ['items', 0, 'alias'], locations: [{ line: 2, column: 1 }],
+    message: 'bad',
+    path: ['items', 0, 'alias'],
+    locations: [{ line: 2, column: 1 }],
     extensions: { coordinate: 'Item.value', code: 'CUSTOM' },
   });
 });
@@ -69,7 +97,14 @@ test('preserves explicit syntax record locations alongside offsets and cause', (
   const source = new Source('😀x');
   const cause = new Error('syntax');
   const locations = [{ line: 1, column: 3 }];
-  const record = { kind: 'syntax', source: source.body, offset: 2, message: 'bad', cause, locations };
+  const record = {
+    kind: 'syntax',
+    source: source.body,
+    offset: 2,
+    message: 'bad',
+    cause,
+    locations,
+  };
   const error = fromErrorRecord(record, source);
   expect(error.source).toBe(source);
   expect(error.cause).toBe(cause);
@@ -90,6 +125,11 @@ test('keeps runtime error metadata independent without source positions', () => 
   expect(other.originalError).toBe(originalError);
   expect(Object.keys(error)).toEqual(['message', 'path', 'extensions', 'locations']);
   expect(Reflect.set(error, 'locations', [{ line: 1, column: 2 }])).toBe(true);
-  expect(error.toJSON()).toEqual({ message: 'failed', path, extensions: cause.extensions, locations: error.locations });
+  expect(error.toJSON()).toEqual({
+    message: 'failed',
+    path,
+    extensions: cause.extensions,
+    locations: error.locations,
+  });
   expect(other.locations).toBeUndefined();
 });

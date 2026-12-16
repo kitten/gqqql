@@ -1,7 +1,8 @@
 type Branch<I, C> = { items: readonly I[]; context: C };
 
 export function foldLists<I, C, O>(
-  input: I, context: C,
+  input: I,
+  context: C,
   read: (input: I, context: C, inList: boolean) => Branch<I, C> | { value: O } | undefined,
   finish: (items: O[], source: I) => O,
 ): O | undefined {

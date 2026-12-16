@@ -2,7 +2,11 @@ import { isSyntaxError } from '@gqqql/errors';
 import { GraphQLError } from '../error';
 import type { Source } from './source';
 
-export function languageSyntaxError(source: Source, position: number, detail: string): GraphQLError {
+export function languageSyntaxError(
+  source: Source,
+  position: number,
+  detail: string,
+): GraphQLError {
   return new GraphQLError('Syntax Error: ' + detail, { source, positions: [position] });
 }
 

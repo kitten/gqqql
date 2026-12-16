@@ -11,10 +11,23 @@ test('selecting an operation does not bypass explicit validation on an increment
   const selected = document.definitions[0];
   if (selected.kind !== Kind.Operation) throw new Error('Expected an operation');
   const one = vi.fn(() => 1);
-  const result = await executeValidated({
-    schema, document, resolvers: { 'Query.one': one },
-    validate: { additionalRules: [context => { context.report('policy rejected'); return {}; }] },
-  }, false, selected);
+  const result = await executeValidated(
+    {
+      schema,
+      document,
+      resolvers: { 'Query.one': one },
+      validate: {
+        additionalRules: [
+          context => {
+            context.report('policy rejected');
+            return {};
+          },
+        ],
+      },
+    },
+    false,
+    selected,
+  );
   expect(result).toEqual({ errors: [{ message: 'policy rejected' }] });
   expect(one).not.toHaveBeenCalled();
 });

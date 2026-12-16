@@ -7,8 +7,11 @@ type Parent = ASTNode | readonly ASTNode[];
 
 /** A visitor callback that receives a node and its position in the tree. */
 export type ASTVisitFn<N extends ASTNode> = (
-  node: N, key: Key | undefined, parent: Parent | undefined,
-  path: readonly Key[], ancestors: readonly Parent[],
+  node: N,
+  key: Key | undefined,
+  parent: Parent | undefined,
+  path: readonly Key[],
+  ancestors: readonly Parent[],
 ) => any;
 
 interface EnterLeaveVisitor<N extends ASTNode> {
@@ -20,9 +23,11 @@ type KindVisitor = {
   readonly [N in ASTNode as N['kind']]?: ASTVisitFn<N> | EnterLeaveVisitor<N>;
 };
 
-type VisitPhase = ASTVisitFn<ASTNode> | {
-  readonly [N in ASTNode as N['kind']]?: ASTVisitFn<N>;
-};
+type VisitPhase =
+  | ASTVisitFn<ASTNode>
+  | {
+      readonly [N in ASTNode as N['kind']]?: ASTVisitFn<N>;
+    };
 
 /** Callbacks for entering and leaving nodes, optionally grouped by kind. */
 export type ASTVisitor = KindVisitor & {
@@ -38,8 +43,11 @@ export type ASTReducer<R> = {
   readonly [N in ASTNode as N['kind']]?: {
     readonly enter?: ASTVisitFn<N>;
     readonly leave: (
-      node: { [K in keyof N]: ReducedField<N[K], R> }, key: Key | undefined,
-      parent: Parent | undefined, path: readonly Key[], ancestors: readonly Parent[],
+      node: { [K in keyof N]: ReducedField<N[K], R> },
+      key: Key | undefined,
+      parent: Parent | undefined,
+      path: readonly Key[],
+      ancestors: readonly Parent[],
     ) => R;
   };
 };
@@ -57,7 +65,9 @@ function specificVisitor(visitor: ASTVisitor, kind: Kind) {
 }
 
 function phaseHandler(handler: VisitPhase | undefined, kind: Kind) {
-  return typeof handler === 'function' ? handler : handler?.[kind] as ASTVisitFn<ASTNode> | undefined;
+  return typeof handler === 'function'
+    ? handler
+    : (handler?.[kind] as ASTVisitFn<ASTNode> | undefined);
 }
 
 export function getVisitFn(visitor: ASTVisitor, kind: Kind, leaving: boolean) {
@@ -73,14 +83,23 @@ export function getEnterLeaveForKind(visitor: ASTVisitor, kind: Kind): EnterLeav
   if (typeof specific === 'function') return { enter: specific };
   if (specific) return specific;
   const { enter, leave } = visitor;
-  if (typeof enter !== 'object' && typeof leave !== 'object') return visitor as EnterLeaveVisitor<ASTNode>;
+  if (typeof enter !== 'object' && typeof leave !== 'object')
+    return visitor as EnterLeaveVisitor<ASTNode>;
   return { enter: phaseHandler(enter, kind), leave: phaseHandler(leave, kind) };
 }
 
 /** Traverses a syntax tree depth-first, returning the edited tree or reduced value. */
-export function visit<N extends ASTNode>(root: N, visitor: ASTVisitor, visitorKeys?: ASTVisitorKeyMap): N;
+export function visit<N extends ASTNode>(
+  root: N,
+  visitor: ASTVisitor,
+  visitorKeys?: ASTVisitorKeyMap,
+): N;
 export function visit<R>(root: ASTNode, visitor: ASTReducer<R>, visitorKeys?: ASTVisitorKeyMap): R;
-export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisitorKeyMap = QueryDocumentKeys): unknown {
+export function visit(
+  root: ASTNode,
+  visitor: ASTVisitor,
+  visitorKeys: ASTVisitorKeyMap = QueryDocumentKeys,
+): unknown {
   const path: Key[] = [];
   const ancestors: Parent[] = [];
   type Frame = {
@@ -119,7 +138,16 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
       frame.index = 0;
       frame.fields = fields;
       frame.record = frame.items = frame.child = undefined;
-    } else stack.push({ source, key, index: 0, fields, record: undefined, items: undefined, child: undefined });
+    } else
+      stack.push({
+        source,
+        key,
+        index: 0,
+        fields,
+        record: undefined,
+        items: undefined,
+        child: undefined,
+      });
     if (parent) ancestors.push(parent);
   }
 
@@ -164,7 +192,8 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
       const childKey = path.pop()!;
       const original = container.child;
       if (typeof childKey === 'number') {
-        if (result !== original) container.items ??= (container.source as readonly ASTNode[]).slice(0, childKey);
+        if (result !== original)
+          container.items ??= (container.source as readonly ASTNode[]).slice(0, childKey);
         if (result !== null) container.items?.push(result);
       } else if (result !== original) {
         (container.record ??= { ...container.source })[childKey] = result;
@@ -184,7 +213,8 @@ export function visitInParallel(visitors: readonly ASTVisitor[]): ASTVisitor {
 }
 
 export function parallel(
-  visitors: readonly ASTVisitor[], track?: { current: number; interrupt(): void; edited: boolean },
+  visitors: readonly ASTVisitor[],
+  track?: { current: number; interrupt(): void; edited: boolean },
 ): ASTVisitor {
   const skipDepth = visitors.map(() => Infinity);
   function run(phase: 'enter' | 'leave'): ASTVisitFn<ASTNode> {
@@ -197,7 +227,14 @@ export function parallel(
         if (phase === 'leave' && depth === path.length) continue;
         if (track) track.current = index;
         const visitor = visitors[index];
-        const result = getVisitFn(visitor, node.kind, phase === 'leave')?.call(visitor, node, key, parent, path, ancestors);
+        const result = getVisitFn(visitor, node.kind, phase === 'leave')?.call(
+          visitor,
+          node,
+          key,
+          parent,
+          path,
+          ancestors,
+        );
         const stopped = result === BREAK || (phase === 'enter' && result === false);
         if (stopped) track?.interrupt();
         if (stopped) skipDepth[index] = result === BREAK ? -1 : path.length;

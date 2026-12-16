@@ -6,7 +6,10 @@ import { saveSDL } from '../dev';
 
 const t = createBuilder();
 const Query = t.objectRef<{}>()('Query');
-const bundle = t.schema({ query: t.object(Query, { fields: f => ({ value: f.int({ resolve: () => 1 }) }) }), types: [] });
+const bundle = t.schema({
+  query: t.object(Query, { fields: f => ({ value: f.int({ resolve: () => 1 }) }) }),
+  types: [],
+});
 
 it('passes exactly the selected path and canonical SDL to the supplied writer', async () => {
   const write = vi.fn();
@@ -25,6 +28,15 @@ it('returns the asynchronous writer promise unchanged', () => {
 
 it('passes synchronous and asynchronous writer failures to the caller', async () => {
   const error = new Error('write failed');
-  expect(() => saveSDL(bundle, { path: 'out', write: () => { throw error; } })).toThrow(error);
-  await expect(saveSDL(bundle, { path: 'out', write: () => Promise.reject(error) })).rejects.toBe(error);
+  expect(() =>
+    saveSDL(bundle, {
+      path: 'out',
+      write: () => {
+        throw error;
+      },
+    }),
+  ).toThrow(error);
+  await expect(saveSDL(bundle, { path: 'out', write: () => Promise.reject(error) })).rejects.toBe(
+    error,
+  );
 });

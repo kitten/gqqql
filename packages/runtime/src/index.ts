@@ -7,9 +7,20 @@ import { parse } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { createRunner, type RunnerOptions } from './runner';
 import { createWebSocketRunner, type WebSocketOptions } from './websocket';
-import { extendSchema, validateSchema, type IntrospectionResult, type Schema, type SchemaConfig } from '@gqqql/schema';
 import {
-  bindSchemaProfile, ownsSchema, profileSchemaFromConfig, profileSchemaFromSDL, schemaProfile, withoutIncrementalDirectives,
+  extendSchema,
+  validateSchema,
+  type IntrospectionResult,
+  type Schema,
+  type SchemaConfig,
+} from '@gqqql/schema';
+import {
+  bindSchemaProfile,
+  ownsSchema,
+  profileSchemaFromConfig,
+  profileSchemaFromSDL,
+  schemaProfile,
+  withoutIncrementalDirectives,
 } from '@gqqql/schema/internal';
 import { profileSchemaFromIntrospection } from '@gqqql/schema/internal/introspection';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
@@ -18,11 +29,29 @@ import { validate, type ValidationDocument, type ValidationOptions } from '@gqqq
 export type { FeatureSettings } from '@gqqql/ast';
 export { responseErrorCause } from '@gqqql/errors';
 export {
-  markSafeError, type RunnerOptions, type Runner, type RunnerPhase, type OperationResult, type OperationContext,
-  type OperationPhase, type RunnerSecurityPolicy, type CoordinateOverrides, type Deadlines, type DepthLimits,
-  type DepthPolicy, type HTTPPolicy, type IntrospectionMode, type IntrospectionPolicy, type Limits,
+  markSafeError,
+  type RunnerOptions,
+  type Runner,
+  type RunnerPhase,
+  type OperationResult,
+  type OperationContext,
+  type OperationPhase,
+  type RunnerSecurityPolicy,
+  type CoordinateOverrides,
+  type Deadlines,
+  type DepthLimits,
+  type DepthPolicy,
+  type HTTPPolicy,
+  type IntrospectionMode,
+  type IntrospectionPolicy,
+  type Limits,
 } from './runner';
-export { graphqlTransportWs, type WebSocketOptions, type GraphQLWebSocket, type WebSocketConnection } from './websocket';
+export {
+  graphqlTransportWs,
+  type WebSocketOptions,
+  type GraphQLWebSocket,
+  type WebSocketConnection,
+} from './websocket';
 
 /** The runtime returned by `createGraphQL`. */
 export type GraphQLRuntime = ReturnType<typeof createGraphQL>;
@@ -37,8 +66,12 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
   function bind(schema: Schema): Schema {
     const existing = schemaProfile(schema);
     if (existing) {
-      if (existing !== features && (existing.fragmentArguments !== features.fragmentArguments ||
-        existing.oneOf !== features.oneOf || existing.incrementalDelivery !== features.incrementalDelivery)) {
+      if (
+        existing !== features &&
+        (existing.fragmentArguments !== features.fragmentArguments ||
+          existing.oneOf !== features.oneOf ||
+          existing.incrementalDelivery !== features.incrementalDelivery)
+      ) {
         throw new TypeError('The schema was built with a different feature profile.');
       }
       return schema;
@@ -69,8 +102,15 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
     },
     parse: features.fragmentArguments ? parseWithFragmentArguments : parse,
     parseSchema,
-    schemaFromSDL(input: string | SchemaDocument, options?: { readonly fieldPolicies?: Schema['fieldPolicies'] }) {
-      return profileSchemaFromSDL(typeof input === 'string' ? parseSchema(input) : input, features, options?.fieldPolicies);
+    schemaFromSDL(
+      input: string | SchemaDocument,
+      options?: { readonly fieldPolicies?: Schema['fieldPolicies'] },
+    ) {
+      return profileSchemaFromSDL(
+        typeof input === 'string' ? parseSchema(input) : input,
+        features,
+        options?.fieldPolicies,
+      );
     },
     schemaFromConfig(config: SchemaConfig) {
       return profileSchemaFromConfig(config, features);
@@ -79,7 +119,10 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       return profileSchemaFromIntrospection(input, features);
     },
     extendSchema(schema: Schema, input: string | SchemaDocument) {
-      return extendSchema(bind(schema), typeof input === 'string' ? parseSchemaExtension(input) : input);
+      return extendSchema(
+        bind(schema),
+        typeof input === 'string' ? parseSchemaExtension(input) : input,
+      );
     },
     validateSchema(schema: Schema) {
       return validateSchema(bind(schema));
@@ -97,9 +140,14 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
     subscribe<Context>(request: ExecutionRequest<Context>) {
       const bound = boundRequest(request);
       const schema = withoutIncrementalDirectives(bound.schema);
-      return subscribeWithEventSchema(schema === bound.schema ? bound : { ...bound, schema }, bound.schema);
+      return subscribeWithEventSchema(
+        schema === bound.schema ? bound : { ...bound, schema },
+        bound.schema,
+      );
     },
-    createRunner<Context>(options: RunnerOptions<Context>): ReturnType<typeof createRunner<Context>> {
+    createRunner<Context>(
+      options: RunnerOptions<Context>,
+    ): ReturnType<typeof createRunner<Context>> {
       return createRunner<Context>({ ...options, schema: bind(options.schema) });
     },
     createWebSocketRunner<Context>(options: WebSocketOptions<Context>) {

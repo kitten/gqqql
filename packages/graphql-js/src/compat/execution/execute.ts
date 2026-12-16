@@ -1,4 +1,9 @@
 export {
-  execute, experimentalExecuteIncrementally, executeSync, subscribe, validateExecutionArgs, defaultTypeResolver,
+  execute,
+  experimentalExecuteIncrementally,
+  executeSync,
+  subscribe,
+  validateExecutionArgs,
+  defaultTypeResolver,
   defaultFieldResolver,
 } from '../../execution';

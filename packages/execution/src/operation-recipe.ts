@@ -1,11 +1,20 @@
-import { compileVariableArguments as compileArgumentRecipe, coerceVariableArguments as coerceArgumentRecipe } from '@gqqql/values/internal';
+import {
+  compileVariableArguments as compileArgumentRecipe,
+  coerceVariableArguments as coerceArgumentRecipe,
+} from '@gqqql/values/internal';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Field, type Operation, type SelectionSet } from '@gqqql/ast';
 import type { InputType, Object as ObjectType, Schema } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type CoercionResult, type ValueMap } from '@gqqql/values';
 import type {
-  appliesTo as acceptsTypeCondition, collectFields, collectIncrementalFields, DeferredSelection, FieldPlan,
-  OperationPlan, ScopeIndex, SelectionScope,
+  appliesTo as acceptsTypeCondition,
+  collectFields,
+  collectIncrementalFields,
+  DeferredSelection,
+  FieldPlan,
+  OperationPlan,
+  ScopeIndex,
+  SelectionScope,
 } from './plan';
 import type { DepthPlan } from './depth-plan';
 import type { ValidationDocument } from '@gqqql/validation';
@@ -15,7 +24,12 @@ type DispatchLeaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof K
 type DispatchField = FieldPlan & { readonly [dispatchStep]: true | DispatchLeaf | undefined };
 
 function step(field: FieldPlan): DispatchField[typeof dispatchStep] {
-  if (field.coordinate === undefined || field.parentType.name.startsWith('__') || field.definition.arguments.length) return;
+  if (
+    field.coordinate === undefined ||
+    field.parentType.name.startsWith('__') ||
+    field.definition.arguments.length
+  )
+    return;
   const type = field.definition.type;
   if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType) return;
   const named = field.namedReturnType;
@@ -95,7 +109,10 @@ interface Program extends CompiledRecipe {
 const programs = new WeakMap<ValidationDocument, 1 | 2 | SharedPlan>();
 
 export function findOperationRecipe(
-  document: ValidationDocument, schema: Schema, selector: string | null, selected?: Operation,
+  document: ValidationDocument,
+  schema: Schema,
+  selector: string | null,
+  selected?: Operation,
 ): Program | null | undefined {
   const entry = programs.get(document);
   if (entry === undefined) {
@@ -105,14 +122,19 @@ export function findOperationRecipe(
   }
   if (entry === 2 || (!selected && entry === 1)) return null;
   if (entry === 1) programs.set(document, 2);
-  else if (entry.schema.deref() === schema &&
-      (selected ? entry.operation === selected : entry.selector === selector)) {
+  else if (
+    entry.schema.deref() === schema &&
+    (selected ? entry.operation === selected : entry.selector === selector)
+  ) {
     return entry.program;
   }
 }
 
 export function rememberOperationRecipe(
-  template: OperationPlan, selector: string | null, asyncLists: boolean, compiled: CompiledRecipe | undefined,
+  template: OperationPlan,
+  selector: string | null,
+  asyncLists: boolean,
+  compiled: CompiledRecipe | undefined,
   delivery = false,
 ): Program | undefined {
   const root = compiled?.read(template.root.sets);
@@ -123,8 +145,11 @@ export function rememberOperationRecipe(
       const fields = root.fields(template.rootType);
       if (fields) {
         for (const { namedReturnType: type } of fields) {
-          if (type?.kind === Kind.InterfaceType || type?.kind === Kind.UnionType ||
-              type?.kind === Kind.ObjectType && cursorTarget) {
+          if (
+            type?.kind === Kind.InterfaceType ||
+            type?.kind === Kind.UnionType ||
+            (type?.kind === Kind.ObjectType && cursorTarget)
+          ) {
             cursorTarget = undefined;
             break;
           }
@@ -132,15 +157,31 @@ export function rememberOperationRecipe(
         }
       }
     }
-    program = { ...compiled, asyncLists, delivery, projection: undefined, operation: template.operation, root, rootType: template.rootType,
-      fragments: template.fragments, cursorTarget };
+    program = {
+      ...compiled,
+      asyncLists,
+      delivery,
+      projection: undefined,
+      operation: template.operation,
+      root,
+      rootType: template.rootType,
+      fragments: template.fragments,
+      cursorTarget,
+    };
   }
-  programs.set(template.document, { schema: new WeakRef(template.schema), selector, operation: template.operation, program });
+  programs.set(template.document, {
+    schema: new WeakRef(template.schema),
+    selector,
+    operation: template.operation,
+    program,
+  });
   return program;
 }
 
 export function bindArgumentRecipes(
-  inputs: ArgumentRecipes, variables: ValueMap, fallback: (field: FieldPlan) => CoercionResult<ValueMap>,
+  inputs: ArgumentRecipes,
+  variables: ValueMap,
+  fallback: (field: FieldPlan) => CoercionResult<ValueMap>,
 ): (field: FieldPlan) => CoercionResult<ValueMap> {
   return field => {
     const program = inputs.get(field);
@@ -156,40 +197,74 @@ class RecipeScopeMap implements ScopeIndex {
   constructor(readonly program: Program) {}
 
   get rest(): WeakMap<SelectionSet, ScopeIndex> {
-    return this.#rest ??= new WeakMap();
+    return (this.#rest ??= new WeakMap());
   }
 }
 
 export function useOperationRecipe(
-  schema: Schema, document: ValidationDocument, program: Program,
+  schema: Schema,
+  document: ValidationDocument,
+  program: Program,
 ): OperationPlan {
   const scopes: RecipeScopeIndex = new RecipeScopeMap(program);
-  return { schema, document, operation: program.operation, rootType: program.rootType, root: program.root,
-    fragments: program.fragments, scopes, hasFragmentArguments: false };
+  return {
+    schema,
+    document,
+    operation: program.operation,
+    rootType: program.rootType,
+    root: program.root,
+    fragments: program.fragments,
+    scopes,
+    hasFragmentArguments: false,
+  };
 }
 
 export function fieldRecord(
-  name: string, responseKey: string, definition: FieldPlan['definition'], parentType: ObjectType,
-  namedReturnType: FieldPlan['namedReturnType'], coordinate: string | undefined, nullable: boolean,
-  node: Field, children: SelectionScope | undefined,
+  name: string,
+  responseKey: string,
+  definition: FieldPlan['definition'],
+  parentType: ObjectType,
+  namedReturnType: FieldPlan['namedReturnType'],
+  coordinate: string | undefined,
+  nullable: boolean,
+  node: Field,
+  children: SelectionScope | undefined,
 ): FieldPlan {
-  return { name, responseKey, definition, parentType, namedReturnType, coordinate, nullable, node, children };
+  return {
+    name,
+    responseKey,
+    definition,
+    parentType,
+    namedReturnType,
+    coordinate,
+    nullable,
+    node,
+    children,
+  };
 }
 
-export function recipeCompiledScope(operation: OperationPlan, scope: RecipeScope): SelectionScope['concrete'] {
+export function recipeCompiledScope(
+  operation: OperationPlan,
+  scope: RecipeScope,
+): SelectionScope['concrete'] {
   const state = (operation.scopes as RecipeScopeIndex)[recipeKey]!;
-  const compiled = state.compiled ??= new WeakMap();
+  const compiled = (state.compiled ??= new WeakMap());
   let concrete = compiled.get(scope);
-  if (!concrete) compiled.set(scope, concrete = new WeakMap());
+  if (!concrete) compiled.set(scope, (concrete = new WeakMap()));
   return concrete;
 }
 
 class ResolverSelectionScope implements SelectionScope {
   #concrete?: SelectionScope['concrete'];
 
-  constructor(readonly sets: readonly SelectionSet[], readonly coordinate?: string) {}
+  constructor(
+    readonly sets: readonly SelectionSet[],
+    readonly coordinate?: string,
+  ) {}
 
-  get concrete(): SelectionScope['concrete'] { return this.#concrete ??= new WeakMap(); }
+  get concrete(): SelectionScope['concrete'] {
+    return (this.#concrete ??= new WeakMap());
+  }
 }
 
 export class RecipeResolverViews {
@@ -198,9 +273,13 @@ export class RecipeResolverViews {
   children(field: FieldPlan): SelectionScope | undefined {
     const children = field.children;
     if (!children) return;
-    const scopes = this.#scopes ??= new WeakMap();
+    const scopes = (this.#scopes ??= new WeakMap());
     let scope = scopes.get(children);
-    if (!scope) scopes.set(children, scope = new ResolverSelectionScope(children.sets, children.coordinate));
+    if (!scope)
+      scopes.set(
+        children,
+        (scope = new ResolverSelectionScope(children.sets, children.coordinate)),
+      );
     return scope;
   }
 }
@@ -222,18 +301,28 @@ function lookupRecipe(index: RecipeIndex): OperationRecipe {
   };
 }
 
-function hasVariableDirective(node: SelectionSet['selections'][number], delivery: boolean): boolean {
-  return node.directives.some(directive =>
-    (directive.name === 'include' || directive.name === 'skip') &&
-      directive.arguments.some(argument => argument.name === 'if' && argument.value.kind === Kind.Variable) ||
-    delivery && directive.name === 'defer' &&
-      directive.arguments.some(argument => argument.value.kind === Kind.Variable));
+function hasVariableDirective(
+  node: SelectionSet['selections'][number],
+  delivery: boolean,
+): boolean {
+  return node.directives.some(
+    directive =>
+      ((directive.name === 'include' || directive.name === 'skip') &&
+        directive.arguments.some(
+          argument => argument.name === 'if' && argument.value.kind === Kind.Variable,
+        )) ||
+      (delivery &&
+        directive.name === 'defer' &&
+        directive.arguments.some(argument => argument.value.kind === Kind.Variable)),
+  );
 }
 
 const recipeUnitLimit = 256;
 
 export function buildOperationRecipe(
-  operation: OperationPlan, collect: typeof collectFields, appliesTo: typeof acceptsTypeCondition,
+  operation: OperationPlan,
+  collect: typeof collectFields,
+  appliesTo: typeof acceptsTypeCondition,
   collectIncremental?: typeof collectIncrementalFields,
 ): CompiledRecipe | undefined {
   if (operation.hasFragmentArguments) return;
@@ -258,7 +347,7 @@ export function buildOperationRecipe(
     baked = new RecipeScope(sets);
     scopes.set(scope, baked);
     let bucket = index.get(sets[0]);
-    if (!bucket) index.set(sets[0], bucket = []);
+    if (!bucket) index.set(sets[0], (bucket = []));
     bucket.push(baked);
     return baked;
   }
@@ -275,7 +364,9 @@ export function buildOperationRecipe(
       const { children, coordinate } = shape;
       const policy = coordinate && policies?.[coordinate];
       if (policy && (policy.pagination || policy.bulkIds)) policyFree = false;
-      remaining -= 264 + (shape.coordinate?.length ?? 0) * 2 +
+      remaining -=
+        264 +
+        (shape.coordinate?.length ?? 0) * 2 +
         ((shape.mergedNodes?.length ?? 0) + (children?.sets.length ?? 0)) * 8;
       if (remaining < 0) return;
       fields.push({ ...shape, children: children && bake(children), [dispatchStep]: step(shape) });
@@ -298,7 +389,7 @@ export function buildOperationRecipe(
     remaining -= 96 + scope.sets.length * 8;
     if (remaining < 0) return;
     let types = visited.get(scope);
-    if (!types) visited.set(scope, types = new Set());
+    if (!types) visited.set(scope, (types = new Set()));
     if (types.has(type)) continue;
     types.add(type);
     if (scope.sets.length > 1) policyScopes = undefined;
@@ -314,11 +405,15 @@ export function buildOperationRecipe(
       if (remaining < 0) return;
       for (const node of set.selections) {
         if (hasVariableDirective(node, delivery)) fixed = false;
-        if (node.kind === Kind.InlineFragment && appliesTo(operation.schema, type, node.typeCondition)) {
+        if (
+          node.kind === Kind.InlineFragment &&
+          appliesTo(operation.schema, type, node.typeCondition)
+        ) {
           inspection.push(node.selectionSet);
         } else if (node.kind === Kind.FragmentSpread) {
           const fragment = operation.fragments.get(node.name);
-          if (fragment && appliesTo(operation.schema, type, fragment.typeCondition)) inspection.push(fragment.selectionSet);
+          if (fragment && appliesTo(operation.schema, type, fragment.typeCondition))
+            inspection.push(fragment.selectionSet);
         }
       }
     }
@@ -363,8 +458,15 @@ export function buildOperationRecipe(
     };
     for (const scope of scopes.values()) {
       for (const group of scope.groups) compileFields(group.fields);
-      if (scope.incrementalGroups) for (const group of scope.incrementalGroups) compileFields(group.fields);
+      if (scope.incrementalGroups)
+        for (const group of scope.incrementalGroups) compileFields(group.fields);
     }
   }
-  return { read: lookupRecipe(index), fieldInputs, policyFree, policyScopes, projectionBudget: remaining };
+  return {
+    read: lookupRecipe(index),
+    fieldInputs,
+    policyFree,
+    policyScopes,
+    projectionBudget: remaining,
+  };
 }

@@ -59,7 +59,9 @@ text. Historical experiment logs stay outside the public tree.
 Bundled declarations retain public TSDoc. Other comments in production,
 tests and scripts are sparse `// @ref` references,
 required tool annotations or `NOTE(@kitten):` for non-obvious local intent;
-no rationale, policy or exceptions. Model sources may state assumptions.
+no rationale, policy or exceptions. Keep formatter and lint suppressions
+out of source. Use `pnpm run format` and review wrapping and paragraph breaks
+before running `pnpm run check`. Model sources may state assumptions.
 
 The documentation checker included in `check` checks references,
 documentation/comment boundaries and singular LLP directory naming. It rejects

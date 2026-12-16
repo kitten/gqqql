@@ -7,11 +7,13 @@ function quoted(value: string): string {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
     if (code >= 0x7f && code <= 0x9f) {
-      return JSON.stringify(value).replace(/[\u007f-\u009f]/g, char =>
-        '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'),
+      return JSON.stringify(value).replace(
+        /[\u007f-\u009f]/g,
+        char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'),
       );
     }
-    if (code < 32 || code === 34 || code === 92 || (code >= 0xd800 && code <= 0xdfff)) escape = true;
+    if (code < 32 || code === 34 || code === 92 || (code >= 0xd800 && code <= 0xdfff))
+      escape = true;
   }
   return escape ? JSON.stringify(value) : '"' + value + '"';
 }
@@ -41,7 +43,8 @@ export function printString(node: StringValue, indent: string, prefix?: number):
     if (code === 34 && value.startsWith(blockDelimiter, i)) tripleQuote = true;
     blank = false;
   }
-  if (blank || (lineStart && !laterLineSetsIndent && (value[0] === ' ' || value[0] === '\t'))) return quoted(visible);
+  if (blank || (lineStart && !laterLineSetsIndent && (value[0] === ' ' || value[0] === '\t')))
+    return quoted(visible);
 
   const escaped = tripleQuote ? visible.replace(/"""/g, '\\"""') : visible;
   if (!lineStart) {
@@ -51,5 +54,11 @@ export function printString(node: StringValue, indent: string, prefix?: number):
   }
   const newline = '\n' + indent;
   const start = laterLineSetsIndent ? '' : newline;
-  return blockDelimiter + start + (indent ? escaped.replaceAll('\n', newline) : escaped) + newline + blockDelimiter;
+  return (
+    blockDelimiter +
+    start +
+    (indent ? escaped.replaceAll('\n', newline) : escaped) +
+    newline +
+    blockDelimiter
+  );
 }

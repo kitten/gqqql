@@ -22,11 +22,15 @@ export class ParsedRoot extends ExecutableRecord {
     this.#features = features;
   }
 
-  static fragmentArguments(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {
+  static fragmentArguments(
+    document: Document<ExecutableDefinition | TypeSystemDefinition>,
+  ): boolean | undefined {
     if (#features in document) return (document.#features & fragmentArguments) !== 0;
   }
 
-  static incrementalDelivery(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {
+  static incrementalDelivery(
+    document: Document<ExecutableDefinition | TypeSystemDefinition>,
+  ): boolean | undefined {
     if (#features in document) return (document.#features & incrementalDelivery) !== 0;
   }
 }
@@ -34,7 +38,9 @@ export class ParsedRoot extends ExecutableRecord {
 export class ExecutableRoot extends ParsedRoot {
   #seen = false;
 
-  static observe(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {
+  static observe(
+    document: Document<ExecutableDefinition | TypeSystemDefinition>,
+  ): boolean | undefined {
     if (!(#seen in document)) return;
     if (document.#seen) return true;
     document.#seen = true;
@@ -59,27 +65,35 @@ export interface FeatureProfile {
   readonly incrementalDelivery: boolean;
 }
 
-const profiles: readonly FeatureProfile[] = Array.from({ length: 8 }, (_, index) =>
-  ({
-    fragmentArguments: (index & 1) !== 0,
-    oneOf: (index & 2) !== 0,
-    incrementalDelivery: (index & 4) !== 0,
-  }),
-);
+const profiles: readonly FeatureProfile[] = Array.from({ length: 8 }, (_, index) => ({
+  fragmentArguments: (index & 1) !== 0,
+  oneOf: (index & 2) !== 0,
+  incrementalDelivery: (index & 4) !== 0,
+}));
 
 export function resolveFeatures(settings?: FeatureSettings): FeatureProfile {
-  return profiles[(settings?.[fragmentArgumentsOption] === true ? 1 : 0) |
-    (settings?.oneOf !== false ? 2 : 0) |
-    (settings?.incrementalDelivery === true ? 4 : 0)];
+  return profiles[
+    (settings?.[fragmentArgumentsOption] === true ? 1 : 0) |
+      (settings?.oneOf !== false ? 2 : 0) |
+      (settings?.incrementalDelivery === true ? 4 : 0)
+  ];
 }
 
 type FeatureDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
-function usesFeature(document: FeatureDocument, feature: 'fragmentArguments' | 'incrementalDelivery'): boolean {
+function usesFeature(
+  document: FeatureDocument,
+  feature: 'fragmentArguments' | 'incrementalDelivery',
+): boolean {
   let pending: SelectionSet[] | undefined;
   for (const definition of document.definitions) {
     if (definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment) continue;
-    if (feature === 'fragmentArguments' && definition.kind === Kind.Fragment && definition.variables.length) return true;
+    if (
+      feature === 'fragmentArguments' &&
+      definition.kind === Kind.Fragment &&
+      definition.variables.length
+    )
+      return true;
     let current: SelectionSet | undefined = definition.selectionSet;
     while (current) {
       const selections: SelectionSet['selections'] = current.selections;

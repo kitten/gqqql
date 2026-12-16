@@ -43,18 +43,24 @@ it('keeps unrelated per-position signals live across many field failures', async
   const gate = deferredPromise<string>();
   const signals: AbortSignal[] = [];
   const result = execute({
-    schema, document: parse('query($scale: Int) { groups { items { slow optional(scale: $scale) } } }'),
+    schema,
+    document: parse('query($scale: Int) { groups { items { slow optional(scale: $scale) } } }'),
     variables: { scale: null },
     root: { groups: Array.from({ length: 100 }, () => ({ items: items(200) })) },
-    resolvers: { 'Item.slow': (_parent, _args, _context, field) => {
-      signals.push(field.signal);
-      return gate.promise;
-    } },
+    resolvers: {
+      'Item.slow': (_parent, _args, _context, field) => {
+        signals.push(field.signal);
+        return gate.promise;
+      },
+    },
   });
   expect(signals).toHaveLength(20_000);
   expect(signals.some(signal => signal.aborted)).toBe(false);
   gate.resolve('done');
-  const { data, errors } = await result as { data: { groups: { items: object[] }[] }; errors: object[] };
+  const { data, errors } = (await result) as {
+    data: { groups: { items: object[] }[] };
+    errors: object[];
+  };
   expect(errors).toHaveLength(20_000);
   expect(data.groups[99].items[199]).toEqual({ slow: 'done', optional: null });
 });
@@ -63,19 +69,22 @@ it('aborts exactly the per-position signals beneath each nulled boundary', async
   const gate = deferredPromise<string>();
   const signals: AbortSignal[] = [];
   const result = execute({
-    schema, document: parse('{ items { slow child { required } } }'),
+    schema,
+    document: parse('{ items { slow child { required } } }'),
     root: { items: items(20_000) },
-    resolvers: { 'Item.slow': (_parent, _args, _context, field) => {
-      signals.push(field.signal);
-      return gate.promise;
-    } },
+    resolvers: {
+      'Item.slow': (_parent, _args, _context, field) => {
+        signals.push(field.signal);
+        return gate.promise;
+      },
+    },
     plainResolvers: { 'Item.child': parent => parent, 'Child.required': failEven },
   });
   await Promise.resolve();
   expect(signals).toHaveLength(20_000);
   expect(signals.every((signal, id) => signal.aborted === (id % 2 === 0))).toBe(true);
   gate.resolve('done');
-  const { data, errors } = await result as { data: { items: unknown[] }; errors: object[] };
+  const { data, errors } = (await result) as { data: { items: unknown[] }; errors: object[] };
   expect(errors).toHaveLength(10_000);
   expect(data.items.slice(0, 2)).toEqual([null, { slow: 'done', child: { required: 1 } }]);
   expect(signals[1].aborted).toBe(false);
@@ -87,26 +96,30 @@ it('keeps a batch signal live until its last parent is nulled', async () => {
   let signal!: AbortSignal;
   let first!: AbortSignal;
   let last!: AbortSignal;
-  const run = (survivor: number) => execute({
-    schema, document: parse('{ items { batched child { required } } }'),
-    root: { items: items(count) },
-    batchResolvers: { 'Item.batched': field => {
-      signal = field.signal;
-      first = field.signalAt(0);
-      last = field.signalAt(count - 1);
-      expect([signal.aborted, first.aborted, last.aborted]).toEqual([false, false, false]);
-      return gate.promise;
-    } },
-    plainResolvers: {
-      'Item.child': parent => parent,
-      'Child.required': parent => {
-        if ((parent as Item).id !== survivor) throw new Error('nulled');
-        return 1;
+  const run = (survivor: number) =>
+    execute({
+      schema,
+      document: parse('{ items { batched child { required } } }'),
+      root: { items: items(count) },
+      batchResolvers: {
+        'Item.batched': field => {
+          signal = field.signal;
+          first = field.signalAt(0);
+          last = field.signalAt(count - 1);
+          expect([signal.aborted, first.aborted, last.aborted]).toEqual([false, false, false]);
+          return gate.promise;
+        },
       },
-    },
-  });
+      plainResolvers: {
+        'Item.child': parent => parent,
+        'Child.required': parent => {
+          if ((parent as Item).id !== survivor) throw new Error('nulled');
+          return 1;
+        },
+      },
+    });
 
-  const all = await run(-1) as { data: { items: unknown[] }; errors: object[] };
+  const all = (await run(-1)) as { data: { items: unknown[] }; errors: object[] };
   expect([signal.aborted, first.aborted, last.aborted]).toEqual([true, true, true]);
   expect(all.errors).toHaveLength(count);
   expect(all.data.items.every(item => item === null)).toBe(true);
@@ -117,7 +130,7 @@ it('keeps a batch signal live until its last parent is nulled', async () => {
   expect(last.aborted).toBe(false);
   expect(signal.aborted).toBe(false);
   gate.resolve(Array.from({ length: count }, () => 'kept'));
-  const { data } = await partial as { data: { items: unknown[] } };
+  const { data } = (await partial) as { data: { items: unknown[] } };
   expect(signal.aborted).toBe(false);
   expect(data.items[count - 2]).toBeNull();
   expect(data.items[count - 1]).toEqual({ batched: 'kept', child: { required: 1 } });
@@ -127,19 +140,24 @@ it('aborts a loader batch once every destination is nulled', async () => {
   const count = 40_000;
   const gate = deferredPromise<string[]>();
   let signal!: AbortSignal;
-  const loader = createLoader({ batch: (_keys: readonly number[], _context: unknown, shared: AbortSignal) => {
-    signal = shared;
-    return gate.promise;
-  } });
-  const { data, errors } = await execute({
-    schema, document: parse('{ items { loaded child { required } } }'),
+  const loader = createLoader({
+    batch: (_keys: readonly number[], _context: unknown, shared: AbortSignal) => {
+      signal = shared;
+      return gate.promise;
+    },
+  });
+  const { data, errors } = (await execute({
+    schema,
+    document: parse('{ items { loaded child { required } } }'),
     root: { items: items(count) },
     plainResolvers: {
       'Item.loaded': parent => loader.load((parent as Item).id),
       'Item.child': parent => parent,
-      'Child.required': () => { throw new Error('nulled'); },
+      'Child.required': () => {
+        throw new Error('nulled');
+      },
     },
-  }) as { data: { items: unknown[] }; errors: object[] };
+  })) as { data: { items: unknown[] }; errors: object[] };
   expect(signal.aborted).toBe(true);
   expect(errors).toHaveLength(count);
   expect(data.items.every(item => item === null)).toBe(true);
@@ -189,7 +207,10 @@ it('keeps open stream sources across unrelated stream argument failures', async 
   if (!('next' in result)) throw new Error('Expected incremental delivery.');
   const initial = await result.next();
   expect(initial.value.errors).toHaveLength(15_000);
-  expect(initial.value).toMatchObject({ hasNext: true, data: { groups: { 99: { items: { 149: { open: [], failing: null } } } } } });
+  expect(initial.value).toMatchObject({
+    hasNext: true,
+    data: { groups: { 99: { items: { 149: { open: [], failing: null } } } } },
+  });
   expect('pending' in initial.value && initial.value.pending).toHaveLength(15_000);
   await result.return?.();
 });
@@ -206,9 +227,11 @@ it('keeps swapped and appended loader destinations live until the final subscrib
   });
   const loader = createLoader({ batch });
   const result = execute({
-    schema, document: parse('{ items { loaded required } extra: items { loaded } }'),
+    schema,
+    document: parse('{ items { loaded required } extra: items { loaded } }'),
     resolvers: {
-      'Query.items': (_parent, _args, _context, field) => field.responseKey === 'extra' ? extra.promise : items(3),
+      'Query.items': (_parent, _args, _context, field) =>
+        field.responseKey === 'extra' ? extra.promise : items(3),
       'Item.required': parent => failures[(parent as Item).id].promise,
       'Item.loaded': parent => {
         if ((parent as Item).id === 3) joined.resolve();
@@ -243,12 +266,16 @@ it('expires only the remaining live batch destinations after a local failure', a
   let signals!: AbortSignal[];
   try {
     const result = execute({
-      schema, document: parse('{ items { batched required } }'), root: { items: items(2) },
+      schema,
+      document: parse('{ items { batched required } }'),
+      root: { items: items(2) },
       ...{ [operationDeadline]: deadline },
-      batchResolvers: { 'Item.batched': field => {
-        signals = [field.signal, field.signalAt(0), field.signalAt(1)];
-        return gate.promise;
-      } },
+      batchResolvers: {
+        'Item.batched': field => {
+          signals = [field.signal, field.signalAt(0), field.signalAt(1)];
+          return gate.promise;
+        },
+      },
       plainResolvers: { 'Item.required': failEven },
     });
     expect(signals.map(signal => signal.aborted)).toEqual([false, true, false]);
@@ -261,7 +288,11 @@ it('expires only the remaining live batch destinations after a local failure', a
         { path: ['items', 1, 'batched'], extensions: { code: 'OPERATION_TIMEOUT' } },
       ],
     });
-    expect(signals.map(signal => signal.reason)).toEqual([deadlineExceeded, reason, deadlineExceeded]);
+    expect(signals.map(signal => signal.reason)).toEqual([
+      deadlineExceeded,
+      reason,
+      deadlineExceeded,
+    ]);
   } finally {
     gate.resolve(['late', 'late']);
     deadline.stop();

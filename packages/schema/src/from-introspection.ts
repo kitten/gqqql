@@ -1,6 +1,13 @@
 import {
-  EMPTY, Kind, type Directive, type DirectiveDefinition, type EnumValueDefinition, type FieldDefinition,
-  type InputValueDefinition, type OperationKind, type TypeRef,
+  EMPTY,
+  Kind,
+  type Directive,
+  type DirectiveDefinition,
+  type EnumValueDefinition,
+  type FieldDefinition,
+  type InputValueDefinition,
+  type OperationKind,
+  type TypeRef,
 } from '@gqqql/ast';
 import { type FeatureProfile } from '@gqqql/ast/internal';
 import { parseConstValue } from '@gqqql/schema-parser';
@@ -80,9 +87,12 @@ function marked(name: string, args: MetadataDirective['arguments']): MetadataDir
 function deprecation(node: Deprecation): readonly MetadataDirective[] {
   if (!node.isDeprecated) return EMPTY;
   const reason = node.deprecationReason;
-  return [marked('deprecated', reason == null ? EMPTY : [
-    { kind: Kind.Argument, name: 'reason', value: string(reason) },
-  ])];
+  return [
+    marked(
+      'deprecated',
+      reason == null ? EMPTY : [{ kind: Kind.Argument, name: 'reason', value: string(reason) }],
+    ),
+  ];
 }
 
 function checkedName(name: string): string {
@@ -90,7 +100,8 @@ function checkedName(name: string): string {
     let i = 0;
     for (; i < name.length; i++) {
       const code = name.charCodeAt(i);
-      if (code === 95 || (((code | 32) - 97) >>> 0) < 26 || (i > 0 && code >= 48 && code <= 57)) continue;
+      if (code === 95 || ((code | 32) - 97) >>> 0 < 26 || (i > 0 && code >= 48 && code <= 57))
+        continue;
       break;
     }
     if (i === name.length) return name;
@@ -99,7 +110,9 @@ function checkedName(name: string): string {
 }
 
 function ref(node: IntrospectionTypeRef): TypeRef {
-  let slow = node, depth = 0, nonNull = 0;
+  let slow = node,
+    depth = 0,
+    nonNull = 0;
   let overflow: boolean[] | undefined;
   while (node.kind === 'NON_NULL' || node.kind === 'LIST') {
     if (depth >= 30) (overflow ??= []).push(node.kind === 'NON_NULL');
@@ -116,14 +129,18 @@ function ref(node: IntrospectionTypeRef): TypeRef {
   while (depth) {
     depth--;
     if (depth < 30 ? nonNull & (1 << depth) : overflow!.pop()) {
-      if (type.kind === Kind.NonNullType) throw new TypeError('Non-null type cannot wrap non-null.');
+      if (type.kind === Kind.NonNullType)
+        throw new TypeError('Non-null type cannot wrap non-null.');
       type = { kind: Kind.NonNullType, type };
     } else type = { kind: Kind.ListType, type };
   }
   return type;
 }
 
-function mapped<T, U>(items: readonly T[] | null | undefined, project: (item: T) => U): readonly U[] {
+function mapped<T, U>(
+  items: readonly T[] | null | undefined,
+  project: (item: T) => U,
+): readonly U[] {
   return items == null || (Array.isArray(items) && !items.length) ? EMPTY : items.map(project);
 }
 
@@ -152,7 +169,12 @@ function field(node: IntrospectionField): FieldDefinition {
 }
 
 function enumValue(node: Name & Description & Deprecation): EnumValueDefinition {
-  return { kind: Kind.EnumValueDefinition, name: checkedName(node.name), description: description(node), directives: deprecation(node) };
+  return {
+    kind: Kind.EnumValueDefinition,
+    name: checkedName(node.name),
+    description: description(node),
+    directives: deprecation(node),
+  };
 }
 
 function type(node: IntrospectionNamedType, name: string): TypeDefinition {
@@ -160,38 +182,70 @@ function type(node: IntrospectionNamedType, name: string): TypeDefinition {
   switch (node.kind) {
     case 'SCALAR':
       return {
-        name, description: text, extension: false,
-        directives: node.specifiedByURL == null ? EMPTY :
-          [marked('specifiedBy', [{ kind: Kind.Argument, name: 'url', value: string(node.specifiedByURL) }])],
+        name,
+        description: text,
+        extension: false,
+        directives:
+          node.specifiedByURL == null
+            ? EMPTY
+            : [
+                marked('specifiedBy', [
+                  { kind: Kind.Argument, name: 'url', value: string(node.specifiedByURL) },
+                ]),
+              ],
         kind: Kind.ScalarType,
       };
     case 'OBJECT':
     case 'INTERFACE':
       return {
-        name, description: text, extension: false, directives: EMPTY,
+        name,
+        description: text,
+        extension: false,
+        directives: EMPTY,
         kind: node.kind === 'OBJECT' ? Kind.ObjectType : Kind.InterfaceType,
         interfaces: mapped(node.interfaces, typeName),
         fields: mapped(node.fields, field),
       };
     case 'UNION':
-      return { name, description: text, extension: false, directives: EMPTY, kind: Kind.UnionType,
-        members: mapped(node.possibleTypes, typeName) };
+      return {
+        name,
+        description: text,
+        extension: false,
+        directives: EMPTY,
+        kind: Kind.UnionType,
+        members: mapped(node.possibleTypes, typeName),
+      };
     case 'ENUM':
-      return { name, description: text, extension: false, directives: EMPTY, kind: Kind.EnumType,
-        values: mapped(node.enumValues, enumValue) };
+      return {
+        name,
+        description: text,
+        extension: false,
+        directives: EMPTY,
+        kind: Kind.EnumType,
+        values: mapped(node.enumValues, enumValue),
+      };
     case 'INPUT_OBJECT':
       return {
-        name, description: text, extension: false, directives: node.isOneOf ? [marked('oneOf', EMPTY)] : EMPTY,
-        kind: Kind.InputObjectType, fields: mapped(node.inputFields, input),
+        name,
+        description: text,
+        extension: false,
+        directives: node.isOneOf ? [marked('oneOf', EMPTY)] : EMPTY,
+        kind: Kind.InputObjectType,
+        fields: mapped(node.inputFields, input),
       };
   }
 }
 
 function directive(node: IntrospectionDirective): DirectiveDefinition {
   return {
-    kind: Kind.DirectiveDefinition, name: checkedName(node.name), description: description(node), extension: false,
-    directives: deprecation(node), arguments: mapped(node.args, input),
-    repeatable: node.isRepeatable ?? false, locations: node.locations,
+    kind: Kind.DirectiveDefinition,
+    name: checkedName(node.name),
+    description: description(node),
+    extension: false,
+    directives: deprecation(node),
+    arguments: mapped(node.args, input),
+    repeatable: node.isRepeatable ?? false,
+    locations: node.locations,
   };
 }
 
@@ -200,7 +254,10 @@ export function schemaFromIntrospection(result: IntrospectionResult): SourceSche
   return profileSchemaFromIntrospection(result);
 }
 
-export function profileSchemaFromIntrospection(result: IntrospectionResult, profile?: FeatureProfile): SourceSchema {
+export function profileSchemaFromIntrospection(
+  result: IntrospectionResult,
+  profile?: FeatureProfile,
+): SourceSchema {
   const data = result.__schema;
   const roots: Partial<Record<OperationKind, string>> = { query: checkedName(data.queryType.name) };
   if (data.mutationType) roots.mutation = checkedName(data.mutationType.name);
@@ -210,9 +267,13 @@ export function profileSchemaFromIntrospection(result: IntrospectionResult, prof
     const name = checkedName(item.name);
     if (!name.startsWith('__') && !scalarNames.has(name)) types.push(type(item, name));
   }
-  return profileSchemaFromConfig({
-    roots, description: data.description,
-    types,
-    directives: data.directives.map(directive),
-  }, profile);
+  return profileSchemaFromConfig(
+    {
+      roots,
+      description: data.description,
+      types,
+      directives: data.directives.map(directive),
+    },
+    profile,
+  );
 }

@@ -1,28 +1,96 @@
-import { defaultMethod, directResolver, returnedErrors, type DirectColumnAccessor, type DirectColumnBinder, type ExecutionIntegrationOptions } from './integration';
+import {
+  defaultMethod,
+  directResolver,
+  returnedErrors,
+  type DirectColumnAccessor,
+  type DirectColumnBinder,
+  type ExecutionIntegrationOptions,
+} from './integration';
 // @ref LLP 0009#executor
 import { Kind, type SelectionSet, type TypeRef } from '@gqqql/ast';
 import { formatError, markSafeError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from './response';
-import { hasPossibleType, introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema/internal';
+import {
+  hasPossibleType,
+  introspectSchema,
+  introspectType,
+  type InputType,
+  type IntrospectionObject,
+  type Object as ObjectType,
+} from '@gqqql/schema/internal';
 import { type ScalarHooks, EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
 import { builtinPropertyResultCoercers, directScalarResult } from '@gqqql/values/internal';
-import { collectFields, collectIncrementalFields, streamSuppressed, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import {
+  collectFields,
+  collectIncrementalFields,
+  streamSuppressed,
+  FragmentArgumentError,
+  rootFieldSchedule,
+  type FieldPlan,
+  type OperationPlan,
+  type SelectionScope,
+} from './plan';
 import { onAbort, type AbortSource, StreamCancellation } from './stream';
 import type { IncrementalDelivery } from './incremental';
 import { canProjectArrays } from './projector';
 import { tryDepthCompletion } from './depth';
-import { MappedList, failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
 import {
-  fieldFailure, hasObjectLoader, isFieldFailure, isLazy, lookup, message, pending, quiet, quietEntry, readFieldProperty,
-  type AbstractResolver, type Arguments, type BatchResolver, type FieldResolver, type LazyValue, type LoaderSource, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
+  MappedList,
+  failureCause,
+  getLazySelect,
+  lazy,
+  loaderConfiguration,
+  validateLazy,
+} from './resolver-values';
+import {
+  fieldFailure,
+  hasObjectLoader,
+  isFieldFailure,
+  isLazy,
+  lookup,
+  message,
+  pending,
+  quiet,
+  quietEntry,
+  readFieldProperty,
+  type AbstractResolver,
+  type Arguments,
+  type BatchResolver,
+  type FieldResolver,
+  type LazyValue,
+  type LoaderSource,
+  type PlainFieldResolver,
+  type PromiseOrValue,
+  type ResolverField,
+  type ResolverOptions,
+  type ResponsePath,
 } from './resolvers';
 
 import { IndexedResolverView } from './indexed-resolver-view';
 import { RequestScope, resolverScope } from './request-scope';
-import { dispatchStep, RecipeScope, recipeResolverViews, type RecipeResolverViews } from './operation-recipe';
-import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fieldTimeout, operationDeadline, type DeadlineOptions } from './deadline';
+import {
+  dispatchStep,
+  RecipeScope,
+  recipeResolverViews,
+  type RecipeResolverViews,
+} from './operation-recipe';
+import {
+  deadlineError,
+  deadlineExceeded,
+  deadlinePassed,
+  ExecutionDeadline,
+  fieldTimeout,
+  operationDeadline,
+  type DeadlineOptions,
+} from './deadline';
 
-const { canonicalBooleanResult, canonicalFloatResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
+const {
+  canonicalBooleanResult,
+  canonicalFloatResult,
+  canonicalIDResult,
+  canonicalIntResult,
+  canonicalStringResult,
+} = builtinPropertyResultCoercers;
 
 const development = globalThis.process?.env?.NODE_ENV === 'development';
 const aborted = Symbol('aborted');
@@ -35,7 +103,6 @@ function formatExecutionError(error: ExecutionError) {
 
 const pendingColumnThreshold = 64;
 const arrayIterator = Array.prototype[Symbol.iterator];
-
 
 const releasedTarget: Data = {};
 const emptyResponse = {};
@@ -85,7 +152,10 @@ function batchPosition(batch: ColumnBatch, i: number): Position {
   const slot = batch.indices ? batch.indices[i] : i;
   const parentPos = 'sources' in parent ? batchPosition(parent, slot) : parent;
   const key = batch.key !== undefined ? batch.key : slot;
-  const target = batch.key !== undefined ? (batch.targets as readonly Data[])[slot] : batch.targets as unknown[];
+  const target =
+    batch.key !== undefined
+      ? (batch.targets as readonly Data[])[slot]
+      : (batch.targets as unknown[]);
   const pos = createPosition(parentPos, key, batch.required, target, key);
   (batch.positions ??= new Array<Position | undefined>(batch.sources.length))[i] = pos;
   return pos;
@@ -95,7 +165,9 @@ function isBatchAlive(batch: ColumnBatch, i: number): boolean {
   const pos = batch.positions?.[i];
   if (pos) return isAlive(pos);
   const parent = batch.parent;
-  return 'sources' in parent ? isBatchAlive(parent, batch.indices ? batch.indices[i] : i) : isAlive(parent);
+  return 'sources' in parent
+    ? isBatchAlive(parent, batch.indices ? batch.indices[i] : i)
+    : isAlive(parent);
 }
 
 function materializeBatch(batch: ColumnBatch): Target[] {
@@ -227,13 +299,19 @@ export interface Coercion {
 }
 
 function primitive(type: Leaf) {
-  if (type.kind === Kind.ScalarType) switch (type.name) {
-    case 'Boolean': return canonicalBooleanResult;
-    case 'Float': return canonicalFloatResult;
-    case 'ID': return canonicalIDResult;
-    case 'Int': return canonicalIntResult;
-    case 'String': return canonicalStringResult;
-  }
+  if (type.kind === Kind.ScalarType)
+    switch (type.name) {
+      case 'Boolean':
+        return canonicalBooleanResult;
+      case 'Float':
+        return canonicalFloatResult;
+      case 'ID':
+        return canonicalIDResult;
+      case 'Int':
+        return canonicalIntResult;
+      case 'String':
+        return canonicalStringResult;
+    }
 }
 
 interface LeafState {
@@ -254,9 +332,9 @@ function compileDirectLeaf(type: Leaf, scalars: LeafState['scalars']): LeafCoerc
 }
 
 function leafCoercer(this: LeafState, type: Leaf): LeafCoercer {
-  const coercers = this.coercers ??= new Map();
+  const coercers = (this.coercers ??= new Map());
   let coercer = coercers.get(type);
-  if (!coercer) coercers.set(type, coercer = compileDirectLeaf(type, this.scalars));
+  if (!coercer) coercers.set(type, (coercer = compileDirectLeaf(type, this.scalars)));
   return coercer;
 }
 
@@ -265,8 +343,18 @@ function leaf(this: Coercion, type: Leaf, value: unknown): unknown {
   return builtin ? builtin(value) : this.leafCoercer(type)(value);
 }
 
-export function createCoercion(scalars: LeafState['scalars'], bind: Coercion['arguments']): Coercion {
-  const coercion: Coercion & LeafState = { scalars, arguments: bind, leaf, leafCoercer, rootFields: undefined, coercers: undefined };
+export function createCoercion(
+  scalars: LeafState['scalars'],
+  bind: Coercion['arguments'],
+): Coercion {
+  const coercion: Coercion & LeafState = {
+    scalars,
+    arguments: bind,
+    leaf,
+    leafCoercer,
+    rootFields: undefined,
+    coercers: undefined,
+  };
   return coercion;
 }
 
@@ -310,11 +398,11 @@ class SignalScopes {
       (this.#shared ??= new Set()).add(scope);
       return;
     }
-    const byBoundary = this.#byBoundary ??= new Map();
+    const byBoundary = (this.#byBoundary ??= new Map());
     for (let position = scope.anchor; position.parent; position = position.parent) {
       if (position.required) continue;
       let scopes = byBoundary.get(position);
-      if (!scopes) byBoundary.set(position, scopes = new Set());
+      if (!scopes) byBoundary.set(position, (scopes = new Set()));
       scopes.add(scope);
     }
   }
@@ -360,7 +448,8 @@ class SignalScopes {
 function path(position: Position): Key[] {
   const keys = new Array<Key>(position.depth);
   let index = position.depth;
-  for (let current = position; current.parent; current = current.parent) keys[--index] = current.key;
+  for (let current = position; current.parent; current = current.parent)
+    keys[--index] = current.key;
   return keys;
 }
 
@@ -370,7 +459,9 @@ function fullPath(position: Position, basePath: ResponsePath | undefined): Respo
 }
 
 function signalFor(
-  positions: readonly Position[], owned: SignalScope[], state: ResolverState,
+  positions: readonly Position[],
+  owned: SignalScope[],
+  state: ResolverState,
   anchor?: Position,
 ): AbortSignal {
   const controller = new AbortController();
@@ -381,7 +472,9 @@ function signalFor(
   } else {
     controller.abort();
   }
-  return state.deliverySignal ? AbortSignal.any([controller.signal, state.deliverySignal.signal]) : controller.signal;
+  return state.deliverySignal
+    ? AbortSignal.any([controller.signal, state.deliverySignal.signal])
+    : controller.signal;
 }
 
 interface ResolverState {
@@ -394,7 +487,12 @@ interface ResolverState {
   signals?: SignalScopes;
 }
 
-function batchFieldPath(batch: ColumnBatch, i: number, fieldKey: Key, basePath: ResponsePath | undefined): Key[] {
+function batchFieldPath(
+  batch: ColumnBatch,
+  i: number,
+  fieldKey: Key,
+  basePath: ResponsePath | undefined,
+): Key[] {
   const baseLength = basePath ? basePath.length : 0;
   const keys = new Array<Key>(baseLength + batch.depth + 1);
   if (basePath) for (let k = 0; k < baseLength; k++) keys[k] = basePath[k];
@@ -423,10 +521,18 @@ class DirectColumnAccess implements DirectColumnAccessor {
     private readonly state: ResolverState,
   ) {}
 
-  get node() { return this.field.node; }
-  get mergedNodes() { return this.field.mergedNodes; }
-  get hasChildren() { return this.field.children !== undefined; }
-  get variables() { return this.state.variables; }
+  get node() {
+    return this.field.node;
+  }
+  get mergedNodes() {
+    return this.field.mergedNodes;
+  }
+  get hasChildren() {
+    return this.field.children !== undefined;
+  }
+  get variables() {
+    return this.state.variables;
+  }
 
   begin(index: number): void {
     this.activeIndex = index;
@@ -440,9 +546,14 @@ class DirectColumnAccess implements DirectColumnAccessor {
   signal(index: number): AbortSignal {
     let signal = this.#signals?.get(index);
     if (signal) return signal;
-    const position = createPosition(batchPosition(this.batch, index), this.field.responseKey, !this.field.nullable, this.batch.datas[index]);
+    const position = createPosition(
+      batchPosition(this.batch, index),
+      this.field.responseKey,
+      !this.field.nullable,
+      this.batch.datas[index],
+    );
     if (index === this.activeIndex) this.activePosition = position;
-    signal = signalFor([position], position.ownedSignals ??= [], this.state, position);
+    signal = signalFor([position], (position.ownedSignals ??= []), this.state, position);
     (this.#signals ??= new Map()).set(index, signal);
     return signal;
   }
@@ -459,7 +570,13 @@ class LazyPositionResolverView implements ResolverField {
   #signal: AbortSignal | undefined;
   #otherSignals: Map<number, AbortSignal> | undefined;
 
-  constructor(plan: FieldPlan, args: Arguments, state: ResolverState, position: Position | ColumnBatch, data?: Data | number) {
+  constructor(
+    plan: FieldPlan,
+    args: Arguments,
+    state: ResolverState,
+    position: Position | ColumnBatch,
+    data?: Data | number,
+  ) {
     this.#plan = plan;
     this.#args = args;
     this.#state = state;
@@ -474,9 +591,19 @@ class LazyPositionResolverView implements ResolverField {
         if (typeof view.#data === 'number') {
           const batch = view.#position as ColumnBatch;
           const index = view.#data;
-          view.#position = createPosition(batchPosition(batch, index), view.#plan.responseKey, !view.#plan.nullable, batch.datas[index]);
+          view.#position = createPosition(
+            batchPosition(batch, index),
+            view.#plan.responseKey,
+            !view.#plan.nullable,
+            batch.datas[index],
+          );
         } else {
-          view.#position = createPosition(view.#position as Position, view.#plan.responseKey, !view.#plan.nullable, view.#data);
+          view.#position = createPosition(
+            view.#position as Position,
+            view.#plan.responseKey,
+            !view.#plan.nullable,
+            view.#data,
+          );
         }
         view.#data = undefined;
       }
@@ -484,23 +611,57 @@ class LazyPositionResolverView implements ResolverField {
     };
   }
 
-  get name() { return this.#plan.name; }
-  get responseKey() { return this.#plan.responseKey; }
-  get definition() { return this.#plan.definition; }
-  get parentType() { return this.#plan.parentType; }
-  get namedReturnType() { return this.#plan.namedReturnType; }
-  get coordinate() { return this.#plan.coordinate; }
-  get nullable() { return this.#plan.nullable; }
-  get node() { return this.#plan.node; }
-  get children() { return this.#state.recipe ? this.#state.recipe.children(this.#plan) : resolverScope(this.#plan.children); }
-  get mergedNodes() { return this.#plan.mergedNodes; }
-  get streamSuppressed() { return streamSuppressed(this.#plan); }
-  get schema() { return this.#state.schema; }
-  get fragments() { return this.#state.fragments; }
-  get args() { return this.#args; }
-  get variables() { return this.#state.variables; }
+  get name() {
+    return this.#plan.name;
+  }
+  get responseKey() {
+    return this.#plan.responseKey;
+  }
+  get definition() {
+    return this.#plan.definition;
+  }
+  get parentType() {
+    return this.#plan.parentType;
+  }
+  get namedReturnType() {
+    return this.#plan.namedReturnType;
+  }
+  get coordinate() {
+    return this.#plan.coordinate;
+  }
+  get nullable() {
+    return this.#plan.nullable;
+  }
+  get node() {
+    return this.#plan.node;
+  }
+  get children() {
+    return this.#state.recipe
+      ? this.#state.recipe.children(this.#plan)
+      : resolverScope(this.#plan.children);
+  }
+  get mergedNodes() {
+    return this.#plan.mergedNodes;
+  }
+  get streamSuppressed() {
+    return streamSuppressed(this.#plan);
+  }
+  get schema() {
+    return this.#state.schema;
+  }
+  get fragments() {
+    return this.#state.fragments;
+  }
+  get args() {
+    return this.#args;
+  }
+  get variables() {
+    return this.#state.variables;
+  }
 
-  get signal() { return this.signalAt(0); }
+  get signal() {
+    return this.signalAt(0);
+  }
 
   path(index = 0): ResponsePath {
     const current = viewPosition(this, true)!;
@@ -511,17 +672,17 @@ class LazyPositionResolverView implements ResolverField {
 
   signalAt(index: number): AbortSignal {
     const current = viewPosition(this, true)!;
-    if (index === 0) return this.#signal ??= this.#createSignal(current);
+    if (index === 0) return (this.#signal ??= this.#createSignal(current));
     const position = index === -1 ? current : [current][index];
     if (!position) throw new RangeError('Invalid resolver batch index.');
-    const otherSignals = this.#otherSignals ??= new Map();
+    const otherSignals = (this.#otherSignals ??= new Map());
     let signal = otherSignals.get(index);
-    if (!signal) otherSignals.set(index, signal = this.#createSignal(position));
+    if (!signal) otherSignals.set(index, (signal = this.#createSignal(position)));
     return signal;
   }
 
   #createSignal(position: Position): AbortSignal {
-    return signalFor([position], position.ownedSignals ??= [], this.#state, position);
+    return signalFor([position], (position.ownedSignals ??= []), this.#state, position);
   }
 }
 
@@ -540,29 +701,63 @@ class AbstractResolverView implements ResolverField {
     this.#position = position;
   }
 
-  get name() { return this.#plan.name; }
-  get responseKey() { return this.#plan.responseKey; }
-  get definition() { return this.#plan.definition; }
-  get parentType() { return this.#plan.parentType; }
-  get namedReturnType() { return this.#plan.namedReturnType; }
-  get coordinate() { return this.#plan.coordinate; }
-  get nullable() { return this.#plan.nullable; }
-  get node() { return this.#plan.node; }
-  get children() { return this.#state.recipe ? this.#state.recipe.children(this.#plan) : resolverScope(this.#plan.children); }
-  get mergedNodes() { return this.#plan.mergedNodes; }
-  get streamSuppressed() { return streamSuppressed(this.#plan); }
-  get schema() { return this.#state.schema; }
-  get fragments() { return this.#state.fragments; }
-  get args() { return this.#args; }
-  get variables() { return this.#state.variables; }
+  get name() {
+    return this.#plan.name;
+  }
+  get responseKey() {
+    return this.#plan.responseKey;
+  }
+  get definition() {
+    return this.#plan.definition;
+  }
+  get parentType() {
+    return this.#plan.parentType;
+  }
+  get namedReturnType() {
+    return this.#plan.namedReturnType;
+  }
+  get coordinate() {
+    return this.#plan.coordinate;
+  }
+  get nullable() {
+    return this.#plan.nullable;
+  }
+  get node() {
+    return this.#plan.node;
+  }
+  get children() {
+    return this.#state.recipe
+      ? this.#state.recipe.children(this.#plan)
+      : resolverScope(this.#plan.children);
+  }
+  get mergedNodes() {
+    return this.#plan.mergedNodes;
+  }
+  get streamSuppressed() {
+    return streamSuppressed(this.#plan);
+  }
+  get schema() {
+    return this.#state.schema;
+  }
+  get fragments() {
+    return this.#state.fragments;
+  }
+  get args() {
+    return this.#args;
+  }
+  get variables() {
+    return this.#state.variables;
+  }
 
-  get signal() { return this.signalAt(0); }
+  get signal() {
+    return this.signalAt(0);
+  }
 
   get path() {
-    return this.#path ??= (index = 0) => {
+    return (this.#path ??= (index = 0) => {
       if (index !== 0) throw new RangeError('Invalid resolver batch index.');
       return fullPath(this.#position, this.#state.basePath);
-    };
+    });
   }
 
   get signalAt() {
@@ -571,12 +766,12 @@ class AbstractResolverView implements ResolverField {
     const state = this.#state;
     let signal: AbortSignal | undefined;
     let batch: AbortSignal | undefined;
-    return this.#signalAt = (index: number) => {
-      const owned = position.ownedSignals ??= [];
-      if (index === -1) return batch ??= signalFor([position], owned, state);
+    return (this.#signalAt = (index: number) => {
+      const owned = (position.ownedSignals ??= []);
+      if (index === -1) return (batch ??= signalFor([position], owned, state));
       if (index !== 0) throw new RangeError('Invalid resolver batch index.');
-      return signal ??= signalFor([position], owned, state, position);
-    };
+      return (signal ??= signalFor([position], owned, state, position));
+    });
   }
 }
 
@@ -585,7 +780,11 @@ function arrayCapacity(length: number): number {
 }
 
 function createPosition(
-  parent: Position | undefined, key: Key, required: boolean, target: Data | unknown[], slot = key,
+  parent: Position | undefined,
+  key: Key,
+  required: boolean,
+  target: Data | unknown[],
+  slot = key,
 ): Position {
   return { parent, key, depth: parent ? parent.depth + 1 : 0, required, target, slot, dead: false };
 }
@@ -595,14 +794,23 @@ function write(position: Position, value: unknown): void {
 }
 
 function isIntrospection(value: unknown): value is IntrospectionObject {
-  return value !== null && typeof value === 'object' && 'typeName' in value && 'read' in value && typeof value.read === 'function';
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'typeName' in value &&
+    'read' in value &&
+    typeof value.read === 'function'
+  );
 }
 
-export type CollectedFields = Map<SelectionScope, {
-  readonly type: ObjectType;
-  readonly fields: readonly FieldPlan[];
-  others: Map<ObjectType, readonly FieldPlan[]> | undefined;
-}>;
+export type CollectedFields = Map<
+  SelectionScope,
+  {
+    readonly type: ObjectType;
+    readonly fields: readonly FieldPlan[];
+    others: Map<ObjectType, readonly FieldPlan[]> | undefined;
+  }
+>;
 
 export class ListCursor {
   done = false;
@@ -621,7 +829,9 @@ export class ListCursor {
       return { done: true, value: undefined };
     }
     const result = this.source.next();
-    return pending(result) ? Promise.resolve(result).then(read => this.accept(read)) : this.accept(result);
+    return pending(result)
+      ? Promise.resolve(result).then(read => this.accept(read))
+      : this.accept(result);
   }
 
   private accept(read: IteratorResult<unknown>): IteratorResult<unknown> {
@@ -641,11 +851,14 @@ export class ListCursor {
     try {
       const result = this.source.return?.();
       if (pending(result)) void Promise.resolve(result).catch(() => undefined);
-    } catch {
-    }
+    } catch {}
   }
 
-  static open(value: NonNullable<unknown>, synchronous: boolean, scope: Position): ListCursor | undefined {
+  static open(
+    value: NonNullable<unknown>,
+    synchronous: boolean,
+    scope: Position,
+  ): ListCursor | undefined {
     if (typeof value !== 'object') return undefined;
     const iterable = value as Partial<AsyncIterable<unknown> & Iterable<unknown>>;
     const asyncIterator = iterable[Symbol.asyncIterator];
@@ -655,8 +868,11 @@ export class ListCursor {
       cursor = new ListCursor(asyncIterator.call(iterable), scope);
     } else if (typeof iterator === 'function') {
       const source = value instanceof MappedList ? value.source : value;
-      const remaining = Array.isArray(source) &&
-        (source === value ? iterator : source[Symbol.iterator]) === Array.prototype[Symbol.iterator] ? source.length : undefined;
+      const remaining =
+        Array.isArray(source) &&
+        (source === value ? iterator : source[Symbol.iterator]) === Array.prototype[Symbol.iterator]
+          ? source.length
+          : undefined;
       cursor = new ListCursor(iterator.call(iterable), scope, remaining);
     } else {
       return undefined;
@@ -687,7 +903,9 @@ export class Engine<Context> {
   private readonly context: Context;
   protected readonly rootPosition: Position;
   private readonly result: { data: Data | null };
-  private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
+  private serial:
+    | { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number }
+    | undefined;
   private completion?: { resolve(result: ExecutionResult): void; reject(cause: unknown): void };
   private deadlineMisses: Set<Position> | undefined;
   private scheduled = false;
@@ -711,7 +929,8 @@ export class Engine<Context> {
       this.resolveRecord = work => this.resolveScopedRecord(work, resolve);
     }
     this.context = options.context as Context;
-    this.returnedErrors = development || (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true;
+    this.returnedErrors =
+      development || (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true;
     const data: Data = { ...emptyResponse, __proto__: null };
     this.result = { data };
     this.rootPosition = createPosition(undefined, 'data', false, this.result);
@@ -722,7 +941,11 @@ export class Engine<Context> {
     if (this.plan.operation.operation === 'mutation') {
       try {
         const fields = !this.delivery && this.coercion.rootFields;
-        this.serial = { fields: fields || this.fieldsFor(this.plan.root, this.plan.rootType), target: root, index: 0 };
+        this.serial = {
+          fields: fields || this.fieldsFor(this.plan.root, this.plan.rootType),
+          target: root,
+          index: 0,
+        };
       } catch (error) {
         if (!(error instanceof FragmentArgumentError)) throw error;
         this.failCollection(root.position, error);
@@ -732,9 +955,13 @@ export class Engine<Context> {
     return this.start(root);
   }
 
-  runRootValue(field: FieldPlan, value: unknown, plain?: PlainFieldResolver<unknown, Arguments, Context>): PromiseOrValue<ExecutionResult> {
+  runRootValue(
+    field: FieldPlan,
+    value: unknown,
+    plain?: PlainFieldResolver<unknown, Arguments, Context>,
+  ): PromiseOrValue<ExecutionResult> {
     const target = { position: this.rootPosition, source: undefined, data: this.result.data! };
-    if (this.cancellation) onAbort(this.cancellation, this.abortListener = this.abort.bind(this));
+    if (this.cancellation) onAbort(this.cancellation, (this.abortListener = this.abort.bind(this)));
     if (this.cancellation && !plain && isFieldFailure(value) && !deadlinePassed(this.deadline)) {
       this.fail(this.fieldPosition(field, target), field, failureCause(value));
     } else if (this.rootPosition.dead) quiet(value);
@@ -758,14 +985,34 @@ export class Engine<Context> {
     return this.run(source);
   }
 
-  runScope(source: unknown, scope: SelectionScope, type: ObjectType): PromiseOrValue<ExecutionResult> {
-    this.enqueueRecords(scope, type, { position: this.rootPosition, source, data: this.result.data! });
+  runScope(
+    source: unknown,
+    scope: SelectionScope,
+    type: ObjectType,
+  ): PromiseOrValue<ExecutionResult> {
+    this.enqueueRecords(scope, type, {
+      position: this.rootPosition,
+      source,
+      data: this.result.data!,
+    });
     return this.start();
   }
 
-  runItem(field: FieldPlan, type: TypeRef, args: Arguments, index: number, source: unknown): PromiseOrValue<ExecutionResult> {
+  runItem(
+    field: FieldPlan,
+    type: TypeRef,
+    args: Arguments,
+    index: number,
+    source: unknown,
+  ): PromiseOrValue<ExecutionResult> {
     const data = this.result.data!;
-    const item = createPosition(this.rootPosition, index, type.kind === Kind.NonNullType, data, 'item');
+    const item = createPosition(
+      this.rootPosition,
+      index,
+      type.kind === Kind.NonNullType,
+      data,
+      'item',
+    );
     this.complete(type, item, source, field, args, false);
     return this.start();
   }
@@ -776,12 +1023,20 @@ export class Engine<Context> {
       if (field) {
         this.resolveField(field, [root], true);
       } else {
-        const fields = this.delivery || this.plan.operation.operation !== 'query' ? undefined : this.coercion.rootFields;
+        const fields =
+          this.delivery || this.plan.operation.operation !== 'query'
+            ? undefined
+            : this.coercion.rootFields;
         const records = [root];
         if (fields) {
           for (const planned of fields) this.resolveField(planned, records, true);
         } else {
-          this.resolveRecord({ depth: 0, scope: this.plan.root, type: this.plan.rootType, records });
+          this.resolveRecord({
+            depth: 0,
+            scope: this.plan.root,
+            type: this.plan.rootType,
+            records,
+          });
         }
       }
       if (this.lazyQueue?.pending) this.drainLoaders();
@@ -790,7 +1045,7 @@ export class Engine<Context> {
   }
 
   private start(root?: Target): PromiseOrValue<ExecutionResult> {
-    if (this.cancellation) onAbort(this.cancellation, this.abortListener = this.abort.bind(this));
+    if (this.cancellation) onAbort(this.cancellation, (this.abortListener = this.abort.bind(this)));
     return this.finishStart(root);
   }
 
@@ -810,7 +1065,9 @@ export class Engine<Context> {
       }
       if (deadline?.signal.aborted) this.abort();
       else if (deadline) {
-        deadline.signal.addEventListener('abort', this.abortListener ??= this.abort.bind(this), { once: true });
+        deadline.signal.addEventListener('abort', (this.abortListener ??= this.abort.bind(this)), {
+          once: true,
+        });
         deadline.watch();
       }
     });
@@ -821,13 +1078,21 @@ export class Engine<Context> {
     if (isAlive(this.rootPosition)) {
       const deadline = this.deadline;
       const signal = this.cancellation;
-      const reason = signal?.aborted ? signal.reason : typeof deadline === 'object' ? deadline.activeSignal?.reason : undefined;
+      const reason = signal?.aborted
+        ? signal.reason
+        : typeof deadline === 'object'
+          ? deadline.activeSignal?.reason
+          : undefined;
       if (reason === deadlineExceeded) {
         this.missDeadline();
         this.requestDrain();
         return;
       }
-      (this.errors ??= []).push({ message: 'Execution was aborted.', cause: reason, [aborted]: true });
+      (this.errors ??= []).push({
+        message: 'Execution was aborted.',
+        cause: reason,
+        [aborted]: true,
+      });
       this.rootPosition.dead = true;
       write(this.rootPosition, null);
       if (!this.delivery) this.views?.deliverySignal?.abort(reason);
@@ -842,7 +1107,8 @@ export class Engine<Context> {
       this.deadlineMisses = misses = new Set();
       if (this.active) {
         for (const ticket of this.active) {
-          for (const position of ticket.positions) if (position && isAlive(position)) misses.add(position);
+          for (const position of ticket.positions)
+            if (position && isAlive(position)) misses.add(position);
           if ('remaining' in ticket) ticket.positions.length = 0;
           // NOTE(@kitten): Keep cursors until null propagation, since return() can abort the request.
           else if (ticket.cursor) continue;
@@ -904,7 +1170,12 @@ export class Engine<Context> {
   }
 
   protected drain(): ExecutionResult | undefined {
-    while (this.waveCount || this.overflowQueue?.size || this.lazyQueue?.pending || this.canAdvanceMutation()) {
+    while (
+      this.waveCount ||
+      this.overflowQueue?.size ||
+      this.lazyQueue?.pending ||
+      this.canAdvanceMutation()
+    ) {
       let wave: Wave | undefined;
       let depth = -1;
       if (this.waveCount) {
@@ -930,13 +1201,19 @@ export class Engine<Context> {
         if (Array.isArray(wave)) {
           for (let i = 0; i < wave.length; i++) this.resolveRecord(wave[i]);
         } else if (wave instanceof Map) {
-          for (const types of wave.values()) for (const record of types.values()) this.resolveRecord(record);
+          for (const types of wave.values())
+            for (const record of types.values()) this.resolveRecord(record);
         } else {
           this.resolveRecord(wave);
         }
       }
       if (this.lazyQueue?.pending) this.drainLoaders();
-      if (!this.waveCount && !this.overflowQueue?.size && !this.lazyQueue?.pending && this.canAdvanceMutation()) {
+      if (
+        !this.waveCount &&
+        !this.overflowQueue?.size &&
+        !this.lazyQueue?.pending &&
+        this.canAdvanceMutation()
+      ) {
         const serial = this.serial!;
         const next = serial.fields[serial.index++];
         this.resolveField(next, [serial.target]);
@@ -945,16 +1222,19 @@ export class Engine<Context> {
     if (this.hasPendingWork()) return undefined;
     const deadline = this.deadline;
     if (this.deadlineMisses?.size) {
-      const errors = this.errors ??= [];
-      for (const position of this.deadlineMisses) errors.push(fieldTimeout(this.responsePath(position)));
-      for (const position of this.deadlineMisses) if (isAlive(position)) this.nullPosition(position);
+      const errors = (this.errors ??= []);
+      for (const position of this.deadlineMisses)
+        errors.push(fieldTimeout(this.responsePath(position)));
+      for (const position of this.deadlineMisses)
+        if (isAlive(position)) this.nullPosition(position);
     } else if ((this.deadlineMisses || deadlinePassed(deadline)) && isAlive(this.rootPosition)) {
       (this.errors ??= []).push(deadlineError);
     }
     this.finished = true;
     if (this.abortListener) {
       this.cancellation?.removeEventListener('abort', this.abortListener);
-      if (typeof deadline === 'object') deadline.activeSignal?.removeEventListener('abort', this.abortListener);
+      if (typeof deadline === 'object')
+        deadline.activeSignal?.removeEventListener('abort', this.abortListener);
     }
     if (!this.delivery) {
       if (typeof deadline === 'object') deadline.stop();
@@ -971,11 +1251,21 @@ export class Engine<Context> {
   }
 
   private canAdvanceMutation(): boolean {
-    return this.serial !== undefined && isAlive(this.rootPosition) && !this.hasPendingWork() &&
-      this.serial.index < this.serial.fields.length;
+    return (
+      this.serial !== undefined &&
+      isAlive(this.rootPosition) &&
+      !this.hasPendingWork() &&
+      this.serial.index < this.serial.fields.length
+    );
   }
 
-  private insertIntoWave(wave: Wave, depth: number, scope: SelectionScope, type: ObjectType, target: Target | Target[]): Wave {
+  private insertIntoWave(
+    wave: Wave,
+    depth: number,
+    scope: SelectionScope,
+    type: ObjectType,
+    target: Target | Target[],
+  ): Wave {
     if (Array.isArray(wave)) {
       let afterScope = wave.length;
       for (let i = 0; i < wave.length; i++) {
@@ -999,11 +1289,11 @@ export class Engine<Context> {
       for (let i = 0; i < wave.length; i++) {
         const item = wave[i];
         let concrete = indexed.get(item.scope);
-        if (!concrete) indexed.set(item.scope, concrete = new Map());
+        if (!concrete) indexed.set(item.scope, (concrete = new Map()));
         concrete.set(item.type, item);
       }
       let concrete = indexed.get(scope);
-      if (!concrete) indexed.set(scope, concrete = new Map());
+      if (!concrete) indexed.set(scope, (concrete = new Map()));
       concrete.set(type, entry);
       return indexed;
     }
@@ -1018,15 +1308,19 @@ export class Engine<Context> {
       return [wave, entry];
     }
     let concrete = wave.get(scope);
-    if (!concrete) wave.set(scope, concrete = new Map());
+    if (!concrete) wave.set(scope, (concrete = new Map()));
     let entry = concrete.get(type);
-    if (!entry) concrete.set(type, entry = { depth, scope, type, records: [] });
+    if (!entry) concrete.set(type, (entry = { depth, scope, type, records: [] }));
     this.lastEnqueued = entry;
     appendRecords(flushWorkBatch(entry), target);
     return wave;
   }
 
-  protected enqueueRecords(scope: SelectionScope, type: ObjectType, target: Target | Target[]): Target[] {
+  protected enqueueRecords(
+    scope: SelectionScope,
+    type: ObjectType,
+    target: Target | Target[],
+  ): Target[] {
     const depth = (Array.isArray(target) ? target[0] : target).position.depth;
     const last = this.lastEnqueued;
     if (last && last.depth === depth && last.scope === scope && last.type === type) {
@@ -1034,7 +1328,7 @@ export class Engine<Context> {
       return last.records;
     }
     if (depth < shallowQueueLimit) {
-      const waves = this.waves ??= [];
+      const waves = (this.waves ??= []);
       const wave = waves[depth];
       if (!wave) {
         const entry = { depth, scope, type, records: recordsOf(target) };
@@ -1049,7 +1343,7 @@ export class Engine<Context> {
       if (updated !== wave) waves[depth] = updated;
       return this.lastEnqueued!.records;
     }
-    const queue = this.overflowQueue ??= new Map();
+    const queue = (this.overflowQueue ??= new Map());
     const wave = queue.get(depth);
     if (!wave) {
       const entry = { depth, scope, type, records: recordsOf(target) };
@@ -1065,7 +1359,7 @@ export class Engine<Context> {
   protected enqueueBatch(scope: SelectionScope, type: ObjectType, batch: ColumnBatch): void {
     const depth = batch.depth;
     if (depth < shallowQueueLimit) {
-      const waves = this.waves ??= [];
+      const waves = (this.waves ??= []);
       if (!waves[depth]) {
         const entry: Work = { depth, scope, type, records: emptyTargets, batch };
         waves[depth] = entry;
@@ -1076,7 +1370,7 @@ export class Engine<Context> {
         return;
       }
     } else {
-      const queue = this.overflowQueue ??= new Map();
+      const queue = (this.overflowQueue ??= new Map());
       if (!queue.has(depth)) {
         const entry: Work = { depth, scope, type, records: emptyTargets, batch };
         queue.set(depth, entry);
@@ -1089,8 +1383,8 @@ export class Engine<Context> {
 
   protected fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
     if (scope instanceof RequestScope) {
-      const types = this.indexedTypes ??= [];
-      const stored = this.indexedFields ??= [];
+      const types = (this.indexedTypes ??= []);
+      const stored = (this.indexedFields ??= []);
       const index = scope.index;
       if (types[index] === type) return stored[index];
       if (types[index] === undefined) {
@@ -1100,7 +1394,7 @@ export class Engine<Context> {
         return fields;
       }
     }
-    const groups = this.fields ??= new Map();
+    const groups = (this.fields ??= new Map());
     const concrete = groups.get(scope);
     if (!concrete) {
       const fields = collectFields(this.plan, scope, type, this.variables);
@@ -1108,9 +1402,9 @@ export class Engine<Context> {
       return fields;
     }
     if (concrete.type === type) return concrete.fields;
-    const others = concrete.others ??= new Map();
+    const others = (concrete.others ??= new Map());
     let fields = others.get(type);
-    if (!fields) others.set(type, fields = collectFields(this.plan, scope, type, this.variables));
+    if (!fields) others.set(type, (fields = collectFields(this.plan, scope, type, this.variables)));
     return fields;
   }
 
@@ -1119,15 +1413,18 @@ export class Engine<Context> {
       resolve.call(this, work);
     } catch (error) {
       if (!(error instanceof FragmentArgumentError)) throw error;
-      for (const record of flushWorkBatch(work)) this.failCollection(record.position, error, work.scope.coordinate);
+      for (const record of flushWorkBatch(work))
+        this.failCollection(record.position, error, work.scope.coordinate);
     }
   }
 
   protected resolveRecord(work: Work): void {
-    if (this.delivery?.partition && !this.deadlineMisses && deadlinePassed(this.deadline)) this.missDeadline();
+    if (this.delivery?.partition && !this.deadlineMisses && deadlinePassed(this.deadline))
+      this.missDeadline();
     if (this.delivery?.partition && !this.deadlineMisses) {
-      const { fields, deferred } = work.scope instanceof RecipeScope && work.scope.incremental(work.type)
-        || (this.basePath
+      const { fields, deferred } =
+        (work.scope instanceof RecipeScope && work.scope.incremental(work.type)) ||
+        (this.basePath
           ? this.delivery.collect(work.scope, work.type)
           : collectIncrementalFields(this.plan, work.scope, work.type, this.variables));
       if (deferred.length === 0 && work.batch) {
@@ -1139,8 +1436,14 @@ export class Engine<Context> {
       for (const selection of deferred) {
         for (const record of records) {
           if (!isAlive(record.position)) continue;
-          this.delivery.defer(selection, work.type, record.source, record.position,
-            this.responsePath(record.position), this.boundaryPath(record.position));
+          this.delivery.defer(
+            selection,
+            work.type,
+            record.source,
+            record.position,
+            this.responsePath(record.position),
+            this.boundaryPath(record.position),
+          );
         }
       }
       for (const field of fields) this.resolveField(field, records);
@@ -1148,11 +1451,13 @@ export class Engine<Context> {
     }
     if (work.batch) {
       const batch = work.batch;
-      for (const field of this.fieldsFor(work.scope, work.type)) this.resolveBatchField(field, batch);
+      for (const field of this.fieldsFor(work.scope, work.type))
+        this.resolveBatchField(field, batch);
       return;
     }
     const root = work.records.length === 1 && work.records[0].position === this.rootPosition;
-    for (const field of this.fieldsFor(work.scope, work.type)) this.resolveField(field, work.records, root);
+    for (const field of this.fieldsFor(work.scope, work.type))
+      this.resolveField(field, work.records, root);
   }
 
   private responsePath(position: Position): ResponsePath {
@@ -1166,37 +1471,48 @@ export class Engine<Context> {
   }
 
   private resolverState(): ResolverState {
-    return this.views ??= {
-      schema: this.plan.schema, fragments: this.plan.fragments,
-      variables: this.variables, basePath: this.basePath,
-      deliverySignal: this.delivery?.cancellation ?? (this.asyncLists ? new StreamCancellation() : undefined),
+    return (this.views ??= {
+      schema: this.plan.schema,
+      fragments: this.plan.fragments,
+      variables: this.variables,
+      basePath: this.basePath,
+      deliverySignal:
+        this.delivery?.cancellation ?? (this.asyncLists ? new StreamCancellation() : undefined),
       recipe: recipeResolverViews(this.plan),
-    };
+    });
   }
 
   private releaseSignals(owned: readonly SignalScope[]): void {
     for (const scope of owned) this.views!.signals!.delete(scope);
   }
 
-  private batchField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned: SignalScope[]): ResolverField {
+  private batchField(
+    plan: FieldPlan,
+    args: Arguments,
+    positions: readonly Position[],
+    owned: SignalScope[],
+  ): ResolverField {
     const state = this.resolverState();
     const { basePath, recipe } = state;
     let batch: AbortSignal | undefined;
     let perPosition: Map<number, AbortSignal> | undefined;
     return new IndexedResolverView(
-      plan, args, this.variables, state,
+      plan,
+      args,
+      this.variables,
+      state,
       (index = 0) => {
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
         return fullPath(position, basePath);
       },
       index => {
-        if (index === -1) return batch ??= signalFor(positions, owned, state);
+        if (index === -1) return (batch ??= signalFor(positions, owned, state));
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
-        const signals = perPosition ??= new Map();
+        const signals = (perPosition ??= new Map());
         let signal = signals.get(index);
-        if (!signal) signals.set(index, signal = signalFor([position], owned, state, position));
+        if (!signal) signals.set(index, (signal = signalFor([position], owned, state, position)));
         return signal;
       },
       positions.length === 1 ? 0 : -1,
@@ -1204,7 +1520,11 @@ export class Engine<Context> {
     );
   }
 
-  protected resolveField(field: FieldPlan, records: readonly Target[], singleDispatch = false): void {
+  protected resolveField(
+    field: FieldPlan,
+    records: readonly Target[],
+    singleDispatch = false,
+  ): void {
     if (this.errors !== undefined && !records.some(record => isAlive(record.position))) return;
     const deadline = this.deadline;
     if (this.deadlineMisses || deadlinePassed(deadline)) {
@@ -1217,11 +1537,11 @@ export class Engine<Context> {
       if (singleDispatch) args = this.coercion.arguments(field);
       else {
         const cache = this.delivery
-          ? this.delivery.argumentsCache ??= new Map()
-          : this.argumentsCache ??= new Map();
+          ? (this.delivery.argumentsCache ??= new Map())
+          : (this.argumentsCache ??= new Map());
         const cached = cache.get(field);
         if (cached) args = cached;
-        else cache.set(field, args = this.coercion.arguments(field));
+        else cache.set(field, (args = this.coercion.arguments(field)));
       }
       if (deadlinePassed(deadline)) {
         this.missDeadline(records.map(record => this.fieldPosition(field, record)));
@@ -1230,7 +1550,8 @@ export class Engine<Context> {
     }
     if (!args.ok) {
       for (const record of records) {
-        if (isAlive(record.position)) this.fail(this.fieldPosition(field, record), field, args.error, args.error.extensions);
+        if (isAlive(record.position))
+          this.fail(this.fieldPosition(field, record), field, args.error, args.error.extensions);
       }
       return;
     }
@@ -1238,7 +1559,13 @@ export class Engine<Context> {
     const coordinates = field.coordinate;
     const batch = coordinates && lookup(this.options.batchResolvers, coordinates);
     if (batch) this.resolveBatch(batch, field, records, args.value);
-    else this.resolvePerObject(field, records, args.value, coordinates ? lookup(this.options.resolvers, coordinates) : undefined);
+    else
+      this.resolvePerObject(
+        field,
+        records,
+        args.value,
+        coordinates ? lookup(this.options.resolvers, coordinates) : undefined,
+      );
   }
 
   protected resolvePreparedColumns(work: Work, fields: readonly FieldPlan[]): void {
@@ -1253,8 +1580,14 @@ export class Engine<Context> {
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i];
       const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
-      if (!step || step === true || options.fallbackResolver || this.errors !== undefined ||
-          this.deadlineMisses || deadlinePassed(this.deadline)) {
+      if (
+        !step ||
+        step === true ||
+        options.fallbackResolver ||
+        this.errors !== undefined ||
+        this.deadlineMisses ||
+        deadlinePassed(this.deadline)
+      ) {
         this.resolveField(field, records, root);
         continue;
       }
@@ -1276,7 +1609,10 @@ export class Engine<Context> {
   }
 
   private resolveBatch(
-    batch: BatchResolver<Context>, field: FieldPlan, records: readonly Target[], args: Arguments,
+    batch: BatchResolver<Context>,
+    field: FieldPlan,
+    records: readonly Target[],
+    args: Arguments,
   ): void {
     const positions: Position[] = [];
     const parents: unknown[] = [];
@@ -1289,27 +1625,34 @@ export class Engine<Context> {
     const signals: SignalScope[] = [];
     const access = this.batchField(field, args, positions, signals);
     try {
-      this.settle(batch(access, parents, this.context), positions, values => {
-        this.releaseSignals(signals);
-        if (!Array.isArray(values) || values.length !== positions.length) {
-          quiet(values, 2);
-          const cause = new TypeError('A batch resolver must return one result per parent.');
-          for (const position of positions) this.fail(position, field, cause);
-          return;
-        }
-        for (let i = 0; i < positions.length; i++) {
-          const position = positions[i];
-          try {
-            if (isAlive(position)) this.complete(field.definition.type, position, values[i], field, access.args);
-            else quietEntry(values, i);
-          } catch (cause) {
-            this.fail(position, field, cause);
+      this.settle(
+        batch(access, parents, this.context),
+        positions,
+        values => {
+          this.releaseSignals(signals);
+          if (!Array.isArray(values) || values.length !== positions.length) {
+            quiet(values, 2);
+            const cause = new TypeError('A batch resolver must return one result per parent.');
+            for (const position of positions) this.fail(position, field, cause);
+            return;
           }
-        }
-      }, cause => {
-        this.releaseSignals(signals);
-        for (const position of positions) this.fail(position, field, cause);
-      }, 2);
+          for (let i = 0; i < positions.length; i++) {
+            const position = positions[i];
+            try {
+              if (isAlive(position))
+                this.complete(field.definition.type, position, values[i], field, access.args);
+              else quietEntry(values, i);
+            } catch (cause) {
+              this.fail(position, field, cause);
+            }
+          }
+        },
+        cause => {
+          this.releaseSignals(signals);
+          for (const position of positions) this.fail(position, field, cause);
+        },
+        2,
+      );
     } catch (cause) {
       if (deadlinePassed(this.deadline)) {
         this.missDeadline(positions);
@@ -1360,12 +1703,17 @@ export class Engine<Context> {
           position = createPosition(record.position, key, required, record.data);
           const view = this.resolverFieldAt(field, EMPTY_VALUES, position);
           const adapter = (this.options as ExecutionIntegrationOptions<Context>)[defaultMethod];
-          value = adapter ? adapter(property, parent, EMPTY_VALUES, this.context, view) :
-            property.call(parent, EMPTY_VALUES, this.context, view);
+          value = adapter
+            ? adapter(property, parent, EMPTY_VALUES, this.context, view)
+            : property.call(parent, EMPTY_VALUES, this.context, view);
         } else value = property;
       }
-      if (this.rootPosition.dead) { quiet(value); return; }
-      const scalar = step !== true && value != null && typeof value !== 'object' && typeof value !== 'function';
+      if (this.rootPosition.dead) {
+        quiet(value);
+        return;
+      }
+      const scalar =
+        step !== true && value != null && typeof value !== 'object' && typeof value !== 'function';
       if (scalar) {
         if (position) {
           if (deadline !== undefined) {
@@ -1378,24 +1726,38 @@ export class Engine<Context> {
         value = builtin ? builtin(value) : this.coercion.leafCoercer(step)(value);
       }
       if (deadline !== undefined && deadlinePassed(deadline)) {
-        this.missDeadline([position ?? createPosition(record.position, key, required, record.data)]);
+        this.missDeadline([
+          position ?? createPosition(record.position, key, required, record.data),
+        ]);
         quiet(value);
         return;
       }
-      if (scalar || value == null && !required) {
+      if (scalar || (value == null && !required)) {
         if (!scalar && position?.ownedSignals) this.releaseSignals(position.ownedSignals);
         record.data[key] = value ?? null;
         return;
       }
       const deferred = pending(value);
-      if (step === true && value != null && !deferred && !hasObjectLoader(this.options.objectLoaders, field.namedReturnType) &&
-          !isFieldFailure(value) && !isLazy(value) && !(this.returnedErrors && value instanceof Error)) {
+      if (
+        step === true &&
+        value != null &&
+        !deferred &&
+        !hasObjectLoader(this.options.objectLoaders, field.namedReturnType) &&
+        !isFieldFailure(value) &&
+        !isLazy(value) &&
+        !(this.returnedErrors && value instanceof Error)
+      ) {
         if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
         if (this.errors !== undefined && !isAlive(record.position)) return;
         position ??= createPosition(record.position, key, required, record.data);
         const data: Data = { ...emptyResponse, __proto__: null };
         record.data[key] = data;
-        if (field.children) this.enqueueRecords(field.children, field.namedReturnType as ObjectType, { position, source: value, data });
+        if (field.children)
+          this.enqueueRecords(field.children, field.namedReturnType as ObjectType, {
+            position,
+            source: value,
+            data,
+          });
         return;
       }
       position ??= createPosition(record.position, key, required, record.data);
@@ -1431,7 +1793,10 @@ export class Engine<Context> {
     if (this.errors !== undefined) {
       let alive = false;
       for (let i = 0; i < length; i++) {
-        if (isBatchAlive(batch, i)) { alive = true; break; }
+        if (isBatchAlive(batch, i)) {
+          alive = true;
+          break;
+        }
       }
       if (!alive) return;
     }
@@ -1441,7 +1806,9 @@ export class Engine<Context> {
       for (let i = 0; i < length; i++) {
         if (!isBatchAlive(batch, i)) continue;
         datas[i][field.responseKey] = null;
-        positions.push(createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]));
+        positions.push(
+          createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]),
+        );
       }
       if (positions.length) this.missDeadline(positions);
       return;
@@ -1450,17 +1817,19 @@ export class Engine<Context> {
     let args: ReturnType<Coercion['arguments']> = emptyArguments;
     if (field.definition.arguments.length !== 0) {
       const cache = this.delivery
-        ? this.delivery.argumentsCache ??= new Map()
-        : this.argumentsCache ??= new Map();
+        ? (this.delivery.argumentsCache ??= new Map())
+        : (this.argumentsCache ??= new Map());
       const cached = cache.get(field);
       if (cached) args = cached;
-      else cache.set(field, args = this.coercion.arguments(field));
+      else cache.set(field, (args = this.coercion.arguments(field)));
       if (deadlinePassed(deadline)) {
         const positions: Position[] = [];
         for (let i = 0; i < length; i++) {
           if (!isBatchAlive(batch, i)) continue;
           datas[i][field.responseKey] = null;
-          positions.push(createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]));
+          positions.push(
+            createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]),
+          );
         }
         if (positions.length) this.missDeadline(positions);
         return;
@@ -1470,7 +1839,12 @@ export class Engine<Context> {
       for (let i = 0; i < length; i++) {
         if (isBatchAlive(batch, i)) {
           datas[i][field.responseKey] = null;
-          this.fail(createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]), field, args.error, args.error.extensions);
+          this.fail(
+            createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]),
+            field,
+            args.error,
+            args.error.extensions,
+          );
         }
       }
       return;
@@ -1484,7 +1858,9 @@ export class Engine<Context> {
         if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
         if (deadline !== undefined && deadlinePassed(deadline)) {
           datas[i][key] = null;
-          this.missDeadline([createPosition(batchPosition(batch, i), key, !field.nullable, datas[i])]);
+          this.missDeadline([
+            createPosition(batchPosition(batch, i), key, !field.nullable, datas[i]),
+          ]);
         } else {
           datas[i][key] = typeName;
         }
@@ -1499,33 +1875,69 @@ export class Engine<Context> {
     }
 
     const explicit = coordinates ? lookup(this.options.resolvers, coordinates) : undefined;
-    const direct = explicit && coordinates ? lookup((this.options as ExecutionIntegrationOptions<Context>)[directResolver], coordinates) : undefined;
-    const plain = !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
+    const direct =
+      explicit && coordinates
+        ? lookup(
+            (this.options as ExecutionIntegrationOptions<Context>)[directResolver],
+            coordinates,
+          )
+        : undefined;
+    const plain =
+      !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
     const resolve = explicit ?? (useProperty && !plain ? this.options.fallbackResolver : undefined);
     const type = field.definition.type;
     const namedType = field.namedReturnType;
     const isNamed = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType;
-    const leaf = isNamed && (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
+    const leaf =
+      isNamed && (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType)
+        ? namedType
+        : undefined;
 
-    if (leaf && (plain || (useProperty ? !resolve || length > 1 : !resolve && deadline === undefined))) {
+    if (
+      leaf &&
+      (plain || (useProperty ? !resolve || length > 1 : !resolve && deadline === undefined))
+    ) {
       const prefetched = direct
         ? this.completeDirectScalarBatch(field, batch, leaf, direct)
         : resolve
           ? this.completeRichScalarBatch(field, batch, leaf, args.value, resolve)
           : this.completePlainScalarBatch(field, batch, leaf, plain, args.value, useProperty);
       if (!prefetched) return;
-      this.resolveRows(field, materializeBatch(batch), args.value, plain, resolve, leaf, prefetched, useProperty);
+      this.resolveRows(
+        field,
+        materializeBatch(batch),
+        args.value,
+        plain,
+        resolve,
+        leaf,
+        prefetched,
+        useProperty,
+      );
       return;
     }
 
-    if (isNamed && namedType?.kind === Kind.ObjectType && field.children && useProperty &&
-        !hasObjectLoader(this.options.objectLoaders, namedType)) {
+    if (
+      isNamed &&
+      namedType?.kind === Kind.ObjectType &&
+      field.children &&
+      useProperty &&
+      !hasObjectLoader(this.options.objectLoaders, namedType)
+    ) {
       const prefetched = direct
         ? this.completeDirectObjectBatch(field, batch, namedType, direct)
         : this.completeObjectPrefixBatch(field, batch, namedType, plain, args.value, resolve);
       if (!prefetched) return;
-      this.resolveRows(field, materializeBatch(batch), args.value, plain, resolve, undefined, prefetched, true);
+      this.resolveRows(
+        field,
+        materializeBatch(batch),
+        args.value,
+        plain,
+        resolve,
+        undefined,
+        prefetched,
+        true,
+      );
       return;
     }
 
@@ -1533,7 +1945,10 @@ export class Engine<Context> {
   }
 
   private completeDirectScalarBatch(
-    field: FieldPlan, batch: ColumnBatch, leaf: Leaf, binder: DirectColumnBinder<Context>,
+    field: FieldPlan,
+    batch: ColumnBatch,
+    leaf: Leaf,
+    binder: DirectColumnBinder<Context>,
   ): ScalarResume | undefined {
     const builtin = primitive(leaf);
     const coerce: LeafCoercer = builtin ?? this.coercion.leafCoercer(leaf);
@@ -1554,11 +1969,18 @@ export class Engine<Context> {
       try {
         const value = invoke(sources[i], i);
         access.activeIndex = -1;
-        if (this.rootPosition.dead) { quiet(value); return; }
+        if (this.rootPosition.dead) {
+          quiet(value);
+          return;
+        }
         const pos = access.activePosition;
         const owned = pos?.ownedSignals;
-        if ((value == null ? required : typeof value === 'object' || typeof value === 'function') ||
-            deadline !== undefined && (!builtin || builtin === canonicalFloatResult || owned) && deadlinePassed(deadline)) {
+        if (
+          (value == null ? required : typeof value === 'object' || typeof value === 'function') ||
+          (deadline !== undefined &&
+            (!builtin || builtin === canonicalFloatResult || owned) &&
+            deadlinePassed(deadline))
+        ) {
           return [i, value, pos];
         }
         if (owned) this.releaseSignals(owned);
@@ -1567,8 +1989,10 @@ export class Engine<Context> {
         data[key] = output;
       } catch (cause) {
         access.activeIndex = -1;
-        const failed = access.activePosition ?? createPosition(batchPosition(batch, i), key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause), failed];
+        const failed =
+          access.activePosition ?? createPosition(batchPosition(batch, i), key, required, data);
+        if (deadline !== undefined && deadlinePassed(deadline))
+          return [i, fieldFailure(cause), failed];
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
         this.fail(failed, field, cause);
       }
@@ -1576,8 +2000,12 @@ export class Engine<Context> {
   }
 
   private completePlainScalarBatch(
-    field: FieldPlan, batch: ColumnBatch, leaf: Leaf,
-    resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined, args: Arguments, useProperty: boolean,
+    field: FieldPlan,
+    batch: ColumnBatch,
+    leaf: Leaf,
+    resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined,
+    args: Arguments,
+    useProperty: boolean,
   ): ScalarResume | undefined {
     const builtin = primitive(leaf);
     let coerce: LeafCoercer | undefined = builtin;
@@ -1594,8 +2022,15 @@ export class Engine<Context> {
       const source = sources[i];
       const data = datas[i];
       try {
-        const value = resolve ? resolve(source, args, context) : useProperty ? readFieldProperty(source, name) : this.metaField(field, source, args);
-        if (this.rootPosition.dead) { quiet(value); return; }
+        const value = resolve
+          ? resolve(source, args, context)
+          : useProperty
+            ? readFieldProperty(source, name)
+            : this.metaField(field, source, args);
+        if (this.rootPosition.dead) {
+          quiet(value);
+          return;
+        }
         if (value == null ? required : typeof value === 'object' || typeof value === 'function') {
           return [i, value, undefined];
         }
@@ -1604,14 +2039,19 @@ export class Engine<Context> {
         data[key] = output;
       } catch (cause) {
         const failed = createPosition(batchPosition(batch, i), key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause), failed];
+        if (deadline !== undefined && deadlinePassed(deadline))
+          return [i, fieldFailure(cause), failed];
         this.fail(failed, field, cause);
       }
     }
   }
 
   private completeRichScalarBatch(
-    field: FieldPlan, batch: ColumnBatch, leaf: Leaf, args: Arguments, rich: FieldResolver<unknown, Arguments, Context>,
+    field: FieldPlan,
+    batch: ColumnBatch,
+    leaf: Leaf,
+    args: Arguments,
+    rich: FieldResolver<unknown, Arguments, Context>,
   ): ScalarResume | undefined {
     const builtin = primitive(leaf);
     let coerce: LeafCoercer | undefined = builtin;
@@ -1630,19 +2070,28 @@ export class Engine<Context> {
       const view = new LazyPositionResolverView(field, args, state, batch, i);
       try {
         const value = rich(sources[i], args, context, view);
-        if (this.rootPosition.dead) { quiet(value); return; }
+        if (this.rootPosition.dead) {
+          quiet(value);
+          return;
+        }
         const owned = viewPosition(view, false)?.ownedSignals;
-        if ((value == null ? required : typeof value === 'object' || typeof value === 'function') ||
-            deadline !== undefined && (!builtin || builtin === canonicalFloatResult || owned) && deadlinePassed(deadline)) {
+        if (
+          (value == null ? required : typeof value === 'object' || typeof value === 'function') ||
+          (deadline !== undefined &&
+            (!builtin || builtin === canonicalFloatResult || owned) &&
+            deadlinePassed(deadline))
+        ) {
           return [i, value, viewPosition(view, true)];
         }
         if (owned) this.releaseSignals(owned);
         const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, viewPosition(view, true)];
+        if (deadline !== undefined && deadlinePassed(deadline))
+          return [i, value, viewPosition(view, true)];
         data[key] = output;
       } catch (cause) {
         const failed = viewPosition(view, true)!;
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause), failed];
+        if (deadline !== undefined && deadlinePassed(deadline))
+          return [i, fieldFailure(cause), failed];
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
         this.fail(failed, field, cause);
       }
@@ -1650,20 +2099,34 @@ export class Engine<Context> {
   }
 
   private enqueueChildBatch(
-    field: FieldPlan, batch: ColumnBatch, objectType: ObjectType,
-    indices: number[] | undefined, childSources: unknown[], childDatas: Data[], count: number,
+    field: FieldPlan,
+    batch: ColumnBatch,
+    objectType: ObjectType,
+    indices: number[] | undefined,
+    childSources: unknown[],
+    childDatas: Data[],
+    count: number,
   ): void {
     if (!count) return;
     childSources.length = count;
     childDatas.length = count;
     this.enqueueBatch(field.children!, objectType, {
-      depth: batch.depth + 1, parent: batch, key: field.responseKey, required: !field.nullable,
-      targets: batch.datas, indices, sources: childSources, datas: childDatas,
+      depth: batch.depth + 1,
+      parent: batch,
+      key: field.responseKey,
+      required: !field.nullable,
+      targets: batch.datas,
+      indices,
+      sources: childSources,
+      datas: childDatas,
     });
   }
 
   private completeDirectObjectBatch(
-    field: FieldPlan, batch: ColumnBatch, objectType: ObjectType, binder: DirectColumnBinder<Context>,
+    field: FieldPlan,
+    batch: ColumnBatch,
+    objectType: ObjectType,
+    binder: DirectColumnBinder<Context>,
   ): ScalarResume | undefined {
     const key = field.responseKey;
     const required = !field.nullable;
@@ -1693,16 +2156,35 @@ export class Engine<Context> {
       try {
         const value = invoke(sources[i], i);
         access.activeIndex = -1;
-        if (this.rootPosition.dead) { quiet(value); return; }
+        if (this.rootPosition.dead) {
+          quiet(value);
+          return;
+        }
         const pos = access.activePosition;
         const owned = pos?.ownedSignals;
         if (deadline !== undefined && deadlinePassed(deadline)) {
-          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
+          this.enqueueChildBatch(
+            field,
+            batch,
+            objectType,
+            indices,
+            childSources,
+            childDatas,
+            count,
+          );
           return [i, value, pos];
         }
         if (value == null) {
           if (required) {
-            this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
+            this.enqueueChildBatch(
+              field,
+              batch,
+              objectType,
+              indices,
+              childSources,
+              childDatas,
+              count,
+            );
             return [i, value, pos];
           }
           if (owned) this.releaseSignals(owned);
@@ -1710,9 +2192,22 @@ export class Engine<Context> {
           indices ??= initBatchIndices(count);
           continue;
         }
-        if (typeof value !== 'object' || isFieldFailure(value) || isLazy(value) || pending(value) ||
-            (returnedErrors && value instanceof Error)) {
-          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
+        if (
+          typeof value !== 'object' ||
+          isFieldFailure(value) ||
+          isLazy(value) ||
+          pending(value) ||
+          (returnedErrors && value instanceof Error)
+        ) {
+          this.enqueueChildBatch(
+            field,
+            batch,
+            objectType,
+            indices,
+            childSources,
+            childDatas,
+            count,
+          );
           return [i, value, pos];
         }
         if (owned) this.releaseSignals(owned);
@@ -1724,9 +2219,18 @@ export class Engine<Context> {
         count++;
       } catch (cause) {
         access.activeIndex = -1;
-        const failed = access.activePosition ?? createPosition(batchPosition(batch, i), key, required, data);
+        const failed =
+          access.activePosition ?? createPosition(batchPosition(batch, i), key, required, data);
         if (deadline !== undefined && deadlinePassed(deadline)) {
-          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
+          this.enqueueChildBatch(
+            field,
+            batch,
+            objectType,
+            indices,
+            childSources,
+            childDatas,
+            count,
+          );
           return [i, fieldFailure(cause), failed];
         }
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
@@ -1738,8 +2242,11 @@ export class Engine<Context> {
   }
 
   private completeObjectPrefixBatch(
-    field: FieldPlan, batch: ColumnBatch, objectType: ObjectType,
-    resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined, args: Arguments,
+    field: FieldPlan,
+    batch: ColumnBatch,
+    objectType: ObjectType,
+    resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined,
+    args: Arguments,
     rich?: FieldResolver<unknown, Arguments, Context>,
   ): ScalarResume | undefined {
     const key = field.responseKey;
@@ -1775,15 +2282,34 @@ export class Engine<Context> {
           value = rich(source, args, context, view);
         } else if (resolve) value = resolve(source, args, context);
         else value = readFieldProperty(source, name);
-        if (this.rootPosition.dead) { quiet(value); return; }
+        if (this.rootPosition.dead) {
+          quiet(value);
+          return;
+        }
         const owned = view && viewPosition(view, false)?.ownedSignals;
         if (deadline !== undefined && deadlinePassed(deadline)) {
-          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
+          this.enqueueChildBatch(
+            field,
+            batch,
+            objectType,
+            indices,
+            childSources,
+            childDatas,
+            count,
+          );
           return [i, value, view && viewPosition(view, true)];
         }
         if (value == null) {
           if (required) {
-            this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
+            this.enqueueChildBatch(
+              field,
+              batch,
+              objectType,
+              indices,
+              childSources,
+              childDatas,
+              count,
+            );
             return [i, value, view && viewPosition(view, true)];
           }
           if (owned) this.releaseSignals(owned);
@@ -1791,9 +2317,22 @@ export class Engine<Context> {
           indices ??= initBatchIndices(count);
           continue;
         }
-        if (typeof value !== 'object' || isFieldFailure(value) || isLazy(value) || pending(value) ||
-            (returnedErrors && value instanceof Error)) {
-          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
+        if (
+          typeof value !== 'object' ||
+          isFieldFailure(value) ||
+          isLazy(value) ||
+          pending(value) ||
+          (returnedErrors && value instanceof Error)
+        ) {
+          this.enqueueChildBatch(
+            field,
+            batch,
+            objectType,
+            indices,
+            childSources,
+            childDatas,
+            count,
+          );
           return [i, value, view && viewPosition(view, true)];
         }
         if (owned) this.releaseSignals(owned);
@@ -1804,9 +2343,19 @@ export class Engine<Context> {
         if (indices) indices.push(i);
         count++;
       } catch (cause) {
-        const failed = view ? viewPosition(view, true)! : createPosition(batchPosition(batch, i), key, required, data);
+        const failed = view
+          ? viewPosition(view, true)!
+          : createPosition(batchPosition(batch, i), key, required, data);
         if (deadline !== undefined && deadlinePassed(deadline)) {
-          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
+          this.enqueueChildBatch(
+            field,
+            batch,
+            objectType,
+            indices,
+            childSources,
+            childDatas,
+            count,
+          );
           return [i, fieldFailure(cause), failed];
         }
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
@@ -1818,8 +2367,12 @@ export class Engine<Context> {
   }
 
   private completeScalarPrefix(
-    field: FieldPlan, records: readonly Target[], leaf: Leaf,
-    resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined, args: Arguments, rich?: FieldResolver<unknown, Arguments, Context>,
+    field: FieldPlan,
+    records: readonly Target[],
+    leaf: Leaf,
+    resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined,
+    args: Arguments,
+    rich?: FieldResolver<unknown, Arguments, Context>,
     useProperty = true,
   ): ScalarResume | undefined {
     const builtin = primitive(leaf);
@@ -1839,21 +2392,36 @@ export class Engine<Context> {
           view = new LazyPositionResolverView(field, args, state!, position, data);
           value = rich(source, args, this.context, view);
         } else if (resolve) value = resolve(source, args, this.context);
-        else value = useProperty ? readFieldProperty(source, field.name) : this.metaField(field, source, args);
-        if (this.rootPosition.dead) { quiet(value); return; }
+        else
+          value = useProperty
+            ? readFieldProperty(source, field.name)
+            : this.metaField(field, source, args);
+        if (this.rootPosition.dead) {
+          quiet(value);
+          return;
+        }
         const owned = view && viewPosition(view, false)?.ownedSignals;
         // NOTE(@kitten): Rich Float columns also check the deadline before coercion.
-        if ((value == null ? required : typeof value === 'object' || typeof value === 'function') ||
-            rich && deadline !== undefined && (!builtin || builtin === canonicalFloatResult || owned) && deadlinePassed(deadline)) {
+        if (
+          (value == null ? required : typeof value === 'object' || typeof value === 'function') ||
+          (rich &&
+            deadline !== undefined &&
+            (!builtin || builtin === canonicalFloatResult || owned) &&
+            deadlinePassed(deadline))
+        ) {
           return [i, value, view && viewPosition(view, true)];
         }
         if (owned) this.releaseSignals(owned);
         const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, view && viewPosition(view, true)];
+        if (deadline !== undefined && deadlinePassed(deadline))
+          return [i, value, view && viewPosition(view, true)];
         data[key] = output;
       } catch (cause) {
-        const failed = view ? viewPosition(view, true)! : createPosition(position, key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause), failed];
+        const failed = view
+          ? viewPosition(view, true)!
+          : createPosition(position, key, required, data);
+        if (deadline !== undefined && deadlinePassed(deadline))
+          return [i, fieldFailure(cause), failed];
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
         this.fail(failed, field, cause);
       }
@@ -1861,36 +2429,62 @@ export class Engine<Context> {
   }
 
   private resolvePerObject(
-    field: FieldPlan, records: readonly Target[], valueArgs: Arguments, explicit: FieldResolver<unknown, Arguments, Context> | undefined,
+    field: FieldPlan,
+    records: readonly Target[],
+    valueArgs: Arguments,
+    explicit: FieldResolver<unknown, Arguments, Context> | undefined,
   ): void {
     const coordinates = field.coordinate;
     if (coordinates === undefined && field.name === '__typename') {
       const deadline = this.deadline;
       for (const record of records) {
         if (this.errors && !isAlive(record.position)) continue;
-        if (deadline !== undefined && deadlinePassed(deadline)) this.missDeadline([this.fieldPosition(field, record)]);
+        if (deadline !== undefined && deadlinePassed(deadline))
+          this.missDeadline([this.fieldPosition(field, record)]);
         else record.data[field.responseKey] = field.parentType.name;
       }
       return;
     }
-    const plain = !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
+    const plain =
+      !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
     const resolve = explicit ?? (useProperty && !plain ? this.options.fallbackResolver : undefined);
     const type = field.definition.type;
     const namedType = field.namedReturnType;
-    const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
-      (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
+    const leaf =
+      (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
+      (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType)
+        ? namedType
+        : undefined;
     let prefetched: ScalarResume | undefined;
-    if (leaf && (plain || (useProperty ? !resolve || records.length > 1 : !resolve && this.deadline === undefined))) {
-      prefetched = this.completeScalarPrefix(field, records, leaf, plain, valueArgs, resolve, useProperty);
+    if (
+      leaf &&
+      (plain ||
+        (useProperty ? !resolve || records.length > 1 : !resolve && this.deadline === undefined))
+    ) {
+      prefetched = this.completeScalarPrefix(
+        field,
+        records,
+        leaf,
+        plain,
+        valueArgs,
+        resolve,
+        useProperty,
+      );
       if (!prefetched) return;
     }
     this.resolveRows(field, records, valueArgs, plain, resolve, leaf, prefetched, useProperty);
   }
 
   private resolveRows(
-    field: FieldPlan, records: readonly Target[], valueArgs: Arguments, plain: PlainFieldResolver<unknown, Arguments, Context> | undefined,
-    resolve: FieldResolver<unknown, Arguments, Context> | undefined, leaf?: Leaf, prefetched?: ScalarResume, useProperty = true,
+    field: FieldPlan,
+    records: readonly Target[],
+    valueArgs: Arguments,
+    plain: PlainFieldResolver<unknown, Arguments, Context> | undefined,
+    resolve: FieldResolver<unknown, Arguments, Context> | undefined,
+    leaf?: Leaf,
+    prefetched?: ScalarResume,
+    useProperty = true,
   ): void {
     const timed = this.deadline !== undefined;
     const responseKey = field.responseKey;
@@ -1906,7 +2500,9 @@ export class Engine<Context> {
         continue;
       }
       const first = prefetched?.[0] === index;
-      const position = first && prefetched[2] || createPosition(record.position, responseKey, required, record.data);
+      const position =
+        (first && prefetched[2]) ||
+        createPosition(record.position, responseKey, required, record.data);
       if (timed && this.fieldExpired(position, first ? prefetched[1] : undefined)) continue;
       const parent = record.source;
       try {
@@ -1916,7 +2512,12 @@ export class Engine<Context> {
         } else if (plain) {
           value = plain(parent, valueArgs, this.context);
         } else if (resolve) {
-          value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
+          value = resolve(
+            parent,
+            valueArgs,
+            this.context,
+            this.resolverFieldAt(field, valueArgs, position),
+          );
         } else if (!useProperty) {
           value = this.metaField(field, parent, valueArgs);
         } else {
@@ -1931,7 +2532,10 @@ export class Engine<Context> {
             value = property;
           }
         }
-        if (this.rootPosition.dead) { quiet(value); return; }
+        if (this.rootPosition.dead) {
+          quiet(value);
+          return;
+        }
         if (timed && this.fieldExpired(position, value)) continue;
         if (timed) write(position, null);
         if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
@@ -1946,8 +2550,14 @@ export class Engine<Context> {
           continue;
         }
         if (!timed) write(position, null);
-        if (records.length >= pendingColumnThreshold && !this.rootPosition.dead && !this.scannedPending && !this.pendingIndex &&
-          !column?.tickets && ++pendingCount >= pendingColumnThreshold) {
+        if (
+          records.length >= pendingColumnThreshold &&
+          !this.rootPosition.dead &&
+          !this.scannedPending &&
+          !this.pendingIndex &&
+          !column?.tickets &&
+          ++pendingCount >= pendingColumnThreshold
+        ) {
           column ??= { positions: [], remaining: 0 };
           this.settleColumn(value, column, position, field, valueArgs);
           continue;
@@ -1964,16 +2574,27 @@ export class Engine<Context> {
   private metaField(field: FieldPlan, source: unknown, args: Arguments): unknown {
     if (field.name === '__schema') return introspectSchema(this.plan.schema);
     if (field.name === '__type') return introspectType(this.plan.schema, args.name as string);
-    return isIntrospection(source) ? source.read(field.name, args.includeDeprecated === true) : undefined;
+    return isIntrospection(source)
+      ? source.read(field.name, args.includeDeprecated === true)
+      : undefined;
   }
 
   private returnedErrorCause(value: Error): Error {
-    if ((this.options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true) return value;
-    return markSafeError(new TypeError('A resolver returned an Error. Throw it or return fieldFailure(error).'));
+    if ((this.options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true)
+      return value;
+    return markSafeError(
+      new TypeError('A resolver returned an Error. Throw it or return fieldFailure(error).'),
+    );
   }
 
   private complete(
-    type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true, synchronous = false,
+    type: TypeRef,
+    position: Position,
+    value: unknown,
+    field: FieldPlan,
+    args: Arguments,
+    fieldValue = true,
+    synchronous = false,
   ): void {
     if (this.errors !== undefined && !isAlive(position)) {
       quiet(value);
@@ -2004,24 +2625,55 @@ export class Engine<Context> {
       }
       if (type.kind === Kind.NonNullType) type = type.type;
       if (type.kind === Kind.ListType) {
-        if (this.asyncLists && this.completeCursor(type.type, position, value, field, args, fieldValue)) return;
-        const iterator = typeof value === 'object' && Symbol.iterator in value && value[Symbol.iterator];
-        if (typeof iterator !== 'function') throw new TypeError('A list field must return an iterable.');
+        if (
+          this.asyncLists &&
+          this.completeCursor(type.type, position, value, field, args, fieldValue)
+        )
+          return;
+        const iterator =
+          typeof value === 'object' && Symbol.iterator in value && value[Symbol.iterator];
+        if (typeof iterator !== 'function')
+          throw new TypeError('A list field must return an iterable.');
         const itemType = type.type;
         const required = itemType.kind === Kind.NonNullType;
-        const named = (required ? itemType.type : itemType).kind === Kind.NamedType
-          ? field.namedReturnType : undefined;
+        const named =
+          (required ? itemType.type : itemType).kind === Kind.NamedType
+            ? field.namedReturnType
+            : undefined;
         let leaf: Leaf | undefined;
         if (named && Array.isArray(value)) {
           const loaders = this.options.objectLoaders;
           if (named.kind === Kind.ObjectType && !hasObjectLoader(loaders, named)) {
-            this.completeObjectArray(itemType, required, position, value, field, args, named, iterator === arrayIterator);
+            this.completeObjectArray(
+              itemType,
+              required,
+              position,
+              value,
+              field,
+              args,
+              named,
+              iterator === arrayIterator,
+            );
             return;
           }
           if (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) {
             const resolve = lookup(this.options.abstractResolvers, named.name);
-            if (resolve || !loaders || !hasObjectLoader(loaders, this.plan.schema.possibleTypes.get(named.name))) {
-              this.completeObjectArray(itemType, required, position, value, field, args, named.name, iterator === arrayIterator, resolve);
+            if (
+              resolve ||
+              !loaders ||
+              !hasObjectLoader(loaders, this.plan.schema.possibleTypes.get(named.name))
+            ) {
+              this.completeObjectArray(
+                itemType,
+                required,
+                position,
+                value,
+                field,
+                args,
+                named.name,
+                iterator === arrayIterator,
+                resolve,
+              );
               return;
             }
           }
@@ -2070,10 +2722,20 @@ export class Engine<Context> {
         const output = this.coercion.leaf(schemaType, value);
         if (this.deadline === undefined || !this.fieldExpired(position)) write(position, output);
       } else if (schemaType.kind === Kind.ObjectType) {
-        const loadable = this.options.objectLoaders && position.loadedObject !== schemaType.name && lookup(this.options.objectLoaders, schemaType.name);
+        const loadable =
+          this.options.objectLoaders &&
+          position.loadedObject !== schemaType.name &&
+          lookup(this.options.objectLoaders, schemaType.name);
         if (loadable && loadable.isKey(value)) {
           position.loadedObject = schemaType.name;
-          this.completeLazy(type, position, lazy<unknown, Context, unknown>(loadable.loader, value), field, args, fieldValue);
+          this.completeLazy(
+            type,
+            position,
+            lazy<unknown, Context, unknown>(loadable.loader, value),
+            field,
+            args,
+            fieldValue,
+          );
           return;
         }
         if (!field.children || !this.projectRoot(position, field, value)) {
@@ -2086,15 +2748,24 @@ export class Engine<Context> {
       }
     } catch (cause) {
       if (type.kind === Kind.ListType) quiet(value);
-      if (this.deadline !== undefined &&
-          (type.kind === Kind.ListType ? this.listExpired(position) : this.fieldExpired(position))) return;
+      if (
+        this.deadline !== undefined &&
+        (type.kind === Kind.ListType ? this.listExpired(position) : this.fieldExpired(position))
+      )
+        return;
       this.fail(position, field, cause);
     }
   }
 
   protected useQueue(): void {}
 
-  private resolveAbstract(position: Position, value: NonNullable<unknown>, field: FieldPlan, args: Arguments, abstractName: string): void {
+  private resolveAbstract(
+    position: Position,
+    value: NonNullable<unknown>,
+    field: FieldPlan,
+    args: Arguments,
+    abstractName: string,
+  ): void {
     this.useQueue();
     if (typeof value !== 'object' && typeof value !== 'function')
       throw new TypeError('Abstract type ' + abstractName + ' must resolve from an object.');
@@ -2109,36 +2780,69 @@ export class Engine<Context> {
       this.settleAbstractName(position, value, field, abstractName, name);
       return;
     }
-    const name = resolve(value, this.context, new AbstractResolverView(field, args, this.resolverState(), position));
+    const name = resolve(
+      value,
+      this.context,
+      new AbstractResolverView(field, args, this.resolverState(), position),
+    );
     this.settleAbstractName(position, value, field, abstractName, name);
   }
 
-  private settleAbstractName(position: Position, value: unknown, field: FieldPlan, abstractName: string, named: unknown): void {
+  private settleAbstractName(
+    position: Position,
+    value: unknown,
+    field: FieldPlan,
+    abstractName: string,
+    named: unknown,
+  ): void {
     if (!pending(named)) {
       if (this.deadline !== undefined && this.fieldExpired(position, named)) return;
       if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
       this.completeAbstract(position, value, field, abstractName, named);
       return;
     }
-    this.settlePending(named, [position], name => {
-      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-      this.completeAbstract(position, value, field, abstractName, name);
-    }, cause => {
-      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-      this.complete(field.definition.type, position, fieldFailure(cause), field, EMPTY_VALUES);
-    });
+    this.settlePending(
+      named,
+      [position],
+      name => {
+        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+        this.completeAbstract(position, value, field, abstractName, name);
+      },
+      cause => {
+        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+        this.complete(field.definition.type, position, fieldFailure(cause), field, EMPTY_VALUES);
+      },
+    );
   }
 
-  private abstractObject(position: Position, field: FieldPlan, abstractName: string, name: unknown): ObjectType | undefined {
+  private abstractObject(
+    position: Position,
+    field: FieldPlan,
+    abstractName: string,
+    name: unknown,
+  ): ObjectType | undefined {
     const object = typeof name === 'string' ? this.plan.schema.types.get(name) : undefined;
-    if (object?.kind !== Kind.ObjectType || !hasPossibleType(this.plan.schema.possibleTypes.get(abstractName), object)) {
-      this.fail(position, field, 'Abstract type ' + abstractName + ' must resolve to one of its possible object types.');
+    if (
+      object?.kind !== Kind.ObjectType ||
+      !hasPossibleType(this.plan.schema.possibleTypes.get(abstractName), object)
+    ) {
+      this.fail(
+        position,
+        field,
+        'Abstract type ' + abstractName + ' must resolve to one of its possible object types.',
+      );
       return;
     }
     return object;
   }
 
-  private completeAbstract(position: Position, value: unknown, field: FieldPlan, abstractName: string, name: unknown): void {
+  private completeAbstract(
+    position: Position,
+    value: unknown,
+    field: FieldPlan,
+    abstractName: string,
+    name: unknown,
+  ): void {
     if (this.errors !== undefined && !isAlive(position)) return;
     const object = this.abstractObject(position, field, abstractName, name);
     if (object && this.acceptsAbstractValue(position, field, abstractName, object, value)) {
@@ -2146,42 +2850,85 @@ export class Engine<Context> {
     }
   }
 
-  private acceptsAbstractValue(position: Position, field: FieldPlan, abstractName: string, object: ObjectType, value: unknown): boolean {
+  private acceptsAbstractValue(
+    position: Position,
+    field: FieldPlan,
+    abstractName: string,
+    object: ObjectType,
+    value: unknown,
+  ): boolean {
     const loadable = this.options.objectLoaders && lookup(this.options.objectLoaders, object.name);
     if (!loadable?.isKey(value)) return true;
-    this.fail(position, field, 'Abstract type ' + abstractName + ' cannot return a bare loader key.');
+    this.fail(
+      position,
+      field,
+      'Abstract type ' + abstractName + ' cannot return a bare loader key.',
+    );
     return false;
   }
 
   private completeLazy(
-    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
+    type: TypeRef,
+    position: Position,
+    value: LazyValue<unknown, Context>,
+    field: FieldPlan,
+    args: Arguments,
+    fieldValue: boolean,
   ): void {
     this.useQueue();
     validateLazy(value);
     write(position, null);
-    const lazyQueue: LoaderQueue<Context> = this.lazyQueue ??= {};
-    const wave: NonNullable<LoaderQueue<Context>['pending']> = lazyQueue.pending ??= { sources: new Map(), ordered: [] };
+    const lazyQueue: LoaderQueue<Context> = (this.lazyQueue ??= {});
+    const wave: NonNullable<LoaderQueue<Context>['pending']> = (lazyQueue.pending ??= {
+      sources: new Map(),
+      ordered: [],
+    });
     let list = wave.sources.get(value.loader);
-    if (!list) wave.sources.set(value.loader, list = []);
+    if (!list) wave.sources.set(value.loader, (list = []));
     const entry = { lazy: value, position, type, field, args, fieldValue, result: unsettled };
     list.push(entry);
     wave.ordered.push(entry);
   }
 
   private completePending(
-    type: TypeRef, position: Position, value: PromiseLike<unknown>, field: FieldPlan, args: Arguments, fieldValue: boolean,
+    type: TypeRef,
+    position: Position,
+    value: PromiseLike<unknown>,
+    field: FieldPlan,
+    args: Arguments,
+    fieldValue: boolean,
   ): void {
-    this.settlePending(value, [position], value => this.complete(type, position, value, field, args, fieldValue),
-      cause => this.complete(type, position, fieldFailure(cause), field, args, fieldValue));
+    this.settlePending(
+      value,
+      [position],
+      value => this.complete(type, position, value, field, args, fieldValue),
+      cause => this.complete(type, position, fieldFailure(cause), field, args, fieldValue),
+    );
   }
 
   private projectRoot(position: Position, field: FieldPlan, value: unknown): boolean {
-    if (position.parent !== this.rootPosition || this.delivery ||
-        this.plan.operation.operation !== 'query' ||
-        field !== rootFieldSchedule(this.plan)) return false;
+    if (
+      position.parent !== this.rootPosition ||
+      this.delivery ||
+      this.plan.operation.operation !== 'query' ||
+      field !== rootFieldSchedule(this.plan)
+    )
+      return false;
     // NOTE(@kitten): Timed async-list and meta-field completion needs individual response positions.
-    if (this.deadline !== undefined && (this.asyncLists || field.node.selectionSet && selectsTypename(field.node.selectionSet))) return false;
-    const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion, this.returnedErrors, this.asyncLists);
+    if (
+      this.deadline !== undefined &&
+      (this.asyncLists || (field.node.selectionSet && selectsTypename(field.node.selectionSet)))
+    )
+      return false;
+    const projected = tryDepthCompletion(
+      this.plan,
+      field,
+      value,
+      this.options,
+      this.coercion,
+      this.returnedErrors,
+      this.asyncLists,
+    );
     if (projected === undefined) return false;
     if (this.deadline !== undefined && this.fieldExpired(position)) return true;
     write(position, projected);
@@ -2190,8 +2937,15 @@ export class Engine<Context> {
   }
 
   private completeObjectArray(
-    type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
-    args: Arguments, object: ObjectType | string, standardIterator: boolean, resolve?: AbstractResolver<Context>,
+    type: TypeRef,
+    required: boolean,
+    position: Position,
+    entries: readonly unknown[],
+    field: FieldPlan,
+    args: Arguments,
+    object: ObjectType | string,
+    standardIterator: boolean,
+    resolve?: AbstractResolver<Context>,
   ): void {
     const scope = field.children;
     if (typeof object !== 'string' && scope && this.projectRoot(position, field, entries)) return;
@@ -2201,7 +2955,10 @@ export class Engine<Context> {
     const returnedErrors = this.returnedErrors;
     const capacity = standardIterator ? arrayCapacity(entries.length) : 0;
     const result = new Array<unknown>(capacity);
-    const groups = typeof object === 'string' ? new Map<string, { type: ObjectType; records: Target[] }>() : undefined;
+    const groups =
+      typeof object === 'string'
+        ? new Map<string, { type: ObjectType; records: Target[] }>()
+        : undefined;
     let count = 0;
     let size = 0;
     write(position, result);
@@ -2217,8 +2974,15 @@ export class Engine<Context> {
           result.length = i;
           return;
         }
-        if (entry == null || typeof entry !== 'object' || isFailedEntry(entry) || isLazyEntry(entry) ||
-            isPendingEntry(entry) || (returnedErrors && entry instanceof Error)) break;
+        if (
+          entry == null ||
+          typeof entry !== 'object' ||
+          isFailedEntry(entry) ||
+          isLazyEntry(entry) ||
+          isPendingEntry(entry) ||
+          (returnedErrors && entry instanceof Error)
+        )
+          break;
         const data: Data = { ...emptyResponse, __proto__: null };
         result[i] = data;
       }
@@ -2240,7 +3004,11 @@ export class Engine<Context> {
       const records = new Array<Target>(capacity);
       for (let k = 0; k < i; k++) {
         const data = result[k] as Data;
-        records[count++] = { position: createPosition(position, k, required, result), source: entries[k], data };
+        records[count++] = {
+          position: createPosition(position, k, required, result),
+          source: entries[k],
+          data,
+        };
       }
       size = i;
       for (; i < length; i++) {
@@ -2291,7 +3059,10 @@ export class Engine<Context> {
     }
     const records = !groups && scope ? new Array<Target>(capacity) : undefined;
     for (const entry of entries) {
-      if ((timed && this.listExpired(position)) || (resolve && this.errors !== undefined && !isAlive(position))) {
+      if (
+        (timed && this.listExpired(position)) ||
+        (resolve && this.errors !== undefined && !isAlive(position))
+      ) {
         quiet(entry);
         quiet(entries);
         break;
@@ -2322,8 +3093,14 @@ export class Engine<Context> {
           if (typeof entry !== 'object' && typeof entry !== 'function')
             throw new TypeError('Abstract type ' + object + ' must resolve from an object.');
           const name = resolve
-            ? resolve(entry, this.context, new AbstractResolverView(field, args, this.resolverState(), child))
-            : '__typename' in entry ? entry.__typename : undefined;
+            ? resolve(
+                entry,
+                this.context,
+                new AbstractResolverView(field, args, this.resolverState(), child),
+              )
+            : '__typename' in entry
+              ? entry.__typename
+              : undefined;
           if (typeof name !== 'string') {
             this.settleAbstractName(child, entry, field, object, name);
           } else if (!resolve || !timed || !this.fieldExpired(child, name)) {
@@ -2341,7 +3118,8 @@ export class Engine<Context> {
               if (group) group.records.push(record);
               else {
                 // NOTE(@kitten): Explicit resolution commits the group even if a later item nulls the list.
-                const records = resolve && scope ? this.enqueueRecords(scope, type, record) : [record];
+                const records =
+                  resolve && scope ? this.enqueueRecords(scope, type, record) : [record];
                 groups!.set(name, { type, records });
               }
             }
@@ -2361,7 +3139,7 @@ export class Engine<Context> {
       }
     }
     result.length = size;
-    if (resolve || !scope || this.errors !== undefined && !isAlive(position)) return;
+    if (resolve || !scope || (this.errors !== undefined && !isAlive(position))) return;
     if (typeof object === 'string') {
       for (const group of groups!.values()) this.enqueueRecords(scope, group.type, group.records);
     } else if (count) {
@@ -2371,8 +3149,13 @@ export class Engine<Context> {
   }
 
   private completeLeafArray(
-    type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
-    args: Arguments, leaf: Leaf,
+    type: TypeRef,
+    required: boolean,
+    position: Position,
+    entries: readonly unknown[],
+    field: FieldPlan,
+    args: Arguments,
+    leaf: Leaf,
   ): void {
     const result = new Array<unknown>(arrayCapacity(entries.length));
     write(position, result);
@@ -2401,7 +3184,14 @@ export class Engine<Context> {
       } else {
         result[index] = null;
         if (entry != null || required || timed) {
-          this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
+          this.complete(
+            type,
+            createPosition(position, index, required, result),
+            entry,
+            field,
+            args,
+            false,
+          );
         }
       }
       if (this.errors !== undefined && !isAlive(position)) {
@@ -2413,8 +3203,12 @@ export class Engine<Context> {
   }
 
   private completeCursor(
-    type: TypeRef, position: Position, value: NonNullable<unknown>, field: FieldPlan,
-    args: Arguments, fieldValue: boolean,
+    type: TypeRef,
+    position: Position,
+    value: NonNullable<unknown>,
+    field: FieldPlan,
+    args: Arguments,
+    fieldValue: boolean,
   ): boolean {
     const delivery = this.delivery;
     const stream = fieldValue ? delivery?.streamOptions(field) : undefined;
@@ -2444,15 +3238,29 @@ export class Engine<Context> {
     const fail = (cause: unknown) => {
       const expired = this.deadline !== undefined && this.listExpired(position);
       cursor.close();
-      if (!expired) this.complete(field.definition.type, position, fieldFailure(cause), field, args, fieldValue);
+      if (!expired)
+        this.complete(
+          field.definition.type,
+          position,
+          fieldFailure(cause),
+          field,
+          args,
+          fieldValue,
+        );
     };
     const read = (): PromiseOrValue<void> => {
       while (isAlive(position) && result.length < limit && !cursor.done) {
         const item = cursor.read();
-        if (pending(item)) return Promise.resolve(item).then(value => { add(value); return read(); }).catch(cause => {
-          if (this.deadline === undefined || !this.listExpired(position)) throw cause;
-          cursor.close();
-        });
+        if (pending(item))
+          return Promise.resolve(item)
+            .then(value => {
+              add(value);
+              return read();
+            })
+            .catch(cause => {
+              if (this.deadline === undefined || !this.listExpired(position)) throw cause;
+              cursor.close();
+            });
         add(item);
       }
     };
@@ -2463,28 +3271,53 @@ export class Engine<Context> {
         cursor.close();
         return true;
       }
-      this.settle(work, [position], () => {
-        if (delivery && stream && isAlive(position) && cursor.hasRemainder()) {
-          delivery.stream(field, type, args, cursor, result.length, stream.label, this.responsePath(position), this.boundaryPath(position));
-        } else {
-          cursor.close();
-        }
-      }, fail, 1, cursor);
+      this.settle(
+        work,
+        [position],
+        () => {
+          if (delivery && stream && isAlive(position) && cursor.hasRemainder()) {
+            delivery.stream(
+              field,
+              type,
+              args,
+              cursor,
+              result.length,
+              stream.label,
+              this.responsePath(position),
+              this.boundaryPath(position),
+            );
+          } else {
+            cursor.close();
+          }
+        },
+        fail,
+        1,
+        cursor,
+      );
     } catch (cause) {
       fail(cause);
     }
     return true;
   }
 
-  private completeObject(position: Position, source: unknown, type: ObjectType, scope: SelectionScope | undefined): void {
+  private completeObject(
+    position: Position,
+    source: unknown,
+    type: ObjectType,
+    scope: SelectionScope | undefined,
+  ): void {
     const data: Data = { ...emptyResponse, __proto__: null };
     write(position, data);
     if (scope) this.enqueueRecords(scope, type, { position, source, data });
   }
 
   private settle<T>(
-    value: PromiseOrValue<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
-    depth = 1, cursor?: ListCursor,
+    value: PromiseOrValue<T>,
+    positions: readonly Position[],
+    success: (value: T) => void,
+    failure: (cause: unknown) => void,
+    depth = 1,
+    cursor?: ListCursor,
   ): void {
     if (!pending(value, depth)) {
       if (deadlinePassed(this.deadline)) {
@@ -2500,8 +3333,12 @@ export class Engine<Context> {
   }
 
   private settlePending<T>(
-    value: PromiseLike<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
-    depth = 1, cursor?: ListCursor,
+    value: PromiseLike<T>,
+    positions: readonly Position[],
+    success: (value: T) => void,
+    failure: (cause: unknown) => void,
+    depth = 1,
+    cursor?: ListCursor,
   ): void {
     this.useQueue();
     if (this.rootPosition.dead) {
@@ -2525,19 +3362,32 @@ export class Engine<Context> {
     );
   }
 
-  private settleField(value: PromiseLike<unknown>, position: Position, field: FieldPlan, args: Arguments): void {
-    this.settlePending(value, [position], value => {
-      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-      this.complete(field.definition.type, position, value, field, args);
-    }, cause => {
-      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-      this.fail(position, field, cause);
-    });
+  private settleField(
+    value: PromiseLike<unknown>,
+    position: Position,
+    field: FieldPlan,
+    args: Arguments,
+  ): void {
+    this.settlePending(
+      value,
+      [position],
+      value => {
+        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+        this.complete(field.definition.type, position, value, field, args);
+      },
+      cause => {
+        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+        this.fail(position, field, cause);
+      },
+    );
   }
 
   private settleColumn(
-    value: PromiseLike<unknown>, column: PendingColumn, position: Position,
-    field: FieldPlan, args: Arguments,
+    value: PromiseLike<unknown>,
+    column: PendingColumn,
+    position: Position,
+    field: FieldPlan,
+    args: Arguments,
   ): void {
     this.useQueue();
     const slot = column.positions.length;
@@ -2586,7 +3436,11 @@ export class Engine<Context> {
     return true;
   }
 
-  private resume<T>(callback: (value: T) => void, value: T, failure?: (cause: unknown) => void): void {
+  private resume<T>(
+    callback: (value: T) => void,
+    value: T,
+    failure?: (cause: unknown) => void,
+  ): void {
     try {
       callback(value);
     } catch (cause) {
@@ -2608,18 +3462,35 @@ export class Engine<Context> {
     return true;
   }
 
-  private failCollection(position: Position, failure: FragmentArgumentError, coordinate?: string): void {
+  private failCollection(
+    position: Position,
+    failure: FragmentArgumentError,
+    coordinate?: string,
+  ): void {
     if (!isAlive(position)) return;
     const errorPath = this.responsePath(position);
-    (this.errors ??= []).push({ ...failure.error, coordinate, ...(errorPath.length ? { path: errorPath } : {}) });
+    (this.errors ??= []).push({
+      ...failure.error,
+      coordinate,
+      ...(errorPath.length ? { path: errorPath } : {}),
+    });
     this.nullPosition(position);
   }
 
   private failNull(position: Position, field: FieldPlan): void {
-    this.fail(position, field, 'Cannot return null for non-nullable field ' + (field.coordinate ?? field.name) + '.');
+    this.fail(
+      position,
+      field,
+      'Cannot return null for non-nullable field ' + (field.coordinate ?? field.name) + '.',
+    );
   }
 
-  private fail(position: Position, field: FieldPlan, cause: unknown, extensions?: ErrorRecord['extensions']): void {
+  private fail(
+    position: Position,
+    field: FieldPlan,
+    cause: unknown,
+    extensions?: ErrorRecord['extensions'],
+  ): void {
     if (!isAlive(position)) return;
     if (cause instanceof Error && 'extensions' in cause) {
       const value = cause.extensions;
@@ -2627,7 +3498,13 @@ export class Engine<Context> {
         extensions = value as Readonly<Record<string, unknown>>;
       }
     }
-    (this.errors ??= []).push({ message: message(cause), path: this.responsePath(position), coordinate: field.coordinate, cause, extensions });
+    (this.errors ??= []).push({
+      message: message(cause),
+      path: this.responsePath(position),
+      coordinate: field.coordinate,
+      cause,
+      extensions,
+    });
     this.nullPosition(position);
   }
 
@@ -2647,7 +3524,7 @@ export class Engine<Context> {
     for (let position = ticket.positions[0]; position.parent; position = position.parent) {
       if (position.required) continue;
       let tickets = index.byBoundary.get(position);
-      if (!tickets) index.byBoundary.set(position, tickets = new Set());
+      if (!tickets) index.byBoundary.set(position, (tickets = new Set()));
       tickets.add(ticket);
     }
   }
@@ -2697,7 +3574,7 @@ export class Engine<Context> {
         if ('remaining' in ticket) {
           active.delete(ticket);
           const positions = ticket.positions;
-          const tickets = ticket.tickets = new WeakMap<Position, Pending>();
+          const tickets = (ticket.tickets = new WeakMap<Position, Pending>());
           for (const position of positions) {
             if (!position || !isAlive(position)) continue;
             const individual = { positions: [position] };
@@ -2729,8 +3606,12 @@ export class Engine<Context> {
   }
 
   private settleLoader<T>(
-    value: PromiseOrValue<T>, positions: Position[], success: (value: T) => void, failure: (cause: unknown) => void,
-    signals: readonly SignalScope[], depth = 1,
+    value: PromiseOrValue<T>,
+    positions: Position[],
+    success: (value: T) => void,
+    failure: (cause: unknown) => void,
+    signals: readonly SignalScope[],
+    depth = 1,
   ): Pending | undefined {
     if (this.rootPosition.dead) {
       quiet(value, depth);
@@ -2745,7 +3626,10 @@ export class Engine<Context> {
   }
 
   private settlePendingLoader<T>(
-    value: PromiseLike<T>, positions: Position[], success: (value: T) => void, failure: (cause: unknown) => void,
+    value: PromiseLike<T>,
+    positions: Position[],
+    success: (value: T) => void,
+    failure: (cause: unknown) => void,
     signals: readonly SignalScope[],
   ): Pending {
     const ticket: Pending = { positions, dynamic: true };
@@ -2753,9 +3637,14 @@ export class Engine<Context> {
       (this.active ??= new Set()).add(ticket);
       if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
     }
-    const finish = <V>(callback: (value: V) => void, value: V, onError?: (cause: unknown) => void) => {
+    const finish = <V>(
+      callback: (value: V) => void,
+      value: V,
+      onError?: (cause: unknown) => void,
+    ) => {
       if (!this.finished && deadlinePassed(this.deadline)) this.missDeadline(positions);
-      if (this.active?.delete(ticket) && this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
+      if (this.active?.delete(ticket) && this.pendingIndex)
+        this.unindexTicket(ticket, this.pendingIndex);
       this.resume(callback, value, onError);
       this.cancelDeadSignals(signals);
       if (!this.finished) this.requestDrain();
@@ -2769,14 +3658,21 @@ export class Engine<Context> {
 
   private deliverLoader(entry: Deferred<Context>, value: unknown): void {
     const { type, position, field, args, fieldValue } = entry;
-    if (this.finished || (this.errors || this.deadlineMisses) && !isAlive(position)) {
+    if (this.finished || ((this.errors || this.deadlineMisses) && !isAlive(position))) {
       quiet(value);
       return;
     }
     if (this.deadline !== undefined && this.fieldExpired(position, value)) return;
     try {
       const select = getLazySelect(entry.lazy);
-      this.complete(type, position, isFieldFailure(value) || !select ? value : select(value), field, args, fieldValue);
+      this.complete(
+        type,
+        position,
+        isFieldFailure(value) || !select ? value : select(value),
+        field,
+        args,
+        fieldValue,
+      );
     } catch (cause) {
       this.complete(type, position, fieldFailure(cause), field, args, fieldValue);
     }
@@ -2797,7 +3693,10 @@ export class Engine<Context> {
     lazyQueue.pending = undefined;
     const flush = { collecting: true };
     for (const [source, requests] of sources) {
-      const alive = this.errors || this.deadlineMisses ? requests.filter(entry => isAlive(entry.position)) : requests;
+      const alive =
+        this.errors || this.deadlineMisses
+          ? requests.filter(entry => isAlive(entry.position))
+          : requests;
       if (!alive.length) continue;
       if (this.deadlineMisses || deadlinePassed(this.deadline)) {
         this.missDeadline(alive.map(entry => entry.position));
@@ -2811,9 +3710,9 @@ export class Engine<Context> {
           lazyQueue.cache = undefined;
           lazyQueue.cacheEpoch = epoch;
         }
-        const caches = lazyQueue.cache ??= new Map();
+        const caches = (lazyQueue.cache ??= new Map());
         cache = caches.get(source);
-        if (!cache) caches.set(source, cache = new Map());
+        if (!cache) caches.set(source, (cache = new Map()));
       }
       const misses = new Map<unknown, LoaderPending<Context>>();
       const keys: unknown[] = [];
@@ -2822,7 +3721,9 @@ export class Engine<Context> {
         if (this.rootPosition.dead) break;
         if (this.deadline !== undefined && this.fieldExpired(entry.position)) continue;
         try {
-          const key = configuration?.cacheKey ? configuration.cacheKey(entry.lazy.key) : entry.lazy.key;
+          const key = configuration?.cacheKey
+            ? configuration.cacheKey(entry.lazy.key)
+            : entry.lazy.key;
           if (this.deadline !== undefined && this.fieldExpired(entry.position)) continue;
           let prior = cache?.get(key);
           if (prior && !('value' in prior) && prior.batch?.signal.aborted) {
@@ -2867,26 +3768,36 @@ export class Engine<Context> {
         }
         const owned: SignalScope[] = [];
         const batch: LoaderBatch<Context> = {
-          requests: fresh, positions, signal: signalFor(positions, owned, this.resolverState()), remaining: misses.size,
+          requests: fresh,
+          positions,
+          signal: signalFor(positions, owned, this.resolverState()),
+          remaining: misses.size,
         };
         for (const slot of misses.values()) slot.batch = batch;
         const finish = (key: unknown, slot: LoaderPending<Context>, value: unknown) => {
           if (cache?.get(key) === slot) {
-            if (!this.finished && !this.deadlineMisses && !isFieldFailure(value) && !isLazy(value) &&
-                !batch.signal.aborted && (!this.errors || slot.positions.some(isAlive))) {
+            if (
+              !this.finished &&
+              !this.deadlineMisses &&
+              !isFieldFailure(value) &&
+              !isLazy(value) &&
+              !batch.signal.aborted &&
+              (!this.errors || slot.positions.some(isAlive))
+            ) {
               cache.set(key, { value });
             } else cache.delete(key);
           }
-          if (batch.positionIndices) for (const position of slot.positions) {
-            const index = batch.positionIndices.get(position);
-            if (index === undefined) continue;
-            const last = batch.positions.pop()!;
-            batch.positionIndices.delete(position);
-            if (index < batch.positions.length) {
-              batch.positions[index] = last;
-              batch.positionIndices.set(last, index);
+          if (batch.positionIndices)
+            for (const position of slot.positions) {
+              const index = batch.positionIndices.get(position);
+              if (index === undefined) continue;
+              const last = batch.positions.pop()!;
+              batch.positionIndices.delete(position);
+              if (index < batch.positions.length) {
+                batch.positions[index] = last;
+                batch.positionIndices.set(last, index);
+              }
             }
-          }
           slot.ticket = undefined;
           if (--batch.remaining === 0) this.releaseSignals(owned);
           for (const entry of slot.requests) entry.result = value;
@@ -2906,50 +3817,68 @@ export class Engine<Context> {
             continue;
           }
           const values = load(keys, this.context, batch.signal);
-          const ticket = this.settleLoader(values, positions, result => {
-            if (!Array.isArray(result) || result.length !== misses.size) {
-              if (Array.isArray(result)) quiet(result, 2);
-              fail(new TypeError('A loader must return one result per key.'));
-              return;
-            }
-            let index = 0;
-            for (const [key, slot] of misses) {
-              if (this.finished || this.deadlineMisses || (this.errors !== undefined && !slot.positions.some(isAlive))) {
-                if (!this.finished && this.deadlineMisses) this.missDeadline(slot.positions);
-                quietEntry(result, index++);
-                slot.requests.length = 0;
-                finish(key, slot, undefined);
-                continue;
+          const ticket = this.settleLoader(
+            values,
+            positions,
+            result => {
+              if (!Array.isArray(result) || result.length !== misses.size) {
+                if (Array.isArray(result)) quiet(result, 2);
+                fail(new TypeError('A loader must return one result per key.'));
+                return;
               }
-              try {
-                const entry = result[index++];
-                if (this.rootPosition.dead) {
-                  quiet(entry);
-                  slot.ticket = undefined;
-                } else if (!pending(entry)) {
-                  if (!this.finished && deadlinePassed(this.deadline)) this.missDeadline(slot.positions);
-                  finish(key, slot, entry);
-                } else {
-                  slot.ticket = this.settlePendingLoader(entry, slot.positions,
-                    value => finish(key, slot, value), cause => finish(key, slot, fieldFailure(cause)), owned);
+              let index = 0;
+              for (const [key, slot] of misses) {
+                if (
+                  this.finished ||
+                  this.deadlineMisses ||
+                  (this.errors !== undefined && !slot.positions.some(isAlive))
+                ) {
+                  if (!this.finished && this.deadlineMisses) this.missDeadline(slot.positions);
+                  quietEntry(result, index++);
+                  slot.requests.length = 0;
+                  finish(key, slot, undefined);
+                  continue;
                 }
-              } catch (cause) {
-                finish(key, slot, fieldFailure(cause));
-              }
-            }
-            // NOTE(@kitten): Only pending rows can lose subscribers after distribution.
-            if (batch.remaining) {
-              positions.length = 0;
-              const indices = batch.positionIndices = new Map<Position, number>();
-              for (const slot of misses.values()) if (slot.ticket) {
-                for (const position of slot.positions) {
-                  indices.set(position, positions.length);
-                  positions.push(position);
+                try {
+                  const entry = result[index++];
+                  if (this.rootPosition.dead) {
+                    quiet(entry);
+                    slot.ticket = undefined;
+                  } else if (!pending(entry)) {
+                    if (!this.finished && deadlinePassed(this.deadline))
+                      this.missDeadline(slot.positions);
+                    finish(key, slot, entry);
+                  } else {
+                    slot.ticket = this.settlePendingLoader(
+                      entry,
+                      slot.positions,
+                      value => finish(key, slot, value),
+                      cause => finish(key, slot, fieldFailure(cause)),
+                      owned,
+                    );
+                  }
+                } catch (cause) {
+                  finish(key, slot, fieldFailure(cause));
                 }
               }
-            }
-            if (!flush.collecting) this.publishLoaders(batch.requests);
-          }, fail, owned, 2);
+              // NOTE(@kitten): Only pending rows can lose subscribers after distribution.
+              if (batch.remaining) {
+                positions.length = 0;
+                const indices = (batch.positionIndices = new Map<Position, number>());
+                for (const slot of misses.values())
+                  if (slot.ticket) {
+                    for (const position of slot.positions) {
+                      indices.set(position, positions.length);
+                      positions.push(position);
+                    }
+                  }
+              }
+              if (!flush.collecting) this.publishLoaders(batch.requests);
+            },
+            fail,
+            owned,
+            2,
+          );
           if (ticket) for (const slot of misses.values()) slot.ticket = ticket;
         } catch (cause) {
           fail(cause);
@@ -2965,7 +3894,6 @@ export class Engine<Context> {
       this.deadlineMisses = new Set([...previous, ...positions]);
     }
   }
-
 }
 
 interface PreparedWave extends Work {
@@ -2974,7 +3902,10 @@ interface PreparedWave extends Work {
 
 class DirectRecipeEngine<Context> extends Engine<Context> {
   protected override fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
-    return (scope instanceof RecipeScope ? scope.fields(type) : undefined) ?? super.fieldsFor(scope, type);
+    return (
+      (scope instanceof RecipeScope ? scope.fields(type) : undefined) ??
+      super.fieldsFor(scope, type)
+    );
   }
 }
 
@@ -2991,7 +3922,11 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
   private ready: PreparedWave | undefined;
   private queued = false;
 
-  protected override enqueueRecords(scope: SelectionScope, type: ObjectType, target: Target | Target[]): Target[] {
+  protected override enqueueRecords(
+    scope: SelectionScope,
+    type: ObjectType,
+    target: Target | Target[],
+  ): Target[] {
     if (!this.queued) {
       const ready = this.ready;
       const depth = (Array.isArray(target) ? target[0] : target).position.depth;
@@ -3012,7 +3947,11 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
     return super.enqueueRecords(scope, type, target);
   }
 
-  protected override enqueueBatch(scope: SelectionScope, type: ObjectType, batch: ColumnBatch): void {
+  protected override enqueueBatch(
+    scope: SelectionScope,
+    type: ObjectType,
+    batch: ColumnBatch,
+  ): void {
     if (!this.queued && !this.ready) {
       const fields = scope instanceof RecipeScope ? scope.fields(type) : undefined;
       if (fields) {

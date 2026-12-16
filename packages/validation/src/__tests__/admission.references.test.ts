@@ -21,34 +21,53 @@ test('admission shares ordered spread facts without changing bounded reference d
   ]) {
     const document = parse(source);
     for (const maxErrors of [1, 2, Infinity]) {
-      expect(validate(schema, document, { maxErrors, admission: policy() }))
-        .toEqual(validate(schema, document, { maxErrors }));
+      expect(validate(schema, document, { maxErrors, admission: policy() })).toEqual(
+        validate(schema, document, { maxErrors }),
+      );
     }
   }
 });
 
 test('admission counts every repeated spread in the expanded selection budget', () => {
   const document = parse('{ ...A ...A } fragment A on Query { value }');
-  expect(validate(schema, document, { rules: Object.values(specifiedRules), admission: policy(3) })).toEqual([]);
+  expect(
+    validate(schema, document, { rules: Object.values(specifiedRules), admission: policy(3) }),
+  ).toEqual([]);
   expect(validate(schema, document, { admission: policy(4) })).toEqual([]);
-  expect(validate(schema, document, { admission: policy(3) })).toEqual([{
-    message: 'GraphQL document exceeds maxExpandedSelections.', extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
-  }]);
+  expect(validate(schema, document, { admission: policy(3) })).toEqual([
+    {
+      message: 'GraphQL document exceeds maxExpandedSelections.',
+      extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+    },
+  ]);
 });
 
 test('fragment-free admission does not allocate shared spread facts', () => {
-  const { admission } = createContext(schema, parse('{ value }'), () => {}, false, true,
-    undefined, { admission: policy() });
+  const { admission } = createContext(
+    schema,
+    parse('{ value }'),
+    () => {},
+    false,
+    true,
+    undefined,
+    { admission: policy() },
+  );
   expect(admission).toBeDefined();
   expect(admission?.summaries).toBeUndefined();
 });
 
 test('admission bounds list wrappers in variable definitions', () => {
-  const lists = schemaFromSDL(parseSchema('scalar Any type Query { value(n: [[Int!]!]): Int any(input: Any): Int }'));
-  const rejected = [{
-    message: 'GraphQL document exceeds maxVariableListDepth.', extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
-  }];
-  const check = (source: string, maxVariableListDepth?: number) => validate(lists, parse(source), { documentLimits: { maxVariableListDepth } });
+  const lists = schemaFromSDL(
+    parseSchema('scalar Any type Query { value(n: [[Int!]!]): Int any(input: Any): Int }'),
+  );
+  const rejected = [
+    {
+      message: 'GraphQL document exceeds maxVariableListDepth.',
+      extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+    },
+  ];
+  const check = (source: string, maxVariableListDepth?: number) =>
+    validate(lists, parse(source), { documentLimits: { maxVariableListDepth } });
   expect(check('query ($v: [[Int!]!]!) { value(n: $v) }', 2)).toEqual([]);
   expect(check('query ($v: [[Int!]!]!) { value(n: $v) }', 1)).toEqual(rejected);
   expect(check('query ($v: [[[Int]]]) { any(input: [$v]) }', 2)).toEqual(rejected);
@@ -63,8 +82,14 @@ test('only reads the variable ceiling for outstanding standard validation', () =
   let reads = 0;
   const additionalRules: ValidationRule[] = [];
   const options = {
-    [ruleCompletion]: completion, additionalRules,
-    documentLimits: { get maxVariableListDepth() { reads++; return 1; } },
+    [ruleCompletion]: completion,
+    additionalRules,
+    documentLimits: {
+      get maxVariableListDepth() {
+        reads++;
+        return 1;
+      },
+    },
   };
   expect(validate(schema, document, options)).toEqual([]);
   expect(completion.standard).toBe(true);
@@ -76,24 +101,34 @@ test('only reads the variable ceiling for outstanding standard validation', () =
 });
 
 test('bounds shared fragment expansion independently of the comparison ceiling', () => {
-  const operations = Array.from({ length: 512 }, (_, i) =>
-    `query Q${i} { ...F${i} } fragment F${i} on Query { ...Tail }`);
+  const operations = Array.from(
+    { length: 512 },
+    (_, i) => `query Q${i} { ...F${i} } fragment F${i} on Query { ...Tail }`,
+  );
   const fields = Array.from({ length: 1024 }, (_, i) => `f${i}: value`);
-  const document = parse(operations.join(' ') + ' fragment Tail on Query { ' + fields.join(' ') + ' }');
+  const document = parse(
+    operations.join(' ') + ' fragment Tail on Query { ' + fields.join(' ') + ' }',
+  );
   const aborted = [{ message: 'Validation aborted.' }];
   for (const admission of [undefined, policy(), policy(Infinity, 1)]) {
     expect(validate(schema, document, { admission })).toEqual(aborted);
   }
-  expect(validate(schema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toEqual(aborted);
+  expect(validate(schema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toEqual(
+    aborted,
+  );
 });
 
 test('stops expansion across fragment argument bindings without any field pairs', () => {
-  const scoped = profileSchemaFromSDL(parseSchema('type Query { value(n: Int): Int }'),
-    resolveFeatures({ fragmentArguments: true }));
+  const scoped = profileSchemaFromSDL(
+    parseSchema('type Query { value(n: Int): Int }'),
+    resolveFeatures({ fragmentArguments: true }),
+  );
   const fields = Array.from({ length: 1024 }, (_, i) => `f${i}: value(n: $n)`);
   const tail = ' fragment Tail($n: Int) on Query { ' + fields.join(' ') + ' }';
-  const operations = Array.from({ length: 512 }, (_, i) =>
-    `query Q${i} { ...F${i} } fragment F${i} on Query { ...Tail(n: ${i}) }`);
+  const operations = Array.from(
+    { length: 512 },
+    (_, i) => `query Q${i} { ...F${i} } fragment F${i} on Query { ...Tail(n: ${i}) }`,
+  );
   const small = parseWithFragmentArguments(operations.slice(0, 2).join(' ') + tail);
   const large = parseWithFragmentArguments(operations.join(' ') + tail);
   for (const admission of [undefined, policy()]) {
@@ -103,8 +138,10 @@ test('stops expansion across fragment argument bindings without any field pairs'
 });
 
 test('shares clean incremental mutation fragments across operations', () => {
-  const scoped = profileSchemaFromSDL(parseSchema('type Query { value: Int } type Mutation { value: Int }'),
-    resolveFeatures({ incrementalDelivery: true }));
+  const scoped = profileSchemaFromSDL(
+    parseSchema('type Query { value: Int } type Mutation { value: Int }'),
+    resolveFeatures({ incrementalDelivery: true }),
+  );
   const mutations = Array.from({ length: 32 }, (_, i) => 'mutation M' + i + ' { ...F }');
   const document = parse(mutations.join('\n') + ' fragment F on Mutation { value }');
   const set = document.definitions.at(-1)!.selectionSet;
