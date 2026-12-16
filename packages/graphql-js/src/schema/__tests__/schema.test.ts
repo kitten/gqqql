@@ -29,6 +29,19 @@ test('validates a wrapped foreign field without a type before executing a reques
   expect(() => graphqlSync({ schema, source: '{ q }' })).toThrow(TypeError);
 });
 
+test('keeps type views local to each schema across native round trips and extension', () => {
+  const base = buildSchema('type Query { first: String }');
+  const query = base.getType('Query');
+  const extended = extendSchema(base, parse('extend type Query { second: String }'));
+  const next = extended.getType('Query');
+  expect(next).not.toBe(query);
+  for (const [schema, root] of [[base, query], [extended, next]] as const) {
+    expect(wrapSchema(toNativeSchema(schema))).toBe(schema);
+    expect(schema.getTypeMap().Query).toBe(root);
+    expect(schema.getQueryType()).toBe(root);
+  }
+});
+
 test('omits unannotated metadata and retains directive defaults after extension', () => {
   const base = buildSchema(`
     schema { query: Query }

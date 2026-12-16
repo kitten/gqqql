@@ -32,8 +32,7 @@ interface SchemaState {
   meta?: ReturnType<typeof metaFields>;
 }
 
-const states = new WeakMap<GraphQLSchema, SchemaState>();
-function state(schema: GraphQLSchema) { return states.get(schema)!; }
+let state: (schema: GraphQLSchema) => SchemaState;
 
 const operations = ['query', 'mutation', 'subscription'] as const;
 /** A lookup table from type names to schema types. */
@@ -43,20 +42,24 @@ export type TypeMap = Record<string, GraphQLNamedType>;
 export class GraphQLSchema {
   get [Symbol.toStringTag]() { return 'GraphQLSchema'; }
   extensions: Extensions;
+  readonly #state: SchemaState = {};
   #possible = new Map<string, readonly GraphQLObjectType[]>();
   #implementations = new Map<string, { objects: readonly GraphQLObjectType[]; interfaces: readonly GraphQLInterfaceType[] }>();
 
   constructor(private readonly config: GraphQLSchemaConfig) {
     this.extensions = config.extensions ?? Object.create(null);
-    states.set(this, {});
   }
 
-  get description() { return state(this).views?.description ?? this.config.description; }
-  get astNode() { return state(this).views?.astNode ?? this.config.astNode; }
-  get extensionASTNodes() { return state(this).views?.extensionASTNodes ?? this.config.extensionASTNodes ?? []; }
+  static {
+    state = schema => schema.#state;
+  }
+
+  get description() { return this.#state.views?.description ?? this.config.description; }
+  get astNode() { return this.#state.views?.astNode ?? this.config.astNode; }
+  get extensionASTNodes() { return this.#state.views?.extensionASTNodes ?? this.config.extensionASTNodes ?? []; }
 
   getRootType(operation: OperationKind): GraphQLObjectType | undefined {
-    const current = state(this);
+    const current = this.#state;
     if (!current.views) return this.config[operation] ?? undefined;
     const name = current.native!.roots[operation];
     const type = name === undefined ? undefined : this.getType(name);
@@ -68,12 +71,12 @@ export class GraphQLSchema {
   getSubscriptionType() { return this.getRootType('subscription'); }
 
   getType(name: string): GraphQLNamedType | undefined {
-    const current = state(this);
+    const current = this.#state;
     return current.types ? current.types[name] : current.views ? current.views.type(name) : this.getTypeMap()[name];
   }
 
   getTypeMap(): TypeMap {
-    const current = state(this);
+    const current = this.#state;
     if (!current.types) {
       const map: Record<string, GraphQLNamedType> = Object.create(null);
       if (current.views) {
@@ -92,17 +95,17 @@ export class GraphQLSchema {
 
   getField(parentType: GraphQLCompositeType, name: string): GraphQLField | undefined {
     if (name === '__typename' || ((name === '__schema' || name === '__type') && parentType === this.getQueryType())) {
-      return (state(this).meta ??= metaFields(this))[name];
+      return (this.#state.meta ??= metaFields(this))[name];
     }
     return isObjectType(parentType) || isInterfaceType(parentType) ? parentType.getFields()[name] : undefined;
   }
 
   getDirectives(): readonly GraphQLDirective[] {
-    return state(this).views?.directives() ?? this.config.directives ?? specifiedDirectives;
+    return this.#state.views?.directives() ?? this.config.directives ?? specifiedDirectives;
   }
 
   getDirective(name: string): GraphQLDirective | undefined {
-    const current = state(this);
+    const current = this.#state;
     return current.views ? current.views.directive(name) : this.getDirectives().find(directive => directive.name === name);
   }
 
@@ -142,7 +145,7 @@ export class GraphQLSchema {
 
   /** @internal */
   static native(schema: GraphQLSchema): Schema {
-    const current = state(schema);
+    const current = schema.#state;
     if (current.native) return current.native;
     const config = schema.config;
     const roots = Object.fromEntries(operations.flatMap(operation => {
