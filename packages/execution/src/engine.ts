@@ -1259,6 +1259,7 @@ export class Engine<Context> {
   private completeScalarPrefix(
     field: FieldPlan, records: readonly Target[], leaf: Leaf,
     resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined, args: Arguments, rich?: FieldResolver<unknown, Arguments, Context>,
+    useProperty = true,
   ): ScalarResume | undefined {
     const builtin = primitive(leaf);
     let plan: LeafResultCoercionPlan | undefined;
@@ -1276,7 +1277,8 @@ export class Engine<Context> {
         if (rich) {
           view = new LazyPositionResolverView(field, args, state!, position, data);
           value = rich(source, args, this.context, view);
-        } else value = resolve ? resolve(source, args, this.context) : readFieldProperty(source, field.name);
+        } else if (resolve) value = resolve(source, args, this.context);
+        else value = useProperty ? readFieldProperty(source, field.name) : this.metaField(field, source, args);
         if (this.rootPosition.dead) { quiet(value); return; }
         const owned = view && viewPosition(view, false)?.ownedSignals;
         // NOTE(@kitten): Rich Float columns also check the deadline before coercion.
@@ -1302,31 +1304,33 @@ export class Engine<Context> {
     field: FieldPlan, records: readonly Target[], valueArgs: Arguments, explicit: FieldResolver<unknown, Arguments, Context> | undefined,
   ): void {
     const coordinates = field.coordinate;
-    if (coordinates === undefined && field.name === '__typename' && this.deadline === undefined) {
+    if (coordinates === undefined && field.name === '__typename') {
+      const deadline = this.deadline;
       for (const record of records) {
-        if (!this.errors || isAlive(record.position)) record.data[field.responseKey] = field.parentType.name;
+        if (this.errors && !isAlive(record.position)) continue;
+        if (deadline !== undefined && deadlinePassed(deadline)) this.missDeadline([this.fieldPosition(field, record)]);
+        else record.data[field.responseKey] = field.parentType.name;
       }
       return;
     }
     const plain = !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
     const resolve = explicit ?? (useProperty && !plain ? this.options.fallbackResolver : undefined);
-    const read = plain ?? (!useProperty && !resolve ? this.metaField.bind(this, field) : undefined);
     const type = field.definition.type;
     const namedType = field.namedReturnType;
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
     let prefetched: ScalarResume | undefined;
     if (leaf && (plain || (useProperty ? !resolve || records.length > 1 : !resolve && this.deadline === undefined))) {
-      prefetched = this.completeScalarPrefix(field, records, leaf, read, valueArgs, resolve);
+      prefetched = this.completeScalarPrefix(field, records, leaf, plain, valueArgs, resolve, useProperty);
       if (!prefetched) return;
     }
-    this.resolveRows(field, records, valueArgs, read, resolve, leaf, prefetched);
+    this.resolveRows(field, records, valueArgs, plain, resolve, leaf, prefetched, useProperty);
   }
 
   private resolveRows(
     field: FieldPlan, records: readonly Target[], valueArgs: Arguments, plain: PlainFieldResolver<unknown, Arguments, Context> | undefined,
-    resolve: FieldResolver<unknown, Arguments, Context> | undefined, leaf?: Leaf, prefetched?: ScalarResume,
+    resolve: FieldResolver<unknown, Arguments, Context> | undefined, leaf?: Leaf, prefetched?: ScalarResume, useProperty = true,
   ): void {
     const timed = this.deadline !== undefined;
     const responseKey = field.responseKey;
@@ -1347,12 +1351,14 @@ export class Engine<Context> {
       const parent = record.source;
       try {
         let value: unknown;
-        if (first && (plain || resolve)) {
+        if (first && (plain || resolve || !useProperty)) {
           value = prefetched[1];
         } else if (plain) {
           value = plain(parent, valueArgs, this.context);
         } else if (resolve) {
           value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
+        } else if (!useProperty) {
+          value = this.metaField(field, parent, valueArgs);
         } else {
           const property = first ? prefetched[1] : readFieldProperty(parent, field.name);
           if (typeof property === 'function') {
@@ -1396,7 +1402,6 @@ export class Engine<Context> {
   }
 
   private metaField(field: FieldPlan, source: unknown, args: Arguments): unknown {
-    if (field.name === '__typename') return field.parentType.name;
     if (field.name === '__schema') return introspectSchema(this.plan.schema);
     if (field.name === '__type') return introspectType(this.plan.schema, args.name as string);
     return isIntrospection(source) ? source.read(field.name, args.includeDeprecated === true) : undefined;

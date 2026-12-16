@@ -1075,3 +1075,35 @@ test('reports the item deadline at a trailing null leaf', () => {
     });
   } finally { clock.mockRestore(); }
 });
+
+test('times out each unfinished aliased __typename at its own list position', async () => {
+  const schema = buildTestSchema('type Query { rows: [Row] } type Row { id: Int }');
+  const document = parse('{ rows { kind: __typename } }');
+  const rows = [{}, {}, {}];
+  let tick = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => ++tick);
+  try {
+    const request = { schema, document, root: { rows }, [operationDeadline]: Infinity };
+    for (let i = 0; i < 3; i++) {
+      tick = 0;
+      expect(await execute(request)).not.toHaveProperty('errors');
+    }
+    const cuts = new Set<number>();
+    for (let end = tick; end > 0; end--) {
+      tick = 0;
+      request[operationDeadline] = end;
+      const result = await execute(request);
+      if (result.errors?.[0]?.path?.[2] !== 'kind') continue;
+      const first = Number(result.errors[0].path[1]);
+      cuts.add(first);
+      expect(result).toEqual({
+        data: { rows: rows.map((_, i) => i < first ? { kind: 'Row' } : null) },
+        errors: rows.slice(first).map((_, i) => ({
+          message: 'The GraphQL operation deadline was exceeded.',
+          path: ['rows', first + i, 'kind'], extensions: { code: 'OPERATION_TIMEOUT' },
+        })),
+      });
+    }
+    expect(cuts).toEqual(new Set([0, 1, 2]));
+  } finally { clock.mockRestore(); }
+});
