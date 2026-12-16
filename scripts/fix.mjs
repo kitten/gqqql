@@ -50,7 +50,7 @@ function invoke(spawn, args, cwd, json) {
     }
     throw new Error('Unexpected Oxlint result: ' + result.stdout);
   }
-  if (result.status !== 0 || json) throw new Error('Failed to run pnpm ' + args.join(' '));
+  if (result.status !== 0) throw new Error('Failed to run pnpm ' + args.join(' '));
 }
 
 export function fix(root, spawn = spawnSync) {
@@ -59,8 +59,8 @@ export function fix(root, spawn = spawnSync) {
   const seen = new Set();
   writeFileSync(config, JSON.stringify(layoutConfig(root)), { flag: 'wx' });
   try {
+    let before = fingerprint(root);
     for (let pass = 1; pass <= 5; pass++) {
-      const before = fingerprint(root);
       seen.add(before);
       invoke(spawn, ['run', 'format'], root);
       invoke(spawn, [...lint, '--fix'], root, true);
@@ -71,6 +71,7 @@ export function fix(root, spawn = spawnSync) {
       if (!remaining.length) return;
       const reason = before === after ? 'no progress' : seen.has(after) ? 'cycle' : pass === 5 ? 'pass limit' : null;
       if (reason) throw new Error('Layout fixes stopped (' + reason + '): ' + JSON.stringify(remaining));
+      before = after;
     }
   } finally {
     rmSync(config, { force: true });

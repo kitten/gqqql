@@ -1,10 +1,10 @@
 // @ref LLP 0001#tooling-rules
+import { functions, unwrap, variable as resolveVariable } from './ast.mjs';
 import documentName from './document-name.mjs';
 import paragraphs from './paragraphs.mjs';
 import { scanRules } from './scans.mjs';
 import { acceptsSourceComment } from '../check-documentation.mjs';
 
-const functions = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 const collections = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
 const input = /^(?:args|arguments|argumentValues|coerced|inputs?|variables|variableValues)$/;
 const astKey = /^(?:ast|doc(?:ument)?)$/i;
@@ -20,13 +20,6 @@ function name(node) {
     case 'Literal': return typeof node.value === 'string' ? node.value : undefined;
     case 'MemberExpression': return !node.computed || node.property.type === 'Literal' ? name(node.property) : undefined;
   }
-}
-
-function unwrap(node) {
-  while (node && ['TSAsExpression', 'TSTypeAssertion', 'TSNonNullExpression', 'ChainExpression'].includes(node.type)) {
-    node = node.expression;
-  }
-  return node;
 }
 
 function member(node, object, method) {
@@ -68,12 +61,6 @@ function binding(node) {
 
 function site(node) {
   return [owner(node), binding(node)].filter(Boolean).join('/') || '<module>';
-}
-
-function resolveVariable(source, node) {
-  let scope = source.getScope(node);
-  while (scope && !scope.set.has(node.name)) scope = scope.upper;
-  return scope?.set.get(node.name);
 }
 
 function variableDeclaration(variable) {
@@ -248,8 +235,10 @@ const noDefensiveInputCopy = guard(
   'Reuse request-local inputs. Review boundary copies at "{{site}}".',
   (report, context) => ({
     SpreadElement(node) {
-      if ((node.parent.type === 'ObjectExpression' || (node.parent.type === 'ArrayExpression' && node.parent.elements.length === 1))
-          && input.test(name(unwrap(node.argument)) ?? '')) report(node, 'spread/' + name(unwrap(node.argument)));
+      const parent = node.parent;
+      if (parent.type !== 'ObjectExpression' && !(parent.type === 'ArrayExpression' && parent.elements.length === 1)) return;
+      const key = name(unwrap(node.argument));
+      if (input.test(key ?? '')) report(node, 'spread/' + key);
     },
     CallExpression(node) {
       const [target, ...sources] = node.arguments;

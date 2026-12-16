@@ -1,29 +1,15 @@
 // @ref LLP 0008#validation-api
-const functions = new Set(['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration']);
-
-function unwrap(node) {
-  while (['TSAsExpression', 'TSTypeAssertion', 'TSNonNullExpression', 'ChainExpression'].includes(node?.type)) {
-    node = node.expression;
-  }
-  return node;
-}
-
-function member(node) {
-  if (node?.type === 'MemberExpression') return node.computed ? node.property.value : node.property.name;
-}
+import { functions, member, stable, unwrap, variable } from './ast.mjs';
 
 function origin(source, node) {
   const seen = new Set();
   for (let current = unwrap(node); current?.type === 'Identifier';) {
-    let scope = source.getScope(current);
-    while (scope && !scope.set.has(current.name)) scope = scope.upper;
-    const variable = scope?.set.get(current.name);
-    if (!variable || seen.has(variable) || variable.defs.length !== 1
-        || variable.references.some(ref => ref.isWrite() && !ref.init)) return;
-    const definition = variable.defs[0];
+    const binding = variable(source, current);
+    if (!stable(binding) || seen.has(binding)) return;
+    const definition = binding.defs[0];
     if (definition.type !== 'Variable') return definition;
     if (definition.parent.kind !== 'const' || definition.node.id.type !== 'Identifier') return;
-    seen.add(variable);
+    seen.add(binding);
     current = unwrap(definition.node.init);
   }
 }

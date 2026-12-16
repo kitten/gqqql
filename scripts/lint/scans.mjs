@@ -1,31 +1,12 @@
 // @ref LLP 0005#unnecessary-work
-const functions = new Set(['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration']);
-const loops = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement']);
+import { functions, loops, member, stable, unwrap, variable } from './ast.mjs';
+
 const predicates = new Set(['find', 'findIndex', 'findLast', 'findLastIndex', 'some', 'every']);
 const searches = new Set(['includes', 'indexOf', 'lastIndexOf', ...predicates]);
 const iterations = new Set([...predicates, 'map', 'flatMap', 'filter', 'forEach', 'reduce', 'reduceRight']);
 const schemaModules = new Set(['@gqqql/schema', '@gqqql/schema/internal']);
 const executionModules = new Set(['@gqqql/execution']);
 const builtins = new Set(['./builtins']);
-
-function unwrap(node) {
-  while (['TSAsExpression', 'TSTypeAssertion', 'TSNonNullExpression', 'ChainExpression'].includes(node?.type)) {
-    node = node.expression;
-  }
-  return node;
-}
-
-function member(node) {
-  if (node?.type !== 'MemberExpression') return;
-  return node.computed ? node.property.value : node.property.name;
-}
-
-function variable(source, node) {
-  if (node?.type !== 'Identifier') return;
-  let scope = source.getScope(node);
-  while (scope && !scope.set.has(node.name)) scope = scope.upper;
-  return scope?.set.get(node.name);
-}
 
 function imported(def, name, modules) {
   return def?.node.type === 'ImportSpecifier' && def.node.imported.name === name
@@ -34,10 +15,6 @@ function imported(def, name, modules) {
 
 function within(node, container) {
   return node.range[0] >= container.range[0] && node.range[1] <= container.range[1];
-}
-
-function stable(binding) {
-  return binding?.defs.length === 1 && !binding.references.some(ref => ref.isWrite() && !ref.init);
 }
 
 function normalized(source, node) {
@@ -235,11 +212,11 @@ function visits(membership) {
           && nativeList(source, list, file);
         if (membership !== native) return;
         if (!native && !predicates.has(method) && node.arguments[1] && node.arguments[1].type !== 'Literal') return;
+        const data = native ? {} : repeated(source, node, list, method, needle);
+        if (!data) return;
         const declaration = owner(source, node);
         if (native && file.endsWith('/packages/schema/src/model.ts')
             && declaration === 'typesOverlap' && list.name === 'right' && method === 'includes') return;
-        const data = native ? {} : repeated(source, node, list, method, needle);
-        if (!data) return;
         const detail = normalized(source, list) + '.' + method;
         const key = declaration + '/' + detail;
         if (!groups.has(key)) groups.set(key, []);

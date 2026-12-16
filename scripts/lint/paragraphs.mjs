@@ -1,7 +1,6 @@
 // @ref LLP 0001#tooling-rules
-const loops = new Set([
-  'ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement',
-]);
+import { loops } from './ast.mjs';
+
 const exits = new Set(['ReturnStatement', 'ThrowStatement', 'ContinueStatement', 'BreakStatement']);
 
 function guard(statement) {
