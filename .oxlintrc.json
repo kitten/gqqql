@@ -82,7 +82,6 @@
             },
             "packages/execution/src/incremental.ts": {
               "IncrementalDelivery.work": "@ref LLP 0010#intent-and-status",
-              "IncrementalDelivery.sources": "@ref LLP 0010#intent-and-status",
               "IncrementalDelivery.source/cursors": "@ref LLP 0010#execution-and-validation-decisions",
               "IncrementalDelivery.collect/concrete": "@ref LLP 0010#execution-and-validation-decisions"
             },
@@ -271,9 +270,11 @@
             "packages/execution/src/engine.ts": {
               "Engine.constructor/data/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.dispatchPreparedStep/data/leading-spread": "@ref LLP 0009#result-representation",
-              "Engine.completeDirectObjectBatch/childData/leading-spread": "@ref LLP 0009#result-representation",
-              "Engine.completeObjectPrefixBatch/childData/leading-spread": "@ref LLP 0009#result-representation",
+              "Engine.completeDirectObjectBatch/childData/leading-spread/for/try": "@ref LLP 0009#result-representation",
+              "Engine.completeObjectPrefixBatch/childData/leading-spread/for/try": "@ref LLP 0009#result-representation",
               "Engine.completeObject/data/leading-spread": "@ref LLP 0009#result-representation",
+              "Engine.completeObjectArray/data/leading-spread/for": "@ref LLP 0009#result-representation",
+              "Engine.completeObjectArray/data/leading-spread/for/try": "@ref LLP 0009#result-representation",
               "Engine.completeObjectArray/data/leading-spread/typeof-object-string/then": "@ref LLP 0009#result-representation",
               "Engine.completeObjectArray/data/leading-spread/typeof-object-string/else": "@ref LLP 0009#result-representation"
             },

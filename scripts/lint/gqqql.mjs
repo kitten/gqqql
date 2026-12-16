@@ -275,8 +275,11 @@ const singleThenableHelper = guard(
 );
 
 function spreadDetail(node) {
+  let insideTry = false;
   for (let branch = node; branch.parent && !functions.has(branch.parent.type); branch = branch.parent) {
     const { type, test, consequent } = branch.parent;
+    if (type === 'TryStatement' && branch === branch.parent.block) insideTry = true;
+    if (type === 'ForStatement') return insideTry ? 'leading-spread/for/try' : 'leading-spread/for';
     if (type === 'IfStatement' && test.type === 'BinaryExpression' && test.operator === '==='
         && test.left.operator === 'typeof' && test.right.value === 'string') {
       return 'leading-spread/typeof-' + name(test.left.argument) + '-string/' + (branch === consequent ? 'then' : 'else');

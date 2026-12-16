@@ -88,7 +88,16 @@ const cases = [
   },
   {
     rule: 'no-null-proto-in-hot-path', file: 'packages/execution/src/engine.ts',
-    allowed: 'class Engine { completeObjectArray(object) { if (typeof object === "string") { const data = { ...empty, __proto__: null }; } else { const data = { ...empty, __proto__: null }; } } }',
+    allowed: `class Engine {
+      completeObjectArray(object) {
+        for (; i < length; i++) { const data = { ...empty, __proto__: null }; }
+        for (; i < length; i++) {
+          try { const data = { ...empty, __proto__: null }; } catch {}
+        }
+        if (typeof object === "string") { const data = { ...empty, __proto__: null }; }
+        else { const data = { ...empty, __proto__: null }; }
+      }
+    }`,
     forbidden: 'class Engine { completeObjectArray(object) { const data = { ...empty, __proto__: null }; } }',
   },
   {
