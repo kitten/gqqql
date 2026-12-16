@@ -24,6 +24,8 @@ property has to catch the fault and the other properties have to pass.
 | [DeliveryDeadline](#delivery-deadlines) | Where does a timeout appear if the deadline passes during a list read? |
 | [SubscriptionOverlap](#subscription-events) | Can a later event finish first? |
 | [Incremental](#incremental-delivery) | Which patches can follow a failed parent? |
+| [IncrementalLifecycle](#incremental-lifecycle-and-batch-boundaries) | How do concurrent invalidation, pruned stream reads, lookahead errors, flush windows and timeouts interact? |
+| [StreamBatch](#incremental-lifecycle-and-batch-boundaries) | When a non-null batched stream item fails, which prefix survives and which suffix cancels? |
 
 ## Scheduling fields
 
@@ -157,3 +159,29 @@ completion assumes a client that keeps reading and stages that settle. The
 models omit hung sources, cancellation in the mixed case, resolver calls
 within a stage and transport encoding. See
 [incremental delivery](../../../llp/0010-incremental-delivery.guide.md).
+
+## Incremental lifecycle and batch boundaries
+
+[IncrementalLifecycle](IncrementalLifecycle.tla) checks the cross-unit
+lifecycle invariants of `IncrementalDelivery` over a sibling `@defer` and
+`@stream` sharing a nullable parent plus an unrelated `@defer` that keeps the
+delivery open. It explores both announcement orders (`@defer` before `@stream`
+and `@stream` before `@defer`), between-pulls lookahead, `flushWindowMs`
+arming, consumer `return()` and operation deadlines. The model checks that a
+failed `@defer` never unblocks a later sibling `@stream`, an already-in-flight
+read settling after its stream is pruned never runs item resolvers, fatal
+rejections during between-pulls lookahead are stored and delivered (or cleared
+on `return()`), deadline expiry preserves already-completed zero-item or
+source-errored streams, unannounced staged children of settled live parents are
+folded on timeout while invalidated stream batch children are never folded, and
+flush windows release immediately on completion, invalidation, deadline or
+abort.
+
+[StreamBatch](StreamBatch.tla) checks bounded three-item stream batches in
+`Engine.runItems` for both non-null (`[Item!]`) and nullable (`[Item]`) item
+types. Each item can run an ordinary resolver or an `objectLoader` that
+resolves to `null`. The model checks that a non-null batch treats an
+`objectLoader` `null` as a non-null failure, preserves earlier prefix items and
+their signals, immediately aborts and cancels all suffix items without waiting
+for them to resolve before finishing the batch, and discards staged nested work
+when a non-null item failure terminates the batch.

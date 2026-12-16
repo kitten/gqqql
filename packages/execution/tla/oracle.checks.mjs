@@ -26,4 +26,10 @@ export default oracle => ({
       nullable: 'CONSTANTS Scenario = "stream" NonNullItems = FALSE',
     },
   },
+  'StreamBatch.tla': {
+    scenarios: {
+      nonNull: 'CONSTANT Required = TRUE',
+      nullable: 'CONSTANT Required = FALSE',
+    },
+  },
 });

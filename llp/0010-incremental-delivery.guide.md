@@ -264,7 +264,14 @@ remain separate states even when the wrapper always has a close method.
   mutants for nested and multiple deferred fragments and streams under
   nulled parents. See the [model bounds](../packages/execution/tla/README.md).
 - `pnpm --filter ./verification run models Incremental` checks the
-  pinned graphql-tla defer and stream properties directly. The pinned kit
-  has no incremental operation protocol.
+  pinned graphql-tla defer and stream properties directly, plus the
+  [incremental lifecycle model](../packages/execution/tla/IncrementalLifecycle.tla)
+  for concurrent invalidation, pruned in-flight stream reads, lookahead fatal
+  propagation, deadline folding and flush-window release. The pinned kit has no
+  incremental operation protocol.
+- `pnpm --filter ./verification run models StreamBatch` checks
+  [bounded stream batch boundaries](../packages/execution/tla/StreamBatch.tla)
+  for `objectLoaders` non-null enforcement, prefix isolation and immediate
+  suffix cancellation.
 - `pnpm run test` checks runtime demand, payloads, errors and cancellation,
   and that [urql parses both encoders](../packages/runtime/src/__tests__/response.test.ts).
