@@ -320,9 +320,9 @@ scope that reaches it. Where a validated walk charges no cost, without a
 finite ceiling or below a zero multiplicity, walk each merged set alone.
 Open each set, fragment binding and concrete type combination once.
 Apply the same reuse rule to abstract return types when no cost is charged.
-Fragment bindings can grow with expanded spread paths even within
-admission limits. Share operation variables across bindings (LLP 0017)
-and check the deadline throughout traversal, including for trusted
+Share operation variables and equivalent fragment inputs within the
+request (LLP 0017). Charge every path even when it shares a binding.
+Check the deadline throughout traversal, including for trusted
 documents. Do not reuse subtree costs from
 below a zero multiplicity. Walk a set first checked there once more when
 a charged path reaches it. The runner marks its requests as validated.

@@ -433,8 +433,13 @@ const pagedTwiceCases: readonly CostCase[] = [
   ),
 ];
 
-// NOTE(@kitten): Fragment arguments give each page its own binding of the same merged scopes.
 const boundCases: readonly CostCase[] = [
+  shop(
+    'equal fragment inputs under different page sizes',
+    '{ items(n: 2) { ...F(n: 3) } other: items(n: 1) { ...F(n: 3) } } ' +
+      'fragment F($n: Int) on Item { items(n: $n) { y } }',
+    (2 + 1) * (1 + 3 + 3 * 4),
+  ),
   pagedTwice(
     'K=3 depth 3 bound zero page walked first',
     { types: ABC, depth: 3 },

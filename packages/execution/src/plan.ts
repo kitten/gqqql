@@ -583,6 +583,48 @@ export interface FragmentBindings {
   readonly scopes: WeakMap<SelectionScope, readonly ScopedSet[]>;
   readonly fields: WeakMap<FieldPlan, ValueMap>;
   readonly prepared?: WeakMap<FragmentSpread, WeakMap<ValueMap, ValueMap>>;
+  shared?: WeakMap<Fragment, SharedBinding>;
+}
+
+interface SharedBinding {
+  readonly locals: ValueMap;
+  scope?: ValueMap;
+  branches?: Map<string, Map<unknown, SharedBinding>>;
+}
+
+const negativeZero = Symbol();
+
+function sharedBinding(
+  shared: WeakMap<Fragment, SharedBinding>,
+  fragment: Fragment,
+  locals: ValueMap,
+): SharedBinding {
+  const root = shared.get(fragment);
+  if (!root) {
+    const binding = { locals };
+    shared.set(fragment, binding);
+    return binding;
+  }
+
+  // NOTE(@kitten): Branch only on differing slots. Each child already matches through this slot.
+  let binding: SharedBinding = root;
+  for (const { name } of fragment.variables) {
+    const value = locals[name];
+    if (Object.is(value, binding.locals[name])) continue;
+
+    const branches = (binding.branches ??= new Map<string, Map<unknown, SharedBinding>>());
+    let children = branches.get(name);
+    if (!children) branches.set(name, (children = new Map()));
+
+    const key = Object.is(value, -0) ? negativeZero : value;
+    const child = children.get(key);
+    if (!child) {
+      children.set(key, (binding = { locals }));
+      break;
+    }
+    binding = child;
+  }
+  return binding;
 }
 
 export class FragmentArgumentError {
@@ -602,7 +644,7 @@ export function bindFragmentArguments(
       inputs,
       scopes: new WeakMap(),
       fields: new WeakMap(),
-      ...(reuse && { prepared: new WeakMap() }),
+      ...(reuse && { prepared: new WeakMap(), shared: new WeakMap() }),
     },
   };
 }
@@ -662,11 +704,16 @@ function fragmentVariables(
   const result = plan.coerce(caller);
   if (!result.ok) throw new FragmentArgumentError(result.error);
 
-  const values = bindings.inputs.fragmentScope(
-    fragment.variables,
-    bindings.variables,
-    result.value,
-  );
+  const shared = bindings.shared && sharedBinding(bindings.shared, fragment, result.value);
+  const values =
+    shared?.scope ??
+    bindings.inputs.fragmentScope(
+      fragment.variables,
+      bindings.variables,
+      shared?.locals ?? result.value,
+    );
+  // NOTE(@kitten): Scalar hooks can observe the scope and produce distinct results on each path.
+  if (shared && !bindings.inputs.scalars?.size) shared.scope = values;
   if (bindings.prepared) {
     if (!prepared) bindings.prepared.set(spread, (prepared = new WeakMap()));
     prepared.set(caller, values);

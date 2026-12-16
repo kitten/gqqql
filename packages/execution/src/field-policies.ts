@@ -48,7 +48,7 @@ function boundTotals(
   operation: OperationPlan,
   scope: SelectionScope,
 ): Map<NamedType, number> {
-  // NOTE(@kitten): Bound scopes are fresh views. Match ordered sets and binding identities, which follow spreads, not values.
+  // NOTE(@kitten): Bound scopes are fresh views. Match ordered sets and binding identities.
   for (const { set, variables } of operation.bindings!.scopes.get(scope)!) {
     for (const key of [set, variables]) {
       let next = index.next.get(key);
@@ -233,6 +233,7 @@ export function prepareFieldPolicies(
     return cause.error;
   }
 
+  if (operation.bindings) operation.bindings.shared = undefined;
   if (!applied) return coercion;
   return {
     ...coercion,

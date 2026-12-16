@@ -128,6 +128,16 @@ Coerce omissions, defaults, nulls and argument
 values using the draft's input-position rules. Carry the resulting scope
 into field arguments, directives and nested spreads.
 
+During input policy preparation, share one local value record per
+fragment and distinct tuple of coerced arguments within the request.
+Compare declared slots with `Object.is`. Keep omission distinct from null,
+preserve signed zero and compare objects by identity. Never traverse opaque
+scalar values. Reuse the resulting scope across equivalent spreads when
+there are no scalar hooks. With hooks, keep a separate scope per spread
+and caller so hooks can observe each binding and produce distinct results.
+Discard the lookup index when preparation finishes. Reuse the prepared
+bindings during execution and subscription delivery.
+
 Validate argument names, uniqueness, required inputs, types and variable
 uses with the relevant scope. Merge keys must account for variable
 definition and enclosing spread argument scope. Compare spread arguments as
