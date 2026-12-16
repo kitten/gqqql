@@ -183,6 +183,36 @@ function byPath(prefix: ResponsePath, path: ResponsePath): boolean {
   return prefix.length <= path.length && prefix.every((key, index) => path[index] === key);
 }
 
+type Invalidations = true | Map<string | number, Invalidations>;
+
+function invalidatePath(root: Invalidations | undefined, path: ResponsePath): Invalidations {
+  if (!path.length || root === true) return true;
+
+  const index = root ?? new Map<string | number, Invalidations>();
+  let node = index;
+  for (let i = 0; i < path.length - 1; i++) {
+    const key = path[i];
+    let next = node.get(key);
+    if (next === true) return index;
+    if (!next) node.set(key, (next = new Map()));
+    node = next;
+  }
+
+  node.set(path[path.length - 1], true);
+  return index;
+}
+
+function invalidated(node: Invalidations, path: ResponsePath): boolean {
+  if (node === true) return true;
+  for (const key of path) {
+    const next: Invalidations | undefined = node.get(key);
+    if (next === true) return true;
+    if (!next) return false;
+    node = next;
+  }
+  return false;
+}
+
 export class IncrementalDelivery<Context> {
   argumentsCache?: Map<FieldPlan, ReturnType<Coercion['arguments']>>;
   readonly cancellation = new StreamCancellation();
@@ -667,15 +697,15 @@ export class IncrementalDelivery<Context> {
     patches: IncrementalPatch[],
     invalidate?: ResponsePath,
   ): IncrementalPayload {
-    const invalidations: ResponsePath[] = invalidate ? [invalidate] : [];
+    let invalidations = invalidate && invalidatePath(undefined, invalidate);
     for (const work of this.work.values()) {
       if (!work.announced) continue;
-      if (!work.alive() || invalidations.some(path => byPath(path, work.path))) {
+      if (!work.alive() || (invalidations && invalidated(invalidations, work.path))) {
         completed.push({ id: work.id });
         continue;
       }
       const { errors, patch, invalidate } = this.timeoutWork(work);
-      if (invalidate) invalidations.push(invalidate);
+      if (invalidate) invalidations = invalidatePath(invalidations, invalidate);
       if (patch) patches.push(patch);
       completed.push(errors?.length ? { id: work.id, errors } : { id: work.id });
     }

@@ -5,7 +5,7 @@ import type { IncrementalPayload, SubsequentIncrementalPayload } from '../respon
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { validate } from '@gqqql/validation';
 import { expect, it, vi } from 'vitest';
-import { operationDeadline } from '../deadline';
+import { ExecutionDeadline, operationDeadline } from '../deadline';
 import { IncrementalDelivery } from '../incremental';
 import {
   execute,
@@ -739,4 +739,92 @@ it('rejects the pending read and aborts active streams when async publication th
   } finally {
     publish.mockRestore();
   }
+});
+
+it.each([1, 16, 64, 256])(
+  'prunes expired deferred paths in one traversal of %i rows',
+  async count => {
+    const schema = withIncrementalDirectives(
+      buildTestSchema(
+        'type Query { rows: [Row] } type Row { id: Int! required: Int! other: Int child: Row }',
+      ),
+    );
+    const rows = Array.from({ length: count }, (_, id) => ({ id, child: { id } }));
+    const deadline = new ExecutionDeadline(undefined, Infinity);
+    void deadline.signal;
+    const request = {
+      schema,
+      document: parse(
+        '{ rows { id ... @defer { required } ... @defer { other } child { id ... @defer { other } } } }',
+      ),
+      root: { rows },
+      [operationDeadline]: deadline,
+    };
+    const output = stream(await executeIncrementally(request));
+    const initial: IncrementalPayload = (await output.next()).value;
+    const pending = initial.pending!;
+    expect(pending).toHaveLength(count * 3);
+    let reads = 0;
+    for (const path of new Set(pending.map(entry => entry.path))) {
+      for (let i = 0; i < path.length; i++) {
+        const value = path[i];
+        Object.defineProperty(path, i, {
+          get() {
+            reads++;
+            return value;
+          },
+        });
+      }
+    }
+    deadline.expire();
+    const final = await output.next();
+    expect(reads).toBeGreaterThanOrEqual(count * 2);
+    expect(reads).toBeLessThanOrEqual(count * 12);
+    expect(final.value).toEqual({
+      hasNext: false,
+      completed: [
+        ...rows.map(({ id }) => ({
+          id: String(id),
+          errors: [
+            {
+              message: 'The GraphQL operation deadline was exceeded.',
+              extensions: { code: 'OPERATION_TIMEOUT' },
+              path: ['rows', id, 'required'],
+            },
+          ],
+        })),
+        ...Array.from({ length: count * 2 }, (_, i) => ({ id: String(count + i) })),
+      ],
+    });
+    expect(initial.data).toEqual({ rows });
+    expect((await output.next()).done).toBe(true);
+  },
+);
+
+it('closes pending streams once when a deferred deadline invalidates the root', async () => {
+  const schema = withIncrementalDirectives(
+    buildTestSchema('type Query { required: Int! items: [Int] }'),
+  );
+  const deadline = new ExecutionDeadline(undefined, Infinity);
+  void deadline.signal;
+  const next = vi.fn(() => ({ value: 1, done: false }));
+  const close = vi.fn(() => ({ done: true }));
+  const request = {
+    schema,
+    document: parse('{ ... @defer { required } items @stream }'),
+    root: { items: { [Symbol.iterator]: () => ({ next, return: close }) } },
+    [operationDeadline]: deadline,
+  };
+  const output = stream(await executeIncrementally(request));
+  expect((await output.next()).value.pending).toEqual([
+    { id: '0', path: [] },
+    { id: '1', path: ['items'] },
+  ]);
+  deadline.expire();
+  expect((await output.next()).value).toMatchObject({
+    hasNext: false,
+    completed: [{ id: '0', errors: [{ path: ['required'] }] }, { id: '1' }],
+  });
+  expect(next).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
 });

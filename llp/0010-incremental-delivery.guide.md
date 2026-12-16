@@ -139,6 +139,13 @@ older work. In that case scan the full ledger once to prune and announce in
 order. Clear the new entries after publication or cancellation. This preserves the publication and cancel
 transitions of [the incremental schedule model](../packages/execution/tla/IncrementalSchedule.tla).
 
+When a deadline ends staged delivery, complete announced IDs in ledger order.
+A timed-out non-null field invalidates its nullable boundary. Skip later work
+at or below that path and complete its IDs without another error. Preserve
+the earlier completions, patches and error paths. Index invalidated prefixes
+only during that drain, with separate string and numeric segments and an empty
+path covering the root. Process each path in work proportional to its depth.
+
 The [differential profile fixtures](../bench/differential/__tests__/profiles.test.ts)
 observe that GraphQL.js 17.1 uses implicit append for the contiguous
 stream items in those fixtures. Its patches omit `subPath`. The native
