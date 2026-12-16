@@ -249,44 +249,44 @@ describe('fragment arguments', () => {
       messages('{ ...Missing(n: 1) ...Missing(n: 2) }', specifiedRules.fieldSelectionMerging),
     ).toEqual(['Spreads of fragment Missing conflict because they have different arguments.']);
   });
-});
 
-it('indexes fragment variables for spread arguments, required inputs and local uses', () => {
-  const names = Array.from({ length: 48 }, (_, i) => 'v' + i);
-  const args = names.map(name => name + ':1').join(' ');
-  const parameters = names.map(name => '$' + name + ':Int').join(' ');
-  const uses = ('value(n:$' + names.at(-1) + ') ').repeat(names.length);
-  const document = parseWithFragmentArguments(`
+  it('indexes fragment variables for spread arguments, required inputs and local uses', () => {
+    const names = Array.from({ length: 48 }, (_, i) => 'v' + i);
+    const args = names.map(name => name + ':1').join(' ');
+    const parameters = names.map(name => '$' + name + ':Int').join(' ');
+    const uses = ('value(n:$' + names.at(-1) + ') ').repeat(names.length);
+    const document = parseWithFragmentArguments(`
     { box { ...F(${args}) ${'...F '.repeat(names.length)} } }
     fragment F(${parameters}) on Box { ${uses} }
   `);
-  let reads = 0;
-  for (const variable of document.definitions[1].variables) {
-    const { name, type } = variable;
-    Object.defineProperties(variable, {
-      name: { get: () => (reads++, name) },
-      type: { get: () => (reads++, type) },
-    });
-  }
-  const rules = [
-    specifiedRules.requiredArguments,
-    specifiedRules.argumentNames,
-    specifiedRules.allVariableUsagesAreAllowed,
-  ];
-  expect(validate(schema, document, { rules })).toEqual([]);
-  expect(reads).toBeLessThan(names.length * 20);
-});
+    let reads = 0;
+    for (const variable of document.definitions[1].variables) {
+      const { name, type } = variable;
+      Object.defineProperties(variable, {
+        name: { get: () => (reads++, name) },
+        type: { get: () => (reads++, type) },
+      });
+    }
+    const rules = [
+      specifiedRules.requiredArguments,
+      specifiedRules.argumentNames,
+      specifiedRules.allVariableUsagesAreAllowed,
+    ];
+    expect(validate(schema, document, { rules })).toEqual([]);
+    expect(reads).toBeLessThan(names.length * 20);
+  });
 
-it('keeps same-name local and operation variables separate across shared fragments', () => {
-  const document = parseWithFragmentArguments(`
+  it('keeps same-name local and operation variables separate across shared fragments', () => {
+    const document = parseWithFragmentArguments(`
     query A($v: Int) { box { ...G } }
     query B($v: Boolean) { box { ...G } }
     fragment G on Box { ...Local ...Outer }
     fragment Local($v: Boolean) on Box { value(n: $v) }
     fragment Outer on Box { value(n: $v) }
   `);
-  const errors = validate(schema, document, {
-    rules: [specifiedRules.allVariableUsagesAreAllowed],
+    const errors = validate(schema, document, {
+      rules: [specifiedRules.allVariableUsagesAreAllowed],
+    });
+    expect(errors.map(error => error.coordinate)).toEqual(Array(3).fill('Box.value(n:)'));
   });
-  expect(errors.map(error => error.coordinate)).toEqual(Array(3).fill('Box.value(n:)'));
 });

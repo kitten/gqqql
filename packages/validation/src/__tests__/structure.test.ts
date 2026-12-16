@@ -86,3 +86,28 @@ test('collapses repeated inline paths to a shared subscription error', () => {
     lookups.mockRestore();
   }
 });
+
+test('reserves named spreads before visiting inline siblings under the error cap', () => {
+  const document = parse(`
+    subscription S {
+      ...Shared
+      ... { t @include(if: true) }
+      ... { ... { ...Shared ...Shared __typename } }
+    }
+    fragment Shared on Subscription { t @skip(if: true) __typename }
+  `);
+  const guard = 'A subscription root selection cannot use @skip or @include.';
+  const meta = 'A subscription root field cannot be a meta-field.';
+  const expected = [
+    meta,
+    guard,
+    guard,
+    meta,
+    'A subscription must select exactly one root response field.',
+  ];
+  for (let maxErrors = 1; maxErrors <= expected.length; maxErrors++) {
+    expect(validate(schema, document, { rules, maxErrors }).map(error => error.message)).toEqual(
+      expected.slice(0, maxErrors),
+    );
+  }
+});

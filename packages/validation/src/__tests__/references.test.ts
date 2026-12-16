@@ -83,3 +83,23 @@ test('groups equivalent variable positions across a shared fragment closure', ()
   expect(validate(schema, document)).toEqual([]);
   expect(reads).toBeLessThan(operations.length * 10);
 });
+
+test('orders repeated failing positions by each operation’s spread order', () => {
+  const document = parse(`
+    query Forward($v: Boolean) { ...A ...B }
+    query Reverse($v: Boolean) { ...B ...A }
+    fragment A on Query { f(n: $v, l: $v) }
+    fragment B on Query { other: f(n: $v) }
+  `);
+  const rules = [specifiedRules.allVariableUsagesAreAllowed];
+  const n = 'Query.f(n:)';
+  const l = 'Query.f(l:)';
+  expect(validate(schema, document, { rules }).map(error => error.coordinate)).toEqual([
+    n,
+    l,
+    n,
+    n,
+    n,
+    l,
+  ]);
+});
