@@ -344,12 +344,15 @@ fields reached via fragments and incremental selections. Reuse request-local
 coerced policy arguments at execution when their binding stays live. Release
 temporary fragment-binding preparation caches when the policy walk finishes,
 including on error or deadline expiry, and replace the request's fragment-binding
-and fragment-bound policy `WeakMap`s with fresh maps holding only collected root
-fields so in-flight operations and open subscriptions do not retain bindings or
-grown ephemeron tables from unexecuted spread paths (LLP 0017). Re-apply declared
-policies lazily when execution reaches deeper fragment scopes. Leave subscription
-root collection separate from `coercion.rootFields` (LLP 0009). Keep schema-owned
-declarations separate from AST proofs. See LLP 0007, LLP 0009 and LLP 0010.
+`WeakMap`s with fresh maps holding only collected root fields so in-flight
+operations and open subscriptions do not retain bindings or grown ephemeron
+tables from unexecuted spread paths (LLP 0017). For fragment-argument
+operations, retain only collected root entries from the policy `WeakMap`
+(omitting it when empty) and re-apply declared policies on demand without
+writing deeper bindings back into it when execution or subscription delivery
+reaches deeper fragment scopes. Leave subscription root collection separate
+from `coercion.rootFields` (LLP 0009). Keep schema-owned declarations separate
+from AST proofs. See LLP 0007, LLP 0009 and LLP 0010.
 
 ### Execution and delivery
 

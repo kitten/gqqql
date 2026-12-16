@@ -285,6 +285,7 @@ export function prepareFieldPolicies(
     },
   ];
   const fragmentBindings = operation.bindings;
+  let hasPolicies = false;
   if (fragmentBindings) {
     fragmentBindings.prepared = new WeakMap();
     fragmentBindings.shared = new WeakMap();
@@ -423,18 +424,26 @@ export function prepareFieldPolicies(
       fragmentBindings.fields = fields;
       fragmentBindings.prepared = undefined;
       fragmentBindings.shared = undefined;
-      if (applied) applied = keptApplied ?? new WeakMap();
+      hasPolicies = applied !== undefined;
+      applied = keptApplied;
     }
   }
 
-  if (!applied) return coercion;
+  if (!hasPolicies && !applied) return coercion;
   return {
     ...coercion,
     arguments(field) {
       const policy = field.coordinate && policies?.[field.coordinate];
-      return policy && (policy.pagination || policy.bulkIds)
-        ? check(field).result
-        : coercion.arguments(field);
+      if (!policy || (!policy.pagination && !policy.bulkIds)) return coercion.arguments(field);
+      if (fragmentBindings) {
+        return (
+          applied
+            ?.get(field.node)
+            ?.get(field.definition)
+            ?.get(scopedVariables(operation, field, variables)) ?? apply(field)
+        ).result;
+      }
+      return check(field).result;
     },
   };
 }

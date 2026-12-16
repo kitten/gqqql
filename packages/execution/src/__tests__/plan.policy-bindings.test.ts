@@ -8,6 +8,7 @@ import { inputDeadlineExceeded } from '../deadline';
 import { createCoercion } from '../engine';
 import { execute, executeIncrementally, subscribe } from '../execute';
 import { prepareFieldPolicies } from '../field-policies';
+import { IncrementalDelivery } from '../incremental';
 import { operationCost, validatedDocument, type ExecutionIntegrationOptions } from '../integration';
 import { bindFragmentArguments, collectFields, plan, type FieldPlan } from '../plan';
 import type { Arguments } from '../resolvers';
@@ -566,4 +567,346 @@ it('reuses only the subscription root across events and keeps deeper bound colle
   });
   expect(rootCalls).toBe(2);
   expect(childCalls).toBe(3);
+});
+
+it.each(['first-settles-first', 'second-settles-first'] as const)(
+  'keeps bindings live across overlapping subscription events (%s) and resets only when idle',
+  async order => {
+    const document = parse(`
+      subscription($x: Int = 1) { ...Root(r: { x: $x }) }
+      fragment Root($r: Token) on Subscription {
+        node { ...Mid(m: 42) token(value: $r) }
+      }
+      fragment Mid($m: Int!) on Node {
+        a { echo(n: $m) b { ...Leaf(l: $m) } }
+      }
+      fragment Leaf($l: Int!) on Node { echo(n: $l) }
+    `);
+    let rootCalls = 0;
+    const coerceLiteral = vi.fn(() => `root:${++rootCalls}`);
+    const gates = new Map<number, (value: unknown) => void>();
+    let started = 0;
+    let notifyBothStarted!: () => void;
+    const bothStarted = new Promise<void>(resolve => {
+      notifyBothStarted = resolve;
+    });
+    let notifyEvent2Leaf!: () => void;
+    const event2LeafDone = new Promise<void>(resolve => {
+      notifyEvent2Leaf = resolve;
+    });
+    const sub = await subscribe({
+      schema,
+      document,
+      scalars: new Map([['Token', { coerceLiteral }]]),
+      fallbackSubscribeResolver: async function* () {
+        yield { node: { id: 1 } };
+        yield { node: { id: 2 } };
+        yield { node: { id: 3 } };
+      },
+      resolvers: {
+        'Node.token': (_parent, args) => args.value,
+        'Node.a': parent => {
+          const id = (parent as { id: number }).id;
+          if (id <= 2 && ++started === 2) notifyBothStarted();
+          return new Promise(resolve => {
+            gates.set(id, resolve);
+          });
+        },
+        'Node.echo': (parent, args) => {
+          if ((parent as { tag?: string }).tag === 'e2-leaf') notifyEvent2Leaf();
+          return args.n;
+        },
+      },
+      [operationCost]: Infinity,
+      [validatedDocument]: true,
+    } as ExecutionIntegrationOptions);
+    if (!('next' in sub)) throw new Error(JSON.stringify(sub));
+
+    const resetScopes: WeakMap<WeakKey, unknown>[] = [];
+    const resetFields: WeakMap<WeakKey, unknown>[] = [];
+    const eventFieldMaps = new Set<WeakMap<WeakKey, unknown>>();
+    let captureThird = false;
+    const thirdFieldMaps = new Set<WeakMap<WeakKey, unknown>>();
+    const origSet = WeakMap.prototype.set;
+    const setSpy = vi.spyOn(WeakMap.prototype, 'set').mockImplementation(function (
+      this: WeakMap<WeakKey, unknown>,
+      key,
+      value,
+    ) {
+      if (typeof key === 'object' && key !== null && 'coordinate' in key) {
+        const coord = (key as { coordinate?: string }).coordinate;
+        if (coord === 'Subscription.node') {
+          if ('sets' in key) resetScopes.push(this);
+          else resetFields.push(this);
+        } else if (coord === 'Node.a') {
+          if (captureThird) thirdFieldMaps.add(this);
+          else eventFieldMaps.add(this);
+        }
+      }
+      return origSet.call(this, key, value);
+    });
+
+    try {
+      const p1 = sub.next();
+      const p2 = sub.next();
+      await bothStarted;
+
+      const expected = {
+        done: false,
+        value: { data: { node: { a: { echo: 42, b: { echo: 42 } }, token: 'root:2' } } },
+      };
+      if (order === 'first-settles-first') {
+        gates.get(1)!({ b: {} });
+        expect(await p1).toEqual(expected);
+        expect(resetScopes).toHaveLength(0);
+        expect(resetFields).toHaveLength(0);
+        gates.get(2)!({ b: {} });
+        expect(await p2).toEqual(expected);
+      } else {
+        gates.get(2)!({ b: { tag: 'e2-leaf' } });
+        await event2LeafDone;
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(resetScopes).toHaveLength(0);
+        expect(resetFields).toHaveLength(0);
+        gates.get(1)!({ b: {} });
+        const [r1, r2] = await Promise.all([p1, p2]);
+        expect(r1).toEqual(expected);
+        expect(r2).toEqual(expected);
+      }
+      expect(resetScopes).toHaveLength(1);
+      expect(resetFields).toHaveLength(1);
+
+      captureThird = true;
+      const p3 = sub.next();
+      await new Promise<void>(resolve => {
+        const poll = () => (gates.has(3) ? resolve() : queueMicrotask(poll));
+        poll();
+      });
+      gates.get(3)!({ b: {} });
+      expect(await p3).toEqual(expected);
+      expect((await sub.next()).done).toBe(true);
+      expect(resetScopes).toHaveLength(2);
+      expect(resetFields).toHaveLength(2);
+      for (const map of thirdFieldMaps) expect(eventFieldMaps.has(map)).toBe(false);
+      expect(thirdFieldMaps.has(resetFields[0])).toBe(true);
+      expect(rootCalls).toBe(2);
+    } finally {
+      setSpy.mockRestore();
+    }
+  },
+);
+
+it('does not write deep FragmentScopes into applied during execution or subscription events', async () => {
+  const source = `
+    subscription {
+      node { ...Outer(n: 25, ids: ["a", "b"]) }
+    }
+    fragment Outer($n: Int, $ids: [ID]) on Node {
+      a { list(n: $n) { echo(n: $n) } bulk(ids: $ids) }
+    }
+  `;
+  const document = parse(source);
+  const inputs = new InputPlan();
+  const variables = {};
+  const operation = bindFragmentArguments(plan(schema, document), variables, inputs);
+  const argSpy = vi.fn(field =>
+    inputs
+      .arguments(schema, field.node, field.definition.arguments)
+      .coerce(operation.bindings!.fields.get(field) ?? variables),
+  );
+  const coercion = createCoercion(undefined, argSpy);
+  const wrapped = prepareFieldPolicies(operation, variables, coercion, Infinity, undefined, true);
+  expect('arguments' in wrapped).toBe(true);
+  if (!('arguments' in wrapped)) return;
+
+  const rootFields = collectFields(operation, operation.root, operation.rootType, variables, true);
+  const nodeFields = collectFields(
+    operation,
+    rootFields[0].children!,
+    rootFields[0].namedReturnType as typeof operation.rootType,
+    variables,
+  );
+  const aFields = collectFields(
+    operation,
+    nodeFields[0].children!,
+    nodeFields[0].namedReturnType as typeof operation.rootType,
+    variables,
+  );
+  const listField = aFields.find(field => field.name === 'list')!;
+  argSpy.mockClear();
+
+  const origSet = WeakMap.prototype.set;
+  let directWrites = 0;
+  const directSpy = vi.spyOn(WeakMap.prototype, 'set').mockImplementation(function (
+    this: WeakMap<WeakKey, unknown>,
+    key,
+    value,
+  ) {
+    directWrites++;
+    return origSet.call(this, key, value);
+  });
+  let firstApplied: ReturnType<typeof wrapped.arguments>;
+  let secondApplied: ReturnType<typeof wrapped.arguments>;
+  try {
+    firstApplied = wrapped.arguments(listField);
+    secondApplied = wrapped.arguments(listField);
+  } finally {
+    directSpy.mockRestore();
+  }
+  expect(firstApplied).toEqual({ ok: true, value: { n: 10 } });
+  expect(secondApplied).toEqual({ ok: true, value: { n: 10 } });
+  expect(directWrites).toBe(0);
+  expect(argSpy).toHaveBeenCalledTimes(2);
+
+  const seenSizes: number[] = [];
+  const sub = await subscribe({
+    schema,
+    document: parse(source),
+    fallbackSubscribeResolver: async function* () {
+      yield { node: { a: {} } };
+      yield { node: { a: {} } };
+    },
+    resolvers: {
+      'Node.list': (_parent, args) => {
+        seenSizes.push(args.n as number);
+        return [{}];
+      },
+      'Node.bulk': (_parent, args) => (args.ids as string[]).length,
+      'Node.echo': (_parent, args) => args.n,
+    },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  if (!('next' in sub)) throw new Error(JSON.stringify(sub));
+
+  const scopeKeys: unknown[] = [];
+  const appliedWrites: unknown[] = [];
+  const eventSpy = vi.spyOn(WeakMap.prototype, 'set').mockImplementation(function (
+    this: WeakMap<WeakKey, unknown>,
+    key,
+    value,
+  ) {
+    if (typeof key === 'object' && key !== null && 'declared' in key && 'locals' in key) {
+      scopeKeys.push(key);
+    }
+    if (
+      typeof value === 'object' &&
+      value !== null &&
+      'result' in value &&
+      typeof (value as { result: unknown }).result === 'object' &&
+      (value as { result: unknown }).result !== null &&
+      'ok' in (value as { result: object }).result
+    ) {
+      appliedWrites.push(value);
+    }
+    return origSet.call(this, key, value);
+  });
+  try {
+    for (let i = 0; i < 2; i++) {
+      expect(await sub.next()).toEqual({
+        done: false,
+        value: { data: { node: { a: { list: [{ echo: 25 }], bulk: 2 } } } },
+      });
+    }
+    expect((await sub.next()).done).toBe(true);
+  } finally {
+    eventSpy.mockRestore();
+  }
+  expect(seenSizes).toEqual([10, 10]);
+  expect(scopeKeys).toEqual([]);
+  expect(appliedWrites).toEqual([]);
+});
+
+it('handles incrementalDelivery subscriptions with @defer, @stream and deep fieldPolicies without applied writes', async () => {
+  const incrementalSubSchema = profileSchemaFromSDL(
+    parseSchema(`
+      type Subscription { node: Node }
+      type Node {
+        echo(n: Int): Int
+        list(n: Int): [Node]
+        bulk(ids: [ID]): Int
+      }
+    `),
+    resolveFeatures({ fragmentArguments: true, incrementalDelivery: true }),
+    {
+      'Node.list': { pagination: { sizeArgument: 'n', defaultSize: 2, maxSize: 4 } },
+      'Node.bulk': { bulkIds: { argument: 'ids', maxIds: 2 } },
+    },
+  );
+  const document = parse(`
+    subscription { node { ...Outer(n: 9, count: 1, ids: ["a", "b"]) } }
+    fragment Outer($n: Int, $count: Int, $ids: [ID]) on Node {
+      ... @defer(label: "d") {
+        list(n: $n) @stream(initialCount: $count, label: "s") {
+          ...Inner(n: $n)
+        }
+        bulk(ids: $ids)
+      }
+    }
+    fragment Inner($n: Int) on Node { echo(n: $n) }
+  `);
+  const runEventSpy = vi.spyOn(IncrementalDelivery.prototype, 'runSubscriptionEvent');
+  const seenSizes: number[] = [];
+  const sub = await subscribe({
+    schema: incrementalSubSchema,
+    document,
+    fallbackSubscribeResolver: async function* () {
+      yield { node: {} };
+      yield { node: {} };
+    },
+    resolvers: {
+      'Node.list': async function* (_parent, args) {
+        seenSizes.push(args.n as number);
+        yield {};
+        yield {};
+      },
+      'Node.bulk': (_parent, args) => (args.ids as string[]).length,
+      'Node.echo': (_parent, args) => args.n,
+    },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  if (!('next' in sub)) throw new Error(JSON.stringify(sub));
+
+  const scopeKeys: unknown[] = [];
+  const appliedWrites: unknown[] = [];
+  const origSet = WeakMap.prototype.set;
+  const setSpy = vi.spyOn(WeakMap.prototype, 'set').mockImplementation(function (
+    this: WeakMap<WeakKey, unknown>,
+    key,
+    value,
+  ) {
+    if (typeof key === 'object' && key !== null && 'declared' in key && 'locals' in key) {
+      scopeKeys.push(key);
+    }
+    if (
+      typeof value === 'object' &&
+      value !== null &&
+      'result' in value &&
+      typeof (value as { result: unknown }).result === 'object' &&
+      (value as { result: unknown }).result !== null &&
+      'ok' in (value as { result: object }).result
+    ) {
+      appliedWrites.push(value);
+    }
+    return origSet.call(this, key, value);
+  });
+  let runEventCalls = 0;
+  try {
+    for (let i = 0; i < 2; i++) {
+      expect(await sub.next()).toEqual({
+        done: false,
+        value: { data: { node: { list: [{ echo: 9 }, { echo: 9 }], bulk: 2 } } },
+      });
+    }
+    expect((await sub.next()).done).toBe(true);
+    runEventCalls = runEventSpy.mock.calls.length;
+  } finally {
+    setSpy.mockRestore();
+    runEventSpy.mockRestore();
+  }
+  expect(runEventCalls).toBe(2);
+  expect(seenSizes).toEqual([4, 4]);
+  expect(scopeKeys).toEqual([]);
+  expect(appliedWrites).toEqual([]);
 });
