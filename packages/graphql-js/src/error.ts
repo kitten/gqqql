@@ -137,8 +137,9 @@ export class GraphQLError extends Error {
         set: replaceLocations,
         get() {
           if (!source) return undefined;
-          if (positions?.length)
+          if (positions?.length) {
             return (locations ??= positions.map(offset => getLocation(source, offset)));
+          }
           if (!byNode) return undefined;
           locations ??= nodes.flatMap(({ loc }) =>
             loc ? [getLocation(loc.source, loc.start)] : [],

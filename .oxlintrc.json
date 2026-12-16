@@ -20,6 +20,10 @@
         "packages/*/src/**/*.ts"
       ],
       "rules": {
+        "eslint/curly": [
+          "error",
+          "multi-line"
+        ],
         "eslint/no-eval": "error",
         "eslint/no-new-func": "error",
         "eslint/no-restricted-globals": [

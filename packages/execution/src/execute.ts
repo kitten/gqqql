@@ -152,8 +152,9 @@ function prepareOperation<Context>(
   if (template.operation.variables.length && deadlinePassed(deadline)) throw inputDeadlineExceeded;
   if (!coerced.ok) return requestError([coerced.error]);
   const variables = finishInput(coerced.value);
-  if (variables !== EMPTY_VALUES)
+  if (variables !== EMPTY_VALUES) {
     (request as ExecutionIntegrationOptions<Context>)[preparedVariables]?.(variables);
+  }
   const cost = (request as ExecutionIntegrationOptions<Context>)[operationCost];
   const operation = template.hasFragmentArguments
     ? bindFragmentArguments(
@@ -199,8 +200,9 @@ function prepareOperation<Context>(
   ) {
     if (deadline !== undefined) {
       // NOTE(@kitten): Preserve one clock check per concrete scope and the final input check.
-      for (let i = 0; i <= recipe.policyScopes!; i++)
+      for (let i = 0; i <= recipe.policyScopes!; i++) {
         if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+      }
     }
     return { operation, variables, coercion };
   }
@@ -256,8 +258,9 @@ function bindPlainRoot<Context>(
     operation.hasFragmentArguments ||
     cancellation !== request.signal ||
     cancellation?.aborted
-  )
+  ) {
     return;
+  }
   const deadline = (request as DeadlineOptions)[operationDeadline];
   if (asyncLists && deadline !== undefined) return;
   const field = rootFieldSchedule(operation);
@@ -267,14 +270,16 @@ function bindPlainRoot<Context>(
   if (
     (type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType ||
     (leaf?.kind !== Kind.ScalarType && leaf?.kind !== Kind.EnumType)
-  )
+  ) {
     return;
+  }
   const { coordinate, responseKey } = field;
   if (
     (request.batchResolvers || request.resolvers) &&
     (lookup(request.batchResolvers, coordinate) || lookup(request.resolvers, coordinate))
-  )
+  ) {
     return;
+  }
   let resolver = lookup(request.plainResolvers, coordinate);
   if (!resolver) return;
   const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
@@ -341,8 +346,9 @@ function executeTemplate<Context>(
   const prepared = prepareOperation(request, template, inputs, recipe);
   if ('errors' in prepared) return prepared;
   const { operation, variables, coercion } = prepared;
-  if (operation.operation.operation === 'subscription')
+  if (operation.operation.operation === 'subscription') {
     throw requestProblem('Subscriptions use subscribe().');
+  }
   // NOTE(@kitten): Timed async-list execution needs the per-row dispatch and settlement checks.
   const Scheduler =
     cursor === undefined ||
@@ -416,8 +422,9 @@ export function executeValidated<Context>(
           prior,
         );
         if ('errors' in prepared) return prepared;
-        if (prior.operation.operation === 'subscription')
+        if (prior.operation.operation === 'subscription') {
           throw requestProblem('Subscriptions use subscribe().');
+        }
         return new IncrementalDelivery(
           prepared.operation,
           request,
@@ -470,8 +477,9 @@ export function executeValidated<Context>(
       }
       const prepared = prepareOperation(request, plan, inputs, recipe);
       if ('errors' in prepared) return prepared;
-      if (operation.operation === 'subscription')
+      if (operation.operation === 'subscription') {
         throw requestProblem('Subscriptions use subscribe().');
+      }
       return new IncrementalDelivery(
         prepared.operation,
         request,
@@ -482,8 +490,9 @@ export function executeValidated<Context>(
         cancellation,
       ).run(request.root);
     }
-    if (prior === undefined)
+    if (prior === undefined) {
       return executeTemplate(request, template, inputs, cancellation, asyncLists);
+    }
     const valid = checked || !validate(schema, document).length;
     const recipe = rememberOperationRecipe(
       template,
@@ -532,8 +541,9 @@ export function executeIncrementally<Context>(
   options?: { readonly inline?: boolean },
 ): PromiseOrValue<IncrementalExecutionResult> {
   request = withGraph(request);
-  if (!schemaProfile(request.schema)?.incrementalDelivery)
+  if (!schemaProfile(request.schema)?.incrementalDelivery) {
     return requestError([requestProblem('Incremental delivery is disabled.')]);
+  }
   if (request.validate === undefined) request = { ...request, validate: true };
   return executeValidated(
     request,
@@ -570,8 +580,9 @@ function prepareSubscription<Context>(
     prepared = prepareEventOperation(request);
     if ('errors' in prepared) return prepared;
     const { operation, variables } = prepared;
-    if (operation.operation.operation !== 'subscription')
+    if (operation.operation.operation !== 'subscription') {
       throw requestProblem('Expected a subscription operation.');
+    }
     fields = collectFields(operation, operation.root, operation.rootType, variables, true);
     if (fields.length !== 1 || fields[0].coordinate === undefined) {
       throw requestProblem('A subscription must select exactly one non-meta root field.');
@@ -604,10 +615,12 @@ function prepareSubscription<Context>(
       if (
         (request as ExecutionIntegrationOptions<Context>)[returnedErrors] === true &&
         source instanceof Error
-      )
+      ) {
         throw source;
-      if (!isSourceStream(source))
+      }
+      if (!isSourceStream(source)) {
         throw new TypeError('The subscription source must return an async iterable.');
+      }
       let collected: CollectedFields | undefined = operation.bindings
         ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]])
         : undefined;

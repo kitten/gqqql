@@ -42,8 +42,9 @@ function compile(
   builder: ProjectionBuilder,
 ): Output | undefined {
   builder.bytes += 48;
-  if (field.name === '__typename')
+  if (field.name === '__typename') {
     return { kind: OutputKind.Typename, required: true, value: field.parentType.name };
+  }
   const required = type.kind === Kind.NonNullType;
   const shape = required ? type.type : type;
   if (shape.kind === Kind.ListType) {
@@ -55,8 +56,9 @@ function compile(
     const fields = fieldsFor(plan, field.children, leaf, builder);
     return fields && { kind: OutputKind.Object, required, fields };
   }
-  if (leaf?.kind === Kind.EnumType)
+  if (leaf?.kind === Kind.EnumType) {
     return { kind: OutputKind.Enum, required, values: leaf.valueMap };
+  }
   if (leaf?.kind !== Kind.ScalarType) return;
   switch (leaf.name) {
     case 'Boolean':
@@ -87,7 +89,8 @@ export function depthPlan(operation: OperationPlan, field: FieldPlan): DepthPlan
   const projection = output
     ? { output, coordinates: builder.coordinates, targets: builder.targets }
     : null;
-  if (program && (!projection || builder.bytes <= program.projectionBudget))
+  if (program && (!projection || builder.bytes <= program.projectionBudget)) {
     program.projection = projection;
+  }
   return projection;
 }

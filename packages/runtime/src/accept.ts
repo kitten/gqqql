@@ -53,8 +53,9 @@ export function parseAccept(header: string | undefined): string | MediaRange[] {
         quality = weight.test(value) ? Number(value) : 0;
         continue;
       }
-      if (value.startsWith('"') && value.endsWith('"'))
+      if (value.startsWith('"') && value.endsWith('"')) {
         value = value.slice(1, -1).replace(/\\(.)/g, '$1');
+      }
       if (key === 'charset') value = value.toLowerCase();
       if (firstKey === undefined || firstKey === key) {
         firstKey = key;
@@ -127,9 +128,10 @@ export function selectMediaType<T extends string>(
         (!offer.parameters ||
           !Object.hasOwn(offer.parameters, key) ||
           offer.parameters[key] !== value)
-      )
+      ) {
         continue;
-      if (params)
+      }
+      if (params) {
         for (const [key, value] of params) {
           if (
             !offer.parameters ||
@@ -139,6 +141,7 @@ export function selectMediaType<T extends string>(
             continue rangesLoop;
           }
         }
+      }
       selectedRank = rank;
       parameterCount = size;
       selectedQuality = quality;

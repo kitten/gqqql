@@ -100,8 +100,9 @@ function checkedName(name: string): string {
     let i = 0;
     for (; i < name.length; i++) {
       const code = name.charCodeAt(i);
-      if (code === 95 || ((code | 32) - 97) >>> 0 < 26 || (i > 0 && code >= 48 && code <= 57))
+      if (code === 95 || ((code | 32) - 97) >>> 0 < 26 || (i > 0 && code >= 48 && code <= 57)) {
         continue;
+      }
       break;
     }
     if (i === name.length) return name;
@@ -129,8 +130,9 @@ function ref(node: IntrospectionTypeRef): TypeRef {
   while (depth) {
     depth--;
     if (depth < 30 ? nonNull & (1 << depth) : overflow!.pop()) {
-      if (type.kind === Kind.NonNullType)
+      if (type.kind === Kind.NonNullType) {
         throw new TypeError('Non-null type cannot wrap non-null.');
+      }
       type = { kind: Kind.NonNullType, type };
     } else type = { kind: Kind.ListType, type };
   }

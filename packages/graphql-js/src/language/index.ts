@@ -67,8 +67,9 @@ export function stripIgnoredCharacters(source: string | Source): string {
   scan: for (let i = 0; i < body.length;) {
     const start = i;
     const code = body.charCodeAt(i++);
-    if (code === 32 || code === 44 || code === 9 || code === 10 || code === 13 || code === 0xfeff)
+    if (code === 32 || code === 44 || code === 9 || code === 10 || code === 13 || code === 0xfeff) {
       continue;
+    }
     if (code === 35) {
       while (i < body.length && body[i] !== '\r' && body[i] !== '\n') {
         const point = body.codePointAt(i)!;
@@ -144,8 +145,9 @@ export function getOperationAST(
   let selected: OperationDefinitionNode | undefined;
   for (let index = 0; index < definitions.length; index++) {
     const definition = definitions[index];
-    if (definition.kind !== NativeKind.Operation && definition.kind !== Kind.OPERATION_DEFINITION)
+    if (definition.kind !== NativeKind.Operation && definition.kind !== Kind.OPERATION_DEFINITION) {
       continue;
+    }
     if (operationName != null) {
       const name =
         definition.kind === NativeKind.Operation ? definition.name : definition.name?.value;

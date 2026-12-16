@@ -130,8 +130,9 @@ class DeferWork<Context> implements Work {
   timeout(id: string): WorkResult {
     const fields = this.delivery.collect(this.selection.scope, this.type).fields;
     const errors = fields.map(field => fieldTimeout([...this.path, field.responseKey]));
-    if (fields.some(field => !field.nullable))
+    if (fields.some(field => !field.nullable)) {
       return { complete: true, errors, invalidate: this.boundary };
+    }
     const data: Record<string, unknown> = Object.create(null);
     for (const field of fields) data[field.responseKey] = null;
     return { complete: true, patch: { id, data, errors } };
@@ -226,11 +227,12 @@ export class IncrementalDelivery<Context> {
     let concrete = scopes.get(scope);
     if (!concrete) scopes.set(scope, (concrete = new WeakMap()));
     let selection = concrete.get(type);
-    if (!selection)
+    if (!selection) {
       concrete.set(
         type,
         (selection = collectIncrementalFields(this.plan, scope, type, this.variables)),
       );
+    }
     return selection;
   }
 
@@ -385,8 +387,9 @@ export class IncrementalDelivery<Context> {
       named?.kind === Kind.ScalarType || named?.kind === Kind.EnumType ? named : undefined;
     let index = start;
     const failed = (cause: unknown): WorkResult => {
-      if (cause === deadlineExceeded)
+      if (cause === deadlineExceeded) {
         return { complete: true, timedOut: true, errors: [fieldTimeout([...path, index])] };
+      }
       return {
         complete: true,
         invalidate: boundary,
@@ -455,8 +458,9 @@ export class IncrementalDelivery<Context> {
         try {
           item = cursor.read();
           if (this.deadline) item = this.deadline.wait(item, discardRead);
-          if (pending(item))
+          if (pending(item)) {
             return Promise.resolve(item).then(value => complete(id, value), failed);
+          }
         } catch (cause) {
           return failed(cause);
         }
@@ -523,8 +527,9 @@ export class IncrementalDelivery<Context> {
           if (target === null || typeof target !== 'object') return;
           target = (target as Record<string | number, unknown>)[key];
         }
-        if (target !== null && typeof target === 'object')
+        if (target !== null && typeof target === 'object') {
           return target as Record<string | number, unknown>;
+        }
       };
       for (const work of this.work.values()) {
         if (!work.alive()) continue;

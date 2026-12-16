@@ -135,11 +135,13 @@ function group(
   extra: readonly string[] = [],
 ): void {
   if (value === undefined) return;
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new TypeError('Expected ' + name + ' to be an object.');
+  }
   for (const key of Object.keys(value)) {
-    if (!Object.hasOwn(defaults, key) && !extra.includes(key))
+    if (!Object.hasOwn(defaults, key) && !extra.includes(key)) {
       throw new TypeError('Unknown security policy setting: ' + key + '.');
+    }
   }
 }
 
@@ -205,7 +207,7 @@ function compileDepthPolicy(
     const field = isOutputType(type) && getField(schema, type, 'ofType');
     if (field) overrides(type).set(field, { ...defaults, maxSelfReferences: 9 });
   }
-  if (input)
+  if (input) {
     for (const [coordinate, config] of Object.entries(input)) {
       const [typeName, fieldName, extra] = coordinate.split('.');
       const type = schema.types.get(typeName);
@@ -217,19 +219,23 @@ function compileDepthPolicy(
       const mapped = { ...(entries.get(field) ?? defaults) };
       for (const key of Object.keys(config) as (keyof DepthLimits)[]) {
         const limit = config[key];
-        if (limit !== undefined)
+        if (limit !== undefined) {
           mapped[key] = numericSetting(limit, key, introspection ? undefined : 'limits');
+        }
       }
       entries.set(field, mapped);
     }
+  }
   let { maxDepth, maxListDepth, maxSelfReferences } = defaults;
-  if (fields)
-    for (const entries of fields.values())
+  if (fields) {
+    for (const entries of fields.values()) {
       for (const limits of entries.values()) {
         maxDepth = Math.min(maxDepth, limits.maxDepth);
         maxListDepth = Math.min(maxListDepth, limits.maxListDepth);
         maxSelfReferences = Math.min(maxSelfReferences, limits.maxSelfReferences);
       }
+    }
+  }
   return {
     defaults,
     fields,
@@ -271,8 +277,9 @@ function measureSchemaLists(schema: Schema, needInputDepth: boolean) {
       }
     }
   }
-  if (needInputDepth)
+  if (needInputDepth) {
     for (const directive of schema.directives.values()) measure(directive.arguments);
+  }
   return { inputDepth, maxListWidth };
 }
 

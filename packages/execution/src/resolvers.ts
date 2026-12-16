@@ -106,8 +106,9 @@ export function hasObjectLoader<Context>(
 }
 
 export function readFieldProperty(parent: unknown, name: string): unknown {
-  if (parent === null || (typeof parent !== 'object' && typeof parent !== 'function'))
+  if (parent === null || (typeof parent !== 'object' && typeof parent !== 'function')) {
     return undefined;
+  }
   return (parent as Record<string, unknown>)[name];
 }
 
@@ -127,7 +128,8 @@ export function message(cause: unknown): string {
     typeof cause === 'object' &&
     'message' in cause &&
     typeof cause.message === 'string'
-  )
+  ) {
     return cause.message;
+  }
   return typeof cause === 'string' ? cause : 'A resolver raised an execution error.';
 }

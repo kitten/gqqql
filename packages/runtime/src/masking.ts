@@ -57,13 +57,14 @@ function maskEntries<Entry extends { readonly errors?: readonly ResponseError[] 
   entries: readonly Entry[] | undefined,
 ): readonly Entry[] | undefined {
   let masked: Entry[] | undefined;
-  if (entries)
+  if (entries) {
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       if (!entry.errors?.length) continue;
       const errors = maskResult({ errors: entry.errors }).errors;
       if (errors !== entry.errors) (masked ??= entries.slice())[index] = { ...entry, errors };
     }
+  }
   return masked ?? entries;
 }
 

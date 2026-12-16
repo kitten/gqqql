@@ -4,25 +4,34 @@ export const mutants = [
     id: 'parse-leading-zero',
     file: 'packages/query-parser/src/lexer.ts',
     find: `  if (code === 48) code = codeAt(++cursor, source);
-  else do { code = codeAt(++cursor, source); } while (isDigit(code));`,
+  else {
+    do {
+      code = codeAt(++cursor, source);
+    } while (isDigit(code));
+  }`,
     replace: '  do { code = codeAt(++cursor, source); } while (isDigit(code));',
   },
   {
     id: 'parse-newline-escape',
     file: 'packages/query-parser/src/lexer.ts',
-    find: String.raw`case 110: return '\n';`,
+    find: String.raw`    case 110:
+      return '\n';`,
     replace: "case 110: return 'n';",
   },
   {
     id: 'validate-unknown-field',
     file: 'packages/validation/src/context.ts',
-    find: "  if (parent) report('Field ' + documentName(name) + ' is not defined on ' + parent.name + '.', parent.name);",
+    find: `  if (parent) {
+    report('Field ' + documentName(name) + ' is not defined on ' + parent.name + '.', parent.name);
+  }`,
     replace: '',
   },
   {
     id: 'validate-subscription-root-count',
     file: 'packages/validation/src/structure.ts',
-    find: "    if (keys.size !== 1) context.report('A subscription must select exactly one root response field.');",
+    find: `    if (keys.size !== 1) {
+      context.report('A subscription must select exactly one root response field.');
+    }`,
     replace: '',
   },
   {
@@ -81,7 +90,10 @@ export const mutants = [
   {
     id: 'null-drop-error-indices',
     file: 'packages/execution/src/engine.ts',
-    find: 'path: this.responsePath(position), coordinate: field.coordinate, cause, extensions',
+    find: `path: this.responsePath(position),
+      coordinate: field.coordinate,
+      cause,
+      extensions`,
     replace: "path: this.responsePath(position).filter(key => typeof key !== 'number'), coordinate: field.coordinate, cause, extensions",
   },
   {
@@ -105,7 +117,10 @@ export const mutants = [
   {
     id: 'incremental-overshoot-initial-count',
     file: 'packages/execution/src/incremental.ts',
-    find: "    return { initialCount, label: typeof result.value.label === 'string' ? result.value.label : undefined };",
+    find: `    return {
+      initialCount,
+      label: typeof result.value.label === 'string' ? result.value.label : undefined,
+    };`,
     replace: "    return { initialCount: initialCount + 1, label: typeof result.value.label === 'string' ? result.value.label : undefined };",
   },
 ];
@@ -115,7 +130,7 @@ export const surfaceMutants = [
     id: 'introspection-hide-deprecated-entries',
     suite: 'introspection.test.ts',
     file: 'packages/schema/src/introspection.ts',
-    find: "  for (const item of items) if (includeDeprecated || !hasDirective(item, 'deprecated')) result.push(project(item));",
+    find: `    if (includeDeprecated || !hasDirective(item, 'deprecated')) result.push(project(item));`,
     replace: "  for (const item of items) if (!hasDirective(item, 'deprecated')) result.push(project(item));",
   },
   {
@@ -136,17 +151,16 @@ export const surfaceMutants = [
     id: 'sdl-print-without-input-defaults',
     suite: 'sdl.test.ts',
     file: 'packages/printer/src/index.ts',
-    find: `  return description(node.description, indent) + node.name + ': ' + renderType(node.type) +
-    defaultValue(node.defaultValue, indent) + directives(node.directives, indent);`,
-    replace: `  return description(node.description, indent) + node.name + ': ' + renderType(node.type) +
-    directives(node.directives, indent);`,
+    find: `    renderType(node.type) +
+    defaultValue(node.defaultValue, indent) +`,
+    replace: `    renderType(node.type) +`,
   },
   {
     id: 'subscription-reuse-setup-root-for-events',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/execute.ts',
-    find: '            : new Engine(operation, request, variables, coercion, deadline, cancellation, asyncLists).runSubscriptionEvent(event, fields);',
-    replace: '            : new Engine(operation, request, variables, coercion, deadline, cancellation, asyncLists).runSubscriptionEvent(request.root, fields);',
+    find: `              ).runSubscriptionEvent(event, fields);`,
+    replace: `              ).runSubscriptionEvent(request.root, fields);`,
   },
   {
     id: 'subscription-close-after-first-event',
@@ -166,7 +180,11 @@ export const surfaceMutants = [
     id: 'subscription-cleanup-overrides-source-error',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/stream.ts',
-    find: 'try { current.reject(result.error); } finally { abort(); }',
+    find: `      try {
+        current.reject(result.error);
+      } finally {
+        abort();
+      }`,
     replace: 'void close().then(() => current.reject(result.error), current.reject);',
   },
 ];
@@ -219,7 +237,9 @@ export const deliveryProtocolMutants = [
     suite: 'http.test.ts',
     file: 'packages/runtime/src/runner.ts',
     find: `        return formatResult
-          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, 405, 'POST'))
+          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted =>
+              single(formatted, 405, 'POST'),
+            )
           : single(result, 405, 'POST');`,
     replace: `        return formatResult
           ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, 400, 'POST'))
@@ -236,8 +256,8 @@ export const deliveryProtocolMutants = [
     id: 'http-execute-without-variables',
     suite: 'http.test.ts',
     file: 'packages/runtime/src/operation.ts',
-    find: 'variables: parameters.variables, context,',
-    replace: 'variables: undefined, context,',
+    find: `      variables: parameters.variables,`,
+    replace: `      variables: undefined,`,
   },
   {
     id: 'http-partial-as-ok',
@@ -264,7 +284,11 @@ export const deliveryProtocolMutants = [
     id: 'ws-complete-before-result',
     suite: 'websocket.test.ts',
     file: 'packages/runtime/src/websocket.ts',
-    find: "              const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');",
+    find: `              const sent = send(
+                nextPrefix +
+                  JSON.stringify(security.maskErrors ? maskResult(result) : result) +
+                  '}',
+              );`,
     replace: "              terminal('complete');\n              const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');",
   },
   {

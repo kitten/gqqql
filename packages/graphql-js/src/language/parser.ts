@@ -86,10 +86,12 @@ function tokenLimitError(source: Source, offset: number, limit: number) {
 
 function rethrowLimited(error: unknown, source: Source, limit: number): never {
   if (error instanceof ParserLimitError) {
-    if (error.limit === 'maxSyntaxNesting')
+    if (error.limit === 'maxSyntaxNesting') {
       throw languageSyntaxError(source, error.offset, error.message);
-    if (error.limit === 'maxComments')
+    }
+    if (error.limit === 'maxComments') {
       throw languageSyntaxError(source, error.offset, 'Document contains too many comments.');
+    }
     checkTokenStart(source, error.offset);
     throw tokenLimitError(source, error.offset, limit);
   }
@@ -555,12 +557,13 @@ export class Parser {
 
   expectToken(kind: TokenKind): Token {
     const { token, source } = this._lexer;
-    if (token.kind !== kind)
+    if (token.kind !== kind) {
       throw languageSyntaxError(
         source,
         token.start,
         'Expected ' + kind + ', found ' + token.kind + '.',
       );
+    }
     this.advanceLexer();
     return token;
   }
@@ -686,12 +689,14 @@ export class Parser {
     switch (keyword.value) {
       case 'directive':
         this.expectOptionalKeyword('repeatable');
-        if (this.expectOptionalKeyword('on'))
+        if (this.expectOptionalKeyword('on')) {
           this.delimitedMany(TokenKind.PIPE, () => this.expectToken(TokenKind.NAME));
+        }
         break;
       case 'union':
-        if (this.expectOptionalToken(TokenKind.EQUALS))
+        if (this.expectOptionalToken(TokenKind.EQUALS)) {
           this.delimitedMany(TokenKind.PIPE, () => this.expectToken(TokenKind.NAME));
+        }
         break;
       case 'schema':
       case 'type':

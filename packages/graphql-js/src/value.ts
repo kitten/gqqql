@@ -90,7 +90,7 @@ export function valueFromAST(
     if (node.kind === 'Variable') result = own(variables, node.name.value);
     else if (node.kind === 'NullValue') result = null;
     else result = namedValue(node, nullable, variables);
-  } else
+  } else {
     result = foldLists<ValueNode, GraphQLInputType, unknown>(
       node,
       nullable,
@@ -113,6 +113,7 @@ export function valueFromAST(
       },
       items => items,
     );
+  }
   return required && result === null ? undefined : result;
 }
 
@@ -144,8 +145,9 @@ function namedValue(
     }
     return value;
   }
-  if (type instanceof GraphQLEnumType)
+  if (type instanceof GraphQLEnumType) {
     return node.kind === 'EnumValue' ? type.getValue(node.value)?.value : undefined;
+  }
   try {
     return type.parseLiteral(node, variables ?? undefined);
   } catch {
@@ -219,8 +221,9 @@ export function adaptInput(
   if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
   if (typeof value !== 'object' || type instanceof GraphQLScalarType) return value;
   if (!state) {
-    if (type instanceof GraphQLList && getNamedType(type) instanceof GraphQLScalarType)
+    if (type instanceof GraphQLList && getNamedType(type) instanceof GraphQLScalarType) {
       return value;
+    }
     state = { root: value, rootType: type };
   }
   if (depth === directProjectionDepth) return projectIterative(type, value, state);
@@ -489,8 +492,9 @@ export function getArgumentValues(
       }
     } else {
       const item = valueFromAST(value, argument.type, variables);
-      if (item === undefined)
+      if (item === undefined) {
         throw new GraphQLError('Invalid value for argument "' + argument.name + '".');
+      }
       args[argument.name] = item;
     }
   }
@@ -532,12 +536,13 @@ function namedAST(value: unknown, type: GraphQLNamedInputType): ValueNode | unde
     const fields = [];
     for (const field of Object.values(type.getFields())) {
       const item = astFromValue(own(value as ObjMap, field.name), field.type);
-      if (item)
+      if (item) {
         fields.push({
           kind: 'ObjectField' as const,
           name: { kind: 'Name' as const, value: field.name },
           value: item,
         });
+      }
     }
     return { kind: 'ObjectValue', fields };
   }
@@ -545,8 +550,9 @@ function namedAST(value: unknown, type: GraphQLNamedInputType): ValueNode | unde
   const scalar = type.serialize(value);
   if (typeof scalar === 'boolean') return { kind: 'BooleanValue', value: scalar };
   if (typeof scalar === 'string') {
-    if (type.name === 'ID' && /^-?(?:0|[1-9][0-9]*)$/.test(scalar))
+    if (type.name === 'ID' && /^-?(?:0|[1-9][0-9]*)$/.test(scalar)) {
       return { kind: 'IntValue', value: scalar };
+    }
     return { kind: 'StringValue', value: scalar };
   }
   if (typeof scalar === 'number' && Number.isFinite(scalar)) {

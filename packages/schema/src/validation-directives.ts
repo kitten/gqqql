@@ -43,16 +43,18 @@ export function visitDirectives(
   visit: Visitor,
   childFirst = false,
 ): boolean {
-  if (!childFirst && node.directives.length && visit(node.directives, locations[node.kind]))
+  if (!childFirst && node.directives.length && visit(node.directives, locations[node.kind])) {
     return true;
+  }
   switch (node.kind) {
     case Kind.DirectiveDefinition:
       for (const arg of node.arguments) {
         if (
           arg.directives.length &&
           visit(arg.directives, 'ARGUMENT_DEFINITION', undefined, arg.name)
-        )
+        ) {
           return true;
+        }
       }
       break;
     case Kind.ObjectType:
@@ -62,27 +64,31 @@ export function visitDirectives(
           !childFirst &&
           field.directives.length &&
           visit(field.directives, 'FIELD_DEFINITION', field.name)
-        )
+        ) {
           return true;
+        }
         for (const arg of field.arguments) {
           if (
             arg.directives.length &&
             visit(arg.directives, 'ARGUMENT_DEFINITION', field.name, arg.name)
-          )
+          ) {
             return true;
+          }
         }
         if (
           childFirst &&
           field.directives.length &&
           visit(field.directives, 'FIELD_DEFINITION', field.name)
-        )
+        ) {
           return true;
+        }
       }
       break;
     case Kind.EnumType:
       for (const value of node.values) {
-        if (value.directives.length && visit(value.directives, 'ENUM_VALUE', value.name))
+        if (value.directives.length && visit(value.directives, 'ENUM_VALUE', value.name)) {
           return true;
+        }
       }
       break;
     case Kind.InputObjectType:
@@ -90,8 +96,9 @@ export function visitDirectives(
         if (
           field.directives.length &&
           visit(field.directives, 'INPUT_FIELD_DEFINITION', field.name)
-        )
+        ) {
           return true;
+        }
       }
       break;
   }
@@ -106,16 +113,22 @@ export function directiveArgumentsFit(
   const supplied = use.arguments.length > 1 ? new Set<string>() : undefined;
   for (const arg of use.arguments) {
     const expected = definition.argumentMap.get(arg.name);
-    if (!expected || supplied?.has(arg.name) || !acceptsConstant(schema, expected.type, arg.value))
+    if (
+      !expected ||
+      supplied?.has(arg.name) ||
+      !acceptsConstant(schema, expected.type, arg.value)
+    ) {
       return false;
+    }
     supplied?.add(arg.name);
   }
   for (const arg of definition.arguments) {
     if (
       isRequired(arg) &&
       !(supplied ? supplied.has(arg.name) : use.arguments[0]?.name === arg.name)
-    )
+    ) {
       return false;
+    }
   }
   return true;
 }

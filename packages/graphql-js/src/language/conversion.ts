@@ -319,8 +319,9 @@ function list(
   if (!lazy) return items.map(item => fromField(item, shape, false));
   if (!items.length) return EMPTY;
   const result = new Array(items.length);
-  for (let index = 0; index < items.length; index++)
+  for (let index = 0; index < items.length; index++) {
     defineLazy(result, index, items[index], shape, parent);
+  }
   return result;
 }
 
@@ -402,8 +403,9 @@ function fromNative(
   const views = override === Kind.FRAGMENT_ARGUMENT ? fragmentArgumentViewByNative : viewByNative;
   const existing = lazy ? views.get(native) : undefined;
   if (existing) {
-    if (parent && nativeByView.get(existing) === native)
+    if (parent && nativeByView.get(existing) === native) {
       nativeByView.set(existing, new BranchView(native, parent));
+    }
     return existing;
   }
 
@@ -466,8 +468,9 @@ function fromNative(
           : native,
     );
     // NOTE(@kitten): The parent getter owns each occurrence of a shared constant.
-    if (native.kind !== NativeKind.Boolean && native.kind !== NativeKind.Null)
+    if (native.kind !== NativeKind.Boolean && native.kind !== NativeKind.Null) {
       views.set(native, result);
+    }
   }
   return result;
 }
@@ -533,8 +536,9 @@ function convertForeignNode(node: ASTNode): Node | string {
       node.kind === Kind.OPERATION_DEFINITION ||
       node.kind === Kind.FRAGMENT_DEFINITION ||
       'loc' in node)
-  )
+  ) {
     viewByNative.set(native, node);
+  }
   return native;
 }
 

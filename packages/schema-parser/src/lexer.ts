@@ -125,10 +125,11 @@ export function numericValue(): LeafValue {
   if (code === 45) code = codeAt(++cursor);
   if (!isDigit(code)) fail('a complete numeric literal', start);
   if (code === 48) code = codeAt(++cursor);
-  else
+  else {
     do {
       code = codeAt(++cursor);
     } while (isDigit(code));
+  }
 
   let kind: typeof Kind.Int | typeof Kind.Float = Kind.Int;
   if (code === 46) {
@@ -185,8 +186,9 @@ function unicodeEscape(start: number): string {
   const code = hexCode();
   if (code === -1) fail('four hexadecimal digits', start);
   if (code < 0xd800 || code > 0xdfff) return String.fromCharCode(code);
-  if (code >= 0xdc00 || !state.source.startsWith('\\u', state.offset))
+  if (code >= 0xdc00 || !state.source.startsWith('\\u', state.offset)) {
     fail('a Unicode scalar value', start);
+  }
 
   state.offset += 2;
   const low = hexCode();
@@ -262,8 +264,9 @@ function blockStringValue(raw: string): string {
     let end = raw.indexOf('\n', start);
     if (end < 0) end = raw.length;
     let cursor = start;
-    while (cursor < end && (raw.charCodeAt(cursor) === 32 || raw.charCodeAt(cursor) === 9))
+    while (cursor < end && (raw.charCodeAt(cursor) === 32 || raw.charCodeAt(cursor) === 9)) {
       cursor++;
+    }
     if (cursor < end) {
       contentLines++;
       if (first < 0) first = start;

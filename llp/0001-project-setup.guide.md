@@ -44,6 +44,8 @@ Never commit credentials, tokens or machine-local paths.
   including tests and type tests. Use two spaces, semicolons, single quotes,
   trailing commas and a preferred width of 100 columns. Preserve import order.
   Keep type test directives attached to each intended diagnostic after wrapping.
+- Require braces for multiline control flow in library source. Keep compact
+  single-line guards available.
 - Pin Oxlint and its type-aware engine in the workspace. Scope lint rules
   to the source that owns the contract. Use built-in rules where available
   and exercise custom rules with positive and negative fixtures. Review

@@ -28,8 +28,9 @@ export function printSchemaFiltered(
       !implicitRoots ||
       node.description !== null ||
       node.directives.length
-    )
+    ) {
       definitions.push(node);
+    }
   }
   if (definitions[0]?.kind !== Kind.Schema && (!implicitRoots || schema.description !== null)) {
     const root = schemaDefinition(schema);

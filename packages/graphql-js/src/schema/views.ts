@@ -193,8 +193,9 @@ export function bindings(
     } else if (isInputObjectType(type)) {
       for (const field of Object.values(type[members] ?? {})) argument(name, field);
     } else if (isEnumType(type)) {
-      for (const value of Object.values(type[members] ?? {}))
+      for (const value of Object.values(type[members] ?? {})) {
         retain(name + '.' + value.name, value, { value: value.value });
+      }
     }
   }
   for (const directive of directives) {
@@ -296,8 +297,9 @@ export function createViews(
           for (const node of originals) if (node.directives?.length) skip++;
           let nodes: unknown[] | undefined;
           for (const node of ownerExtensions(schema, name)) {
-            if (node.directives.length && skip-- <= 0)
+            if (node.directives.length && skip-- <= 0) {
               (nodes ??= [...originals]).push(metadataNode(node));
+            }
           }
           return (extensions = nodes ?? originals);
         },
@@ -356,10 +358,12 @@ export function createViews(
       old?.astNode,
     );
     if (literal !== null) {
-      if (!old?.default)
+      if (!old?.default) {
         lazyDefault(result, 'default', () => ({ literal: fromNativeNode(literal) }));
-      if (!old || !('defaultValue' in old))
+      }
+      if (!old || !('defaultValue' in old)) {
         lazyDefault(result, 'defaultValue', () => readLiteral(type, literal));
+      }
     }
     return result;
   }
@@ -535,8 +539,9 @@ export function createViews(
         const named = getNamedType(arg.type);
         return type(named.name) === named;
       })
-    )
+    ) {
       return standard;
+    }
     return new GraphQLDirective(
       config(
         {

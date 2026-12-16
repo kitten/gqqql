@@ -113,8 +113,9 @@ export function declarations(schema: Schema): TypeSystemDefinition[] {
     if (!isImplicit(schema, type)) nodes.push(facts?.groups?.get(type.name)?.base ?? type);
   }
   for (const directive of schema.directives.values()) {
-    if (!isImplicit(schema, directive))
+    if (!isImplicit(schema, directive)) {
       nodes.push(facts?.groups?.get('@' + directive.name)?.base ?? directive);
+    }
   }
   if (facts?.duplicates) for (const node of facts.duplicates) nodes.push(node);
   return nodes;
@@ -137,8 +138,9 @@ export function declarationSites(schema: Schema): TypeSystemDefinition[] {
 // NOTE(@kitten): Compare only definition fields. Derived indexes and flags have no authority on import.
 export function matches(expected: unknown, actual: unknown, skipApplications = false): boolean {
   if (expected === actual) return true;
-  if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object')
+  if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') {
     return false;
+  }
   if (Array.isArray(expected)) {
     if (!Array.isArray(actual) || expected.length !== actual.length) return false;
     for (let i = 0; i < expected.length; i++) if (!matches(expected[i], actual[i])) return false;
@@ -150,8 +152,9 @@ export function matches(expected: unknown, actual: unknown, skipApplications = f
           (expected as Record<string, unknown>)[key],
           (actual as Record<string, unknown>)[key],
         )
-      )
+      ) {
         return false;
+      }
     }
   }
   return true;
@@ -174,8 +177,9 @@ export function effectiveDefinitions(schema: Schema): readonly TypeSystemDefinit
   const root = definitionFacts(schema)?.merged;
   const definitions: TypeSystemDefinition[] = root ? [root] : [];
   for (const type of schema.types.values()) if (!isImplicit(schema, type)) definitions.push(type);
-  for (const directive of schema.directives.values())
+  for (const directive of schema.directives.values()) {
     if (!isImplicit(schema, directive)) definitions.push(directive);
+  }
   return definitions;
 }
 
@@ -273,8 +277,9 @@ function projection(key: 'source' | 'document', read: typeof effectiveDefinition
         kind: Kind.SchemaDocument,
         definitions: read(this).map(projectNode),
       };
-      if (Object.getOwnPropertyDescriptor(this, key)?.configurable)
+      if (Object.getOwnPropertyDescriptor(this, key)?.configurable) {
         Object.defineProperty(this, key, { value });
+      }
       return value;
     },
   };

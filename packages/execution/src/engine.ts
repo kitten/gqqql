@@ -299,7 +299,7 @@ export interface Coercion {
 }
 
 function primitive(type: Leaf) {
-  if (type.kind === Kind.ScalarType)
+  if (type.kind === Kind.ScalarType) {
     switch (type.name) {
       case 'Boolean':
         return canonicalBooleanResult;
@@ -312,6 +312,7 @@ function primitive(type: Leaf) {
       case 'String':
         return canonicalStringResult;
     }
+  }
 }
 
 interface LeafState {
@@ -448,8 +449,9 @@ class SignalScopes {
 function path(position: Position): Key[] {
   const keys = new Array<Key>(position.depth);
   let index = position.depth;
-  for (let current = position; current.parent; current = current.parent)
+  for (let current = position; current.parent; current = current.parent) {
     keys[--index] = current.key;
+  }
   return keys;
 }
 
@@ -1107,8 +1109,9 @@ export class Engine<Context> {
       this.deadlineMisses = misses = new Set();
       if (this.active) {
         for (const ticket of this.active) {
-          for (const position of ticket.positions)
+          for (const position of ticket.positions) {
             if (position && isAlive(position)) misses.add(position);
+          }
           if ('remaining' in ticket) ticket.positions.length = 0;
           // NOTE(@kitten): Keep cursors until null propagation, since return() can abort the request.
           else if (ticket.cursor) continue;
@@ -1201,8 +1204,9 @@ export class Engine<Context> {
         if (Array.isArray(wave)) {
           for (let i = 0; i < wave.length; i++) this.resolveRecord(wave[i]);
         } else if (wave instanceof Map) {
-          for (const types of wave.values())
+          for (const types of wave.values()) {
             for (const record of types.values()) this.resolveRecord(record);
+          }
         } else {
           this.resolveRecord(wave);
         }
@@ -1223,18 +1227,21 @@ export class Engine<Context> {
     const deadline = this.deadline;
     if (this.deadlineMisses?.size) {
       const errors = (this.errors ??= []);
-      for (const position of this.deadlineMisses)
+      for (const position of this.deadlineMisses) {
         errors.push(fieldTimeout(this.responsePath(position)));
-      for (const position of this.deadlineMisses)
+      }
+      for (const position of this.deadlineMisses) {
         if (isAlive(position)) this.nullPosition(position);
+      }
     } else if ((this.deadlineMisses || deadlinePassed(deadline)) && isAlive(this.rootPosition)) {
       (this.errors ??= []).push(deadlineError);
     }
     this.finished = true;
     if (this.abortListener) {
       this.cancellation?.removeEventListener('abort', this.abortListener);
-      if (typeof deadline === 'object')
+      if (typeof deadline === 'object') {
         deadline.activeSignal?.removeEventListener('abort', this.abortListener);
+      }
     }
     if (!this.delivery) {
       if (typeof deadline === 'object') deadline.stop();
@@ -1413,14 +1420,16 @@ export class Engine<Context> {
       resolve.call(this, work);
     } catch (error) {
       if (!(error instanceof FragmentArgumentError)) throw error;
-      for (const record of flushWorkBatch(work))
+      for (const record of flushWorkBatch(work)) {
         this.failCollection(record.position, error, work.scope.coordinate);
+      }
     }
   }
 
   protected resolveRecord(work: Work): void {
-    if (this.delivery?.partition && !this.deadlineMisses && deadlinePassed(this.deadline))
+    if (this.delivery?.partition && !this.deadlineMisses && deadlinePassed(this.deadline)) {
       this.missDeadline();
+    }
     if (this.delivery?.partition && !this.deadlineMisses) {
       const { fields, deferred } =
         (work.scope instanceof RecipeScope && work.scope.incremental(work.type)) ||
@@ -1451,13 +1460,15 @@ export class Engine<Context> {
     }
     if (work.batch) {
       const batch = work.batch;
-      for (const field of this.fieldsFor(work.scope, work.type))
+      for (const field of this.fieldsFor(work.scope, work.type)) {
         this.resolveBatchField(field, batch);
+      }
       return;
     }
     const root = work.records.length === 1 && work.records[0].position === this.rootPosition;
-    for (const field of this.fieldsFor(work.scope, work.type))
+    for (const field of this.fieldsFor(work.scope, work.type)) {
       this.resolveField(field, work.records, root);
+    }
   }
 
   private responsePath(position: Position): ResponsePath {
@@ -1550,8 +1561,9 @@ export class Engine<Context> {
     }
     if (!args.ok) {
       for (const record of records) {
-        if (isAlive(record.position))
+        if (isAlive(record.position)) {
           this.fail(this.fieldPosition(field, record), field, args.error, args.error.extensions);
+        }
       }
       return;
     }
@@ -1559,13 +1571,14 @@ export class Engine<Context> {
     const coordinates = field.coordinate;
     const batch = coordinates && lookup(this.options.batchResolvers, coordinates);
     if (batch) this.resolveBatch(batch, field, records, args.value);
-    else
+    else {
       this.resolvePerObject(
         field,
         records,
         args.value,
         coordinates ? lookup(this.options.resolvers, coordinates) : undefined,
       );
+    }
   }
 
   protected resolvePreparedColumns(work: Work, fields: readonly FieldPlan[]): void {
@@ -1639,9 +1652,9 @@ export class Engine<Context> {
           for (let i = 0; i < positions.length; i++) {
             const position = positions[i];
             try {
-              if (isAlive(position))
+              if (isAlive(position)) {
                 this.complete(field.definition.type, position, values[i], field, access.args);
-              else quietEntry(values, i);
+              } else quietEntry(values, i);
             } catch (cause) {
               this.fail(position, field, cause);
             }
@@ -1752,12 +1765,13 @@ export class Engine<Context> {
         position ??= createPosition(record.position, key, required, record.data);
         const data: Data = { ...emptyResponse, __proto__: null };
         record.data[key] = data;
-        if (field.children)
+        if (field.children) {
           this.enqueueRecords(field.children, field.namedReturnType as ObjectType, {
             position,
             source: value,
             data,
           });
+        }
         return;
       }
       position ??= createPosition(record.position, key, required, record.data);
@@ -1991,8 +2005,9 @@ export class Engine<Context> {
         access.activeIndex = -1;
         const failed =
           access.activePosition ?? createPosition(batchPosition(batch, i), key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline))
+        if (deadline !== undefined && deadlinePassed(deadline)) {
           return [i, fieldFailure(cause), failed];
+        }
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
         this.fail(failed, field, cause);
       }
@@ -2039,8 +2054,9 @@ export class Engine<Context> {
         data[key] = output;
       } catch (cause) {
         const failed = createPosition(batchPosition(batch, i), key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline))
+        if (deadline !== undefined && deadlinePassed(deadline)) {
           return [i, fieldFailure(cause), failed];
+        }
         this.fail(failed, field, cause);
       }
     }
@@ -2085,13 +2101,15 @@ export class Engine<Context> {
         }
         if (owned) this.releaseSignals(owned);
         const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
-        if (deadline !== undefined && deadlinePassed(deadline))
+        if (deadline !== undefined && deadlinePassed(deadline)) {
           return [i, value, viewPosition(view, true)];
+        }
         data[key] = output;
       } catch (cause) {
         const failed = viewPosition(view, true)!;
-        if (deadline !== undefined && deadlinePassed(deadline))
+        if (deadline !== undefined && deadlinePassed(deadline)) {
           return [i, fieldFailure(cause), failed];
+        }
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
         this.fail(failed, field, cause);
       }
@@ -2392,10 +2410,11 @@ export class Engine<Context> {
           view = new LazyPositionResolverView(field, args, state!, position, data);
           value = rich(source, args, this.context, view);
         } else if (resolve) value = resolve(source, args, this.context);
-        else
+        else {
           value = useProperty
             ? readFieldProperty(source, field.name)
             : this.metaField(field, source, args);
+        }
         if (this.rootPosition.dead) {
           quiet(value);
           return;
@@ -2413,15 +2432,17 @@ export class Engine<Context> {
         }
         if (owned) this.releaseSignals(owned);
         const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
-        if (deadline !== undefined && deadlinePassed(deadline))
+        if (deadline !== undefined && deadlinePassed(deadline)) {
           return [i, value, view && viewPosition(view, true)];
+        }
         data[key] = output;
       } catch (cause) {
         const failed = view
           ? viewPosition(view, true)!
           : createPosition(position, key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline))
+        if (deadline !== undefined && deadlinePassed(deadline)) {
           return [i, fieldFailure(cause), failed];
+        }
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
         this.fail(failed, field, cause);
       }
@@ -2439,9 +2460,9 @@ export class Engine<Context> {
       const deadline = this.deadline;
       for (const record of records) {
         if (this.errors && !isAlive(record.position)) continue;
-        if (deadline !== undefined && deadlinePassed(deadline))
+        if (deadline !== undefined && deadlinePassed(deadline)) {
           this.missDeadline([this.fieldPosition(field, record)]);
-        else record.data[field.responseKey] = field.parentType.name;
+        } else record.data[field.responseKey] = field.parentType.name;
       }
       return;
     }
@@ -2580,8 +2601,9 @@ export class Engine<Context> {
   }
 
   private returnedErrorCause(value: Error): Error {
-    if ((this.options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true)
+    if ((this.options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true) {
       return value;
+    }
     return markSafeError(
       new TypeError('A resolver returned an Error. Throw it or return fieldFailure(error).'),
     );
@@ -2628,12 +2650,14 @@ export class Engine<Context> {
         if (
           this.asyncLists &&
           this.completeCursor(type.type, position, value, field, args, fieldValue)
-        )
+        ) {
           return;
+        }
         const iterator =
           typeof value === 'object' && Symbol.iterator in value && value[Symbol.iterator];
-        if (typeof iterator !== 'function')
+        if (typeof iterator !== 'function') {
           throw new TypeError('A list field must return an iterable.');
+        }
         const itemType = type.type;
         const required = itemType.kind === Kind.NonNullType;
         const named =
@@ -2751,8 +2775,9 @@ export class Engine<Context> {
       if (
         this.deadline !== undefined &&
         (type.kind === Kind.ListType ? this.listExpired(position) : this.fieldExpired(position))
-      )
+      ) {
         return;
+      }
       this.fail(position, field, cause);
     }
   }
@@ -2767,8 +2792,9 @@ export class Engine<Context> {
     abstractName: string,
   ): void {
     this.useQueue();
-    if (typeof value !== 'object' && typeof value !== 'function')
+    if (typeof value !== 'object' && typeof value !== 'function') {
       throw new TypeError('Abstract type ' + abstractName + ' must resolve from an object.');
+    }
     write(position, null);
     const resolve = lookup(this.options.abstractResolvers, abstractName);
     if (!resolve) {
@@ -2912,14 +2938,16 @@ export class Engine<Context> {
       this.delivery ||
       this.plan.operation.operation !== 'query' ||
       field !== rootFieldSchedule(this.plan)
-    )
+    ) {
       return false;
+    }
     // NOTE(@kitten): Timed async-list and meta-field completion needs individual response positions.
     if (
       this.deadline !== undefined &&
       (this.asyncLists || (field.node.selectionSet && selectsTypename(field.node.selectionSet)))
-    )
+    ) {
       return false;
+    }
     const projected = tryDepthCompletion(
       this.plan,
       field,
@@ -2981,8 +3009,9 @@ export class Engine<Context> {
           isLazyEntry(entry) ||
           isPendingEntry(entry) ||
           (returnedErrors && entry instanceof Error)
-        )
+        ) {
           break;
+        }
         const data: Data = { ...emptyResponse, __proto__: null };
         result[i] = data;
       }
@@ -3090,8 +3119,9 @@ export class Engine<Context> {
         } else if (typeof object === 'string') {
           result[index] = null;
           if (resolve) this.useQueue();
-          if (typeof entry !== 'object' && typeof entry !== 'function')
+          if (typeof entry !== 'object' && typeof entry !== 'function') {
             throw new TypeError('Abstract type ' + object + ' must resolve from an object.');
+          }
           const name = resolve
             ? resolve(
                 entry,
@@ -3238,7 +3268,7 @@ export class Engine<Context> {
     const fail = (cause: unknown) => {
       const expired = this.deadline !== undefined && this.listExpired(position);
       cursor.close();
-      if (!expired)
+      if (!expired) {
         this.complete(
           field.definition.type,
           position,
@@ -3247,11 +3277,12 @@ export class Engine<Context> {
           args,
           fieldValue,
         );
+      }
     };
     const read = (): PromiseOrValue<void> => {
       while (isAlive(position) && result.length < limit && !cursor.done) {
         const item = cursor.read();
-        if (pending(item))
+        if (pending(item)) {
           return Promise.resolve(item)
             .then(value => {
               add(value);
@@ -3261,6 +3292,7 @@ export class Engine<Context> {
               if (this.deadline === undefined || !this.listExpired(position)) throw cause;
               cursor.close();
             });
+        }
         add(item);
       }
     };
@@ -3643,8 +3675,9 @@ export class Engine<Context> {
       onError?: (cause: unknown) => void,
     ) => {
       if (!this.finished && deadlinePassed(this.deadline)) this.missDeadline(positions);
-      if (this.active?.delete(ticket) && this.pendingIndex)
+      if (this.active?.delete(ticket) && this.pendingIndex) {
         this.unindexTicket(ticket, this.pendingIndex);
+      }
       this.resume(callback, value, onError);
       this.cancelDeadSignals(signals);
       if (!this.finished) this.requestDrain();
@@ -3787,7 +3820,7 @@ export class Engine<Context> {
               cache.set(key, { value });
             } else cache.delete(key);
           }
-          if (batch.positionIndices)
+          if (batch.positionIndices) {
             for (const position of slot.positions) {
               const index = batch.positionIndices.get(position);
               if (index === undefined) continue;
@@ -3798,6 +3831,7 @@ export class Engine<Context> {
                 batch.positionIndices.set(last, index);
               }
             }
+          }
           slot.ticket = undefined;
           if (--batch.remaining === 0) this.releaseSignals(owned);
           for (const entry of slot.requests) entry.result = value;
@@ -3845,8 +3879,9 @@ export class Engine<Context> {
                     quiet(entry);
                     slot.ticket = undefined;
                   } else if (!pending(entry)) {
-                    if (!this.finished && deadlinePassed(this.deadline))
+                    if (!this.finished && deadlinePassed(this.deadline)) {
                       this.missDeadline(slot.positions);
+                    }
                     finish(key, slot, entry);
                   } else {
                     slot.ticket = this.settlePendingLoader(
@@ -3865,13 +3900,14 @@ export class Engine<Context> {
               if (batch.remaining) {
                 positions.length = 0;
                 const indices = (batch.positionIndices = new Map<Position, number>());
-                for (const slot of misses.values())
+                for (const slot of misses.values()) {
                   if (slot.ticket) {
                     for (const position of slot.positions) {
                       indices.set(position, positions.length);
                       positions.push(position);
                     }
                   }
+                }
               }
               if (!flush.collecting) this.publishLoaders(batch.requests);
             },

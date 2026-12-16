@@ -182,8 +182,9 @@ export function reportUnknownField(
   parent: OutputType | undefined,
   report: RuleContext['report'],
 ): void {
-  if (parent)
+  if (parent) {
     report('Field ' + documentName(name) + ' is not defined on ' + parent.name + '.', parent.name);
+  }
 }
 
 export function reportLeafShape(
@@ -411,8 +412,9 @@ export function createContext(
           ) {
             frame.input = previous.input;
           }
-          if (node.kind === Kind.Object && frame.input)
+          if (node.kind === Kind.Object && frame.input) {
             frame.objectType = inputType(schema, frame.input.type);
+          }
       }
       context.parent = previous;
       context.frame = frame;

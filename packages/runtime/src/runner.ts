@@ -173,8 +173,9 @@ async function rejectPost<Output>(
   try {
     await checkRequestBody(request, maxBytes);
   } catch (cause) {
-    if (isPayloadTooLarge(cause))
+    if (isPayloadTooLarge(cause)) {
       return plain(reply, 413, 'The request body is too large.', request.signal);
+    }
     return plain(reply, 400, 'Unable to read the request body.', request.signal);
   }
   return plain(reply, status, message, request.signal);
@@ -264,8 +265,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       cause instanceof HostCallbackFailure ||
       cause === deadlineExceeded ||
       (signal.aborted && signal.reason === cause)
-    )
+    ) {
       throw cause;
+    }
     const message = cause instanceof Error ? cause.message : 'Request context creation failed.';
     const result = { errors: [formatError({ message, cause })] };
     return formatResult
@@ -403,13 +405,15 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         const checked = checkRequestBody(request, security.http.maxBodyBytes);
         if (checked) await checked;
       } catch (cause) {
-        if (isPayloadTooLarge(cause))
+        if (isPayloadTooLarge(cause)) {
           return plain(reply, 413, 'The request body is too large.', signal);
+        }
         return plain(reply, 400, 'Unable to read the request body.', signal);
       }
     }
-    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST')
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
       return plain(reply, 405, 'Method not allowed.', signal, allow);
+    }
     const targetBytes = requestTargetBytes(request);
     if (targetBytes === undefined) {
       const message = 'Invalid request URL.';
@@ -461,7 +465,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
             allowed,
           );
         }
-        if (media === sse)
+        if (media === sse) {
           return plain(
             reply,
             status,
@@ -469,6 +473,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
             signal,
             allowed,
           );
+        }
         const legacyFailure =
           media === legacy && status >= 400 && !selectMediaType(accept, modernOffers);
         return reply(
@@ -588,13 +593,14 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const result = 'then' in work ? await work : work;
       onPhase?.('execute', performance.now() - executeStart);
       if (!('next' in result)) {
-        if (formatResult)
+        if (formatResult) {
           return single(
             formatOutcome(
               { phase: resultPhase(result), operation, result },
               { context: value, signal },
             ),
           );
+        }
         if (
           !onPhase &&
           (selected === modern || selected === legacy) &&
@@ -659,8 +665,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       onPhase?.('serialize', performance.now() - serializeStart);
       return response;
     } catch (cause) {
-      if (phase === 'request' && isPayloadTooLarge(cause))
+      if (phase === 'request' && isPayloadTooLarge(cause)) {
         return plain(reply, 413, 'The request body is too large.', signal);
+      }
       if (cause === inputDeadlineExceeded || cause === deadlineExceeded) {
         phase = 'input';
         return single({ errors: [deadlineError] }, 408);

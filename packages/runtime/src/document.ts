@@ -131,8 +131,9 @@ export class CachedDocument extends Parsed {
     }
     if (!additionalRules && !prepare) {
       const issues = validate(schema, document, policy.validation);
-      if (owned && issues === standardPass)
+      if (owned && issues === standardPass) {
         (owned.#validatedSchema ??= new WeakMap()).set(schema, true);
+      }
       return issues;
     }
     const completion: Completion | undefined =

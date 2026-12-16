@@ -66,10 +66,11 @@ export function getOperation(
     if (operationName != null) {
       if (definition.name === operationName) return definition;
     } else {
-      if (operation)
+      if (operation) {
         throw requestProblem(
           'An operation name is required for a document with multiple operations.',
         );
+      }
       operation = definition;
     }
   }
@@ -298,11 +299,12 @@ class DirectSchedule extends WeakMap<SelectionSet, readonly CompiledSelection[]>
 
   override get(set: SelectionSet): readonly CompiledSelection[] | undefined {
     let items = super.get(set);
-    if (items?.length === 0)
+    if (items?.length === 0) {
       this.set(
         set,
         (items = this.fields.map(field => ({ field, directives: field.node.directives }))),
       );
+    }
     return items;
   }
 }
@@ -360,10 +362,11 @@ export function collectFields(
         if (node.directives.length && !allows(node.directives, currentVariables)) continue;
         const definition = getField(operation.schema, type, node.name);
         if (!definition) {
-          if (requireKnownFields)
+          if (requireKnownFields) {
             throw requestProblem(
               'Undefined subscription root field "' + type.name + '.' + node.name + '".',
             );
+          }
           continue;
         }
         const field = fieldPlan(
@@ -434,9 +437,11 @@ export function collectFields(
       }
     }
   }
-  if (duplicates)
-    for (const [slot, group] of duplicates)
+  if (duplicates) {
+    for (const [slot, group] of duplicates) {
       fields[slot] = mergeFields(operation, group, incremental);
+    }
+  }
   return fields;
 }
 

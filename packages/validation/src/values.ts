@@ -39,8 +39,9 @@ function acceptsLiteral(
   const named =
     node.kind === Kind.Object ? context.frame.objectType : inputType(context.schema, type);
   if (!named) return true;
-  if (named.kind === Kind.EnumType)
+  if (named.kind === Kind.EnumType) {
     return node.kind === Kind.Enum && named.valueMap.has(node.value);
+  }
   if (named.kind === Kind.InputObjectType) {
     if (node.kind !== Kind.Object) return false;
     for (const field of node.fields) if (!named.fieldMap.has(field.name)) return false;

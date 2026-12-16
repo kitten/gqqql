@@ -22,8 +22,9 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
     if (value.kind === Kind.Null) {
       if (type.kind === Kind.NonNullType) return false;
     } else if (type.kind === Kind.ListType && value.kind === Kind.List) {
-      for (let i = value.items.length - 1; i >= 0; i--)
+      for (let i = value.items.length - 1; i >= 0; i--) {
         pending.push({ type: type.type, value: value.items[i] });
+      }
     } else if (!acceptsNamed(schema, type, value, pending)) return false;
     const next = pending.pop();
     if (!next) return true;
@@ -51,8 +52,9 @@ function acceptsNamed(
       (value.fields.length !== 1 ||
         value.fields[0]?.value.kind === Kind.Null ||
         value.fields[0] === undefined)
-    )
+    ) {
       return false;
+    }
     const seen = value.fields.length > 1 ? new Set<string>() : undefined;
     for (const entry of value.fields) {
       if (entry === undefined) return false;
@@ -65,8 +67,9 @@ function acceptsNamed(
       if (
         isRequired(field) &&
         !(seen ? seen.has(field.name) : value.fields[0]?.name === field.name)
-      )
+      ) {
         return false;
+      }
     }
     return true;
   }
@@ -148,8 +151,9 @@ function* omittedDefaults(
     }
     const { type, value } = next;
     if (value.kind === Kind.List) {
-      for (let i = value.items.length - 1; i >= 0; i--)
+      for (let i = value.items.length - 1; i >= 0; i--) {
         pending.push({ type, value: value.items[i] });
+      }
     } else if (value.kind === Kind.Object) {
       const supplied = new Map(value.fields.map(field => [field.name, field.value]));
       for (let i = type.fields.length - 1; i >= 0; i--) {

@@ -26,8 +26,9 @@ export function tryDepthCompletion<Context>(
           (resolvers && Object.hasOwn(resolvers, coordinate)) ||
           (plainResolvers && Object.hasOwn(plainResolvers, coordinate)) ||
           (batchResolvers && Object.hasOwn(batchResolvers, coordinate))
-        )
+        ) {
           return;
+        }
       }
     }
     const program = depthPlan(plan, field);
@@ -38,8 +39,9 @@ export function tryDepthCompletion<Context>(
           (resolvers && Object.hasOwn(resolvers, coordinate)) ||
           (plainResolvers && Object.hasOwn(plainResolvers, coordinate)) ||
           (batchResolvers && Object.hasOwn(batchResolvers, coordinate))
-        )
+        ) {
           return;
+        }
       }
     }
     const result = project(program.output, value, returnedErrors, asyncLists);

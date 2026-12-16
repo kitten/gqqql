@@ -121,8 +121,9 @@ export class Lexer implements LexerInterface {
     if (character === '#') {
       const text = match(commentPattern, body, start)!;
       const invalid = text.search(/[\uD800-\uDFFF]/u);
-      if (invalid !== -1)
+      if (invalid !== -1) {
         throw languageSyntaxError(source, start + invalid, 'Invalid Unicode source character.');
+      }
       if (++this._commentCount > (this._maxComments ?? Infinity)) {
         throw languageSyntaxError(source, start, 'Document contains too many comments.');
       }
@@ -131,8 +132,9 @@ export class Lexer implements LexerInterface {
     if (character === '.' && body.startsWith('...', start)) {
       return createToken(this, TokenKind.SPREAD, start, start + 3);
     }
-    if (punctuators.has(character))
+    if (punctuators.has(character)) {
       return createToken(this, character as TokenKind, start, start + 1);
+    }
     if (/[_A-Za-z]/.test(character)) return readName(this, start);
     if (character === '"' || /[-0-9]/.test(character)) {
       try {

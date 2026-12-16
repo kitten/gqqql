@@ -195,8 +195,9 @@ export function isLazy<Context>(value: unknown): value is LazyValue<unknown, Con
 }
 
 export function validateLazy<Key, Context>(value: LazyValue<Key, Context>): void {
-  if (value[lazyTag] !== true || !('loader' in value) || !('key' in value))
+  if (value[lazyTag] !== true || !('loader' in value) || !('key' in value)) {
     throw new TypeError('Invalid lazy value.');
+  }
   const source = value.loader;
   if (typeof source !== 'function') {
     if (
@@ -213,13 +214,15 @@ export function validateLazy<Key, Context>(value: LazyValue<Key, Context>): void
         !configuration ||
         typeof configuration.cache !== 'boolean' ||
         (configuration.cacheKey !== undefined && typeof configuration.cacheKey !== 'function')
-      )
+      ) {
         throw new TypeError('Invalid loader configuration.');
+      }
     }
   }
   const select = value[lazySelect];
-  if (select !== undefined && typeof select !== 'function')
+  if (select !== undefined && typeof select !== 'function') {
     throw new TypeError('Invalid lazy projection.');
+  }
 }
 
 export class MappedList {

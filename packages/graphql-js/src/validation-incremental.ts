@@ -43,8 +43,9 @@ export const incrementalDeliveryRule = configured(
             (reported ??= new Set()).add(directive);
           }
           if (selection.kind === Kind.Field) {
-            if (descend && selection.selectionSet)
+            if (descend && selection.selectionSet) {
               pending.push({ set: selection.selectionSet, scope: 'nested' });
+            }
             continue;
           }
           const next = descend ? scope : 'root';
@@ -64,8 +65,9 @@ export const incrementalDeliveryRule = configured(
 
     return node => {
       if (node.kind === Kind.Operation) {
-        if (node.operation !== 'query')
+        if (node.operation !== 'query') {
           checkSelections(node.selectionSet, node.operation === 'subscription');
+        }
         return;
       }
       if (node.name !== 'stream' && node.name !== 'defer') return;
@@ -76,11 +78,12 @@ export const incrementalDeliveryRule = configured(
           '@' + node.name + '(label:)',
         );
       } else if (label?.kind === Kind.String) {
-        if (labels?.has(label.value))
+        if (labels?.has(label.value)) {
           context.report(
             'Incremental directive labels must be unique.',
             '@' + node.name + '(label:)',
           );
+        }
         (labels ??= new Set()).add(label.value);
       }
       const field = context.parent?.field;

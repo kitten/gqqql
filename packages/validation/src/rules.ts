@@ -61,17 +61,19 @@ function register(schedule: ReturnType<typeof indexRules>): ValidationRule {
   const factory: ValidationRule = context => {
     const checks = rules.map(rule => rule.prepare(context));
     const visitor: ReturnType<ValidationRule> = {};
-    if (rules.length > leave.length)
+    if (rules.length > leave.length) {
       visitor.enter = node => {
         const route = enter[node.kind] ?? EMPTY;
         for (let i = 0; i < route.length; i++) checks[route[i]](node);
         return Next;
       };
-    if (leave.length)
+    }
+    if (leave.length) {
       visitor.leave = node => {
         if (node.kind === Kind.Document) for (const index of leave) checks[index](node);
         return Next;
       };
+    }
     return visitor;
   };
   configuredRules.set(factory, schedule);

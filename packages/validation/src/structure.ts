@@ -11,8 +11,9 @@ import {
 } from './context';
 
 export const executableDefinitions = on([Kind.Document], context => () => {
-  if (context.executableDocument !== context.document)
+  if (context.executableDocument !== context.document) {
     context.report('A request document may contain only executable definitions.');
+  }
 });
 
 export const operationTypeExistence = on([Kind.Operation], context => node => {
@@ -25,8 +26,9 @@ export const operationNameUniqueness = on([Kind.Operation], context => {
   const names = context.multipleNamedOperations && new Set<string>();
   return node => {
     if (!names || node.name === null) return;
-    if (names.has(node.name))
+    if (names.has(node.name)) {
       context.report('Duplicate operation name ' + documentName(node.name) + '.');
+    }
     names.add(node.name);
   };
 });
@@ -56,8 +58,9 @@ export const singleRootField = on([Kind.Operation], context => node => {
         }
         if (selection.kind === Kind.Field) {
           keys.add(selection.alias ?? selection.name);
-          if (selection.name.startsWith('__'))
+          if (selection.name.startsWith('__')) {
             context.report('A subscription root field cannot be a meta-field.');
+          }
           continue;
         }
 
@@ -74,12 +77,14 @@ export const singleRootField = on([Kind.Operation], context => node => {
           nested = selection.selectionSet;
           condition = selection.typeCondition;
         }
-        if (condition === null || possibleTypes(context.schema, condition).includes(root))
+        if (condition === null || possibleTypes(context.schema, condition).includes(root)) {
           pending.push(nested);
+        }
       }
     }
-    if (keys.size !== 1)
+    if (keys.size !== 1) {
       context.report('A subscription must select exactly one root response field.');
+    }
   }
 });
 
@@ -220,8 +225,9 @@ export const directivesAreUniquePerLocation = on(
     for (const directive of directives) {
       const defined = context.schema.directives.get(directive.name);
       if (!defined || defined.repeatable) continue;
-      if (seen.has(defined.name))
+      if (seen.has(defined.name)) {
         context.report('Directive @' + defined.name + ' may appear only once.', '@' + defined.name);
+      }
       seen.add(defined.name);
     }
   },

@@ -37,8 +37,9 @@ export function valueFromASTUntyped(
       );
     case 'ObjectValue': {
       const object = createValueMap();
-      for (const field of node.fields)
+      for (const field of node.fields) {
         object[field.name.value] = valueFromASTUntyped(field.value, variables);
+      }
       return object;
     }
   }
@@ -60,7 +61,7 @@ export function untypedLiteral(value: unknown): ConstValue | undefined {
       return { kind: Kind.String, value, block: false };
     case 'object': {
       if (!value) return nullValue;
-      if (Array.isArray(value))
+      if (Array.isArray(value)) {
         return foldLists<unknown, undefined, ConstValue>(
           value,
           undefined,
@@ -71,6 +72,7 @@ export function untypedLiteral(value: unknown): ConstValue | undefined {
           },
           items => ({ kind: Kind.List, items }),
         );
+      }
       const fields: { kind: typeof Kind.ObjectField; name: string; value: ConstValue }[] = [];
       for (const [name, entry] of Object.entries(value)) {
         if (entry === undefined) continue;

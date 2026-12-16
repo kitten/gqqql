@@ -298,8 +298,9 @@ export function fold(root: Node, folder: Folder): Node {
       frame.node = node;
       frame.key = 0;
       frame.copy = undefined;
-    } else
+    } else {
       stack.push({ node, key: 0, index: 0, copy: undefined, list: undefined, items: undefined });
+    }
   }
   enter(root);
   for (;;) {
@@ -323,20 +324,23 @@ export function fold(root: Node, folder: Folder): Node {
     const parent = stack[depth - 1];
     const key = children[parent.node.kind][parent.key - 1];
     if (parent.list) {
-      if (!parent.items && replacement !== frame.node)
+      if (!parent.items && replacement !== frame.node) {
         parent.items = parent.list.slice(0, parent.index);
+      }
       if (parent.items && replacement !== undefined) parent.items.push(replacement);
       if (++parent.index < parent.list.length) {
         enter(parent.list[parent.index]);
         continue;
       }
-      if (parent.items)
+      if (parent.items) {
         Object.assign((parent.copy ??= { ...parent.node }), { [key]: parent.items });
+      }
       parent.list = parent.items = undefined;
     } else {
       const child = replacement ?? result;
-      if (child !== frame.node)
+      if (child !== frame.node) {
         Object.assign((parent.copy ??= { ...parent.node }), { [key]: child });
+      }
     }
   }
 }

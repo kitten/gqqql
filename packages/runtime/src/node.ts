@@ -47,8 +47,9 @@ function hasFixedBodyFrame(incoming: IncomingMessage, length: number): boolean {
   if (maxHeaderEntries > 0 && raw.length >= maxHeaderEntries) return false;
   let found = false;
   for (let i = 0; i < raw.length; i += 2) {
-    if (raw[i].length !== 'transfer-encoding'.length && raw[i].length !== 'content-length'.length)
+    if (raw[i].length !== 'transfer-encoding'.length && raw[i].length !== 'content-length'.length) {
       continue;
+    }
     const name = raw[i].toLowerCase();
     if (name === 'transfer-encoding') return false;
     if (name === 'content-length') {
@@ -195,8 +196,9 @@ class NodeRunnerRequest {
 const simpleHost = /^(?:[a-z0-9-]+\.)*[a-z][a-z0-9-]*(?::[0-9]{1,4})?$/i;
 
 function targetBytes(target: string): number {
-  for (let i = 0; i < target.length; i++)
+  for (let i = 0; i < target.length; i++) {
     if (target.charCodeAt(i) > 127) return Buffer.byteLength(target);
+  }
   return target.length;
 }
 
@@ -408,8 +410,9 @@ export function createNodeHandler(
           if (checked) await checked;
         }
         const url = originForm ? target : new URL(target);
-        if (typeof url !== 'string' && (url.username || url.password))
+        if (typeof url !== 'string' && (url.username || url.password)) {
           throw new TypeError('Credentials in request URL.');
+        }
         method = nativeMethod(method, hasBody);
         errorStatus = 500;
         const native = new NodeRunnerRequest(

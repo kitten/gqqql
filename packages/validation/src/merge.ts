@@ -123,8 +123,9 @@ function sameNamedValues(
       else {
         if (!frame.byName) {
           frame.byName = new Map();
-          for (let i = fields.length - 1; i >= 0; i--)
+          for (let i = fields.length - 1; i >= 0; i--) {
             frame.byName.set(fields[i].name, fields[i].value);
+          }
         }
         b = frame.byName.get(entry.name);
       }
@@ -135,8 +136,9 @@ function sameNamedValues(
     if (!b || a.kind !== b.kind) return false;
     if (a === b && leftLocals === rightLocals) continue;
     if (a.kind === Kind.Variable && b.kind === Kind.Variable) {
-      if ((leftLocals?.get(a.name) ?? a.name) !== (rightLocals?.get(b.name) ?? b.name))
+      if ((leftLocals?.get(a.name) ?? a.name) !== (rightLocals?.get(b.name) ?? b.name)) {
         return false;
+      }
     } else if (a.kind === Kind.List && b.kind === Kind.List) {
       if (a.items.length !== b.items.length) return false;
       spend(a.items.length);
@@ -233,10 +235,11 @@ function collectFields(
   for (let index = 0; index < pending.length; index++) {
     const current = pending[index];
     if (index) spend(1 + current.selections);
-    if (current.direct || current.leaves)
+    if (current.direct || current.leaves) {
       for (const [name, fields] of directFields(current)) {
         addGroup(groups, name, fields);
       }
+    }
     for (const spread of current.spreads) {
       const target = 'kind' in spread ? fragments.get(spread.name) : spread;
       if (!target) continue;
@@ -283,7 +286,7 @@ function fieldConflict(
   a?: Locals,
   b?: Locals,
 ): string | undefined {
-  if (left.field.name !== right.field.name)
+  if (left.field.name !== right.field.name) {
     return (
       '"' +
       documentName(left.field.name) +
@@ -291,8 +294,10 @@ function fieldConflict(
       documentName(right.field.name) +
       '" are different fields'
     );
-  if (!sameNamedValues(left.field.arguments, right.field.arguments, spend, a, b))
+  }
+  if (!sameNamedValues(left.field.arguments, right.field.arguments, spend, a, b)) {
     return 'they have different arguments';
+  }
 }
 
 function reportConflict(
@@ -317,10 +322,11 @@ function compareGroups<T extends object>(
   for (const [name, group] of left) {
     if (!right) {
       if (!Array.isArray(group)) continue;
-      for (let i = 1; i < group.length; i++)
+      for (let i = 1; i < group.length; i++) {
         for (let j = 0; j < i; j++) {
           if (compare(name, group[j], group[i], false) === false) return false;
         }
+      }
     } else {
       const other = right.get(name);
       if (!other) continue;
@@ -376,8 +382,9 @@ export function createMerging(context: RuleContext, workLimitError: () => ErrorR
         if (
           node.kind !== Kind.SelectionSet ||
           (scopes.length && !context.fragments.size && !mayMergeFields(node))
-        )
+        ) {
           return;
+        }
         const home = context.definition?.kind === Kind.Fragment ? context.definition : undefined;
         const root = addScope(node, home);
         if (home && !fragments.has(home.name)) fragments.set(home.name, root);
@@ -424,7 +431,7 @@ export function createMerging(context: RuleContext, workLimitError: () => ErrorR
       active = active?.enclosing;
     },
     finish() {
-      if (edges)
+      if (edges) {
         checkScopedFieldMerging(
           context.schema,
           scopes,
@@ -434,7 +441,7 @@ export function createMerging(context: RuleContext, workLimitError: () => ErrorR
           charge,
           spend,
         );
-      else compareScopes(context.schema, scopes, fragments, context.report, charge, spend);
+      } else compareScopes(context.schema, scopes, fragments, context.report, charge, spend);
     },
   };
 }
@@ -661,11 +668,12 @@ function checkScopedFieldMerging(
           let variants = bindings.get(node.name);
           if (!variants) bindings.set(node.name, (variants = new Map()));
           let target = variants.get(key);
-          if (!target)
+          if (!target) {
             variants.set(
               key,
               (target = makeBinding(fragment.home, binding, usesLocal ? binding : undefined)),
             );
+          }
           pending.push(view(fragment, target));
         }
       }
@@ -761,7 +769,7 @@ function checkScopedFieldMerging(
       for (const [name, firstChildren] of first.children) {
         const secondChildren = second.children.get(name);
         if (!secondChildren) continue;
-        for (const x of firstChildren)
+        for (const x of firstChildren) {
           for (const y of secondChildren) {
             charge();
             const key = x.id * sites.length + y.id;
@@ -772,6 +780,7 @@ function checkScopedFieldMerging(
             }
             child.parents.push(current);
           }
+        }
       }
     }
     for (const current of observed) {
@@ -875,8 +884,9 @@ function checkScopedFieldMerging(
         }
       }
       spend(leftMembers.fields.size);
-      if (!compareGroups(leftMembers.fields, rightMembers.fields, exclusive, compare))
+      if (!compareGroups(leftMembers.fields, rightMembers.fields, exclusive, compare)) {
         continue site;
+      }
     }
   }
 }

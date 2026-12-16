@@ -154,8 +154,9 @@ function readDirectives(constant: boolean, selection?: boolean): readonly Direct
   const directives: Directive[] = [];
   do {
     const directive = name();
-    if (selection && (directive === 'defer' || directive === 'stream'))
+    if (selection && (directive === 'defer' || directive === 'stream')) {
       features |= incrementalDelivery;
+    }
     directives.push({ kind: Kind.Directive, name: directive, arguments: readArguments(constant) });
   } while (eat(Punctuator.At));
   noteDirectiveGroup(directives.length);
@@ -279,11 +280,13 @@ function readSelectionSet(): SelectionSet {
 }
 
 function readSelections(): SelectionSet {
-  if (eatDelimiter(Punctuator.RightBrace, -1))
+  if (eatDelimiter(Punctuator.RightBrace, -1)) {
     return { kind: Kind.SelectionSet, selections: EMPTY };
+  }
   const first = readSelection();
-  if (eatDelimiter(Punctuator.RightBrace, -1))
+  if (eatDelimiter(Punctuator.RightBrace, -1)) {
     return { kind: Kind.SelectionSet, selections: [first] };
+  }
   const selections = [first, readSelection()];
   while (!eatDelimiter(Punctuator.RightBrace, -1)) selections.push(readSelection());
   return { kind: Kind.SelectionSet, selections };

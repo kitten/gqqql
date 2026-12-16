@@ -28,8 +28,9 @@ function step(field: FieldPlan): DispatchField[typeof dispatchStep] {
     field.coordinate === undefined ||
     field.parentType.name.startsWith('__') ||
     field.definition.arguments.length
-  )
+  ) {
     return;
+  }
   const type = field.definition.type;
   if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType) return;
   const named = field.namedReturnType;
@@ -275,11 +276,12 @@ export class RecipeResolverViews {
     if (!children) return;
     const scopes = (this.#scopes ??= new WeakMap());
     let scope = scopes.get(children);
-    if (!scope)
+    if (!scope) {
       scopes.set(
         children,
         (scope = new ResolverSelectionScope(children.sets, children.coordinate)),
       );
+    }
     return scope;
   }
 }
@@ -412,8 +414,9 @@ export function buildOperationRecipe(
           inspection.push(node.selectionSet);
         } else if (node.kind === Kind.FragmentSpread) {
           const fragment = operation.fragments.get(node.name);
-          if (fragment && appliesTo(operation.schema, type, fragment.typeCondition))
+          if (fragment && appliesTo(operation.schema, type, fragment.typeCondition)) {
             inspection.push(fragment.selectionSet);
+          }
         }
       }
     }
@@ -458,8 +461,9 @@ export function buildOperationRecipe(
     };
     for (const scope of scopes.values()) {
       for (const group of scope.groups) compileFields(group.fields);
-      if (scope.incrementalGroups)
+      if (scope.incrementalGroups) {
         for (const group of scope.incrementalGroups) compileFields(group.fields);
+      }
     }
   }
   return {

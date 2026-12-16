@@ -13,8 +13,9 @@ async function verifyDigest(id: string, source: string): Promise<void> {
   const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join(
     '',
   );
-  if (id !== 'sha256:' + hex)
+  if (id !== 'sha256:' + hex) {
     throw new TypeError('Trusted document SHA-256 does not match its source.');
+  }
 }
 
 export function registerTrustedDocuments(

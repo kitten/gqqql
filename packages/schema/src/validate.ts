@@ -90,10 +90,11 @@ function uniqueMembers(
     for (const node of batch.declarations) {
       if (node.kind === Kind.Schema || node.extension) continue;
       const values = members(node);
-      if (values && values.length > 1)
+      if (values && values.length > 1) {
         duplicateNames(values, name =>
           report('Duplicate ' + subject + '.', node.name + '.' + name),
         );
+      }
     }
   };
 }
@@ -110,8 +111,9 @@ function argumentSite(owner: string, field: string | null, name: string): string
 
 export function sameType(left: TypeRef, right: TypeRef): boolean {
   while (left !== right) {
-    if (left.kind === Kind.NamedType)
+    if (left.kind === Kind.NamedType) {
       return right.kind === Kind.NamedType && left.name === right.name;
+    }
     if (right.kind !== left.kind) return false;
     left = left.type;
     right = right.type;
@@ -191,10 +193,11 @@ function family<const Codes extends readonly string[]>(
       const buckets: SchemaError[][] = [];
       for (let index = 0; index < codes.length; index++) {
         const code: Codes[number] = codes[index];
-        if (!selected || selected.has(code))
+        if (!selected || selected.has(code)) {
           reports[code] = (message, coordinate) => {
             (buckets[index] ??= []).push(error(code, message, coordinate));
           };
+        }
       }
       visit(schema, reports, batch);
       for (const bucket of buckets) if (bucket) for (const issue of bucket) errors.push(issue);
@@ -221,14 +224,16 @@ const schemaChecks = {
           );
         }
       }
-      if (report.typeNameReserved && reserved(node.name))
+      if (report.typeNameReserved && reserved(node.name)) {
         report.typeNameReserved('Type names cannot begin with "__".', node.name);
+      }
     }
   }),
   directiveNameReserved(schema, report) {
     for (const directive of schema.directives.values()) {
-      if (reserved(directive.name))
+      if (reserved(directive.name)) {
         report('Directive names cannot begin with "__".', '@' + directive.name);
+      }
     }
   },
   queryRootProvided(schema, report) {
@@ -236,8 +241,9 @@ const schemaChecks = {
   },
   rootTypesAreObjects(schema, report) {
     for (const [operation, name] of Object.entries(schema.roots)) {
-      if (schema.types.get(name)?.kind !== Kind.ObjectType)
+      if (schema.types.get(name)?.kind !== Kind.ObjectType) {
         report('The ' + operation + ' root must be an object type.', name);
+      }
     }
   },
   rootTypesDifferent(schema, report) {
@@ -260,8 +266,9 @@ const schemaChecks = {
 const typeChecks = {
   fieldsDefined(schema, report, batch) {
     for (const type of batch.implementers) {
-      if (!type.fields.length)
+      if (!type.fields.length) {
         report('An object or interface must define at least one field.', type.name);
+      }
     }
   },
   fieldNamesUnique: uniqueMembers('field', node =>
@@ -343,10 +350,11 @@ const typeChecks = {
           if (checkArgs && field.arguments.length) check(field.arguments, type.name, field.name);
         }
       }
-      if (checkArgs && !batch.local)
+      if (checkArgs && !batch.local) {
         for (const directive of schema.directives.values()) {
           if (directive.arguments.length) check(directive.arguments, directive.name, null);
         }
+      }
     },
   ),
   ...family(
@@ -359,7 +367,7 @@ const typeChecks = {
             unique('Duplicate implemented interface ' + name + '.', type.name),
           );
         }
-        if (report.implementsInterfaces)
+        if (report.implementsInterfaces) {
           for (const name of type.interfaces) {
             if (schema.types.get(name)?.kind !== Kind.InterfaceType) {
               report.implementsInterfaces(
@@ -368,6 +376,7 @@ const typeChecks = {
               );
             }
           }
+        }
         if (
           report.implementsItself &&
           type.kind === Kind.InterfaceType &&
@@ -376,13 +385,15 @@ const typeChecks = {
           report.implementsItself('An interface cannot implement itself.', type.name);
         }
       }
-      if (unique)
+      if (unique) {
         for (const node of batch.sites) {
-          if (node.kind === Kind.ObjectType)
+          if (node.kind === Kind.ObjectType) {
             duplicateNames(node.interfaces, name =>
               unique('Duplicate implemented interface ' + name + '.', node.name),
             );
+          }
         }
+      }
     },
   ),
   implTransitive(schema, report, batch) {
@@ -396,8 +407,9 @@ const typeChecks = {
       const parents: Interface[] = [];
       for (const name of names) {
         const target = schema.types.get(name);
-        if (target?.kind === Kind.InterfaceType && target !== type && target.interfaces.length)
+        if (target?.kind === Kind.InterfaceType && target !== type && target.interfaces.length) {
           parents.push(target);
+        }
       }
       parents.sort((a, b) => b.interfaces.length - a.interfaces.length);
       const covered = new Set<string>();
@@ -423,18 +435,20 @@ const typeChecks = {
       }
       if (complete && type.kind === Kind.InterfaceType) proven.add(type);
     }
-    if (failures.size)
+    if (failures.size) {
       for (const type of batch.implementers) {
         const missing = failures.get(type);
         if (!missing) continue;
-        for (const parent of new Set(type.interfaces))
+        for (const parent of new Set(type.interfaces)) {
           for (const name of missing.get(parent) ?? EMPTY) {
             report(
               'Implementing ' + parent + ' also requires implementing ' + name + '.',
               type.name,
             );
           }
+        }
       }
+    }
   },
   ...family(
     [
@@ -446,7 +460,7 @@ const typeChecks = {
       'implDeprecation',
     ],
     (schema, report, batch) => {
-      for (const type of batch.implementers)
+      for (const type of batch.implementers) {
         for (const implemented of type.interfaces.length > 1
           ? new Set(type.interfaces)
           : type.interfaces) {
@@ -461,22 +475,23 @@ const typeChecks = {
               );
               continue;
             }
-            if (report.implArgProvided || report.implArgInvariant)
+            if (report.implArgProvided || report.implArgInvariant) {
               for (const arg of expected.argumentMap.values()) {
                 const actual = field.argumentMap.get(arg.name);
-                if (!actual)
+                if (!actual) {
                   report.implArgProvided?.(
                     'Missing interface argument ' + arg.name + '.',
                     type.name + '.' + field.name,
                   );
-                else if (report.implArgInvariant && !sameType(actual.type, arg.type)) {
+                } else if (report.implArgInvariant && !sameType(actual.type, arg.type)) {
                   report.implArgInvariant(
                     'The argument must have the same type as the interface argument.',
                     argumentSite(type.name, field.name, arg.name),
                   );
                 }
               }
-            if (report.implExtraArgOptional)
+            }
+            if (report.implExtraArgOptional) {
               for (const arg of field.argumentMap.values()) {
                 if (!expected.argumentMap.has(arg.name) && isRequired(arg)) {
                   report.implExtraArgOptional(
@@ -485,6 +500,7 @@ const typeChecks = {
                   );
                 }
               }
+            }
             if (report.implFieldCovariant && !isSubtype(schema, field.type, expected.type)) {
               report.implFieldCovariant(
                 'The field must return a subtype of the interface field’s type.',
@@ -499,6 +515,7 @@ const typeChecks = {
             }
           }
         }
+      }
     },
   ),
   unionMembersDefined: requireMembers('A union must define at least one member.', type =>
@@ -508,11 +525,12 @@ const typeChecks = {
     for (const node of batch.sites) {
       if (node.kind !== Kind.UnionType) continue;
       const unique = report.unionMembersUnique;
-      if (unique && !node.extension)
+      if (unique && !node.extension) {
         duplicateNames(node.members, name =>
           unique('Duplicate union member ' + name + '.', node.name),
         );
-      if (report.unionMembersObjects)
+      }
+      if (report.unionMembersObjects) {
         for (const name of node.members) {
           if (schema.types.get(name)?.kind !== Kind.ObjectType) {
             report.unionMembersObjects(
@@ -521,6 +539,7 @@ const typeChecks = {
             );
           }
         }
+      }
     }
   }),
   enumValuesDefined: requireMembers('An enum must define at least one value.', type =>
@@ -533,8 +552,9 @@ const typeChecks = {
     for (const type of batch.types.values()) {
       if (type.kind !== Kind.EnumType) continue;
       for (const value of type.values) {
-        if (reserved(value.name))
+        if (reserved(value.name)) {
           report('Enum value names cannot begin with "__".', type.name + '.' + value.name);
+        }
       }
     }
   },
@@ -591,28 +611,32 @@ const typeChecks = {
             );
           }
           if (oneOf) {
-            if (field.type.kind === Kind.NonNullType)
+            if (field.type.kind === Kind.NonNullType) {
               report.oneOfFieldNullable?.(
                 'A OneOf field must be nullable.',
                 type.name + '.' + field.name,
               );
-            if (field.defaultValue !== null)
+            }
+            if (field.defaultValue !== null) {
               report.oneOfFieldNoDefault?.(
                 'A OneOf field cannot have a default.',
                 type.name + '.' + field.name,
               );
+            }
           }
         }
       }
     },
   ),
   inputObjectUnbreakableCycle(schema, report, batch) {
-    for (const type of uninhabitableInputs(schema, batch.types))
+    for (const type of uninhabitableInputs(schema, batch.types)) {
       report('An input object must admit a finite value.', type.name);
+    }
   },
   inputObjectDefaultValueCycle(schema, report, batch) {
-    for (const coordinate of cyclicDefaults(schema, batch.types))
+    for (const coordinate of cyclicDefaults(schema, batch.types)) {
       report('The input field default expands recursively.', coordinate);
+    }
   },
 } satisfies Record<string, Check | Family>;
 
@@ -621,19 +645,22 @@ const checks = {
   ...typeChecks,
   ...family(['directiveLocationsDefined', 'directiveLocationKnown'], (schema, report) => {
     for (const directive of schema.directives.values()) {
-      if (!directive.locations.length)
+      if (!directive.locations.length) {
         report.directiveLocationsDefined?.(
           'A directive must declare at least one location.',
           '@' + directive.name,
         );
-      if (report.directiveLocationKnown)
+      }
+      if (report.directiveLocationKnown) {
         for (const location of directive.locations) {
-          if (!knownLocations.has(location))
+          if (!knownLocations.has(location)) {
             report.directiveLocationKnown(
               'Unknown directive location ' + location + '.',
               '@' + directive.name,
             );
+          }
         }
+      }
     }
   }),
   directiveUsesItself(schema, report, batch) {
@@ -648,8 +675,9 @@ const checks = {
     const cyclic = directiveCycles(schema, batch.declarations);
     for (const node of batch.declarations) {
       if (node.kind !== Kind.DirectiveDefinition) continue;
-      if (cyclic(node.name))
+      if (cyclic(node.name)) {
         report('The directive definition references itself indirectly.', '@' + node.name);
+      }
     }
   },
   directiveExtensionReferencesPrevious(schema, report, batch) {
@@ -678,9 +706,9 @@ const checks = {
         directiveNotRepeated,
         appliedDirectiveArguments,
       } = reports;
-      for (const node of batch.sites)
+      for (const node of batch.sites) {
         visitDirectives(node, (directives, location, member, argument) => {
-          if (directiveNotRepeated && directives.length > 1)
+          if (directiveNotRepeated && directives.length > 1) {
             duplicateNames(directives, name => {
               if (schema.directives.get(name)?.repeatable === false) {
                 directiveNotRepeated(
@@ -689,6 +717,7 @@ const checks = {
                 );
               }
             });
+          }
           for (const use of directives) {
             const definition = schema.directives.get(use.name);
             if (!definition) {
@@ -713,6 +742,7 @@ const checks = {
           }
           return false;
         });
+      }
     },
   ),
   specifiedByNotBuiltin(schema, report, batch) {
@@ -762,17 +792,18 @@ export function checkSchema(
     if (
       (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) &&
       !isImplicit(schema, type)
-    )
+    ) {
       implementers.push(type);
+    }
   }
   const batch: Scope = { types, declarations: nodes, sites, implementers, local: !!changes };
   let previous: Family | undefined;
   for (const code of changes ? typeCheckNames : checkNames) {
     if (selected !== null && !selected.has(code)) continue;
     const check = checks[code];
-    if (typeof check === 'function')
+    if (typeof check === 'function') {
       check(schema, (message, coordinate) => errors.push(error(code, message, coordinate)), batch);
-    else if (check !== previous) {
+    } else if (check !== previous) {
       check.run(schema, selected, errors, batch);
       previous = check;
     }

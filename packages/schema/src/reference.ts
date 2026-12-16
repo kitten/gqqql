@@ -29,8 +29,9 @@ export function getField(
   if ((name === '__schema' || name === '__type') && type === rootType(schema, 'query')) {
     return name === '__schema' ? schemaField : typeField;
   }
-  if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType)
+  if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) {
     return type.fieldMap.get(name);
+  }
   return undefined;
 }
 
@@ -134,10 +135,11 @@ export function resolveCoordinate(
   schema: Schema,
   coordinate: SchemaCoordinate,
 ): ResolvedCoordinate | null {
-  if (typeof coordinate === 'string')
+  if (typeof coordinate === 'string') {
     throw new TypeError(
       'resolveCoordinate requires a parsed coordinate. Use parseSchemaCoordinate first.',
     );
+  }
   switch (coordinate.kind) {
     case Kind.TypeCoordinate:
       return result('type', schema.types.get(coordinate.name), coordinate.name);
@@ -170,10 +172,12 @@ export function resolveCoordinate(
         );
       }
       if (coordinate.kind === Kind.MemberCoordinate) {
-        if (type.kind === Kind.EnumType)
+        if (type.kind === Kind.EnumType) {
           return result('enumValue', type.valueMap.get(member), name, member);
-        if (type.kind === Kind.InputObjectType)
+        }
+        if (type.kind === Kind.InputObjectType) {
           return result('inputField', type.fieldMap.get(member), name, member);
+        }
       }
       return invalidKind(name);
     }

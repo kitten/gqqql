@@ -117,10 +117,11 @@ export function prepareFieldPolicies(
       }
       const value = requested ?? (defaultSize === Infinity ? undefined : defaultSize);
       if (value === undefined) {
-        if (maxSize !== Infinity)
+        if (maxSize !== Infinity) {
           return {
             result: { ok: false, error: inputIssue('The GraphQL page size must be specified.') },
           };
+        }
       } else {
         const pageSize = Math.min(value, maxSize);
         return {

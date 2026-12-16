@@ -65,11 +65,12 @@ export class ExecutionDeadline {
 
   private arm(remaining: number): void {
     if (remaining <= 0) this.controller!.abort(deadlineExceeded);
-    else
+    else {
       this.timer = setTimeout(
         () => this.arm(this.end - performance.now()),
         Math.min(2_147_483_647, Math.ceil(remaining)),
       );
+    }
   }
 
   stop(): void {

@@ -27,7 +27,7 @@ export function fieldShape(
   definition: SchemaField,
 ): Shape {
   let shape = cache.get(definition);
-  if (!shape)
+  if (!shape) {
     cache.set(
       definition,
       (shape = {
@@ -38,5 +38,6 @@ export function fieldShape(
         nullable: definition.type.kind !== Kind.NonNullType,
       }),
     );
+  }
   return shape;
 }

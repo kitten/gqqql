@@ -259,8 +259,9 @@ export function visitWithTypeInfo(typeInfo: TypeInfo, visitor: ASTVisitor): ASTV
       );
       if (update !== undefined) {
         typeInfo.leave(node);
-        if (update && typeof update === 'object' && 'kind' in update)
+        if (update && typeof update === 'object' && 'kind' in update) {
           typeInfo.enter(update as ASTNode);
+        }
       }
       return update;
     },
@@ -684,8 +685,9 @@ export function validate(
   options?: ValidationOptions,
 ): readonly GraphQLError[] {
   const max = options?.maxErrors ?? 100;
-  if (max !== Infinity && (!Number.isSafeInteger(max) || max < 0))
+  if (max !== Infinity && (!Number.isSafeInteger(max) || max < 0)) {
     throw new RangeError('maxErrors must be a non-negative integer.');
+  }
   const cacheable =
     rules.length > 0 && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets;
   const known: WeakSet<ValidationRule | typeof specifiedRules> | undefined = cacheable
@@ -696,8 +698,9 @@ export function validate(
     const issues = runRules(schema, documentAST, rules, max, options, known, cacheable);
     if (rules === specifiedRules && cacheable && max > 0 && !issues.length) {
       const passed = known ?? validationPasses(documentAST, schema, false);
-      if (passed?.has(ValuesOfCorrectTypeRule) && passed.has(MaxIntrospectionDepthRule))
+      if (passed?.has(ValuesOfCorrectTypeRule) && passed.has(MaxIntrospectionDepthRule)) {
         passed.add(specifiedRules);
+      }
     }
     return issues;
   } catch (cause) {
@@ -790,8 +793,9 @@ function runRules(
       if (
         adapters.has(rule) &&
         (rule !== ValuesOfCorrectTypeRule || !traversal.checkedCustomLiteral)
-      )
+      ) {
         passed.add(rule);
+      }
     }
   }
   const overflow = records.length > max;

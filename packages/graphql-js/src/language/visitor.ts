@@ -83,8 +83,9 @@ export function getEnterLeaveForKind(visitor: ASTVisitor, kind: Kind): EnterLeav
   if (typeof specific === 'function') return { enter: specific };
   if (specific) return specific;
   const { enter, leave } = visitor;
-  if (typeof enter !== 'object' && typeof leave !== 'object')
+  if (typeof enter !== 'object' && typeof leave !== 'object') {
     return visitor as EnterLeaveVisitor<ASTNode>;
+  }
   return { enter: phaseHandler(enter, kind), leave: phaseHandler(leave, kind) };
 }
 
@@ -138,7 +139,7 @@ export function visit(
       frame.index = 0;
       frame.fields = fields;
       frame.record = frame.items = frame.child = undefined;
-    } else
+    } else {
       stack.push({
         source,
         key,
@@ -148,6 +149,7 @@ export function visit(
         items: undefined,
         child: undefined,
       });
+    }
     if (parent) ancestors.push(parent);
   }
 
@@ -192,8 +194,9 @@ export function visit(
       const childKey = path.pop()!;
       const original = container.child;
       if (typeof childKey === 'number') {
-        if (result !== original)
+        if (result !== original) {
           container.items ??= (container.source as readonly ASTNode[]).slice(0, childKey);
+        }
         if (result !== null) container.items?.push(result);
       } else if (result !== original) {
         (container.record ??= { ...container.source })[childKey] = result;

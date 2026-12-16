@@ -36,8 +36,9 @@ function acceptsJSON(header: string): boolean {
     if (
       key.toLowerCase() === 'charset' &&
       (token ?? quoted.replace(/\\(.)/g, '$1')).toLowerCase() !== 'utf-8'
-    )
+    ) {
       return false;
+    }
   }
   return true;
 }
@@ -84,8 +85,9 @@ function getObject(search: URLSearchParams, key: string): Record<string, unknown
   } catch {
     throw new HTTPRequestError(422, 'Invalid JSON in the ' + key + ' parameter.');
   }
-  if (!isObject(value))
+  if (!isObject(value)) {
     throw new HTTPRequestError(422, 'The ' + key + ' parameter must be an object.');
+  }
   return value;
 }
 
@@ -179,8 +181,9 @@ export async function readParameters(
   let value: unknown;
   const direct = 'readBody' in request;
   const length = direct ? request.bodyBytes : undefined;
-  if ((length ?? Number(request.headers.get('content-length'))) > maxBodyBytes)
+  if ((length ?? Number(request.headers.get('content-length'))) > maxBodyBytes) {
     throw new PayloadTooLarge();
+  }
   try {
     value = JSON.parse(
       utf8.decode(

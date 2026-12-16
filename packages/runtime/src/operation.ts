@@ -155,12 +155,14 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
       : configuredParseCache === false
         ? parseQuery
         : (source: string) => {
-            if (source.length > security.limits.maxSourceCodeUnits)
+            if (source.length > security.limits.maxSourceCodeUnits) {
               throw new ParserLimitError('maxSourceCodeUnits', source, 0);
+            }
             const key = parseCachePrefix + source;
             const candidate = callHost(() => configuredParseCache.get(key));
-            if (candidate && CachedDocument.provenDocument(candidate, source, security))
+            if (candidate && CachedDocument.provenDocument(candidate, source, security)) {
               return candidate;
+            }
             const document = new CachedDocument(parseQuery(source), source, security);
             callHost(() => configuredParseCache.set(key, document));
             return document;

@@ -205,8 +205,9 @@ export function extendSchema(
   if (native.directives === before.directives) return wrapExtendedSchema(native, schema);
   const names = new Set(before.directives.keys());
   for (const definition of extension.definitions) {
-    if (definition.kind === Kind.DirectiveDefinition && !definition.extension)
+    if (definition.kind === Kind.DirectiveDefinition && !definition.extension) {
       names.add(definition.name);
+    }
   }
   return wrapExtendedSchema(selectDirectives(native, [...names]), schema);
 }
@@ -234,8 +235,9 @@ export function buildClientSchema(
   introspection: IntrospectionQuery,
   options?: BuildSchemaOptions,
 ): GraphQLSchema {
-  if (!introspection?.__schema)
+  if (!introspection?.__schema) {
     throw new TypeError('Expected an introspection result containing __schema.');
+  }
   const native = schemaFromIntrospection(introspection);
   assertBuild(native, options);
   return wrapSchema(native);

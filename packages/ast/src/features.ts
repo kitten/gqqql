@@ -92,8 +92,9 @@ function usesFeature(
       feature === 'fragmentArguments' &&
       definition.kind === Kind.Fragment &&
       definition.variables.length
-    )
+    ) {
       return true;
+    }
     let current: SelectionSet | undefined = definition.selectionSet;
     while (current) {
       const selections: SelectionSet['selections'] = current.selections;

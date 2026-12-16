@@ -57,8 +57,9 @@ export function createNativeTypeRef<T extends object>(
     nativeType = { kind, name: child as string };
   } else {
     const ref = child as NativeTypeRef;
-    if (kind === Kind.NonNullType && ref.nativeType.kind === Kind.NonNullType)
+    if (kind === Kind.NonNullType && ref.nativeType.kind === Kind.NonNullType) {
       throw new TypeError('Type is already non-null');
+    }
     nativeType = { kind, type: ref.nativeType } as TypeRef;
     namedKind = ref.nativeKind;
     ownerAnchor = namedKindOrAnchor as symbol | undefined;
@@ -78,8 +79,9 @@ function constant(value: unknown, type: TypeRef, kind: NamedKind): ConstValue {
   const stack: { type: TypeRef; input: readonly unknown[]; items: ConstValue[] }[] = [];
   for (;;) {
     if (type.kind === Kind.NonNullType) {
-      if (value === null)
+      if (value === null) {
         throw new TypeError(unwrapType(type) + ': Non-null default cannot be null');
+      }
       type = type.type;
     }
     let result: ConstValue | undefined;
@@ -94,8 +96,9 @@ function constant(value: unknown, type: TypeRef, kind: NamedKind): ConstValue {
       if (result) parent.items.push(result);
       const index = parent.items.length;
       if (index < parent.input.length) {
-        if (!Object.hasOwn(parent.input, index))
+        if (!Object.hasOwn(parent.input, index)) {
           throw new TypeError('List defaults cannot contain missing items');
+        }
         type = parent.type;
         value = parent.input[index];
         break;
@@ -111,8 +114,9 @@ function namedConstant(value: unknown, name: string, kind: NamedKind): ConstValu
     if (typeof value !== 'string') throw new TypeError('Expected enum name');
     return { kind: Kind.Enum, value };
   }
-  if (kind !== 'scalar' || !scalarNames.has(name))
+  if (kind !== 'scalar' || !scalarNames.has(name)) {
     throw new TypeError('Named inputs and custom scalars require defaultLiteral');
+  }
   if (name === 'Boolean') {
     if (typeof value !== 'boolean') throw new TypeError('Expected Boolean constant');
     return { kind: Kind.Boolean, value };
@@ -123,13 +127,14 @@ function namedConstant(value: unknown, name: string, kind: NamedKind): ConstValu
       !Number.isFinite(value) ||
       (name === 'Int' &&
         (!Number.isInteger(value) || value < -2_147_483_648 || value > 2_147_483_647))
-    )
+    ) {
       throw new TypeError(
         name +
           ': Expected numeric constant (' +
           (name === 'Int' ? 'signed 32-bit integer' : 'finite number') +
           ').',
       );
+    }
     return { kind: name === 'Int' ? Kind.Int : Kind.Float, value: String(value) };
   }
   if (typeof value !== 'string') throw new TypeError('Expected string constant');
@@ -162,16 +167,18 @@ export function createNativeInputTemplate<T extends object>(
   ownerAnchor?: symbol,
 ): T & NativeInputTemplate {
   const ref = type;
-  if (value !== undefined && literal !== undefined)
+  if (value !== undefined && literal !== undefined) {
     throw new TypeError('Choose default or defaultLiteral');
+  }
   const nativeDefaultValue =
     literal !== undefined
       ? literal
       : value !== undefined
         ? constant(value, ref.nativeType, ref.nativeKind)
         : null;
-  if (ref.nativeType.kind === Kind.NonNullType && nativeDefaultValue?.kind === Kind.Null)
+  if (ref.nativeType.kind === Kind.NonNullType && nativeDefaultValue?.kind === Kind.Null) {
     throw new TypeError(unwrapType(ref.nativeType) + ': Non-null default cannot be null');
+  }
   const owner = seed as T &
     NativeInputTemplate & {
       nativeType: TypeRef;
@@ -250,16 +257,19 @@ export function mergeNativeTypes(types: readonly NamedType[]): NamedType {
   const fieldMap = new Map<string, Field | InputValueDefinition>();
   const interfaces = new Set<string>();
   for (const type of types) {
-    if (!('fields' in type) || type.kind !== first.kind)
+    if (!('fields' in type) || type.kind !== first.kind) {
       throw new TypeError('Conflicting native type definitions.');
+    }
     description ??= type.description;
     if (type.kind === Kind.InputObjectType) {
-      if (first.kind === Kind.InputObjectType && type.isOneOf !== first.isOneOf)
+      if (first.kind === Kind.InputObjectType && type.isOneOf !== first.isOneOf) {
         throw new TypeError('Conflicting OneOf definitions');
+      }
     } else for (const name of type.interfaces) interfaces.add(name);
     for (const field of type.fields) {
-      if (fieldMap.has(field.name))
+      if (fieldMap.has(field.name)) {
         throw new TypeError('Duplicate field ' + first.name + '.' + field.name);
+      }
       fieldMap.set(field.name, field);
     }
   }
@@ -293,7 +303,7 @@ export function createNativeType(
     oneOf && kind === Kind.InputObjectType
       ? [{ kind: Kind.Directive, name: 'oneOf', arguments: EMPTY }]
       : EMPTY;
-  if (kind === Kind.ObjectType || kind === Kind.InterfaceType)
+  if (kind === Kind.ObjectType || kind === Kind.InterfaceType) {
     return nativeObjectRecord(
       kind,
       name,
@@ -304,8 +314,9 @@ export function createNativeType(
       directives,
       fieldMap ? (fieldMap as Map<string, Field>) : nameIndex(fields as readonly Field[]),
     );
+  }
   let native: NamedType;
-  if (kind === Kind.InputObjectType)
+  if (kind === Kind.InputObjectType) {
     native = {
       kind,
       name,
@@ -318,7 +329,7 @@ export function createNativeType(
         : nameIndex(fields as readonly InputValueDefinition[]),
       isOneOf: oneOf,
     };
-  else if (kind === Kind.EnumType) {
+  } else if (kind === Kind.EnumType) {
     const values = names.map(name => ({
       kind: Kind.EnumValueDefinition,
       name,
@@ -334,7 +345,7 @@ export function createNativeType(
       directives,
       valueMap: nameIndex(values),
     };
-  } else if (kind === Kind.UnionType)
+  } else if (kind === Kind.UnionType) {
     native = {
       kind,
       name,
@@ -343,7 +354,7 @@ export function createNativeType(
       members: names,
       directives,
     };
-  else
+  } else {
     native = {
       kind: Kind.ScalarType,
       name,
@@ -351,6 +362,7 @@ export function createNativeType(
       extension: false,
       directives,
     };
+  }
   return native;
 }
 
@@ -364,8 +376,9 @@ export function profileSchemaFromNativeTypes(
   profile: FeatureProfile,
 ): Schema {
   if (config.roots === undefined) throw new TypeError('Produced schemas require explicit roots.');
-  if (config.description != null && typeof config.description !== 'string')
+  if (config.description != null && typeof config.description !== 'string') {
     throw new TypeError('Description must be a string');
+  }
   return buildSchemaFromDefinitions(
     config.types.map(node => projectDefinition(node)),
     profile,

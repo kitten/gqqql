@@ -78,8 +78,9 @@ export function project(
       isLazy(value) ||
       pending(value) ||
       (returnedErrors && value instanceof Error)
-    )
+    ) {
       return bail;
+    }
     if (kind === OutputKind.List) {
       if (
         !Array.isArray(value) ||
@@ -87,8 +88,9 @@ export function project(
           typeof (value as Partial<AsyncIterable<unknown>>)[Symbol.asyncIterator] === 'function') ||
         !(Symbol.iterator in value) ||
         value[Symbol.iterator] !== arrayIterator
-      )
+      ) {
         return bail;
+      }
       const length = value.length;
       if (!Number.isSafeInteger(length) || length < 0) return bail;
       const results = new Array<unknown>(Math.min(length, 65536));

@@ -191,8 +191,9 @@ function map<T, U>(
 
 function fragmentsOf(document: DocumentNode): Record<string, FragmentDefinitionNode> {
   const fragments = Object.create(null) as Record<string, FragmentDefinitionNode>;
-  for (const node of document.definitions)
+  for (const node of document.definitions) {
     if (node.kind === 'FragmentDefinition') fragments[node.name.value] = node;
+  }
   return fragments;
 }
 
@@ -229,8 +230,9 @@ function resolveByPredicate(
       const type = possible[i];
       const result = (hooks ? hooks[i] : type.isTypeOf)?.call(type, value, context, info) ?? false;
       if (result === true && first < 0) first = i;
-      if (typeof result !== 'boolean')
+      if (typeof result !== 'boolean') {
         (checks ??= new Array(possible.length).fill(false))[i] = result;
+      }
     }
     if (!checks?.some(pending)) return possible[first]?.name;
     if (first >= 0) checks[first] = true;
@@ -254,8 +256,9 @@ function adaptedResult(
   info: (() => GraphQLResolveInfo) | undefined,
   check: GraphQLIsTypeOfFn<unknown, unknown> | undefined,
 ): unknown {
-  if (type instanceof GraphQLNonNull)
+  if (type instanceof GraphQLNonNull) {
     return adaptedResult(type.ofType, value, context, info, check);
+  }
   if (value == null) return value;
   if (type instanceof GraphQLEnumType) {
     if (!pending(value)) return value instanceof Error ? value : type.serialize(value);
@@ -268,8 +271,9 @@ function adaptedResult(
       object == null || object instanceof Error
         ? object
         : map(check(object, context, info!()), matches => {
-            if (!matches)
+            if (!matches) {
               throw new GraphQLError('Expected value to resolve to type "' + type.name + '".');
+            }
             return object;
           }),
     );
@@ -283,8 +287,9 @@ function adaptedResult(
       }
     };
     return map(value, entries => {
-      if (entries === null || typeof entries !== 'object' || entries instanceof Error)
+      if (entries === null || typeof entries !== 'object' || entries instanceof Error) {
         return entries;
+      }
       if (Symbol.asyncIterator in entries && typeof entries[Symbol.asyncIterator] === 'function') {
         return {
           [Symbol.asyncIterator]() {
@@ -467,8 +472,9 @@ function operationRouting(
         if (node.kind === Kind.FragmentSpread && !owner.fragments) {
           owner.fragments = new Map();
           for (const def of document.definitions) {
-            if (def.kind === Kind.Fragment && !owner.fragments.has(def.name))
+            if (def.kind === Kind.Fragment && !owner.fragments.has(def.name)) {
               owner.fragments.set(def.name, def);
+            }
           }
         }
         const target = node.kind === Kind.InlineFragment ? node : owner.fragments!.get(node.name);
@@ -491,10 +497,11 @@ function operationRouting(
       const type = native.types.get(unwrapType(field.type));
       if (type?.kind === Kind.InterfaceType || type?.kind === Kind.UnionType) {
         (abstract ??= new Set()).add(schema.getType(type.name) as GraphQLAbstractType);
-        if (node.selectionSet)
+        if (node.selectionSet) {
           for (const possible of native.possibleTypes.get(type.name) ?? []) {
             expand(possible, node.selectionSet);
           }
+        }
       } else if (type?.kind === Kind.ObjectType && node.selectionSet) {
         if (!path) {
           expand(type, node.selectionSet);
@@ -504,9 +511,9 @@ function operationRouting(
         const children = (path.children ??= new Map());
         let child = children.get(key);
         if (!child) children.set(key, (child = { typename: type.name }));
-        if (child.typename === type.name)
+        if (child.typename === type.name) {
           work.push({ parent: type, set: node.selectionSet, path: child });
-        else expand(type, node.selectionSet);
+        } else expand(type, node.selectionSet);
       }
     }
   }
@@ -706,41 +713,46 @@ class LazyResolverInfo implements GraphQLResolveInfo {
         const own = Reflect.getOwnPropertyDescriptor(target, key);
         return own;
       }
-      if (key === 'fieldName')
+      if (key === 'fieldName') {
         return {
           configurable: true,
           enumerable: true,
           writable: true,
           value: target.#template.fieldName,
         };
-      if (key === 'returnType')
+      }
+      if (key === 'returnType') {
         return {
           configurable: true,
           enumerable: true,
           writable: true,
           value: target.#template.returnType,
         };
-      if (key === 'parentType')
+      }
+      if (key === 'parentType') {
         return {
           configurable: true,
           enumerable: true,
           writable: true,
           value: target.#template.parentType,
         };
-      if (key === 'schema')
+      }
+      if (key === 'schema') {
         return {
           configurable: true,
           enumerable: true,
           writable: true,
           value: target.#template.schema,
         };
-      if (key === 'rootValue')
+      }
+      if (key === 'rootValue') {
         return {
           configurable: true,
           enumerable: true,
           writable: true,
           value: target.#template.rootValue,
         };
+      }
       if (!Object.hasOwn(infoDescriptors, key)) return;
       const getter = infoDescriptors[key].get;
       if (!getter) return;
@@ -933,11 +945,12 @@ class ExecutionAdapter {
   ): VariableValues {
     if (this.variables) return this.variables;
     const definitions = operation.variableDefinitions;
-    if (!definitions?.length)
+    if (!definitions?.length) {
       return (this.variables = {
         sources: Object.create(null),
         coerced: finishInput(createValueMap()),
       });
+    }
     let values: VariableValues | undefined;
     const read = () =>
       (values ??= variableMetadata(
@@ -1143,9 +1156,9 @@ class ExecutionAdapter {
         scalar,
         allScalar: !!scalar?.every(Boolean),
       };
-      if (!this.argumentLayout || this.argumentLayout.native === nativeArgs)
+      if (!this.argumentLayout || this.argumentLayout.native === nativeArgs) {
         this.argumentLayout = layout;
-      else (this.argumentLayouts ??= new Map()).set(nativeArgs, layout);
+      } else (this.argumentLayouts ??= new Map()).set(nativeArgs, layout);
     }
     if (layout.allScalar) return Object.assign(createValueMap(), coerced);
     if (layout.scalar) return this.writeArguments(publicArgs, coerced, layout.scalar);
@@ -1188,8 +1201,9 @@ class ExecutionAdapter {
       value instanceof Error ||
       !(Symbol.asyncIterator in value) ||
       typeof value[Symbol.asyncIterator] !== 'function'
-    )
+    ) {
       return value;
+    }
     const source = value as AsyncIterable<unknown>;
     return {
       [Symbol.asyncIterator]: () => {
@@ -1288,7 +1302,7 @@ function adapt(
   const abstractResolvers:
     | Record<string, NonNullable<ExecutionRequest<ExecutionAdapter>['abstractResolvers']>[string]>
     | undefined = planned.abstract ? Object.create(null) : undefined;
-  if (abstractResolvers)
+  if (abstractResolvers) {
     for (const type of planned.abstract!) {
       const hook = type.resolveType ?? args.typeResolver ?? defaultTypeResolver;
       const useDefault = hook === defaultTypeResolver;
@@ -1307,6 +1321,7 @@ function adapt(
         );
       };
     }
+  }
 
   return {
     adapter,
@@ -1493,7 +1508,7 @@ function incrementalEntries<T extends { readonly errors?: GraphQLResult['errors'
   entries: readonly T[] | undefined,
 ) {
   let mapped: (T | IncrementalWithErrors<T>)[] | undefined;
-  if (entries)
+  if (entries) {
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       if (entry.errors) {
@@ -1501,6 +1516,7 @@ function incrementalEntries<T extends { readonly errors?: GraphQLResult['errors'
         mapped[index] = { ...entry, errors: entry.errors.map(error => fromResponseError(error)) };
       }
     }
+  }
   return mapped;
 }
 

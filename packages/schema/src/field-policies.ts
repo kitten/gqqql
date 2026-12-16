@@ -23,8 +23,9 @@ export function setFieldPolicies(schema: Schema, input: Policies, previous?: Sch
 
 function checkKeys(value: object, path: string, allowed: readonly string[]): void {
   for (const key of Object.keys(value)) {
-    if (!allowed.includes(key))
+    if (!allowed.includes(key)) {
       throw new TypeError('Unknown field-policy option: ' + path + '.' + key + '.');
+    }
   }
 }
 
@@ -45,8 +46,9 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
       type &&
       (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) &&
       type.fieldMap.get(name);
-    if (!field || extra !== undefined)
+    if (!field || extra !== undefined) {
       throw new TypeError('Unknown field-policy coordinate: ' + coordinate + '.');
+    }
     checkKeys(value, coordinate, ['pagination', 'bulkIds', 'costWeight']);
     if (value.pagination !== undefined) {
       checkKeys(value.pagination, coordinate + '.pagination', [
@@ -83,8 +85,9 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
     }
     if (value.costWeight !== undefined) {
       checkLimit(value.costWeight, coordinate, 'costWeight');
-      if (value.costWeight === Infinity)
+      if (value.costWeight === Infinity) {
         throw new RangeError(coordinate + ' costWeight must be finite.');
+      }
     }
     if (type.kind === Kind.InterfaceType) hasInterfacePolicies = true;
     policies[coordinate] = value;
@@ -107,8 +110,9 @@ function inheritPolicies(
       for (const name of type.interfaces) {
         const policy = policies[name + '.' + field.name];
         if (!policy) continue;
-        if (selected && selected !== policy)
+        if (selected && selected !== policy) {
           throw new TypeError('Multiple interface field policies apply to ' + coordinate + '.');
+        }
         selected = policy;
       }
       if (selected) policies[coordinate] = selected;

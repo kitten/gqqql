@@ -107,8 +107,9 @@ export function significantTokens(): number {
 }
 
 export function admissionBounds(): number {
-  if (boundsUnavailable || tokens > 0x3fff || peakNesting > 0x3ff || peakDirectives > 0x3f)
+  if (boundsUnavailable || tokens > 0x3fff || peakNesting > 0x3ff || peakDirectives > 0x3f) {
     return 0;
+  }
   return (tokens << 16) | (peakNesting << 6) | peakDirectives;
 }
 
@@ -181,8 +182,9 @@ function readName(ignored: boolean): string {
   do {
     code = codeAt(++cursor);
   } while (code < 128 && nameContinue[code]);
-  if (cursor - start > nameLimit)
+  if (cursor - start > nameLimit) {
     throw new ParserLimitError('maxNameCodeUnits', state.source, start);
+  }
   if (ignored) advance(cursor, code);
   else state.offset = cursor;
   return state.source.slice(start, cursor);
@@ -201,8 +203,9 @@ export function eatKeyword(keyword: string): boolean {
   const end = state.offset + keyword.length;
   const code = codeAt(end);
   if (code < 128 && nameContinue[code]) return false;
-  if (keyword.length > nameLimit)
+  if (keyword.length > nameLimit) {
     throw new ParserLimitError('maxNameCodeUnits', state.source, state.offset);
+  }
   advance(end, code);
   return true;
 }
@@ -264,10 +267,11 @@ export function scanNumber(source: string, start: number) {
   if (code === 45) code = codeAt(++cursor, source);
   if (!isDigit(code)) throw syntaxError(source, cursor, 'Expected a complete numeric literal.');
   if (code === 48) code = codeAt(++cursor, source);
-  else
+  else {
     do {
       code = codeAt(++cursor, source);
     } while (isDigit(code));
+  }
 
   let kind: typeof Kind.Int | typeof Kind.Float = Kind.Int;
   if (code === 46) {
@@ -330,8 +334,9 @@ function unicodeEscape(start: number): string {
   const code = hexCode();
   if (code === -1) fail('four hexadecimal digits', start);
   if (code < 0xd800 || code > 0xdfff) return String.fromCharCode(code);
-  if (code >= 0xdc00 || !state.source.startsWith('\\u', state.offset))
+  if (code >= 0xdc00 || !state.source.startsWith('\\u', state.offset)) {
     fail('a Unicode scalar value', start);
+  }
 
   state.offset += 2;
   const low = hexCode();
@@ -407,8 +412,9 @@ function blockStringValue(raw: string): string {
     let end = raw.indexOf('\n', start);
     if (end < 0) end = raw.length;
     let cursor = start;
-    while (cursor < end && (raw.charCodeAt(cursor) === 32 || raw.charCodeAt(cursor) === 9))
+    while (cursor < end && (raw.charCodeAt(cursor) === 32 || raw.charCodeAt(cursor) === 9)) {
       cursor++;
+    }
     if (cursor < end) {
       contentLines++;
       if (first < 0) first = start;

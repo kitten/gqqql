@@ -21,8 +21,9 @@ export function compatibilitySchema(
   incremental = false,
 ): Schema {
   if (schemaProfile(schema)) return schema;
-  if (!requiresFragmentArguments(document))
+  if (!requiresFragmentArguments(document)) {
     return incremental ? withIncrementalDirectives(schema) : schema;
+  }
 
   const profiles = incremental ? incrementalFragmentSchemas : fragmentSchemas;
   let variant = profiles.get(schema);

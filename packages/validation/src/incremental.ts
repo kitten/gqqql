@@ -89,18 +89,20 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
         );
       } else if (label?.kind === Kind.String) {
         checkIncrementalLabel(label.value, labelLimit);
-        if (labels?.has(label.value))
+        if (labels?.has(label.value)) {
           context.report(
             'Incremental directive labels must be unique.',
             '@' + node.name + '(label:)',
           );
+        }
         (labels ??= new Set()).add(label.value);
       }
       const field = context.parent?.field;
       if (node.name === 'stream' && field) {
         const type = field.type.kind === Kind.NonNullType ? field.type.type : field.type;
-        if (type.kind !== Kind.ListType)
+        if (type.kind !== Kind.ListType) {
           context.report('Directive @stream requires a list field.', frameOwner(context.parent));
+        }
       }
     }
   };

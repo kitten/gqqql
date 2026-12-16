@@ -155,10 +155,11 @@ export function pendingAdmissionChecks(document: Document, policy: AdmissionPoli
 }
 
 export function comparisonBudget(remaining = Infinity): (() => void) | undefined {
-  if (remaining !== Infinity)
+  if (remaining !== Infinity) {
     return () => {
       if (remaining-- === 0) reject('maxFieldMergeComparisons');
     };
+  }
 }
 
 interface PathCounts {
@@ -258,13 +259,15 @@ export class Admission {
   }
 
   countDirectives(length: number): void {
-    if (this.checks & Check.Location && length > this.policy.limits.maxDirectivesPerLocation)
+    if (this.checks & Check.Location && length > this.policy.limits.maxDirectivesPerLocation) {
       reject('maxDirectivesPerLocation');
+    }
     if (
       this.checks & Check.Directives &&
       (this.directives += length) > this.policy.limits.maxDirectivesPerDocument
-    )
+    ) {
       reject('maxDirectivesPerDocument');
+    }
   }
 
   private rootBudget(operation: OperationKind): number {
@@ -304,10 +307,12 @@ export class Admission {
       if (alias) summary.aliases++;
     } else {
       const { limits } = this.policy;
-      if (this.checks & Check.Selections && ++this.selections > limits.maxExpandedSelections)
+      if (this.checks & Check.Selections && ++this.selections > limits.maxExpandedSelections) {
         reject('maxExpandedSelections');
-      if (this.checks & Check.Aliases && alias && ++this.aliases > limits.maxAliasesPerOperation)
+      }
+      if (this.checks & Check.Aliases && alias && ++this.aliases > limits.maxAliasesPerOperation) {
         reject('maxAliasesPerOperation');
+      }
     }
   }
 
@@ -353,13 +358,15 @@ export class Admission {
     if (keys) {
       if (!compiled && node.selectionSet) this.path = frame;
       keys.add(node.alias ?? name);
-      if (keys.size > this.rootLimit)
+      if (keys.size > this.rootLimit) {
         reject(this.rootKind === 'mutation' ? 'maxMutationRootKeys' : 'maxQueryRootKeys');
+      }
     }
     if (!(this.checks & Check.Path) || !compiled) return;
     if (this.facts) this.facts.set(node, compiled);
-    else if (this.checkedField(frame, parent, node.selectionSet !== null, compiled))
+    else if (this.checkedField(frame, parent, node.selectionSet !== null, compiled)) {
       this.path = frame;
+    }
   }
 
   private checkedField(
@@ -385,13 +392,14 @@ export class Admission {
 
     if (nested) {
       let repeats = 0;
-      if (this.checks & Check.Repeats)
+      if (this.checks & Check.Repeats) {
         for (let ancestor = parent; ancestor; ancestor = ancestor.admissionParent) {
           if (ancestor.field === field && ancestor.parentType === type) {
             repeats = ancestor.admissionRepeats! + 1;
             break;
           }
         }
+      }
       if (repeats > bounds.maxSelfReferences) reject('maxSelfReferences');
       frame.admissionDepth = depth;
       frame.admissionLists = lists;
@@ -452,15 +460,17 @@ export class Admission {
             const inspection = this.nextPath(paths[1], field, nested, true);
             if (field.introspectionRoot) {
               const entry = this.nextPath(paths[0], field, nested, true, true);
-              if (node.selectionSet)
+              if (node.selectionSet) {
                 stack.push({
                   set: node.selectionSet,
                   paths: [undefined, mergePaths(entry, inspection)],
                 });
+              }
             } else {
               const ordinary = this.nextPath(paths[0], field, nested, false);
-              if (node.selectionSet)
+              if (node.selectionSet) {
                 stack.push({ set: node.selectionSet, paths: [ordinary, inspection] });
+              }
             }
           }
         }
@@ -505,8 +515,9 @@ export class Admission {
       }
       overflow ||= keys.size > budget;
       if (definition.kind === Kind.Fragment) fragments.set(definition, overflow ? null : keys);
-      else if (overflow)
+      else if (overflow) {
         reject(definition.operation === 'mutation' ? 'maxMutationRootKeys' : 'maxQueryRootKeys');
+      }
     }
   }
 
@@ -527,8 +538,9 @@ export class Admission {
           finished.add(frame.facts);
           order.push(frame.definition);
           stack.pop();
-          if (frame.facts.selections > this.policy.limits.maxExpandedSelections)
+          if (frame.facts.selections > this.policy.limits.maxExpandedSelections) {
             reject('maxExpandedSelections');
+          }
           continue;
         }
         const targetDefinition = this.fragments.get(frame.facts.spreads[frame.index])!;

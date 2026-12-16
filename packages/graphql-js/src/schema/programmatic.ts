@@ -93,16 +93,18 @@ export function collectTypes(
 
 function wrap(list: boolean, type: TypeRef): TypeRef {
   if (list) return { kind: Kind.ListType, type };
-  if (type.kind === Kind.NonNullType)
+  if (type.kind === Kind.NonNullType) {
     throw new TypeError('A non-null type cannot wrap a non-null type.');
+  }
   return { kind: Kind.NonNullType, type };
 }
 
 export function typeRef(type: GraphQLType): TypeRef {
   if (!isWrappingType(type)) return { kind: Kind.NamedType, name: type.name };
   const inner = type.ofType;
-  if (!isWrappingType(inner))
+  if (!isWrappingType(inner)) {
     return wrap(isListType(type), { kind: Kind.NamedType, name: inner.name });
+  }
   let item = inner.ofType;
   let wrappers: boolean[] | undefined;
   while (isWrappingType(item)) {
@@ -131,8 +133,9 @@ function applications(owner: Owner, name?: string, argument?: string, value?: st
     !name ||
     uses?.some(use => use.name === name) ||
     owner.extensionASTNodes?.some(node => node.directives?.some(use => use.name.value === name))
-  )
+  ) {
     return uses ?? EMPTY;
+  }
   const literal = description(value);
   const result = uses ?? [];
   result.push({
@@ -184,7 +187,7 @@ function definition(
     description: extension ? null : description(type.description),
     extension: !!extension,
   };
-  if (isScalarType(type))
+  if (isScalarType(type)) {
     return {
       ...common,
       kind: Kind.ScalarType,
@@ -197,22 +200,25 @@ function definition(
           type.specifiedByURL,
         ),
     };
-  if (isInputObjectType(type))
+  }
+  if (isInputObjectType(type)) {
     return {
       ...common,
       kind: Kind.InputObjectType,
       directives: extension ?? applications(type, type.isOneOf ? 'oneOf' : undefined),
       fields: extension ? EMPTY : Object.values(type.getFields()).map(input),
     };
+  }
   const directives = extension ?? applications(type);
-  if (isUnionType(type))
+  if (isUnionType(type)) {
     return {
       ...common,
       kind: Kind.UnionType,
       directives,
       members: extension ? EMPTY : type.getTypes().map(type => type.name),
     };
-  if (isEnumType(type))
+  }
+  if (isEnumType(type)) {
     return {
       ...common,
       kind: Kind.EnumType,
@@ -226,6 +232,7 @@ function definition(
             directives: deprecated(value),
           })),
     };
+  }
   return {
     ...common,
     kind: isObjectType(type) ? Kind.ObjectType : Kind.InterfaceType,
@@ -248,7 +255,7 @@ export function programmaticSchema(schema: GraphQLSchema, roots: Schema['roots']
 function* definitions(schema: GraphQLSchema): Iterable<TypeSystemDefinition> {
   for (const node of schema.extensionASTNodes) {
     const directives = applied(node);
-    if (directives?.length)
+    if (directives?.length) {
       yield {
         kind: Kind.Schema,
         extension: true,
@@ -256,6 +263,7 @@ function* definitions(schema: GraphQLSchema): Iterable<TypeSystemDefinition> {
         directives,
         operations: EMPTY,
       };
+    }
   }
   for (const type of Object.values(schema.getTypeMap())) {
     yield definition(type);
@@ -280,10 +288,10 @@ function* definitions(schema: GraphQLSchema): Iterable<TypeSystemDefinition> {
           arguments: directive.args.map(input),
         };
     const nodes = directive.extensionASTNodes;
-    if (nodes.length && list.findIndex(item => item.name === name) === index)
+    if (nodes.length && list.findIndex(item => item.name === name) === index) {
       for (const node of nodes) {
         const directives = applied(node);
-        if (directives?.length)
+        if (directives?.length) {
           yield {
             kind: Kind.DirectiveDefinition,
             name,
@@ -294,6 +302,8 @@ function* definitions(schema: GraphQLSchema): Iterable<TypeSystemDefinition> {
             repeatable: false,
             arguments: EMPTY,
           };
+        }
       }
+    }
   }
 }

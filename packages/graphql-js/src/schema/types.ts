@@ -448,8 +448,9 @@ export class GraphQLEnumType extends Named<EnumTypeDefinitionNode, EnumTypeExten
   }
 
   coerceInputLiteral(node: ConstValueNode): any {
-    if (node.kind !== 'EnumValue')
+    if (node.kind !== 'EnumValue') {
       throw new TypeError(`Expected an enum literal for ${this.name}.`);
+    }
     return this.coerceInputValue(node.value);
   }
 
@@ -460,8 +461,9 @@ export class GraphQLEnumType extends Named<EnumTypeDefinitionNode, EnumTypeExten
     return this.coerceInputValue(value);
   }
   parseLiteral(node: ValueNode) {
-    if (node.kind !== 'EnumValue')
+    if (node.kind !== 'EnumValue') {
       throw new TypeError(`Expected an enum literal for ${this.name}.`);
+    }
     return this.coerceInputValue(node.value);
   }
 
@@ -535,8 +537,9 @@ export class GraphQLScalarType<TInternal = any, TExternal = any> extends Named<
         }
         return this.coerceInputValue(valueFromASTUntyped(node, variables));
       });
-    if (!config.parseLiteral)
+    if (!config.parseLiteral) {
       Object.defineProperty(this.parseLiteral, defaultParser, { value: true });
+    }
   }
 
   get serialize(): GraphQLScalarSerializer<TExternal> {

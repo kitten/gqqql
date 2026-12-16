@@ -80,8 +80,9 @@ export function readLiteral(type: GraphQLInputType, value: ConstValue): unknown 
     (node, type) => {
       if (node.kind === Kind.Null) return { value: isNonNullType(type) ? undefined : null };
       if (isNonNullType(type)) type = type.ofType;
-      if (isListType(type))
+      if (isListType(type)) {
         return { items: node.kind === Kind.List ? node.items : [node], context: type.ofType };
+      }
       return { value: readNamed(type, node) };
     },
     items => items,

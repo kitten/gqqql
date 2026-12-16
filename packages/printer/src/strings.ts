@@ -12,8 +12,9 @@ function quoted(value: string): string {
         char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'),
       );
     }
-    if (code < 32 || code === 34 || code === 92 || (code >= 0xd800 && code <= 0xdfff))
+    if (code < 32 || code === 34 || code === 92 || (code >= 0xd800 && code <= 0xdfff)) {
       escape = true;
+    }
   }
   return escape ? JSON.stringify(value) : '"' + value + '"';
 }
@@ -43,8 +44,9 @@ export function printString(node: StringValue, indent: string, prefix?: number):
     if (code === 34 && value.startsWith(blockDelimiter, i)) tripleQuote = true;
     blank = false;
   }
-  if (blank || (lineStart && !laterLineSetsIndent && (value[0] === ' ' || value[0] === '\t')))
+  if (blank || (lineStart && !laterLineSetsIndent && (value[0] === ' ' || value[0] === '\t'))) {
     return quoted(visible);
+  }
 
   const escaped = tripleQuote ? visible.replace(/"""/g, '\\"""') : visible;
   if (!lineStart) {

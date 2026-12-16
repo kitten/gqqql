@@ -94,8 +94,9 @@ function checkName(name: string): void {
     typeof name !== 'string' ||
     !name.length ||
     (name.charCodeAt(0) === 95 && name.charCodeAt(1) === 95)
-  )
+  ) {
     invalidName(name);
+  }
   for (let i = 0; i < name.length; i++) {
     const code = name.charCodeAt(i);
     if (
@@ -103,8 +104,9 @@ function checkName(name: string): void {
       !(code >= 65 && code <= 90) &&
       !(code >= 97 && code <= 122) &&
       (i === 0 || code < 48 || code > 57)
-    )
+    ) {
       invalidName(name);
+    }
   }
 }
 
@@ -119,14 +121,16 @@ function ref(kind: string, name: string, loader?: any): Ref {
   return createNativeTypeRef(value, Kind.NamedType, name, kind as Ref['nativeKind'], ownerTag);
 }
 function getRef(value: Ref | Definition): Ref {
-  if (!value || typeof value !== 'object')
+  if (!value || typeof value !== 'object') {
     throw new TypeError('Expected a builder ref or definition');
+  }
   if (definitionTag in value) {
     if (value[ownerTag] !== value) throw new TypeError('Expected an original builder definition');
     return value.ref;
   }
-  if (value[refTag] !== true || value[ownerTag] !== value)
+  if (value[refTag] !== true || value[ownerTag] !== value) {
     throw new TypeError('Expected a builder ref');
+  }
   return value;
 }
 function needsDefinition(ref: Ref): boolean {
@@ -152,8 +156,9 @@ function compileUse(target: any, type: Use, required: boolean): void {
       span = 0;
     }
   }
-  if (current[ownerTag] !== current || (current[refTag] !== true && current[nonNullTag] !== true))
+  if (current[ownerTag] !== current || (current[refTag] !== true && current[nonNullTag] !== true)) {
     throw new TypeError('Expected an original builder type expression');
+  }
   let nativeType = current.nativeType;
   while (depth--) nativeType = { kind: Kind.ListType, type: nativeType };
   target.nativeType = nativeType;
@@ -191,10 +196,11 @@ function directive(
 }
 function bindInput(name: string, input: InputField, owner?: string): InputValueDefinition {
   if (input.deprecationReason === undefined) return bindNativeInput(name, input);
-  if (input.nativeType.kind === Kind.NonNullType && input.nativeDefaultValue === null)
+  if (input.nativeType.kind === Kind.NonNullType && input.nativeDefaultValue === null) {
     throw new TypeError(
       (owner ? owner + '.' + name : 'Argument ' + name) + ': required inputs cannot be deprecated',
     );
+  }
   return {
     kind: Kind.InputValueDefinition,
     name,
@@ -206,8 +212,9 @@ function bindInput(name: string, input: InputField, owner?: string): InputValueD
 }
 function makeInput(typeOverride: Ref | undefined, options: any = emptyOptions): InputField {
   if (!options) throw new TypeError('Input field requires a type');
-  if (ownerTag in options)
+  if (ownerTag in options) {
     throw new TypeError('Expected input configuration, not a finished builder value');
+  }
   const type = typeOverride ?? options.type;
   if (!type) throw new TypeError('Input field requires a type');
   const result: any = { [inputTag]: true, type };
@@ -219,8 +226,9 @@ function makeInput(typeOverride: Ref | undefined, options: any = emptyOptions): 
   const value = options.default;
   if (value !== undefined) {
     const leaf = result[typeLeafTag] as Ref;
-    if (leaf.kind === 'input' || (leaf.kind === 'scalar' && !builtins.has(leaf.name)))
+    if (leaf.kind === 'input' || (leaf.kind === 'scalar' && !builtins.has(leaf.name))) {
       throw new TypeError(leaf.name + ': named inputs and custom scalars require defaultLiteral');
+    }
   }
   return createNativeInputTemplate(result, result, value, literal, options.description, ownerTag);
 }
@@ -233,13 +241,15 @@ function makeField(
   subscribe: unknown,
   options: any = emptyOptions,
 ): Field {
-  if (mode === 'subscription' && typeof subscribe !== 'function')
+  if (mode === 'subscription' && typeof subscribe !== 'function') {
     throw new TypeError(
       'Expected a source function as the first argument to f.subscription(subscribe, options)',
     );
+  }
   if (!options) throw new TypeError('Field requires a type');
-  if (ownerTag in options)
+  if (ownerTag in options) {
     throw new TypeError('Expected field configuration, not a finished builder value');
+  }
   const type = typeOverride ?? options.type;
   if (!type) throw new TypeError('Field requires a type');
   const resolve = options.resolve,
@@ -261,12 +271,13 @@ function makeField(
   let literalDefaults: InputValueDefinition[] | undefined;
   if (args) {
     let argumentRefs: Ref[] | undefined;
-    for (const name in args)
+    for (const name in args) {
       if (Object.hasOwn(args, name)) {
         checkName(name);
         const input = args[name] as InputField;
-        if (!input || input[inputTag] !== true || input[ownerTag] !== input)
+        if (!input || input[inputTag] !== true || input[ownerTag] !== input) {
           throw new TypeError('Expected an original input field for argument ' + name);
+        }
         const native = bindInput(name, input);
         (nativeArguments ??= []).push(native);
         (argumentMap ??= new Map()).set(name, native);
@@ -274,6 +285,7 @@ function makeField(
         if (needsDefinition(leaf)) (argumentRefs ??= []).push(leaf);
         if (input.literal) (literalDefaults ??= []).push(native);
       }
+    }
     if (argumentRefs) result.argumentRefs = argumentRefs;
   }
   if (literalDefaults) result.literalDefaults = literalDefaults;
@@ -327,22 +339,27 @@ function addRegistry(
 }
 function mergeDefinitions(prior: Definition, added: Definition): Definition {
   const fragments = prior.fragments ? [...prior.fragments] : [prior as Fragment];
-  for (const fragment of added.fragments ?? [added as Fragment])
+  for (const fragment of added.fragments ?? [added as Fragment]) {
     if (!fragments.includes(fragment)) fragments.push(fragment);
+  }
   return seal({ ...prior, fragments });
 }
 function compileSchema(profile: FeatureProfile, config: any): any {
-  if (ownerTag in config)
+  if (ownerTag in config) {
     throw new TypeError('Expected schema configuration, not a finished builder value');
+  }
   const groups = new Map<string, Definition>();
   function add(d: Definition) {
-    if (!d || d[definitionTag] !== true || d[ownerTag] !== d)
+    if (!d || d[definitionTag] !== true || d[ownerTag] !== d) {
       throw new TypeError('Expected an original builder definition');
-    if (d.profile !== profile && !sameProfile(d.profile, profile))
+    }
+    if (d.profile !== profile && !sameProfile(d.profile, profile)) {
       throw new TypeError('Cannot combine builder feature profiles for ' + d.ref.name);
+    }
     const prior = groups.get(d.ref.name);
-    if (prior && prior.ref !== d.ref)
+    if (prior && prior.ref !== d.ref) {
       throw new TypeError('Conflicting refs for type ' + d.ref.name);
+    }
     groups.set(d.ref.name, prior && prior !== d ? mergeDefinitions(prior, d) : d);
   }
   const { query, mutation, subscription } = config;
@@ -357,10 +374,11 @@ function compileSchema(profile: FeatureProfile, config: any): any {
     rootNames.subscription = subscription.ref.name;
   }
   const definitions = config.types;
-  if (!Array.isArray(definitions))
+  if (!Array.isArray(definitions)) {
     throw new TypeError(
       'schema requires a types tuple. Use types: [] when only roots are declared.',
     );
+  }
   for (const type of definitions) add(type);
   const types = new Map<string, NamedType>(),
     registries: Record<string, Record<string, unknown>> = {};
@@ -370,14 +388,16 @@ function compileSchema(profile: FeatureProfile, config: any): any {
     const fragments = d.fragments;
     const first = (fragments ? fragments[0] : d) as Fragment;
     const count = fragments?.length ?? 1;
-    if (count > 1 && (first.role === 'enum' || first.role === 'union' || first.role === 'scalar'))
+    if (count > 1 && (first.role === 'enum' || first.role === 'union' || first.role === 'scalar')) {
       throw new TypeError('Duplicate ' + first.role + ' definition for ' + d.ref.name);
+    }
     const native =
       fragments && fragments.length > 1
         ? mergeNativeTypes(fragments.map(fragment => fragment.native))
         : first.native;
-    if (count > 1 && first.role === 'input')
+    if (count > 1 && first.role === 'input') {
       throw new TypeError('Duplicate input definition for ' + d.ref.name);
+    }
     for (let i = 0; i < count; i++) {
       const fragment = fragments ? fragments[i] : first;
       for (const r of fragment.refs) {
@@ -385,19 +405,22 @@ function compileSchema(profile: FeatureProfile, config: any): any {
         if (
           definition?.ref !== r ||
           (definition.fragments ? definition.fragments[0] : definition).role === 'subscription'
-        )
+        ) {
           throw new TypeError('Types referenced but missing from schema({ types }): ' + r.name);
+        }
       }
-      if (fragment.registries)
+      if (fragment.registries) {
         for (const registry of Object.keys(fragment.registries)) {
-          if (registry === 'fieldPolicies')
+          if (registry === 'fieldPolicies') {
             Object.assign((policies ??= {}), fragment.registries[registry]);
-          else if (registry === 'abstractResolvers') {
+          } else if (registry === 'abstractResolvers') {
             const target = (registries[registry] ??= {});
-            for (const name of Object.keys(fragment.registries[registry]))
+            for (const name of Object.keys(fragment.registries[registry])) {
               if (!Object.hasOwn(target, name)) target[name] = fragment.registries[registry][name];
+            }
           } else Object.assign((registries[registry] ??= {}), fragment.registries[registry]);
         }
+      }
       if (fragment.scalars) (scalars ??= new Map()).set(fragment.scalars[0], fragment.scalars[1]);
       if (fragment.literalDefaults) (literalDefaults ??= []).push(...fragment.literalDefaults);
     }
@@ -408,12 +431,14 @@ function compileSchema(profile: FeatureProfile, config: any): any {
         isKey: isKey || primitiveKey,
       });
     }
-    if (builtins.has(native.name))
+    if (builtins.has(native.name)) {
       throw new TypeError(
         'Invalid GraphQL schema: ' + native.name + ': A built-in scalar name is reserved.',
       );
-    if (!profile.oneOf && native.kind === Kind.InputObjectType && native.isOneOf)
+    }
+    if (!profile.oneOf && native.kind === Kind.InputObjectType && native.isOneOf) {
       throw new TypeError('The @oneOf directive is disabled.');
+    }
     types.set(native.name, native);
   }
   const schema = finishBuilderSchema(
@@ -435,8 +460,9 @@ function compileSchema(profile: FeatureProfile, config: any): any {
 const objectName = ref.bind(null, 'object');
 function objectRef(name?: string, loader?: any): Ref | ((name: string) => Ref) {
   if (name === undefined) return objectName;
-  if (loader === undefined)
+  if (loader === undefined) {
     throw new TypeError("Use t.objectRef<Model>()('Name') or t.objectRef(name, loader)");
+  }
   return ref('object', name, loader);
 }
 
@@ -487,23 +513,27 @@ function checkRecalledFields(name: string, fragments: readonly Fragment[]): void
   for (const field of added.fields) {
     for (let i = 0; i < fragments.length - 1; i++) {
       const prior = fragments[i].native;
-      if ('fieldMap' in prior && prior.fieldMap.has(field.name))
+      if ('fieldMap' in prior && prior.fieldMap.has(field.name)) {
         throw new TypeError('Duplicate field ' + name + '.' + field.name);
+      }
     }
   }
 }
 function nativeEnum(typeName: string, entries: unknown, description?: string): NamedType {
-  if (!Array.isArray(entries) || !entries.length)
+  if (!Array.isArray(entries) || !entries.length) {
     throw new TypeError('Invalid enum ' + typeName + ': expected a non-empty values tuple');
+  }
   const values: EnumValueDefinition[] = [];
   const valueMap = new Map<string, EnumValueDefinition>();
   for (const entry of entries) {
     const name = typeof entry === 'string' ? entry : entry?.name;
     checkName(name);
-    if (name === 'true' || name === 'false' || name === 'null' || valueMap.has(name))
+    if (name === 'true' || name === 'false' || name === 'null' || valueMap.has(name)) {
       throw new TypeError('Invalid enum value ' + name + ' on ' + typeName);
-    if (typeof entry !== 'string' && entry.value !== undefined)
+    }
+    if (typeof entry !== 'string' && entry.value !== undefined) {
       throw new TypeError('Mapped enum values are unsupported: ' + typeName + '.' + name);
+    }
     const description = typeof entry === 'string' ? undefined : entry.description;
     const reason = typeof entry === 'string' ? undefined : entry.deprecationReason;
     const value: EnumValueDefinition = {
@@ -531,22 +561,27 @@ function defineType(
   reference: Ref | Definition,
   config: any,
 ): Definition {
-  if (ownerTag in config)
+  if (ownerTag in config) {
     throw new TypeError('Expected type configuration, not a finished builder value');
+  }
   const { profile, scalars } = tools;
   const r = getRef(reference);
   const previous = definitionTag in reference ? reference : undefined;
-  if (previous && previous.profile !== profile && !sameProfile(previous.profile, profile))
+  if (previous && previous.profile !== profile && !sameProfile(previous.profile, profile)) {
     throw new TypeError('Cannot combine builder feature profiles for ' + r.name);
-  if (previous && (previous.fragments ? previous.fragments[0] : previous).role !== role)
+  }
+  if (previous && (previous.fragments ? previous.fragments[0] : previous).role !== role) {
     throw new TypeError('Cannot change definition roles through recall for ' + r.name);
-  if (previous && (role === 'input' || role === 'enum' || role === 'scalar' || role === 'union'))
+  }
+  if (previous && (role === 'input' || role === 'enum' || role === 'scalar' || role === 'union')) {
     throw new TypeError(
       'Cannot recall ' + role + ' ' + r.name + '. Pass the original ref and define it once.',
     );
+  }
   const interfaces = config.interfaces;
-  if (role === 'subscription' && interfaces?.length)
+  if (role === 'subscription' && interfaces?.length) {
     throw new TypeError('Subscription types cannot implement interfaces');
+  }
   let refs: Set<Ref> | undefined;
   let names: readonly string[] = EMPTY;
   if (role === 'union' || interfaces) {
@@ -554,8 +589,9 @@ function defineType(
     const memberNames = role === 'union' ? new Set<string>() : undefined;
     for (const value of values) {
       const member = getRef(value);
-      if (memberNames?.has(member.name))
+      if (memberNames?.has(member.name)) {
         throw new TypeError('Duplicate union member ' + member.name + ' in ' + r.name);
+      }
       memberNames?.add(member.name);
       (refs ??= new Set()).add(member);
     }
@@ -574,8 +610,9 @@ function defineType(
               ? Kind.ScalarType
               : Kind.ObjectType;
   const oneOf = config.oneOf;
-  if (role === 'input' && oneOf !== undefined && typeof oneOf !== 'boolean')
+  if (role === 'input' && oneOf !== undefined && typeof oneOf !== 'boolean') {
     throw new TypeError('Conflicting OneOf definitions');
+  }
   const fields = config.fields;
   const raw = fields
     ? fields(
@@ -595,34 +632,38 @@ function defineType(
   const fieldMap = raw ? new Map<string, NativeMember>() : undefined;
   let registries: Record<string, Record<string, unknown>> | undefined;
   let literalDefaults: InputValueDefinition[] | undefined;
-  if (raw)
+  if (raw) {
     for (const name in raw) {
       if (!Object.hasOwn(raw, name)) continue;
       checkName(name);
       const field = raw[name];
       if (role === 'input') {
-        if (!field || field[inputTag] !== true || field[ownerTag] !== field)
+        if (!field || field[inputTag] !== true || field[ownerTag] !== field) {
           throw new TypeError('Expected an original input field for ' + r.name + '.' + name);
+        }
         const leaf = field[typeLeafTag];
         if (needsDefinition(leaf)) (refs ??= new Set()).add(leaf);
         const native = bindInput(name, field, r.name);
         if (
           oneOf === true &&
           (native.type.kind === Kind.NonNullType || native.defaultValue !== null)
-        )
+        ) {
           throw new TypeError(
             'OneOf fields must be nullable without defaults: ' + r.name + '.' + name,
           );
+        }
         nativeFields!.push(native);
         fieldMap!.set(name, native);
         if (field.literal) (literalDefaults ??= []).push(native);
         continue;
       }
       const output = field as Field;
-      if (!output || output[fieldTag] !== true || output[ownerTag] !== output)
+      if (!output || output[fieldTag] !== true || output[ownerTag] !== output) {
         throw new TypeError('Expected an original output field for ' + r.name + '.' + name);
-      if (output.profile !== profile && !sameProfile(output.profile, profile))
+      }
+      if (output.profile !== profile && !sameProfile(output.profile, profile)) {
         throw new TypeError('Cannot combine field feature profiles at ' + r.name + '.' + name);
+      }
       const leaf = output[typeLeafTag];
       if (needsDefinition(leaf)) (refs ??= new Set()).add(leaf);
       if (output.argumentRefs) for (const ref of output.argumentRefs) (refs ??= new Set()).add(ref);
@@ -633,7 +674,7 @@ function defineType(
       if (output.resolve || output.subscribe || output.fieldPolicies) {
         const coordinate = r.name + '.' + name;
         registries ??= {};
-        if (output.resolve)
+        if (output.resolve) {
           addRegistry(
             registries,
             output.mode === 'batch'
@@ -645,12 +686,16 @@ function defineType(
             coordinate,
             output.resolve,
           );
-        if (output.subscribe)
+        }
+        if (output.subscribe) {
           addRegistry(registries, 'subscribeResolvers', coordinate, output.subscribe);
-        if (output.fieldPolicies)
+        }
+        if (output.fieldPolicies) {
           addRegistry(registries, 'fieldPolicies', coordinate, output.fieldPolicies);
+        }
       }
     }
+  }
   if (role === 'interface' || role === 'union') {
     const resolveType = config.resolveType;
     if (resolveType) addRegistry((registries ??= {}), 'abstractResolvers', r.name, resolveType);
@@ -680,7 +725,7 @@ function defineType(
   const dependencies = refs ? [...refs] : EMPTY;
   const hooks: Fragment['scalars'] = role === 'scalar' ? [r.name, config] : undefined;
   const isKey = role === 'loadable' ? config.isKey : undefined;
-  if (!previous)
+  if (!previous) {
     return seal({
       role,
       native,
@@ -693,6 +738,7 @@ function defineType(
       ref: r,
       profile,
     });
+  }
   const fragment: Fragment = {
     role,
     native,

@@ -209,10 +209,11 @@ export function directScalarResult(
   hooks: ScalarHooks | undefined,
 ): (raw: unknown) => unknown {
   const coerce = hooks?.coerceResult;
-  if (!coerce)
+  if (!coerce) {
     return () => {
       throw { message: `Scalar "${name}" has no result coercion hook.` };
     };
+  }
   return raw => {
     let value: unknown;
     try {

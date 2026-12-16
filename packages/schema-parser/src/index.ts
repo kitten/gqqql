@@ -311,8 +311,9 @@ function readSchemaDefinition(
       const type = name();
       const directives = readDirectives();
       const fields = readInputs(Punctuator.LeftBrace, Punctuator.RightBrace);
-      if (extension && !directives.length && !fields.length)
+      if (extension && !directives.length && !fields.length) {
         fail('input object directives or fields');
+      }
       return { kind: Kind.InputObjectType, name: type, description, extension, directives, fields };
     }
     case 'directive': {

@@ -99,8 +99,9 @@ function visible<T extends Deprecatable, U>(
   project: (item: T) => U,
 ): U[] {
   const result: U[] = [];
-  for (const item of items)
+  for (const item of items) {
     if (includeDeprecated || !hasDirective(item, 'deprecated')) result.push(project(item));
+  }
   return result;
 }
 

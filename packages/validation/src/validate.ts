@@ -88,10 +88,11 @@ function inputSlot(
   } else if (node.kind === Kind.List || node.kind === Kind.ObjectField) {
     parent = inputSlot(inputs, frames, index - 1);
   } else return;
-  if (parent)
+  if (parent) {
     return ((parent.children ??= Object.create(null))[
       node.kind === Kind.List ? item! : node.name
     ] ??= {});
+  }
 }
 
 export interface ValidationOptions {
@@ -130,8 +131,9 @@ function causeMessage(cause: unknown): string {
     'message' in cause &&
     typeof cause.message === 'string' &&
     cause.message
-  )
+  ) {
     return cause.message;
+  }
   return String(cause);
 }
 
@@ -230,11 +232,12 @@ export function validate(
   const pending = extra && new Set(extra);
   const replacement = customRules && configuredSchedule(customRules);
   let external = customRules !== undefined && !replacement;
-  if (pending)
+  if (pending) {
     for (const rule of pending) {
       if (proof?.rules.has(rule)) pending.delete(rule);
       else if (!configuredRules.has(rule)) external = true;
     }
+  }
   let errors: ErrorRecord[] | undefined;
   let limit: symbol | undefined;
   const diagnosticLimit = options?.documentLimits?.maxDiagnosticCodeUnits ?? nativeDiagnosticLimit;
@@ -248,8 +251,9 @@ export function validate(
     const issues = (errors ??= []);
     remainingText -= error.message.length + (error.coordinate?.length ?? 0);
     issues.push(remainingText < 0 ? workLimitError() : error);
-    if (remainingText < 0 || issues.length >= maxErrors)
+    if (remainingText < 0 || issues.length >= maxErrors) {
       throw (limit ??= Symbol('validation error limit'));
+    }
   }
   const internal: validate.Options | undefined = options;
   const traversal = internal?.traversal;
@@ -331,7 +335,7 @@ export function validate(
         const visitor = rule(context);
         active = undefined;
         if (!proof) visitors.push(visitor);
-        else
+        else {
           for (const part of visitorsOf(visitor)) {
             const track = (hook: Visitor['enter']): Visitor['enter'] =>
               hook &&
@@ -344,6 +348,7 @@ export function validate(
               });
             visitors.push({ enter: track(part.enter), leave: track(part.leave) });
           }
+        }
       }
     }
     const references = recordReferences(
@@ -361,8 +366,9 @@ export function validate(
       ) {
         schemaIntrospection = true;
       }
-      if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread)
+      if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) {
         references?.enter(node, defaultVisitInfo);
+      }
       if (
         context.merging === true &&
         node.kind === Kind.SelectionSet &&
@@ -382,24 +388,27 @@ export function validate(
         const route = routes.enter[node.kind] ?? EMPTY;
         for (let i = 0; i < route.length; i++) checks[route[i]](node);
       }
-      if (!external && visitors)
+      if (!external && visitors) {
         for (const visitor of visitors) visitor.enter?.(node, defaultVisitInfo);
+      }
       return Next;
     }
     function finish(node: Node) {
-      if (node.kind === Kind.SelectionSet && context.merging && context.merging !== true)
+      if (node.kind === Kind.SelectionSet && context.merging && context.merging !== true) {
         context.merging.leave();
+      }
       if (checks && node.kind === Kind.Document) {
         if (admission?.finish() === false) context.merging = undefined;
         for (const index of routes.leave) checks[index](node);
       }
-      if (!external && visitors)
+      if (!external && visitors) {
         for (const visitor of visitors) visitor.leave?.(node, defaultVisitInfo);
+      }
       return Next;
     }
-    if (external && visitors)
+    if (external && visitors) {
       visit(document, compose({ enter: start, leave: finish }, ...visitors, leave));
-    else
+    } else {
       visitAll(document, {
         enter: start,
         leave(node) {
@@ -407,16 +416,18 @@ export function validate(
           leave.leave(node, defaultVisitInfo);
         },
       });
+    }
     if (traversal && !external) {
       traversal.checkedCustomLiteral = checkedCustomLiteral;
       traversal.schemaIntrospection = schemaIntrospection;
     }
     if (proof && !limit) {
       if (standard && !standardFailed) proof.standard = true;
-      if (pending)
+      if (pending) {
         for (const rule of pending) {
           if (proof.standard || !specifiedFactories.includes(rule)) proof.rules.add(rule);
         }
+      }
     }
   } catch (error) {
     if (error instanceof AdmissionRejection) return [error.issue];

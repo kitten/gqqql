@@ -100,10 +100,11 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       const iterator = operation.iterator;
       operation.iterator = undefined;
       operation.cancellation.abort();
-      if (iterator?.return)
+      if (iterator?.return) {
         void Promise.resolve()
           .then(() => iterator.return!())
           .catch(() => {});
+      }
     }
 
     function closed() {
@@ -316,10 +317,11 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       try {
         const { type, id, payload } = message;
         if (type === 'connection_init' || type === 'ping' || type === 'pong') {
-          if (payload != null && !record(payload))
+          if (payload != null && !record(payload)) {
             return close(4400, 'Expected an object or null for payload');
+          }
           // NOTE(@kitten): Match await's ordering for synchronous writes and promises from other realms.
-          if (type === 'ping')
+          if (type === 'ping') {
             return Promise.resolve(
               send(
                 payload === undefined
@@ -327,6 +329,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
                   : JSON.stringify({ type: 'pong', payload }),
               ),
             );
+          }
           if (type === 'pong') return;
           if (acknowledgement) return close(4429, 'Too many initialisation requests');
           clearTimeout(timer);
@@ -351,8 +354,9 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           });
           return acknowledgement;
         }
-        if (type !== 'subscribe' && type !== 'complete')
+        if (type !== 'subscribe' && type !== 'complete') {
           return close(4400, 'Unsupported message type');
+        }
         if (typeof id !== 'string') return close(4400, 'Expected a string operation ID');
         if (type === 'complete') {
           const operation = active.get(id);

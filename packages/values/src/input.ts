@@ -194,8 +194,9 @@ export function coerceVariablesDirect(
           values[name] = value;
         } else {
           const value = builtinInput(typeName, raw, literal ?? undefined);
-          if (value === undefined)
+          if (value === undefined) {
             return atInput(failure(`Expected an input value of type "${typeName}".`), name);
+          }
           values[name] = value;
         }
         continue;
@@ -353,8 +354,9 @@ export class InputPlan {
   ): ValueMap {
     const declarations = (this.declarations ??= new WeakMap());
     let names = declarations.get(definitions);
-    if (!names)
+    if (!names) {
       declarations.set(definitions, (names = new Set(definitions.map(variable => variable.name))));
+    }
     return new FragmentScope(names, operation, locals);
   }
 
@@ -540,8 +542,9 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       let input: ValueMap;
       if (variables !== undefined) {
         const literal = raw as Value;
-        if (literal.kind !== Kind.Object)
+        if (literal.kind !== Kind.Object) {
           return state.fail(failure(`Expected an input object of type ${display}.`));
+        }
         const supplied = map();
         for (const field of literal.fields) {
           if (Object.hasOwn(supplied, field.name)) {
@@ -551,8 +554,9 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         }
         input = supplied;
       } else {
-        if (!record(raw))
+        if (!record(raw)) {
           return state.fail(failure(`Expected an input object of type ${display}.`));
+        }
         input = raw;
       }
 
@@ -593,8 +597,9 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         if (active.has(input)) return state.fail(failure('Input values form a cycle.'));
         active.add(input);
       }
-      if (depth >= maxDepth)
+      if (depth >= maxDepth) {
         return deferObject(state, input, variables, slot, selected, active, entries);
+      }
       const values = map();
       let count = 0;
       for (let index = 0; index < entries.length; index++) {
@@ -698,8 +703,9 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
           literal?.kind === Kind.Variable &&
           InputPlan.variable(variables, literal.name) === undefined
         )
-      )
+      ) {
         return coerce(state, depth, raw, variables, slot);
+      }
       if (cached !== undefined) return cached;
       const active = (state.defaults ??= new Set());
       if (active.has(definition)) return state.fail(failure('Input defaults form a cycle.'));
@@ -734,8 +740,9 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const name = literal.name;
     return (variables: ValueMap) => {
       const value = InputPlan.variable(variables, name);
-      if (value === undefined && omitted !== undefined)
+      if (value === undefined && omitted !== undefined) {
         return typeof omitted === 'function' ? omitted(variables) : omitted;
+      }
       return required && value == null ? nullError() : success(value);
     };
   }
@@ -804,8 +811,9 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         stack.pop();
         result = group.items.some(item => !('ok' in item)) ? group : evaluate(group, EMPTY_VALUES);
       }
-      if (!stack.length)
+      if (!stack.length) {
         return 'items' in result ? variables => evaluate(result, variables) : result;
+      }
     }
   }
 
