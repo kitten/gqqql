@@ -341,7 +341,7 @@ boundary, including resolver coordinates, fragments, variable and argument
 keys and input object fields. Retain the immutable empty coerced values
 record and the schema-owned coordinate index. Use ordinary objects for
 fixed-shape adapter state. Allocate fresh writable callback arguments with
-the same null-prototype record factory as native input coercion. Centralise thenable classification in the shim's
+the same null-prototype record factory as native input coercion. Centralise thenable classification in the shared execution
 `pending` helper.
 
 ### Resolver routing by coordinate

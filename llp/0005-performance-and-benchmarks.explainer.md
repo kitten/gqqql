@@ -92,6 +92,10 @@ Apply LLP 0000's lazy-work principle and the governing package contracts:
 - Shim views are lazy; full conversion is opt-in. Omit deprecated positional
   APIs and per-field instrumentation (LLP 0011, LLP 0016).
 
+Repeatedly spreading a growing accumulator copies prior entries on every
+iteration. Build the result in a locally owned accumulator. Enforce this
+with `oxc/no-accumulating-spread` across library source.
+
 ## Coding style for hot paths
 
 - indexed `for` loops and early returns; no intermediate arrays or closures

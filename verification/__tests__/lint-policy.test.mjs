@@ -1,13 +1,30 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, matchesGlob } from 'node:path';
+import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const config = JSON.parse(readFileSync(join(root, '.oxlintrc.json'), 'utf8'));
 const customRules = Object.assign({}, ...config.overrides.map(override => override.rules));
+const plugin = { name: 'gqqql', specifier: join(root, 'scripts/lint/gqqql.mjs') };
+
+function runLint(directory, rules, files) {
+  const lintConfig = join(directory, '.oxlintrc.json');
+  writeFileSync(lintConfig, JSON.stringify({
+    categories: { correctness: 'off' },
+    jsPlugins: [plugin],
+    ...rules,
+  }));
+  const result = spawnSync('pnpm', ['exec', 'oxlint', '-c', lintConfig, '--format', 'json', ...files], {
+    cwd: root, encoding: 'utf8',
+  });
+  if (result.error) throw result.error;
+  if (![0, 1].includes(result.status) || !result.stdout) throw new Error(result.stderr || result.stdout);
+  return { status: result.status, diagnostics: JSON.parse(result.stdout).diagnostics };
+}
+
 test('lint overrides cover the files whose exceptions they declare', () => {
   for (const { files, rules } of config.overrides) {
     for (const rule of Object.values(rules)) {
@@ -19,7 +36,92 @@ test('lint overrides cover the files whose exceptions they declare', () => {
   }
 });
 
+function audit(overrides, read = file => readFileSync(join(root, file))) {
+  const files = new Set();
+  const expected = new Set();
+  const replay = overrides.map(({ files: globs, rules }) => {
+    const cleared = {};
+    for (const [rule, option] of Object.entries(rules)) {
+      if (!rule.startsWith('gqqql/') || !Array.isArray(option)) continue;
+      expect(option[0]).toBe('error');
+      cleared[rule] = ['error', {}, true];
+      for (const [file, approvals] of Object.entries(option[1])) {
+        files.add(file);
+        for (const site of Object.keys(approvals)) {
+          const key = JSON.stringify([rule, file, site]);
+          if (expected.has(key)) throw new Error('Duplicate approval ' + key);
+          expected.add(key);
+        }
+      }
+    }
+    return { files: globs, rules: cleared };
+  });
+  const scratch = mkdtempSync(join(tmpdir(), 'gqqql-lint-audit-'));
+  try {
+    for (const file of files) {
+      const target = join(scratch, file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, read(file));
+    }
+    const { diagnostics } = runLint(scratch, { ignorePatterns: config.ignorePatterns, overrides: replay }, [join(scratch, 'packages')]);
+    const matches = new Map();
+    for (const { code, filename, message } of diagnostics) {
+      const rule = code.replace('(', '/').replace(/\)$/, '');
+      const file = relative(scratch, resolve(root, filename)).replaceAll('\\', '/');
+      const key = JSON.stringify([rule, file, JSON.parse(message).site]);
+      matches.set(key, (matches.get(key) ?? 0) + 1);
+    }
+    return [...expected].filter(key => matches.get(key) !== 1);
+  } finally {
+    rmSync(scratch, { recursive: true });
+  }
+}
+
+test('each approved exception matches exactly one live site with the approval maps cleared', () => {
+  expect(audit(config.overrides)).toEqual([]);
+});
+
+test('the audit rejects stale and ambiguous sites independently', () => {
+  const file = 'packages/execution/src/operation-recipe.ts';
+  const rule = 'gqqql/no-unlisted-document-cache';
+  const overrides = [{ files: [file], rules: { [rule]: ['error', { [file]: {
+    'findOperationRecipe/programs.set/1': '@ref LLP 0009#operation-recipes',
+    'findOperationRecipe/programs.set/2': '@ref LLP 0009#operation-recipes',
+  } }] } }];
+  const keys = audit(overrides, () =>
+    'const programs = new WeakMap(); function findOperationRecipe(document) { programs.set(document, 1); programs.set(document, 1); }');
+  expect(keys.map(key => JSON.parse(key)[2])).toEqual(['findOperationRecipe/programs.set/1', 'findOperationRecipe/programs.set/2']);
+});
+
 const cases = [
+  {
+    rule: 'oxc/no-accumulating-spread', file: 'packages/execution/src/index.ts',
+    allowed: 'const result = []; for (const item of xs) result.push(item); const copy = [...result];',
+    forbidden: 'let result = []; for (const item of xs) result = [...result, item];\n'
+      + 'xs.reduce((items, item) => [...items, item], []);',
+    count: 2,
+  },
+  {
+    rule: 'no-unlisted-document-cache', file: 'packages/execution/src/operation-recipe.ts',
+    allowed: 'const programs = new WeakMap(); function findOperationRecipe(document) { programs.set(document, 1); programs.set(document, 2); }',
+    forbidden: 'const programs = new WeakMap(); function findOperationRecipe(document) { programs.set(document, 1); programs.set(document, 3); }',
+  },
+  {
+    rule: 'no-unlisted-document-cache', file: 'packages/execution/src/engine.ts',
+    allowed: 'class SignalScopes { add() { const index = this.byBoundary ??= new Map(); let scopes = index.get(k); if (!scopes) index.set(k, scopes = new Set()); } }',
+    forbidden: 'class Other { add() { const index = this.byBoundary ??= new Map(); let scopes = index.get(k); if (!scopes) index.set(k, scopes = new Set()); } }',
+  },
+  {
+    rule: 'no-null-proto-in-hot-path', file: 'packages/execution/src/engine.ts',
+    allowed: 'class Engine { completeObjectArray(object) { if (typeof object === "string") { const data = { ...empty, __proto__: null }; } else { const data = { ...empty, __proto__: null }; } } }',
+    forbidden: 'class Engine { completeObjectArray(object) { const data = { ...empty, __proto__: null }; } }',
+  },
+  {
+    rule: 'no-defensive-input-copy', file: 'packages/graphql-js/src/value.ts',
+    allowed: 'import { createValueMap as map } from "@gqqql/values/internal"; function project(input) { const copy = Object.assign(map(), input); }\n'
+      + 'function local(map) { return Object.assign(map(), input); }',
+    forbidden: 'import { createValueMap as map } from "@gqqql/values/internal"; function other(input) { const copy = Object.assign(map(), input); }',
+  },
   {
     rule: 'no-unlisted-proxy', file: 'packages/graphql-js/src/execution.ts',
     allowed: 'class LazyResolverInfo { constructor() { return new Proxy(this, {}); } }\n'
@@ -158,22 +260,14 @@ test.each(cases)('lint policy $rule accepts its boundary and rejects the recurri
   try {
     const fixture = join(scratch, file);
     mkdirSync(dirname(fixture), { recursive: true });
-    const lintConfig = join(scratch, '.oxlintrc.json');
-    writeFileSync(lintConfig, JSON.stringify({
-      categories: { correctness: 'off' },
-      jsPlugins: [{ name: 'gqqql', specifier: join(root, 'scripts/lint/gqqql.mjs') }],
-      rules: { ['gqqql/' + rule]: customRules['gqqql/' + rule] },
-    }));
+    const id = rule.includes('/') ? rule : 'gqqql/' + rule;
     function lint(source) {
       writeFileSync(fixture, source);
-      const result = spawnSync('pnpm', ['exec', 'oxlint', '-c', lintConfig, '--format', 'json', fixture], {
-        cwd: root, encoding: 'utf8',
-      });
-      if (result.error) throw result.error;
-      return { status: result.status, diagnostics: JSON.parse(result.stdout).diagnostics.map(issue => issue.code) };
+      const result = runLint(scratch, { rules: { [id]: customRules[id] } }, [fixture]);
+      return { status: result.status, diagnostics: result.diagnostics.map(issue => issue.code) };
     }
     expect(lint(allowed)).toEqual({ status: 0, diagnostics: [] });
-    expect(lint(forbidden)).toEqual({ status: 1, diagnostics: Array(count).fill('gqqql(' + rule + ')') });
+    expect(lint(forbidden)).toEqual({ status: 1, diagnostics: Array(count).fill(id.replace('/', '(') + ')') });
   } finally {
     rmSync(scratch, { recursive: true });
   }

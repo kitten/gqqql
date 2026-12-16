@@ -83,7 +83,8 @@
             "packages/execution/src/incremental.ts": {
               "IncrementalDelivery.work": "@ref LLP 0010#intent-and-status",
               "IncrementalDelivery.sources": "@ref LLP 0010#intent-and-status",
-              "IncrementalDelivery.source/cursors": "@ref LLP 0010#execution-and-validation-decisions"
+              "IncrementalDelivery.source/cursors": "@ref LLP 0010#execution-and-validation-decisions",
+              "IncrementalDelivery.collect/concrete": "@ref LLP 0010#execution-and-validation-decisions"
             },
             "packages/execution/src/plan.ts": {
               "emptyFragments": "@ref LLP 0005#reuse-and-retention"
@@ -95,8 +96,9 @@
             },
             "packages/execution/src/operation-recipe.ts": {
               "programs": "@ref LLP 0009#operation-recipes",
-              "findOperationRecipe": "@ref LLP 0009#operation-recipes",
-              "rememberOperationRecipe": "@ref LLP 0009#operation-recipes"
+              "rememberOperationRecipe": "@ref LLP 0009#operation-recipes",
+              "findOperationRecipe/programs.set/1": "@ref LLP 0009#operation-recipes",
+              "findOperationRecipe/programs.set/2": "@ref LLP 0009#operation-recipes"
             },
             "packages/graphql-js/src/execution.ts": {
               "routingBySchema": "@ref LLP 0011#resolver-routing-by-coordinate",
@@ -110,13 +112,13 @@
               "nativeByView": "@ref LLP 0011#resolver-routing-by-coordinate",
               "viewByNative": "@ref LLP 0011#resolver-routing-by-coordinate",
               "fragmentArgumentViewByNative": "@ref LLP 0011#resolver-routing-by-coordinate",
-              "nativeVariableLists": "@ref LLP 0011#resolver-routing-by-coordinate"
+              "nativeVariableLists": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "validationPasses/rules": "@ref LLP 0011#dispatch-for-specified-validation-rules"
             },
             "packages/graphql-js/src/schema/scalar-hooks.ts": {
               "hooksBySchema": "@ref LLP 0011#resolver-routing-by-coordinate"
             },
             "packages/graphql-js/src/schema/schema.ts": {
-              "states": "@ref LLP 0011#resolver-routing-by-coordinate",
               "GraphQLSchema.possible": "@ref LLP 0011#resolver-routing-by-coordinate",
               "GraphQLSchema.implementations": "@ref LLP 0011#resolver-routing-by-coordinate",
               "wrappers": "@ref LLP 0011#resolver-routing-by-coordinate"
@@ -134,7 +136,8 @@
               "Admission.constructor/facts": "@ref LLP 0018#validation"
             },
             "packages/values/src/input.ts": {
-              "defaultCompilers": "@ref LLP 0007#schema-model"
+              "defaultCompilers": "@ref LLP 0007#schema-model",
+              "InputPlan.fragmentScope/names": "@ref LLP 0017#fragment-argument-semantics"
             },
             "packages/runtime/src/document.ts": {
               "CachedDocument.source": "@ref LLP 0018#reuse-proof",
@@ -185,7 +188,8 @@
               "compositions": "@ref LLP 0006#design-notes"
             }
           }
-        ]
+        ],
+        "oxc/no-accumulating-spread": "error"
       }
     },
     {
@@ -198,9 +202,6 @@
           {
             "packages/execution/src/resolver-values.ts": {
               "pending": "@ref LLP 0009#default-property-scheduling-contract"
-            },
-            "packages/graphql-js/src/execution.ts": {
-              "pending": "@ref LLP 0011#execution-dictionaries"
             }
           }
         ]
@@ -217,13 +218,11 @@
           {
             "packages/graphql-js/src/execution.ts": {
               "ExecutionAdapter.adaptArguments/args/assign": "@ref LLP 0011#variable-and-argument-adaptation",
-              "validatedArgs/spread/args": "@ref LLP 0011#variable-and-argument-adaptation"
+              "validatedArgs/spread/args": "@ref LLP 0011#variable-and-argument-adaptation",
+              "ExecutionAdapter.adaptArguments/assign": "@ref LLP 0011#variable-and-argument-adaptation"
             },
             "packages/graphql-js/src/value.ts": {
               "project/copy/assign": "@ref LLP 0011#variable-and-argument-adaptation"
-            },
-            "packages/execution/src/plan.ts": {
-              "fragmentVariables/values/assign": "@ref LLP 0009#result-representation"
             }
           }
         ]
@@ -251,34 +250,24 @@
               "Engine.dispatchPreparedStep/data/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.completeDirectObjectBatch/childData/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.completeObjectPrefixBatch/childData/leading-spread": "@ref LLP 0009#result-representation",
-              "Engine.completeObjectArray/data/leading-spread": "@ref LLP 0009#result-representation",
-              "Engine.completeObject/data/leading-spread": "@ref LLP 0009#result-representation"
+              "Engine.completeObject/data/leading-spread": "@ref LLP 0009#result-representation",
+              "Engine.completeObjectArray/data/leading-spread/typeof-object-string/then": "@ref LLP 0009#result-representation",
+              "Engine.completeObjectArray/data/leading-spread/typeof-object-string/else": "@ref LLP 0009#result-representation"
             },
             "packages/execution/src/execute.ts": {
               "bindPlainRoot/data/leading-spread": "@ref LLP 0009#result-representation"
-            },
-            "packages/execution/src/plan.ts": {
-              "fragmentVariables/values": "@ref LLP 0009#result-representation"
             },
             "packages/graphql-js/src/execution.ts": {
               "fragmentsOf/fragments": "@ref LLP 0011#execution-dictionaries",
               "emptyCoercedValues": "@ref LLP 0011#execution-dictionaries",
               "routing/fields": "@ref LLP 0011#execution-dictionaries",
-              "bindScalarRoot/resolvers": "@ref LLP 0011#execution-dictionaries",
-              "bindScalarRoot/plainResolvers": "@ref LLP 0011#execution-dictionaries",
               "bindResolvers/resolvers": "@ref LLP 0011#execution-dictionaries",
               "bindResolvers/directResolvers": "@ref LLP 0011#execution-dictionaries",
               "bindResolvers/subscribeResolvers": "@ref LLP 0011#execution-dictionaries",
               "ExecutionAdapter.variableInfo/sources": "@ref LLP 0011#execution-dictionaries",
-              "ExecutionAdapter.variableInfo/coerced": "@ref LLP 0011#execution-dictionaries",
               "adapt/abstractResolvers": "@ref LLP 0011#execution-dictionaries"
             },
             "packages/graphql-js/src/value.ts": {
-              "project/copy": "@ref LLP 0011#execution-dictionaries",
-              "variableMetadata/sources": "@ref LLP 0011#execution-dictionaries",
-              "variableMetadata/coerced": "@ref LLP 0011#execution-dictionaries",
-              "getVariableValues/sources": "@ref LLP 0011#execution-dictionaries",
-              "getVariableValues/coerced": "@ref LLP 0011#execution-dictionaries",
               "getArgumentValues/args": "@ref LLP 0011#execution-dictionaries"
             },
             "packages/execution/src/projector.ts": {

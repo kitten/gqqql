@@ -83,6 +83,9 @@ function retainedReceiver(source, expression, seen = new Set()) {
   if (!node) return false;
   if (node.type === 'ThisExpression') return true;
   if (node.type === 'MemberExpression') return retainedReceiver(source, node.object, seen);
+  if (node.type === 'AssignmentExpression' && node.operator === '??=') {
+    return retainedReceiver(source, node.left, seen);
+  }
   if (node.type === 'CallExpression' && node.callee.type === 'MemberExpression' && name(node.callee) === 'get') {
     return retainedReceiver(source, node.callee.object, seen);
   }
@@ -107,13 +110,16 @@ function approved(context, key) {
 }
 
 function guard(message, visitors) {
+  const messages = typeof message === 'string' ? { problem: message } : message;
   return {
-    meta: { schema: [{ type: 'object' }], messages: { problem: message } },
+    meta: { schema: [{ type: 'object' }, { type: 'boolean' }], messages },
     create(context) {
-      return visitors((node, detail) => {
-        const key = detail ? site(node) + '/' + detail : site(node);
-        if (!approved(context, key)) {
-          context.report({ node, messageId: 'problem', data: { site: key } });
+      return visitors((node, detail, messageId = 'problem', data = {}, declaration = site(node)) => {
+        const key = (declaration ?? '<anonymous>') + (detail ? '/' + detail : '');
+        if (context.options[1] === true) {
+          context.report({ node, message: JSON.stringify({ site: declaration === null ? null : key }) });
+        } else if (declaration === null || !approved(context, key)) {
+          context.report({ node, messageId, data: { ...data, site: key } });
         }
       }, context);
     },
@@ -187,7 +193,10 @@ const noUnlistedDocumentCache = guard(
         const key = unwrap(node.arguments[0]);
         const value = unwrap(node.arguments[1]);
         if ((documentKey.test(name(key) ?? '') || astKey.test(name(value) ?? ''))
-          && retainedReceiver(source, callee.object)) report(node);
+          && retainedReceiver(source, callee.object)) {
+          const detail = typeof value?.value === 'number' ? name(callee.object) + '.set/' + value.value : undefined;
+          report(node, detail);
+        }
       },
     };
   },
@@ -223,14 +232,19 @@ const noDescriptorProbe = guard(
   }),
 );
 
-function emptyObject(node) {
+function emptyObject(node, source) {
+  if (node?.type === 'CallExpression' && node.callee.type === 'Identifier' && !node.arguments.length) {
+    const definition = resolveVariable(source, node.callee)?.defs[0];
+    return definition?.type === 'ImportBinding' && name(definition.node.imported) === 'createValueMap'
+      && definition.parent.source.value === '@gqqql/values/internal';
+  }
   return node?.type === 'ObjectExpression' && node.properties.length === 0
     || node?.type === 'CallExpression' && member(node.callee, 'Object', 'create') && node.arguments[0]?.value === null;
 }
 
 const noDefensiveInputCopy = guard(
   'Reuse request-local inputs. Review boundary copies at "{{site}}".',
-  report => ({
+  (report, context) => ({
     SpreadElement(node) {
       if ((node.parent.type === 'ObjectExpression' || (node.parent.type === 'ArrayExpression' && node.parent.elements.length === 1))
           && input.test(name(unwrap(node.argument)) ?? '')) report(node, 'spread/' + name(unwrap(node.argument)));
@@ -241,7 +255,7 @@ const noDefensiveInputCopy = guard(
         const expression = unwrap(operand);
         return input.test(name(expression) ?? '') && !(expression?.type === 'Identifier' && expression.name === 'arguments');
       };
-      if (member(node.callee, 'Object', 'assign') && emptyObject(unwrap(target)) && sources.some(copiesInput)) {
+      if (member(node.callee, 'Object', 'assign') && emptyObject(unwrap(target), context.sourceCode) && sources.some(copiesInput)) {
         report(node, 'assign');
       } else if (((member(node.callee, 'Array', 'from') || builtin(node.callee, 'structuredClone')) && copiesInput(target))
         || (node.callee.type === 'MemberExpression' && name(node.callee) === 'slice'
@@ -269,6 +283,17 @@ const singleThenableHelper = guard(
   }),
 );
 
+function spreadDetail(node) {
+  for (let branch = node; branch.parent && !functions.has(branch.parent.type); branch = branch.parent) {
+    const { type, test, consequent } = branch.parent;
+    if (type === 'IfStatement' && test.type === 'BinaryExpression' && test.operator === '==='
+        && test.left.operator === 'typeof' && test.right.value === 'string') {
+      return 'leading-spread/typeof-' + name(test.left.argument) + '-string/' + (branch === consequent ? 'then' : 'else');
+    }
+  }
+  return 'leading-spread';
+}
+
 const noNullProtoInHotPath = guard(
   'Use an ordinary fixed-shape record at "{{site}}" or cite its LLP record contract.',
   report => ({
@@ -282,7 +307,7 @@ const noNullProtoInHotPath = guard(
           && name(node.key) === '__proto__' && node.value.type === 'Literal' && node.value.value === null) {
         const properties = node.parent.properties;
         const leadingSpread = properties.length === 2 && properties[0].type === 'SpreadElement' && properties[1] === node;
-        report(node.parent, leadingSpread ? 'leading-spread' : 'literal');
+        report(node.parent, leadingSpread ? spreadDetail(node) : 'literal');
       }
     },
   }),

@@ -56,7 +56,10 @@ Never commit credentials, tokens or machine-local paths.
   to the source that owns the contract. Use built-in rules where available
   and exercise custom rules with positive and negative fixtures. Review
   exceptions by file and declaration in the lint configuration. Every
-  exception cites the LLP section that justifies its boundary. Remove stale
+  exception cites the LLP section that justifies its boundary. Replay guarded
+  rules with exemptions removed in verification. Require exactly one matching
+  diagnostic per approved rule, file and operation key. Disambiguate repeated
+  operations by stable syntax or ownership without line numbers. Remove stale
   exemptions when moving a site. Lint unused bindings across library source,
   excluding intentional omissions in object rest destructuring.
 
