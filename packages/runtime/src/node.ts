@@ -102,12 +102,15 @@ function readBody(incoming: IncomingMessage, maxBytes: number, framed: boolean):
     const onEnd = () => {
       if (settled) return;
       settled = true;
+      const single = first;
+      const list = chunks;
+      first = chunks = undefined;
       try {
         resolve(
-          chunks
-            ? decodeNodeUtf8(Buffer.concat(chunks, framed ? undefined : bytes))
-            : first
-              ? decodeNodeUtf8(first)
+          list
+            ? decodeNodeUtf8(Buffer.concat(list, framed ? undefined : bytes))
+            : single
+              ? decodeNodeUtf8(single)
               : '',
         );
       } catch (cause) {
@@ -167,17 +170,9 @@ function checkNodeBody(
   }
 }
 
-function lowercaseHeader(name: string): string {
-  for (let i = 0; i < name.length; i++) {
-    const code = name.charCodeAt(i);
-    if (code >= 65 && code <= 90) return name.toLowerCase();
-  }
-
-  return name;
-}
-
 class NodeRunnerRequest implements RunnerRequest, AbortWatcher {
   readonly headers = this;
+  readonly cancellation = this;
   private controller?: AbortController;
   private closeListener?: () => void;
   private abortListeners?: (() => void) | Set<() => void>;
@@ -197,18 +192,10 @@ class NodeRunnerRequest implements RunnerRequest, AbortWatcher {
 
   get(name: string): string | null {
     const headers = this.incoming.headers;
-    let value = headers[name];
-    if (value === undefined) {
-      const lower = lowercaseHeader(name);
-      if (lower !== name) value = headers[lower];
-    }
+    const value = headers[name] ?? headers[name.toLowerCase()];
     if (value === undefined) return null;
     if (typeof value === 'string') return normalizeHeader(value);
     return value.length ? value.map(normalizeHeader).join(', ') : null;
-  }
-
-  get cancellation(): AbortWatcher {
-    return this;
   }
 
   get aborted(): boolean {
@@ -303,10 +290,7 @@ class NodeRunnerRequest implements RunnerRequest, AbortWatcher {
   }
 }
 
-function isAsciiAlpha(code: number): boolean {
-  const lower = code | 32;
-  return lower >= 97 && lower <= 122;
-}
+const simpleDomain = /^(?:[a-z0-9-]+\.)*[a-z][a-z0-9-]*$/i;
 
 function isSimplePort(host: string, start: number): boolean {
   const length = host.length - start;
@@ -347,57 +331,23 @@ function isSimpleIPv4(host: string, end: number): boolean {
   return dots === 3 && digits > 0;
 }
 
-function isSimpleDomain(host: string, end: number): boolean {
-  let labelStart = 0;
-  for (let i = 0; i < end; i++) {
-    const code = host.charCodeAt(i);
-    if (code === 46) {
-      if (i === labelStart) return false;
-      labelStart = i + 1;
-    } else {
-      const lower = code | 32;
-      if (!((lower >= 97 && lower <= 122) || (code >= 48 && code <= 57) || code === 45)) {
-        return false;
-      }
-      if (
-        i === labelStart &&
-        i + 3 < end &&
-        lower === 120 &&
-        (host.charCodeAt(i + 1) | 32) === 110 &&
-        host.charCodeAt(i + 2) === 45 &&
-        host.charCodeAt(i + 3) === 45
-      ) {
-        return false;
-      }
-    }
-  }
-
-  return labelStart < end && isAsciiAlpha(host.charCodeAt(labelStart));
-}
-
 // NOTE(@kitten): Leave non-canonical IPv4/IPv6, IDNA labels and non-standard ports to URL.
 function isSimpleHost(host: string): boolean {
   if (!host) return false;
 
-  const first = host.charCodeAt(0);
-  if (first === 91) {
-    if (
-      host.length >= 5 &&
-      host.charCodeAt(1) === 58 &&
-      host.charCodeAt(2) === 58 &&
-      host.charCodeAt(3) === 49 &&
-      host.charCodeAt(4) === 93
-    ) {
-      return host.length === 5 || (host.charCodeAt(5) === 58 && isSimplePort(host, 6));
-    }
-    return false;
+  if (host.startsWith('[::1]')) {
+    return host.length === 5 || (host.charCodeAt(5) === 58 && isSimplePort(host, 6));
   }
 
   const colon = host.indexOf(':');
   const end = colon < 0 ? host.length : colon;
   if (end === 0 || (colon >= 0 && !isSimplePort(host, colon + 1))) return false;
+
+  const first = host.charCodeAt(0);
   if (first >= 48 && first <= 57 && isSimpleIPv4(host, end)) return true;
-  return isSimpleDomain(host, end);
+
+  const name = colon < 0 ? host : host.slice(0, end);
+  return simpleDomain.test(name) && !/xn--/i.test(name);
 }
 
 function targetBytes(target: string): number {
@@ -576,182 +526,26 @@ export function createNodeHandler(
   handle: (request: Request) => Response | Promise<Response>,
 ): RequestListener {
   const direct = transportFor(handle);
-  if (direct) {
-    return async (incoming, outgoing) => {
-      const http2 =
-        incoming.httpVersionMajor === 2
-          ? (incoming as IncomingMessage & Http2ServerRequest)
-          : undefined;
-      let native: NodeRunnerRequest | undefined;
-      let body: NodeReply['body'] = null;
-      let errorStatus = 400;
-      let method = incoming.method ?? 'GET';
-      try {
-        const rawTarget =
-          (incoming as IncomingMessage & { originalUrl?: string }).originalUrl ??
-          incoming.url ??
-          '/';
-        const originForm = rawTarget === '*' || rawTarget.startsWith('/');
-        const headers = incoming.headers;
-        const protocol =
-          incoming.socket && 'encrypted' in incoming.socket && incoming.socket.encrypted
-            ? 'https://'
-            : 'http://';
-        const host = headers[':authority'] ?? headers.host ?? 'localhost';
-        const simple = typeof host === 'string' && isSimpleHost(host);
-        const target = rawTarget === '*' ? '/*' : rawTarget;
-        let prefix: string | undefined;
-        let simpleHostName: string | undefined;
-        if (originForm) {
-          if (simple) {
-            prefix = protocol;
-            simpleHostName = host;
-          } else {
-            prefix = new URL(protocol + host).origin;
-          }
-        } else if (!simple && !URL.canParse(protocol + host)) {
-          throw new TypeError('Invalid Host.');
-        }
-
-        const bodyBytes = Number(headers['content-length']);
-        const declaredBody = bodyBytes > 0 || Boolean(headers['transfer-encoding']);
-        const framedBody = http2 ? !http2.stream.endAfterHeaders : declaredBody;
-        // NOTE(@kitten): A trailing HTTP/2 DATA frame can be empty. Count it independently of Fetch body eligibility.
-        const hasBody =
-          framedBody &&
-          (declaredBody
-            ? method !== 'GET' && method !== 'HEAD'
-            : bodyBytes !== 0 && !/^(?:get|head)$/i.test(method));
-        if (method !== 'POST') {
-          const checked = checkNodeBody(incoming, bodyBytes, framedBody, direct.maxBodyBytes);
-          if (checked) await checked;
-        }
-        const url = originForm ? target : new URL(target);
-        if (typeof url !== 'string' && (url.username || url.password)) {
-          throw new TypeError('Credentials in request URL.');
-        }
-        method = nativeMethod(method, hasBody);
-        errorStatus = 500;
-        const current = new NodeRunnerRequest(
-          incoming,
-          outgoing,
-          method,
-          bodyBytes,
-          framedBody,
-          url,
-          prefix,
-          simpleHostName,
-          targetBytes(rawTarget),
-        );
-        native = current;
-        const write: Reply<NodeReply | undefined> = (
-          status,
-          contentType,
-          replyBody,
-          _signal,
-          allowed,
-        ) => {
-          if (typeof replyBody !== 'string') {
-            return nodeReply(status, contentType, replyBody, undefined, allowed);
-          }
-          if (outgoing.destroyed) current.abortIfIncomplete();
-          if (current.aborted) return undefined;
-
-          const fields =
-            allowed === undefined && contentType === modernContentType
-              ? modernFields
-              : allowed === undefined && contentType === legacyContentType
-                ? legacyFields
-                : responseFields(contentType, allowed);
-          try {
-            if (!http2) outgoing.statusMessage = '';
-            outgoing.writeHead(status, fields as OutgoingHttpHeader[]);
-            outgoing.end(method === 'HEAD' ? undefined : replyBody);
-          } catch {
-            if (!outgoing.destroyed) {
-              if (outgoing.headersSent) outgoing.destroy();
-              else {
-                if (!http2) outgoing.statusMessage = '';
-                outgoing.writeHead(500).end();
-              }
-            }
-          }
-          return undefined;
-        };
-        const response = await direct.run(
-          current,
-          write,
-          direct.needsFetchRequest === false
-            ? undefined
-            : async () => {
-                const consumed = hasBody && method === 'POST';
-                const request = fetchRequest(
-                  incoming,
-                  current.url,
-                  method,
-                  current.signal,
-                  hasBody,
-                  consumed,
-                );
-                if (consumed) await request.arrayBuffer();
-                return request;
-              },
-        );
-        if (!response) return;
-
-        body = response.body;
-        if (outgoing.destroyed) current.abortIfIncomplete();
-        if (current.aborted) return;
-
-        if (!http2) outgoing.statusMessage = response.statusText;
-        outgoing.writeHead(response.status, response.fields as OutgoingHttpHeader[]);
-
-        if (method === 'HEAD' || body === null) outgoing.end();
-        else if (typeof body === 'string') outgoing.end(body);
-        else {
-          const stream = body;
-          body = null;
-          await writeStream(outgoing, stream, current.signal);
-        }
-      } catch (cause) {
-        if (!outgoing.destroyed) {
-          if (outgoing.headersSent) outgoing.destroy();
-          else if (isPayloadTooLarge(cause)) {
-            const response = nodeReply(
-              413,
-              'text/plain; charset=utf-8',
-              'The request body is too large.',
-            );
-            outgoing.writeHead(response.status, response.fields as OutgoingHttpHeader[]);
-            outgoing.end(method === 'HEAD' ? undefined : (response.body as string));
-          } else {
-            if (!http2) outgoing.statusMessage = '';
-            outgoing.writeHead(errorStatus).end();
-          }
-        }
-      } finally {
-        native?.unwatchClose();
-        if (body && typeof body !== 'string') discard(body, native?.reason);
-        if (!incoming.readableEnded && !incoming.destroyed) incoming.resume();
-      }
-    };
-  }
-
   return async (incoming, outgoing) => {
     const http2 =
       incoming.httpVersionMajor === 2
         ? (incoming as IncomingMessage & Http2ServerRequest)
         : undefined;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const abortIfIncomplete = () => {
-      if (!outgoing.writableEnded || !outgoing.writableFinished) controller.abort();
-    };
-    outgoing.once('close', abortIfIncomplete);
+    let controller: AbortController | undefined;
+    let abortIfIncomplete: (() => void) | undefined;
+    let native: NodeRunnerRequest | undefined;
+    if (!direct) {
+      const abortController = new AbortController();
+      controller = abortController;
+      abortIfIncomplete = () => {
+        if (!outgoing.writableEnded || !outgoing.writableFinished) abortController.abort();
+      };
+      outgoing.once('close', abortIfIncomplete);
+    }
 
     let body: NodeReply['body'] = null;
     let errorStatus = 400;
-    const method = incoming.method ?? 'GET';
+    let method = incoming.method ?? 'GET';
     try {
       const rawTarget =
         (incoming as IncomingMessage & { originalUrl?: string }).originalUrl ?? incoming.url ?? '/';
@@ -786,28 +580,77 @@ export function createNodeHandler(
         (declaredBody
           ? method !== 'GET' && method !== 'HEAD'
           : bodyBytes !== 0 && !/^(?:get|head)$/i.test(method));
-      const request = fetchRequest(
-        incoming,
-        prefix === undefined
-          ? target
-          : simpleHostName === undefined
-            ? prefix + target
-            : prefix + simpleHostName + target,
-        method,
-        signal,
-        hasBody,
-      );
-      errorStatus = 500;
-      const result = await handle(request);
-      const fetchBody = result.body;
-      body = fetchBody;
-      if (outgoing.destroyed) abortIfIncomplete();
-      if (signal.aborted || outgoing.destroyed) return;
+      let response: NodeReply;
+      if (direct) {
+        if (method !== 'POST') {
+          const checked = checkNodeBody(incoming, bodyBytes, framedBody, direct.maxBodyBytes);
+          if (checked) await checked;
+        }
+        const url = originForm ? target : new URL(target);
+        if (typeof url !== 'string' && (url.username || url.password)) {
+          throw new TypeError('Credentials in request URL.');
+        }
+        method = nativeMethod(method, hasBody);
+        errorStatus = 500;
+        const current = new NodeRunnerRequest(
+          incoming,
+          outgoing,
+          method,
+          bodyBytes,
+          framedBody,
+          url,
+          prefix,
+          simpleHostName,
+          targetBytes(rawTarget),
+        );
+        native = current;
+        response = await direct.run(
+          current,
+          nodeReply,
+          direct.needsFetchRequest === false
+            ? undefined
+            : async () => {
+                const consumed = hasBody && method === 'POST';
+                const request = fetchRequest(
+                  incoming,
+                  current.url,
+                  method,
+                  current.signal,
+                  hasBody,
+                  consumed,
+                );
+                if (consumed) await request.arrayBuffer();
+                return request;
+              },
+        );
+      } else {
+        const signal = controller!.signal;
+        const request = fetchRequest(
+          incoming,
+          prefix === undefined
+            ? target
+            : simpleHostName === undefined
+              ? prefix + target
+              : prefix + simpleHostName + target,
+          method,
+          signal,
+          hasBody,
+        );
+        errorStatus = 500;
+        const result = await handle(request);
+        const fetchBody = result.body;
+        body = fetchBody;
+        if (outgoing.destroyed) abortIfIncomplete!();
+        if (signal.aborted || outgoing.destroyed) return;
+        response = fetchReply(result, fetchBody);
+      }
 
-      const response = fetchReply(result, fetchBody);
       body = response.body;
-      if (outgoing.destroyed) abortIfIncomplete();
-      if (signal.aborted || outgoing.destroyed) return;
+      if (outgoing.destroyed) {
+        if (native) native.abortIfIncomplete();
+        else abortIfIncomplete!();
+      }
+      if ((native ? native.aborted : controller!.signal.aborted) || outgoing.destroyed) return;
 
       if (!http2) outgoing.statusMessage = response.statusText;
       outgoing.writeHead(response.status, response.fields as OutgoingHttpHeader[]);
@@ -817,7 +660,7 @@ export function createNodeHandler(
       else {
         const stream = body;
         body = null;
-        await writeStream(outgoing, stream, signal);
+        await writeStream(outgoing, stream, native ? native.signal : controller!.signal);
       }
     } catch (cause) {
       if (!outgoing.destroyed) {
@@ -836,8 +679,13 @@ export function createNodeHandler(
         }
       }
     } finally {
-      if (outgoing.writableFinished) outgoing.off('close', abortIfIncomplete);
-      if (body && typeof body !== 'string') discard(body, signal.reason);
+      if (native) native.unwatchClose();
+      else if (abortIfIncomplete && outgoing.writableFinished) {
+        outgoing.off('close', abortIfIncomplete);
+      }
+      if (body && typeof body !== 'string') {
+        discard(body, native ? native.reason : controller!.signal.reason);
+      }
       if (!incoming.readableEnded && !incoming.destroyed) incoming.resume();
     }
   };

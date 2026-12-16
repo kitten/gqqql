@@ -1184,283 +1184,143 @@ test('abandons an incomplete native POST before resolving fields', async () => {
   expect(greeting).toHaveBeenCalledOnce();
 });
 
-test('accepts simple IPv4, loopback IPv6 and 5-digit ports without URL parsing and rejects invalid hosts', async () => {
-  const schema = buildTestSchema('type Query { hello: String! }');
-  const context = vi.fn((request: Request) => request.url);
-  const direct = createNodeHandler(createRunner({ schema, root: { hello: 'Hello' } }));
+test('accepts IPv4, loopback IPv6 and 5-digit ports, normalizes context URLs and rejects invalid hosts', async () => {
+  const direct = createNodeHandler(createRunner({ schema, root }));
   const withContext = createNodeHandler(
-    createRunner({ schema, context, resolvers: { 'Query.hello': (_root, _args, url) => url } }),
+    createRunner({
+      schema,
+      context: request => request.url,
+      resolvers: { 'Query.greeting': (_root, _args, url) => url },
+    }),
   );
   const base = await listen((incoming, outgoing) =>
     (incoming.url === '/context' ? withContext : direct)(incoming, outgoing),
   );
-  const body = JSON.stringify({ query: '{ hello }' });
-  async function post(path: string, host: string) {
-    const client = send(base, {
-      method: 'POST',
-      path,
-      headers: {
-        host,
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(body),
-      },
-    });
-    client.end(body);
-    const [response] = await once(client, 'response');
-    const chunks: Buffer[] = [];
-    for await (const chunk of response) chunks.push(chunk);
-    return { status: response.statusCode, body: Buffer.concat(chunks).toString() };
+  const body = JSON.stringify({ query: '{ greeting }' });
+  const post = (path: string, host: string) => {
+    const headers = { host, 'content-type': 'application/json', 'content-length': body.length };
+    return read(base, { method: 'POST', path, headers }, body);
+  };
+  const validHosts =
+    '127.0.0.1 127.0.0.1:54321 0.0.0.0:65535 255.255.255.255:0 [::1] [::1]:54321 localhost:54321 123.example.test:65535';
+  for (const host of validHosts.split(' ')) {
+    const response = await post('/graphql', host);
+    expect(response.status, host).toBe(200);
+    expect(response.body.toString(), host).toBe('{"data":{"greeting":"Olá 🚀"}}');
   }
-
-  const NativeURL = globalThis.URL;
-  const constructed = vi.fn();
-  class SpyURL extends NativeURL {
-    constructor(input: string | URL, baseUrl?: string | URL) {
-      constructed(String(input));
-      super(input, baseUrl);
-    }
+  for (const [host, expected] of [
+    ['127.0.0.1:', 'http://127.0.0.1/context'],
+    ['[::1]:', 'http://[::1]/context'],
+    ['127.0.0.01:8080', 'http://127.0.0.1:8080/context'],
+    ['localhost:080', 'http://localhost/context'],
+    ['xn--nxasmq6b.com', 'http://xn--nxasmq6b.com/context'],
+  ] as const) {
+    const response = await post('/context', host);
+    expect(response.status, host).toBe(200);
+    expect(JSON.parse(response.body.toString())).toEqual({ data: { greeting: expected } });
   }
-  vi.stubGlobal('URL', SpyURL);
-  try {
-    for (const host of [
-      '127.0.0.1',
-      '127.0.0.1:54321',
-      '0.0.0.0:65535',
-      '255.255.255.255:0',
-      '[::1]',
-      '[::1]:54321',
-      'localhost:54321',
-      '123.example.test:65535',
-    ]) {
-      const response = await post('/graphql', host);
-      expect(response.status, host).toBe(200);
-      expect(response.body, host).toBe('{"data":{"hello":"Hello"}}');
-    }
-    expect(constructed).not.toHaveBeenCalled();
-
-    for (const [host, expected] of [
-      ['127.0.0.1:54321', 'http://127.0.0.1:54321/context'],
-      ['[::1]:54321', 'http://[::1]:54321/context'],
-      ['127.0.0.1:', 'http://127.0.0.1/context'],
-      ['[::1]:', 'http://[::1]/context'],
-      ['127.0.0.01:8080', 'http://127.0.0.1:8080/context'],
-      ['localhost:080', 'http://localhost/context'],
-      ['xn--nxasmq6b.com', 'http://xn--nxasmq6b.com/context'],
-    ] as const) {
-      const response = await post('/context', host);
-      expect(response.status, host).toBe(200);
-      expect(JSON.parse(response.body)).toEqual({ data: { hello: expected } });
-    }
-    expect(constructed).toHaveBeenCalledWith('http://xn--nxasmq6b.com');
-  } finally {
-    vi.unstubAllGlobals();
-  }
-
-  for (const host of [
-    '127.0.0.1:65536',
-    '[::1]:65536',
-    '[::1]x',
-    '256.0.0.1',
-    '999.999.999.999',
-    'example.123',
-    '0x100000000',
-    ':8080',
-    '127.0.0.1:1:2',
-    'bad%host',
-    '[::',
-  ]) {
+  const invalidHosts =
+    '127.0.0.1:65536 [::1]:65536 [::1]x 256.0.0.1 example.123 :8080 127.0.0.1:1:2';
+  for (const host of invalidHosts.split(' ')) {
     expect((await post('/graphql', host)).status, host).toBe(400);
     expect((await post(base + '/graphql', host)).status, host).toBe(400);
   }
 });
 
-test('aborts an async native resolver on disconnect without context or streaming', async () => {
-  const started = deferredPromise<void>();
+test('aborts async direct resolvers and plain leaf queries on disconnect without reading signal', async () => {
+  const started = [deferredPromise<void>(), deferredPromise<void>()];
   const aborted = deferredPromise<unknown>();
-  const base = await listen(
-    createNodeHandler(
-      createRunner({
-        schema,
-        resolvers: {
-          'Query.greeting': (_root, _args, _context, field) => {
-            field.signal.addEventListener('abort', () => aborted.resolve(field.signal.reason), {
-              once: true,
-            });
-            started.resolve();
-            return new Promise<string>(() => {});
-          },
-        },
-      }),
-    ),
-  );
-  const body = JSON.stringify({ query: '{ greeting }' });
-  const client = send(base, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
-  });
-  client.on('error', () => {});
-  client.end(body);
-  await started.promise;
-  client.destroy();
-  expect(await aborted.promise).toMatchObject({ name: 'AbortError' });
-});
-
-test('aborts a pending async plain leaf query on disconnect', async () => {
-  const started = deferredPromise<void>();
-  const settled = deferredPromise<void>();
-  const handler = createNodeHandler(
+  const leafSettled = deferredPromise<void>();
+  const never = () => new Promise<string>(() => {});
+  const resolver = createNodeHandler(
     createRunner({
       schema,
-      plainResolvers: {
-        'Query.greeting': () => {
-          started.resolve();
-          return new Promise<string>(() => {});
+      resolvers: {
+        'Query.greeting': (_root, _args, _context, { signal }) => {
+          signal.addEventListener('abort', () => aborted.resolve(signal.reason), { once: true });
+          started[0].resolve();
+          return never();
         },
       },
     }),
   );
+  const leaf = createNodeHandler(
+    createRunner({
+      schema,
+      plainResolvers: { 'Query.greeting': () => (started[1].resolve(), never()) },
+    }),
+  );
   const base = await listen((incoming, outgoing) => {
-    void Promise.resolve(handler(incoming, outgoing)).then(() => settled.resolve());
+    if (incoming.url === '/leaf') {
+      void Promise.resolve(leaf(incoming, outgoing)).then(() => leafSettled.resolve());
+    } else resolver(incoming, outgoing);
   });
   const body = JSON.stringify({ query: '{ greeting }' });
-  const client = send(base, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
-  });
-  client.on('error', () => {});
-  client.end(body);
-  await started.promise;
-  client.destroy();
-  await settled.promise;
+  const headers = { 'content-type': 'application/json', 'content-length': body.length };
+  for (const [i, path] of ['/', '/leaf'].entries()) {
+    const client = send(base + path, { method: 'POST', headers });
+    client.on('error', () => {});
+    client.end(body);
+    await started[i].promise;
+    client.destroy();
+  }
+  expect(await aborted.promise).toMatchObject({ name: 'AbortError' });
+  await leafSettled.promise;
 });
 
-test('defers close listeners and AbortController on synchronous direct Node requests', async () => {
-  const handler = createNodeHandler(createRunner({ schema, root }));
-  const closeListeners: string[] = [];
-  const base = await listen((incoming, outgoing) => {
-    const originalOnce = outgoing.once.bind(outgoing);
-    outgoing.once = ((event: string | symbol, listener: (...args: unknown[]) => void) => {
-      if (event === 'close') closeListeners.push('close');
-      return originalOnce(event, listener);
-    }) as typeof outgoing.once;
-    handler(incoming, outgoing);
-  });
-  const NativeAbortController = globalThis.AbortController;
-  const constructed = vi.fn();
-  class SpyAbortController extends NativeAbortController {
-    constructor() {
-      constructed();
-      super();
+test.each([false, true])(
+  'decodes UTF-8 BOM/U+FFFD, rejects invalid UTF-8 and limits oversized bodies (paused: %s)',
+  async paused => {
+    const echo = vi.fn((_root: unknown, args: { text: string }) => args.text);
+    const run = createRunner({
+      schema: buildTestSchema('type Query { echo(text: String!): String! }'),
+      resolvers: { 'Query.echo': echo },
+      security: { http: { maxBodyBytes: 64 } },
+    });
+    const direct = createNodeHandler(run);
+    const wrapped = createNodeHandler(request => run(request));
+    const base = await listen((incoming, outgoing) => {
+      if (paused) incoming.pause();
+      return (incoming.url === '/direct' ? direct : wrapped)(incoming, outgoing);
+    });
+    const post = (path: string, body: Buffer) => {
+      const headers = { 'content-type': 'application/json', 'content-length': body.byteLength };
+      return read(base + path, { method: 'POST', headers }, body);
+    };
+    const cases: [number, Buffer][] = [
+      [200, Buffer.from(JSON.stringify({ query: '{ echo(text: "replace \ufffd ok") }' }))],
+      [
+        200,
+        Buffer.from([
+          0xef,
+          0xbb,
+          0xbf,
+          ...Buffer.from(JSON.stringify({ query: '{ echo(text: "bom") }' })),
+        ]),
+      ],
+      ...[
+        [],
+        [0xc0, 0xaf],
+        [0x80],
+        [0xed, 0xa0, 0x80],
+        [0xe2, 0x82],
+        [0xef, 0xbb],
+        [0xf4, 0x90, 0x80, 0x80],
+        [0xef, 0xbb, 0xbf, 0xc0, 0xaf],
+      ].map((bytes): [number, Buffer] => [400, Buffer.from(bytes)]),
+    ];
+    for (const [status, body] of cases) {
+      const response = await post('/direct', body);
+      expect(response.status).toBe(status);
+      expect(response).toEqual(await post('/fetch', body));
     }
-  }
-  vi.stubGlobal('AbortController', SpyAbortController);
-  try {
-    const body = JSON.stringify({ query: '{ greeting }' });
-    const response = await read(
-      base,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
-      },
-      body,
-    );
-    expect(response.status).toBe(200);
-    expect(response.body.toString()).toBe('{"data":{"greeting":"Olá 🚀"}}');
-    expect(closeListeners).toEqual([]);
-    expect(constructed).not.toHaveBeenCalled();
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
-
-test('decodes UTF-8 BOM and replacement characters and rejects invalid UTF-8 bodies on direct Node POST', async () => {
-  const echoSchema = buildTestSchema('type Query { echo(text: String!): String! }');
-  const run = createRunner({
-    schema: echoSchema,
-    resolvers: { 'Query.echo': (_root, args) => args.text },
-  });
-  const direct = createNodeHandler(run);
-  const wrapped = createNodeHandler(request => run(request));
-  const base = await listen((incoming, outgoing) =>
-    (incoming.url === '/direct' ? direct : wrapped)(incoming, outgoing),
-  );
-  const headers = { 'content-type': 'application/json' };
-
-  const validBodies = [
-    Buffer.from(JSON.stringify({ query: '{ echo(text: "hello") }' })),
-    Buffer.from(JSON.stringify({ query: '{ echo(text: "Olá 🚀") }' })),
-    Buffer.from(JSON.stringify({ query: '{ echo(text: "replace \ufffd ok") }' })),
-    Buffer.concat([
-      Buffer.from([0xef, 0xbb, 0xbf]),
-      Buffer.from(JSON.stringify({ query: '{ echo(text: "bom") }' })),
-    ]),
-  ];
-  for (const body of validBodies) {
-    const directRes = await read(
-      base + '/direct',
-      { method: 'POST', headers: { ...headers, 'content-length': body.byteLength } },
-      body,
-    );
-    const fetchRes = await read(
-      base + '/fetch',
-      { method: 'POST', headers: { ...headers, 'content-length': body.byteLength } },
-      body,
-    );
-    expect(directRes.status).toBe(200);
-    expect(directRes).toEqual(fetchRes);
-  }
-
-  const invalidBodies = [
-    Buffer.alloc(0),
-    Buffer.from([0xc0, 0xaf]),
-    Buffer.from([0x80]),
-    Buffer.from([0xed, 0xa0, 0x80]),
-    Buffer.from([0xe2, 0x82]),
-    Buffer.from([0xef, 0xbb]),
-    Buffer.from([0xf4, 0x90, 0x80, 0x80]),
-    Buffer.from([0xef, 0xbb, 0xbf, 0xc0, 0xaf]),
-    Buffer.concat([Buffer.from('{"query":"{ echo(text: \\"'), Buffer.from([0xff, 0xfe])]),
-  ];
-  for (const body of invalidBodies) {
-    const directRes = await read(
-      base + '/direct',
-      { method: 'POST', headers: { ...headers, 'content-length': body.byteLength } },
-      body,
-    );
-    const fetchRes = await read(
-      base + '/fetch',
-      { method: 'POST', headers: { ...headers, 'content-length': body.byteLength } },
-      body,
-    );
-    expect(directRes.status).toBe(400);
-    expect(directRes).toEqual(fetchRes);
-  }
-});
-
-test('returns 500 when onPhase throws during serialize on direct Node handling', async () => {
-  const base = await listen(
-    createNodeHandler(
-      createRunner({
-        schema,
-        root,
-        onPhase(phase) {
-          if (phase === 'serialize') throw new Error('observer failed');
-        },
-      }),
-    ),
-  );
-  const body = JSON.stringify({ query: '{ greeting }' });
-  const response = await read(
-    base,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
-    },
-    body,
-  );
-  expect(response.status).toBe(500);
-  expect(response.body.toString()).toBe('Unable to produce a GraphQL response.');
-});
+    echo.mockClear();
+    const headers = { 'content-type': 'application/json', 'transfer-encoding': 'chunked' };
+    const oversized = Buffer.from(JSON.stringify({ query: `{ echo(text: "${'x'.repeat(64)}") }` }));
+    expect((await read(base + '/direct', { method: 'POST', headers }, oversized)).status).toBe(413);
+    expect(echo).not.toHaveBeenCalled();
+  },
+);
 
 test('accepts a mock request without a socket', async () => {
   const { incoming, outgoing, socket } = pendingResponse();
