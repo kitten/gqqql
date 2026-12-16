@@ -1,7 +1,7 @@
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { expect, test } from 'vitest';
 import {
-  buildSchema, execute, executeSync, experimentalExecuteIncrementally, GraphQLList, parse,
+  buildSchema, execute, executeSync, experimentalExecuteIncrementally, GraphQLList, parse, responsePathAsArray,
   type GraphQLInterfaceType, type GraphQLObjectType, type GraphQLResolveInfo,
 } from '../index';
 
@@ -421,4 +421,285 @@ test('preserves sparse paths, returned errors, signals and retained info in dire
   expect(Object.hasOwn(retained[2].info, 'fieldName')).toBe(true);
   retained[2].info.fieldName = 'changed';
   expect(retained[2].info.fieldName).toBe('changed');
+});
+
+test('reconstructs retained paths, fieldNodes, variableValues and signals in reverse order for direct scalar and object batches', () => {
+  const schema = buildSchema(`
+    type Query { items: [Item]! }
+    type Item { label: String next: Node required: String! }
+    type Node { tag: String }
+  `);
+  interface RetainedEntry {
+    readonly info: GraphQLResolveInfo;
+    readonly getSig: GraphQLResolveInfo['getAbortSignal'];
+  }
+  const labelEntries: RetainedEntry[] = [];
+  const nextEntries: RetainedEntry[] = [];
+  const tagEntries: RetainedEntry[] = [];
+
+  const itemFields = (schema.getType('Item') as GraphQLObjectType).getFields();
+  itemFields.label.resolve = (row: { label: string }, _args, _ctx, info) => {
+    labelEntries.push({ info, getSig: info.getAbortSignal });
+    return row.label;
+  };
+  itemFields.next.resolve = (row: { next: unknown }, _args, _ctx, info) => {
+    nextEntries.push({ info, getSig: info.getAbortSignal });
+    return row.next;
+  };
+  itemFields.required.resolve = (row: { required: string | null }) => {
+    if (row.required === null) throw new Error('row 1 failed');
+    return row.required;
+  };
+  const nodeFields = (schema.getType('Node') as GraphQLObjectType).getFields();
+  nodeFields.tag.resolve = (row: { tag: string }, _args, _ctx, info) => {
+    tagEntries.push({ info, getSig: info.getAbortSignal });
+    return row.tag;
+  };
+
+  const document = parse(`
+    query ($v: String) {
+      items {
+        label
+        ... on Item { label }
+        next { tag }
+        required
+      }
+    }
+  `);
+  const rootValue = {
+    items: [
+      { label: 'a', next: { tag: 't0' }, required: 'ok0' },
+      { label: 'b', next: null, required: null },
+      { label: 'c', next: { tag: 't2' }, required: 'ok2' },
+    ],
+  };
+
+  const result = executeSync({ schema, document, rootValue, variableValues: { v: 'hello' } });
+  expect(result.data).toEqual({
+    items: [
+      { label: 'a', next: { tag: 't0' }, required: 'ok0' },
+      null,
+      { label: 'c', next: { tag: 't2' }, required: 'ok2' },
+    ],
+  });
+  expect(result.errors?.map(e => ({ message: e.message, path: e.path }))).toEqual([
+    { message: 'row 1 failed', path: ['items', 1, 'required'] },
+  ]);
+
+  expect(labelEntries).toHaveLength(3);
+  expect(nextEntries).toHaveLength(3);
+  expect(tagEntries).toHaveLength(2);
+
+  const labelSignals: (AbortSignal | undefined)[] = [];
+  const nextSignals: (AbortSignal | undefined)[] = [];
+  for (const row of [2, 1, 0]) {
+    const labelEntry = labelEntries[row];
+    expect(responsePathAsArray(labelEntry.info.path)).toEqual(['items', row, 'label']);
+    expect(labelEntry.info.path.typename).toBe('Item');
+    const labelSig = labelEntry.getSig();
+    expect(labelSig).toBe(labelEntry.info.getAbortSignal());
+    expect(labelSig?.aborted).toBe(row === 1);
+    labelSignals[row] = labelSig;
+    expect(labelEntry.info.fieldNodes.map(node => node.name.value)).toEqual(['label', 'label']);
+    expect(labelEntry.info.fieldNodes).toBe(labelEntry.info.fieldNodes);
+    expect(labelEntry.info.variableValues.coerced).toEqual({ v: 'hello' });
+
+    const nextEntry = nextEntries[row];
+    expect(responsePathAsArray(nextEntry.info.path)).toEqual(['items', row, 'next']);
+    expect(nextEntry.info.path.typename).toBe('Item');
+    const nextSig = nextEntry.getSig();
+    expect(nextSig).toBe(nextEntry.info.getAbortSignal());
+    expect(nextSig?.aborted).toBe(row === 1);
+    nextSignals[row] = nextSig;
+    expect(nextEntry.info.fieldNodes.map(node => node.name.value)).toEqual(['next']);
+    expect(nextEntry.info.fieldNodes).toBe(nextEntry.info.fieldNodes);
+    expect(nextEntry.info.variableValues.coerced).toEqual({ v: 'hello' });
+  }
+  expect(new Set(labelSignals).size).toBe(3);
+  expect(new Set(nextSignals).size).toBe(3);
+
+  const tagSignals: (AbortSignal | undefined)[] = [];
+  for (const [entryIndex, itemIndex] of [[1, 2], [0, 0]] as const) {
+    const tagEntry = tagEntries[entryIndex];
+    expect(responsePathAsArray(tagEntry.info.path)).toEqual(['items', itemIndex, 'next', 'tag']);
+    expect(tagEntry.info.path.typename).toBe('Node');
+    expect(tagEntry.info.path.prev?.typename).toBe('Item');
+    const tagSig = tagEntry.getSig();
+    expect(tagSig).toBe(tagEntry.info.getAbortSignal());
+    expect(tagSig?.aborted).toBe(false);
+    tagSignals[entryIndex] = tagSig;
+    expect(tagEntry.info.fieldNodes.map(node => node.name.value)).toEqual(['tag']);
+    expect(tagEntry.info.variableValues.coerced).toEqual({ v: 'hello' });
+  }
+  expect(tagSignals[0]).not.toBe(tagSignals[1]);
+});
+
+test('reads retained direct-batch info asynchronously inside Promise callbacks', async () => {
+  const schema = buildSchema(`
+    type Query { items: [Item!]! }
+    type Item { label: String next: Node }
+    type Node { tag: String }
+  `);
+  const labelGates = [deferredPromise<void>(), deferredPromise<void>(), deferredPromise<void>()];
+  const nextGates = [deferredPromise<void>(), deferredPromise<void>(), deferredPromise<void>()];
+  const signals: (AbortSignal | undefined)[] = [];
+
+  const itemFields = (schema.getType('Item') as GraphQLObjectType).getFields();
+  itemFields.label.resolve = (row: { index: number }, _args, _ctx, info) =>
+    labelGates[row.index].promise.then(() => {
+      const sig = info.getAbortSignal();
+      expect(sig).toBe(info.getAbortSignal());
+      expect(sig?.aborted).toBe(false);
+      signals.push(sig);
+      expect(info.fieldNodes.map(node => node.name.value)).toEqual(['label']);
+      expect(info.variableValues.coerced).toEqual({ v: 'async' });
+      return responsePathAsArray(info.path).join('.');
+    });
+  itemFields.next.resolve = (row: { index: number; next: unknown }, _args, _ctx, info) =>
+    nextGates[row.index].promise.then(() => {
+      expect(responsePathAsArray(info.path)).toEqual(['items', row.index, 'next']);
+      expect(info.getAbortSignal()?.aborted).toBe(false);
+      return row.next;
+    });
+  const nodeFields = (schema.getType('Node') as GraphQLObjectType).getFields();
+  nodeFields.tag.resolve = (_row: unknown, _args, _ctx, info) =>
+    Promise.resolve().then(() => {
+      expect(info.getAbortSignal()?.aborted).toBe(false);
+      return responsePathAsArray(info.path).join('.');
+    });
+
+  const document = parse('query ($v: String) { items { label next { tag } } }');
+  const rootValue = {
+    items: [
+      { index: 0, next: {} },
+      { index: 1, next: null },
+      { index: 2, next: {} },
+    ],
+  };
+
+  const pendingResult = execute({ schema, document, rootValue, variableValues: { v: 'async' } });
+  for (const index of [2, 1, 0]) {
+    labelGates[index].resolve();
+    nextGates[index].resolve();
+  }
+
+  expect(await pendingResult).toEqual({
+    data: {
+      items: [
+        { label: 'items.0.label', next: { tag: 'items.0.next.tag' } },
+        { label: 'items.1.label', next: null },
+        { label: 'items.2.label', next: { tag: 'items.2.next.tag' } },
+      ],
+    },
+  });
+  expect(new Set(signals).size).toBe(3);
+});
+
+test('aborts direct-batch info signals cleanly when external AbortController fires mid-flight', async () => {
+  const schema = buildSchema('type Query { items: [Item!]! } type Item { label: String }');
+  const controller = new AbortController();
+  const gates = [deferredPromise<string>(), deferredPromise<string>(), deferredPromise<string>()];
+  const infos: GraphQLResolveInfo[] = [];
+  const abortEvents: number[] = [];
+
+  (schema.getType('Item') as GraphQLObjectType).getFields().label.resolve = (row: { index: number }, _args, _ctx, info) => {
+    infos.push(info);
+    if (row.index < 2) {
+      const sig = info.getAbortSignal()!;
+      expect(sig.aborted).toBe(false);
+      sig.addEventListener('abort', () => { abortEvents.push(row.index); });
+    }
+    return gates[row.index].promise;
+  };
+
+  const pendingResult = execute({
+    schema,
+    document: parse('{ items { label } }'),
+    rootValue: { items: [{ index: 0 }, { index: 1 }, { index: 2 }] },
+    abortSignal: controller.signal,
+  });
+
+  expect(infos).toHaveLength(3);
+  expect(abortEvents).toEqual([]);
+
+  controller.abort();
+
+  expect(abortEvents).toEqual([0, 1]);
+  for (const row of [2, 1, 0]) {
+    const sig = infos[row].getAbortSignal();
+    expect(sig?.aborted).toBe(true);
+    expect(sig).toBe(infos[row].getAbortSignal());
+    expect(responsePathAsArray(infos[row].path)).toEqual(['items', row, 'label']);
+  }
+
+  for (let i = 0; i < gates.length; i++) gates[i].resolve('late-' + i);
+  const result = await pendingResult;
+  expect(JSON.parse(JSON.stringify(result))).toEqual({
+    data: null,
+    errors: [{ message: 'Execution was aborted.' }],
+  });
+});
+
+test('isolates writable null-prototype args across direct-batch rows and preserves Proxy contracts on retained info', () => {
+  const schema = buildSchema('type Query { items: [Item!]! } type Item { label: String }');
+  const seenArgs: Record<string, unknown>[] = [];
+  const retained: GraphQLResolveInfo[] = [];
+
+  (schema.getType('Item') as GraphQLObjectType).getFields().label.resolve = (row: { index: number }, args, _ctx, info) => {
+    expect(Object.getPrototypeOf(args)).toBeNull();
+    expect(Object.keys(args)).toEqual([]);
+    expect(Object.hasOwn(args, 'x')).toBe(false);
+    (args as Record<string, unknown>).x = row.index;
+    seenArgs.push(args as Record<string, unknown>);
+    retained.push(info);
+    return String(row.index);
+  };
+
+  const result = executeSync({
+    schema,
+    document: parse('query ($v: Int) { items { label } }'),
+    rootValue: { items: [{ index: 0 }, { index: 1 }, { index: 2 }] },
+    variableValues: { v: 42 },
+  });
+  expect(result).toEqual({ data: { items: [{ label: '0' }, { label: '1' }, { label: '2' }] } });
+
+  expect(new Set(seenArgs).size).toBe(3);
+  expect(seenArgs.map(args => args.x)).toEqual([0, 1, 2]);
+  expect(retained).toHaveLength(3);
+
+  expect(Object.keys(retained[0])).toEqual([
+    'fieldName', 'fieldNodes', 'returnType', 'parentType', 'path', 'schema',
+    'fragments', 'rootValue', 'operation', 'variableValues', 'getAbortSignal', 'getAsyncHelpers',
+  ]);
+  expect(Object.hasOwn(retained[0], 'path')).toBe(true);
+  expect(Object.hasOwn(retained[0], 'missing')).toBe(false);
+
+  const spread = { ...retained[0] };
+  expect(spread.fieldName).toBe('label');
+  expect(responsePathAsArray(spread.path)).toEqual(['items', 0, 'label']);
+  expect(spread.fieldNodes.map(node => node.name.value)).toEqual(['label']);
+  expect(spread.variableValues.coerced).toEqual({ v: 42 });
+  expect(spread.getAbortSignal()).toBe(retained[0].getAbortSignal());
+  expect(spread.getAbortSignal()?.aborted).toBe(false);
+
+  const mutable = retained[1] as unknown as Record<string, unknown>;
+  mutable.fieldName = 'edited';
+  mutable.extra = 123;
+  expect(retained[1].fieldName).toBe('edited');
+  expect(mutable.extra).toBe(123);
+  expect(Object.hasOwn(retained[1], 'extra')).toBe(true);
+  expect(retained[2].fieldName).toBe('label');
+  expect(responsePathAsArray(retained[1].path)).toEqual(['items', 1, 'label']);
+  expect(retained[1].getAbortSignal()?.aborted).toBe(false);
+  expect(retained[1].variableValues.coerced).toEqual({ v: 42 });
+  delete mutable.path;
+  expect(Object.hasOwn(retained[1], 'path')).toBe(false);
+  expect(retained[1].path).toBeUndefined();
+
+  const deletable = retained[2] as unknown as Record<string, unknown>;
+  expect(Object.hasOwn(retained[2], 'path')).toBe(true);
+  delete deletable.fieldName;
+  expect(Object.hasOwn(retained[2], 'fieldName')).toBe(false);
+  expect(responsePathAsArray(retained[2].path)).toEqual(['items', 2, 'label']);
+  expect(retained[2].getAbortSignal()?.aborted).toBe(false);
 });
