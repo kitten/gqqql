@@ -20,11 +20,16 @@ checks and `maskErrors` for emitted GraphQL errors. Default omitted
 properties individually. Compile readonly policy values and coordinate overrides once and
 keep mutable interfaces private. Reject unknown coordinates and configuration
 keys. Numeric settings accept positive safe integers and `Infinity`.
-For deadlines, zero disables the timer. Within `limits`, zero forbids aliases,
+Execution deadlines (`queryMs`, `mutationMs` and `subscriptionEventMs`) default
+to `Infinity` across `createRunner`, HTTP, decoded `runOperation` and
+`createWebSocketRunner`, including subscription events. Passing `0` or
+`Infinity` disables a deadline: no timer is armed and no deadline
+`performance.now()` sampling runs. Passing a positive safe integer enables the
+deadline. Within `limits`, zero forbids aliases,
 directives or field re-entry at the corresponding ceiling, including
 coordinate overrides for self-reference. Reject zero elsewhere, and reject
 negative, fractional and non-numeric values at construction. An
-infinite ceiling disables its policy check. The parser’s stack ceiling still applies. An infinite deadline arms no timer. For
+infinite ceiling disables its policy check. The parser’s stack ceiling still applies. For
 a pagination default, infinity means supply no runner default and requires
 an independently finite effective size before I/O when a maximum is set.
 
@@ -36,7 +41,7 @@ LLP 0015. Manifest entries control which first-party operations can
 introspect. Trusted source skips open-text demand ceilings. Apply the
 native merge work and diagnostic text budgets during trusted registration.
 Reject an invalid entry at construction with its first validation error.
-Transport limits, explicit introspection denial, execution deadlines,
+Transport limits, explicit introspection denial, configured execution deadlines,
 input policies and masking still apply. Unknown IDs follow the existing rejection path.
 Resolve the introspection mode to `bounded` for open source and `manifest`
 for trusted admission. Accept `deny` for either. Reject `manifest` on an
@@ -363,10 +368,18 @@ from AST proofs. See LLP 0007, LLP 0009 and LLP 0010.
 
 ### Execution and delivery
 
-Use a monotonic deadline (`performance.now()`) and compose its `AbortSignal`
-with the caller or transport signal. Default to 15,000 ms for queries and
-60,000 ms for mutations, including defer and stream from the originating
-operation. Check expiry at context return and settlement, including on failure.
+Execution deadlines (`queryMs`, `mutationMs` and `subscriptionEventMs`) default
+to `Infinity` across `createRunner`, HTTP, decoded `runOperation` and
+`createWebSocketRunner`, including subscription events. When a deadline is
+disabled (`Infinity` or `0`), skip deadline `performance.now()` sampling and
+timer arming entirely and pass through caller or transport cancellation only.
+Leave optional phase measurements at their own boundaries.
+
+When a positive safe integer is configured for `queryMs`, `mutationMs` or
+`subscriptionEventMs`, enforce a monotonic deadline (`performance.now()`) and
+compose its `AbortSignal` with the caller or transport signal, covering defer
+and stream from the originating query or mutation. Check expiry at context
+return and settlement, including on failure.
 Preserve the ordering of context adoption, cancellation and resolver
 dispatch so a queued abort can still prevent a mutation write. Keep the
 context deadline active through execution so it takes precedence over
@@ -378,7 +391,8 @@ synchronous requests without context preparation allocate no `AbortController`
 or timer. Check the same absolute monotonic clock whenever pending work
 fulfills or rejects so a continuation cannot beat an expired timer.
 
-Check the monotonic clock synchronously at depth-wave boundaries (before
+With a finite deadline, enforce the per-depth deadline model by checking the
+monotonic clock synchronously at depth-wave boundaries (before
 depth 0, before each breadth wave or prepared depth, and before each loader
 flush and batch dispatch), before each serial mutation root field so a late
 mutation write cannot start after a long synchronous block or promise
@@ -396,13 +410,12 @@ boundaries, synchronous work can overrun the deadline by the synchronous
 duration of the widest active level: synchronous resolvers already in that
 level may still start after expiry, and a flat single-level query that
 finishes synchronously after expiry reports `OPERATION_TIMEOUT` at
-publication (HTTP 294 alongside its completed `data`). Skip deadline sampling
-and timer arming when the deadline is `Infinity`. Leave optional phase
-measurements at their own boundaries.
-No payload or patch restarts that deadline. When subscription input policies
-or cost checks apply, give input preparation its own `subscriptionEventMs`
-budget. Report expiry as a request error before opening the source.
-Start a fresh deadline when a subscription source yields an event. Carry
+publication (HTTP 294 alongside its completed `data`).
+No payload or patch restarts that deadline. When `subscriptionEventMs` is
+finite and subscription input policies or cost checks apply, give input
+preparation its own `subscriptionEventMs` budget and report expiry as a
+request error before opening the source. When `subscriptionEventMs` is finite,
+start a fresh deadline when a subscription source yields an event and carry
 it through that event's incremental work. The caller signal covers source
 startup and idle time between events. Forward HTTP disconnects during
 startup and let the response writer own cancellation after handoff.
@@ -609,11 +622,13 @@ use the validator's private empty fragment index until needed.
 Exercise pagination/bulk success and rejection before resolver I/O, masking
 for initial/incremental/WS subscription results, and deadline/disconnect races
 for defer, stream and subscriptions, including late results and iterator cleanup.
-Preserve monotonic clock sampling at entry, depth-wave boundaries, serial
-mutation steps, synchronous iterable strides and publication: synchronous work
-may never yield to a timer. A synchronous request without context preparation
-needs no deadline scope, abort controller, timer or masking copy. Continue to
-monitor transport cancellation.
+Keep the default disabled-deadline path (`Infinity`) free of timers and deadline
+`performance.now()` sampling. When a finite deadline is configured, preserve
+monotonic clock sampling at entry, depth-wave boundaries, serial mutation
+steps, field argument coercion, policy-walk scopes, 1,024-item synchronous
+iterable strides and publication: synchronous work may never yield to a timer,
+and a synchronous request without context preparation needs no abort controller,
+timer or masking copy. Continue to monitor transport cancellation.
 
 ### Deep 18 host policy
 
@@ -677,9 +692,9 @@ native AST provenance.
 | Denial mode value | `'deny'` · reject schema meta-fields, allow `__typename` |
 | Introspection ceilings | Reuse `maxDepth`, `maxListDepth`, `maxSelfReferences`, `coordinateOverrides` · 15 fields, 3 wrappers, 2 re-entries and `__Type.ofType` 9 re-entries |
 | Deadline group | `deadlines` |
-| Query deadline | `queryMs` · 15,000 ms |
-| Mutation deadline | `mutationMs` · 60,000 ms |
-| Subscription deadline | Apply `subscriptionEventMs` independently to input policy preparation and each event |
+| Query deadline | `queryMs` · default `Infinity` (disabled; `0` disables, positive safe integer enables) |
+| Mutation deadline | `mutationMs` · default `Infinity` (disabled; `0` disables, positive safe integer enables) |
+| Subscription deadline | `subscriptionEventMs` · default `Infinity` (disabled; `0` disables; when finite, applies independently to input policy preparation and each event) |
 | Adapter group | `http` |
 | Body ceiling | `maxBodyBytes` · 1,048,576 bytes |
 | URL ceiling | `maxRequestTargetBytes` · 8,192 encoded bytes |

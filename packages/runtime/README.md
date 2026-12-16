@@ -103,11 +103,15 @@ fresh parse. Trusted registries ignore custom caches.
 Standalone calls such as `graphql.execute(request)` bypass the runner’s
 request limits and error masking. The HTTP and WebSocket runners apply
 [security defaults](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md)
-to client queries. With a [trusted registry](https://github.com/kitten/gqqql/blob/main/llp/0015-trusted-documents.guide.md),
+to client queries. Execution deadlines (`queryMs`, `mutationMs` and
+`subscriptionEventMs`) default to `Infinity` (disabled) across `createRunner`,
+HTTP, `runOperation` and `createWebSocketRunner`; set positive safe integers
+under `security.deadlines` to enable them. With a
+[trusted registry](https://github.com/kitten/gqqql/blob/main/llp/0015-trusted-documents.guide.md),
 clients can only select operations from documents you registered. Check
 those documents before registering them because they bypass the limits
-on arbitrary query text. Transport limits, deadlines, error masking and
-field input checks still apply.
+on arbitrary query text. Transport limits, configured deadlines, error masking
+and field input checks still apply.
 
 ## API Reference
 
@@ -308,10 +312,12 @@ or reusing a cached plan. Stream timings cover setup and initial delivery.
 
 Set `limits`, `introspection`, `deadlines`, `http` and `maskErrors` under
 `security`. You can override individual settings within each group.
-Numeric limits accept positive safe integers or `Infinity`. A deadline of
-`0` disables its timer. Under `limits`, setting an alias, directive or
-coordinate re-entry limit to zero forbids that use. Unknown settings
-and invalid numbers cause construction to fail.
+Numeric limits accept positive safe integers or `Infinity`. Under `deadlines`,
+all timeouts default to `Infinity` (disabled), passing `0` or `Infinity`
+disables a deadline with no timer and no deadline `performance.now()` sampling,
+and passing a positive safe integer enables it. Under `limits`, setting an
+alias, directive or coordinate re-entry limit to zero forbids that use. Unknown
+settings and invalid numbers cause construction to fail.
 
 `maskErrors` defaults to `true`. Unexpected resolver failures get the code
 `INTERNAL_SERVER_ERROR`. Turning off masking can expose private error messages.
@@ -371,9 +377,20 @@ and two re-entries per field, or nine for `__Type.ofType`.
 
 ### `interface Deadlines`
 
-The defaults are 15,000 ms for `queryMs`, 60,000 ms for `mutationMs` and
-15,000 ms for `subscriptionEventMs`. The subscription timeout applies
-separately to input checks and each event.
+`queryMs`, `mutationMs` and `subscriptionEventMs` all default to `Infinity`
+(disabled across `createRunner`, HTTP, `runOperation` and
+`createWebSocketRunner`, including subscription events). Passing `0` or
+`Infinity` disables a deadline, arming no timer and performing no deadline
+`performance.now()` sampling.
+
+Passing a positive safe integer enables a cooperative monotonic deadline with
+the per-depth model: a timeout signal is armed lazily only when asynchronous
+work suspends or requests a watched signal; synchronous checks run at
+depth-wave boundaries, before each serial mutation root field, after field
+argument coercion, on each opened concrete policy-walk scope, every 1,024 items
+in synchronous iterables and before publication; and synchronous overrun is
+bounded by the widest active level. When finite, `subscriptionEventMs` applies
+separately to input policy checks and each subscription event.
 
 ### `interface HTTPPolicy`
 

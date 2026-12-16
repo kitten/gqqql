@@ -86,9 +86,9 @@ const defaultLimits = {
   maxOperationCost: Infinity,
 };
 const defaultDeadlines: Deadlines = {
-  queryMs: 15_000,
-  mutationMs: 60_000,
-  subscriptionEventMs: 15_000,
+  queryMs: Infinity,
+  mutationMs: Infinity,
+  subscriptionEventMs: Infinity,
 };
 const defaultHTTP: Omit<HTTPPolicy, 'preflightHeader'> = {
   maxBodyBytes: 1024 * 1024,
