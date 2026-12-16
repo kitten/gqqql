@@ -282,6 +282,14 @@
     },
     {
       "files": [
+        "packages/graphql-js/src/execution.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-globals": "off"
+      }
+    },
+    {
+      "files": [
         "packages/execution/src/**/*.ts",
         "packages/graphql-js/src/{execution,value}.ts"
       ],
@@ -293,6 +301,8 @@
               "quietEntry/descriptor/index": "@ref LLP 0009#discarded-resolver-values"
             },
             "packages/graphql-js/src/execution.ts": {
+              "infoDescriptors": "@ref LLP 0011#lazy-resolver-info",
+              "getOwnPropertyDescriptor/own/key": "@ref LLP 0011#lazy-resolver-info",
               "ExecutionAdapter.adaptArguments/type/type": "@ref LLP 0011#variable-and-argument-adaptation",
               "ExecutionAdapter.adaptArguments/nullable/ofType": "@ref LLP 0011#variable-and-argument-adaptation"
             }

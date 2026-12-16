@@ -84,8 +84,9 @@ operation here instead of adding compatibility machinery.
 The native shape boundary is owned by LLP 0003. Collect reachable programmatic types in depth-first order using an explicit stack.
 Adapt only where shim
 consumers need views over native data, preserving the core performance contract.
-Use one-time wrappers with stable identity. Library source does not construct
-proxies.
+Use one-time wrappers with stable identity. Only
+[lazy resolver info](#lazy-resolver-info) may use a proxy to preserve
+enumerable own properties without eagerly building resolver metadata.
 Use a private slot or symbol for metadata owned by a wrapper. Keep the
 weak associations defined below where two existing AST representations
 need to preserve their identities.

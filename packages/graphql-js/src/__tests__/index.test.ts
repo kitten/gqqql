@@ -1104,6 +1104,35 @@ test('retains foreign resolver metadata across replacement documents', () => {
   expect(first?.path).toEqual({ prev: undefined, key: 'field', typename: 'Query' });
 });
 
+test('retains enumerable resolver descriptors and detached helpers through a host proxy', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  let saved!: GraphQLResolveInfo;
+  schema.getQueryType()!.getFields().value.resolve = (_, __, ___, info) => {
+    saved = new Proxy(info, {});
+    return 1;
+  };
+  expect(executeSync({ schema, document: parse('{ alias: value }') })).toEqual({ data: { alias: 1 } });
+  const descriptors = Object.getOwnPropertyDescriptors(saved);
+  expect(Reflect.ownKeys(saved)).toEqual([
+    'fieldName', 'fieldNodes', 'returnType', 'parentType', 'path', 'schema', 'fragments',
+    'rootValue', 'operation', 'variableValues', 'getAbortSignal', 'getAsyncHelpers',
+  ]);
+  expect(Object.keys(saved)).toEqual(Reflect.ownKeys(saved));
+  expect(Object.hasOwn(saved, 'constructor')).toBe(false);
+  expect(Object.hasOwn(saved, Symbol.toStringTag)).toBe(false);
+  const copy = Object.defineProperties({}, descriptors) as GraphQLResolveInfo;
+  for (const key of Object.keys(descriptors) as (keyof GraphQLResolveInfo)[]) {
+    expect(copy[key]).toBe(saved[key]);
+    expect(Object.getOwnPropertyDescriptor(saved, key)).toEqual(descriptors[key]);
+  }
+  expect(descriptors.path.get?.call(saved)).toBe(saved.path);
+  expect(descriptors.getAbortSignal.value).toBe(saved.getAbortSignal);
+  const { getAbortSignal, getAsyncHelpers } = copy;
+  expect(getAbortSignal()).toBe(saved.getAbortSignal());
+  expect(getAsyncHelpers()).toBe(saved.getAsyncHelpers());
+  expect({ ...Object.freeze(saved) }).toEqual({ ...copy });
+});
+
 test('passes lazy resolver info for merged fields with the original request context', () => {
   const schema = buildSchema('type Query { label(id: ID!): String! }');
   const query = schema.getQueryType()!;
