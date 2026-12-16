@@ -13,11 +13,13 @@ pnpm --filter ./verification run models AdmissionProof
 
 ## When is a document ready?
 
-The document’s hash can match its registered ID before planning finishes. [Registration](registration.ts)
-varies the order of these steps and checks that publication requires both
-a complete plan and a matching digest. With two possible schemas, one
-registration and one request, the model checks that only a known ID can run
-against the current schema. See [trusted documents](../../../llp/0015-trusted-documents.guide.md).
+The document’s hash can match its registered ID before planning finishes, and
+startup can seed the cache with an optional prepared plan. [Registration](registration.ts)
+varies the order of these steps, including cache eviction, and checks that
+publication and any cached or prepared hit require both a complete plan and a
+matching digest. With two possible schemas, one registration and one request,
+the model checks that only a known ID can run against the current schema. See
+[trusted documents](../../../llp/0015-trusted-documents.guide.md).
 
 ## Which checks still apply?
 

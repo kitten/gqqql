@@ -211,9 +211,12 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   error cutoff, budget rejection or exception.
   Reuse structural plans for queries and mutations only when the HTTP or
   WebSocket runner retains the document in its own FIFO. Require a matching
-  validation stamp for open requests. For trusted requests, match the parser
-  proof to the registered source and runner policy. Use ordinary planning
-  with additional validation rules or delivery directives. An enabled
+  validation stamp for open requests and use ordinary planning when open
+  requests configure `additionalRules`. For trusted requests, match the parser
+  proof to the registered source and runner policy; registration already
+  discharged `additionalRules`, so they do not disable startup preparation or
+  recipe reuse. Apply the same recipe admission rules to untimed incremental
+  documents (LLP 0009, LLP 0015). An enabled
   profile alone permits reuse. Bind each operation to its own inputs,
   cancellation signal and absolute deadline (LLP 0009). Preserve that
   deadline across context preparation, execution and streamed results.

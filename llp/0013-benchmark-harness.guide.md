@@ -29,6 +29,8 @@ covers decoded, Fetch and WebSocket operations with repeated or rotating
 sources, phase observers, output hooks and additional rules. Assert the transformed
 custom scalar output before timing its hook. Time registration
 of a multi-operation trusted document separately from serving requests.
+For eight single-query documents, compare registration alone and registration
+plus the first request for each ID with the default FIFO and `parseCache: false`.
 The parser/printer matrix includes multiline block values.
 
 The core replaces overlapping tuning matrices, cold-start/stage attribution,

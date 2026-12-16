@@ -2,6 +2,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#decisions
 import type { Document } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { admissionBoundsOf, parseBounded } from '@gqqql/query-parser/internal';
 import { CachedDocument } from '../document';
 import { prepareRunner } from '../operation';
@@ -348,4 +349,63 @@ test('uses a get/set cache with host-controlled retention', async () => {
   retained = undefined;
   expect((await run.runOperation(input, {})).operation).not.toBe(first.operation);
   expect(set).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  [{}, true],
+  [{ additionalRules: [() => ({})] }, true],
+  [{ parseCache: false }, false],
+] as const)(
+  'retains trusted registration ASTs by default when caching is enabled (%o)',
+  (options, cached) => {
+    const schema = withIncrementalDirectives(
+      buildTestSchema(`
+      type Query { hello: String }
+      type Mutation { write: String }
+      type Subscription { events: String }
+    `),
+    );
+    const trustedDocuments = new Map([
+      ['read', query],
+      ['write', 'mutation { write }'],
+      ['both', 'query A { hello } query B { hello }'],
+      ['sub', 'subscription { events }'],
+      ['deferred', '{ ... @defer { hello } }'],
+      ['conditional', 'query($show: Boolean!) { hello @include(if: $show) }'],
+    ]);
+    const runner = prepareRunner({ schema, trustedDocuments, ...options });
+    for (const [index, id] of [...trustedDocuments.keys()].entries()) {
+      const admitted = vi.mocked(validate).mock.calls[index][1];
+      expect(runner.readDocument(id) === admitted, id).toBe(cached);
+    }
+    expect(validate).toHaveBeenCalledTimes(trustedDocuments.size);
+  },
+);
+
+test('startup seeding fills the FIFO in registration order and requests can evict entries', () => {
+  const sources = new Map([
+    ['first', query],
+    ['duplicate', query],
+  ]);
+  for (let i = 1; i <= 256; i++) sources.set(String(i), query + ' #' + i);
+  const runner = prepareRunner({ schema, trustedDocuments: sources });
+  const admitted = vi.mocked(validate).mock.calls.map(call => call[1]);
+  expect(runner.readDocument('duplicate')).toBe(admitted[0]);
+  expect(runner.readDocument('255')).toBe(admitted[256]);
+  expect(runner.readDocument('256')).not.toBe(admitted[257]);
+  expect(runner.readDocument('first')).not.toBe(admitted[0]);
+  expect(validate).toHaveBeenCalledTimes(258);
+});
+
+test('startup seeding skips sources that would exceed the UTF-8 budget without evicting earlier entries', () => {
+  const first = padded('é', limit - query.length + 1);
+  const sources = new Map([
+    ['first', first],
+    ['overflow', query],
+  ]);
+  const runner = prepareRunner({ schema, trustedDocuments: sources });
+  const admitted = vi.mocked(validate).mock.calls.map(call => call[1]);
+  expect(runner.readDocument('first')).toBe(admitted[0]);
+  expect(runner.readDocument('overflow')).not.toBe(admitted[1]);
+  expect(runner.readDocument('first')).not.toBe(admitted[0]);
 });
