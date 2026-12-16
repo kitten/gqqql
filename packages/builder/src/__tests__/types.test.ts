@@ -101,6 +101,7 @@ it('preserves distinct scalar input/result domains and AST defaults for named in
     direct: f.field({ type: DateRef, args: { at: t.arg({ type: DateRef, defaultLiteral: { kind: Kind.String, value: '2021-03-04', block: false } }) }, resolve: (_, args) => args.at }),
   }) });
   const bundle = t.schema({ query, types: [date, filter] });
+  expect(bundle.scalars?.get('Date')).toBe(hooks);
   const schema = schemaFromSDL(parseSchema('type Query { at(filter: Filter = {at:"2020-01-02"}): Date direct(at: Date = "2021-03-04"): Date } scalar Date input Filter { at: Date! }'));
   const plainResolvers = {
     'Query.at': (_: unknown, args: Readonly<Record<string, unknown>>) => (args.filter as { at: Date } | null)?.at,

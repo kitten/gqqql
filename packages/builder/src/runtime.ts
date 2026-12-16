@@ -306,7 +306,10 @@ function compileSchema(profile: FeatureProfile, config: any): any {
       if (fragment.scalars) (scalars ??= new Map()).set(fragment.scalars[0], fragment.scalars[1]);
       if (fragment.literalDefaults) (literalDefaults ??= []).push(...fragment.literalDefaults);
     }
-    if (first.role === 'loadable') addRegistry(registries, 'objectLoaders', d.ref.name, { loader: d.ref.loader, isKey: fragments?.find(fragment => fragment.isKey)?.isKey ?? primitiveKey });
+    if (first.role === 'loadable') {
+      const isKey = fragments ? fragments.find(fragment => fragment.isKey)?.isKey : first.isKey;
+      addRegistry(registries, 'objectLoaders', d.ref.name, { loader: d.ref.loader, isKey: isKey || primitiveKey });
+    }
     if (builtins.has(native.name)) throw new TypeError('Invalid GraphQL schema: ' + native.name + ': A built-in scalar name is reserved.');
     if (!profile.oneOf && native.kind === Kind.InputObjectType && native.isOneOf) throw new TypeError('The @oneOf directive is disabled.');
     types.set(native.name, native);
@@ -460,14 +463,13 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
     : { kind: Kind.ScalarType, name: r.name, extension: false, directives: directive('specifiedBy', url),
         description: description === undefined ? null : text(description, true) };
   const dependencies = refs ? [...refs] : EMPTY;
-  if (role === 'object' && !previous) return seal({ role, native, refs: dependencies, registries, literalDefaults,
+  const hooks: Fragment['scalars'] = role === 'scalar' ? [r.name, config] : undefined;
+  const isKey = role === 'loadable' ? config.isKey : undefined;
+  if (!previous) return seal({ role, native, refs: dependencies, registries, literalDefaults, scalars: hooks, isKey,
     [definitionTag]: true as const, ref: r, profile });
-  const fragment: Fragment = { role, native, refs: dependencies, literalDefaults, registries,
-    scalars: role === 'scalar' ? [r.name, config] : undefined,
-    isKey: role === 'loadable' ? config.isKey : undefined,
-  };
-  const fragments = previous ? [...(previous.fragments ?? [previous as Fragment]), fragment] : [fragment];
-  if (previous) checkRecalledFields(r.name, fragments);
+  const fragment: Fragment = { role, native, refs: dependencies, registries, literalDefaults, isKey };
+  const fragments = [...(previous.fragments ?? [previous as Fragment]), fragment];
+  checkRecalledFields(r.name, fragments);
   return seal({ [definitionTag]: true as const, ref: r, profile, fragments });
 }
 const builders = new WeakMap<FeatureProfile, any>();

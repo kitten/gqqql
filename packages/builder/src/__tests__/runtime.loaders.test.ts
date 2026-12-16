@@ -122,6 +122,7 @@ it('supports custom composite classifiers and canonical cache keys while bypassi
   const Query = t.objectRef<{}>()('Query');
   const query = t.object(Query, { fields: f => ({ users: f.field({ type: [User], resolve: () => [{ kind: 'key' as const, id: 'a' }, { kind: 'key' as const, id: 'a' }, { kind: 'row' as const, id: 'b', name: 'Bea' }] }) }) });
   const bundle = t.schema({ query, types: [user] });
+  expect(bundle.objectLoaders?.User.isKey).toBe(isKey);
   expect(execute({ ...bundle, document: parse('{ users { id name } }') })).toEqual({ data: { users: [{ id: 'a', name: 'Ada' }, { id: 'a', name: 'Ada' }, { id: 'b', name: 'Bea' }] } });
   expect(batch).toHaveBeenCalledOnce();
   expect(batch.mock.calls[0][0]).toEqual([{ kind: 'key', id: 'a' }]);
