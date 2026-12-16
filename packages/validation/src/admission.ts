@@ -8,6 +8,7 @@ import {
   type ExecutableDefinition,
   type Field,
   type Fragment,
+  type Operation,
   type OperationKind,
   type SelectionSet,
   type TypeRef,
@@ -166,14 +167,14 @@ export function pendingAdmissionChecks(
   if ((proof & 0x3f) > limits.maxDirectivesPerLocation) checks |= Check.Location;
   if (tokens <= policy.safeRootTokens) return checks;
   for (const definition of definitions) {
-    if (definition.kind !== Kind.Operation) return all;
+    const operation = definition as Operation;
     const root =
-      definition.operation === 'query'
+      operation.operation === 'query'
         ? limits.maxQueryRootKeys
-        : definition.operation === 'mutation'
+        : operation.operation === 'mutation'
           ? limits.maxMutationRootKeys
           : Infinity;
-    if (definition.selectionSet.selections.length > root) {
+    if (operation.selectionSet.selections.length > root) {
       checks |= Check.Root;
       break;
     }

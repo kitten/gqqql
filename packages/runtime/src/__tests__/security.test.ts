@@ -4000,3 +4000,19 @@ test('runner factories reject a plain scalar registry', () => {
     expect(() => create({ schema, scalars: {} })).toThrow(/scalars.*Map/);
   }
 });
+
+test('runner factories validate incremental option object shape and reject unknown keys', () => {
+  for (const create of [createRunner, createWebSocketRunner]) {
+    for (const invalid of [null, [], 5, 'fast']) {
+      // @ts-expect-error
+      expect(() => create({ schema, incremental: invalid })).toThrow(
+        new TypeError('Expected incremental to be an object.'),
+      );
+    }
+    for (const key of ['maxPending', 'flushWindow']) {
+      expect(() => create({ schema, incremental: { [key]: 5 } as never })).toThrow(
+        new TypeError('Unknown incremental option: ' + key + '.'),
+      );
+    }
+  }
+});

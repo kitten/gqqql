@@ -2096,3 +2096,156 @@ it('fails non-null when an objectLoader resolves to null in a bounded [Item!] st
   ]);
   expect(out).toHaveLength(2);
 });
+
+it('does not run resolvers or reserve pending slots for an already-pruned async stream', async () => {
+  const prunedSchema = withIncrementalDirectives(
+    buildTestSchema(`
+      type Query { me: Me other: Other }
+      type Me { items: [Row] inner: Inner! }
+      type Inner { boom: String! }
+      type Row { sideEffect: String nested: String }
+      type Other { slow: String }
+    `),
+  );
+  let resolveItem: ((result: IteratorResult<{ id: number }>) => void) | undefined;
+  let resolveOther!: (value: string) => void;
+  let streamClosed = false;
+  let nextCalled = false;
+  const sideEffect = vi.fn(() => 'ran');
+  const nested = vi.fn(() => 'nested');
+  const out = await payloads(
+    await executeIncrementally(
+      {
+        schema: prunedSchema,
+        document: parse(`{
+        me {
+          items @stream(initialCount: 0) {
+            sideEffect
+            ... @defer { nested }
+          }
+          inner {
+            ... @defer { boom }
+          }
+        }
+        other {
+          ... @defer { slow }
+        }
+      }`),
+        root: { me: { inner: {} }, other: {} },
+        resolvers: {
+          'Me.items': () => ({
+            [Symbol.asyncIterator]() {
+              return {
+                next: () => {
+                  nextCalled = true;
+                  return new Promise<IteratorResult<{ id: number }>>(resolve => {
+                    resolveItem = resolve;
+                  });
+                },
+                return: () => {
+                  streamClosed = true;
+                  return Promise.resolve({ done: true, value: undefined });
+                },
+              };
+            },
+          }),
+          'Inner.boom': () =>
+            new Promise<string>((_, reject) => {
+              setTimeout(() => reject(new Error('me failed')), 5);
+            }),
+          'Other.slow': () =>
+            new Promise<string>(resolve => {
+              resolveOther = resolve;
+              setTimeout(() => {
+                resolveItem?.({ done: false, value: { id: 1 } });
+                setTimeout(() => resolveOther('ok'), 15);
+              }, 20);
+            }),
+          'Row.sideEffect': sideEffect,
+          'Row.nested': nested,
+        },
+      },
+      { maxPending: 3 },
+    ),
+  );
+  expect(nextCalled).toBe(true);
+  expect(resolveItem).toBeDefined();
+  expect(streamClosed).toBe(true);
+  expect(sideEffect).not.toHaveBeenCalled();
+  expect(nested).not.toHaveBeenCalled();
+  const streamPending = out[0].pending!.find(entry => entry.path.join('.') === 'me.items')!;
+  const otherPending = out[0].pending!.find(entry => entry.path.join('.') === 'other')!;
+  expect(streamPending).toBeDefined();
+  expect(otherPending).toBeDefined();
+  expect(out[1].completed).toEqual(expect.arrayContaining([{ id: streamPending.id }]));
+  expect(out[1].hasNext).toBe(true);
+  expect(out.at(-1)).toMatchObject({
+    incremental: [{ id: otherPending.id, data: { slow: 'ok' } }],
+    completed: [{ id: otherPending.id }],
+    hasNext: false,
+  });
+});
+
+it('aborts suffix items immediately when an earlier item fails non-null asynchronously in a [Item!] stream batch', async () => {
+  const batchSchema = withIncrementalDirectives(
+    buildTestSchema(`
+      type Query { items: [Item!] }
+      type Item { id: ID! slow: String }
+    `),
+  );
+  let suffixAborted = false;
+  let suffixTimer: ReturnType<typeof setTimeout> | undefined;
+  const startedAt = performance.now();
+  try {
+    const out = await payloads(
+      await executeIncrementally({
+        schema: batchSchema,
+        document: parse('{ items @stream(initialCount: 0) { id slow } }'),
+        root: { items: [{ id: '0' }, { id: '1' }, { id: '2' }] },
+        resolvers: {
+          'Item.id': (parent: { id: string }) =>
+            parent.id === '1'
+              ? new Promise<string>((_, reject) => {
+                  setTimeout(() => reject(new Error('item 1 failed')), 5);
+                })
+              : parent.id,
+          'Item.slow': (parent: { id: string }, _args, _ctx, info) => {
+            if (parent.id !== '2') return 'fast-' + parent.id;
+            return new Promise<string>(resolve => {
+              info.signal.addEventListener(
+                'abort',
+                () => {
+                  suffixAborted = true;
+                  resolve('aborted');
+                },
+                { once: true },
+              );
+              suffixTimer = setTimeout(() => resolve('late'), 5000);
+            });
+          },
+        },
+      }),
+    );
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+    expect(suffixAborted).toBe(true);
+    expect(out).toMatchObject([
+      {
+        data: { items: [] },
+        pending: [{ id: '0', path: ['items'] }],
+        hasNext: true,
+      },
+      {
+        incremental: [{ id: '0', subPath: [0], items: [{ id: '0', slow: 'fast-0' }] }],
+        completed: [
+          {
+            id: '0',
+            errors: [{ message: 'item 1 failed', path: ['items', 1, 'id'] }],
+          },
+        ],
+        hasNext: false,
+      },
+    ]);
+  } finally {
+    if (suffixTimer) clearTimeout(suffixTimer);
+  }
+});

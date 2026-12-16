@@ -956,6 +956,7 @@ export class Engine<Context> {
   private finished = false;
   private readonly returnedErrors: boolean;
   private itemBoundary = false;
+  private itemPositions: Position[] | undefined;
 
   constructor(
     private readonly plan: OperationPlan,
@@ -1083,6 +1084,7 @@ export class Engine<Context> {
     this.itemBoundary = required;
     const items = new Array<unknown>(sources.length);
     const positions = new Array<Position>(sources.length);
+    if (required) this.itemPositions = positions;
     this.checkDepthDeadline();
     for (let i = 0; i < sources.length; i++) {
       const item = createPosition(this.rootPosition, startIndex + i, false, items, i);
@@ -3802,6 +3804,17 @@ export class Engine<Context> {
     nullable.dead = true;
     write(nullable, null);
     this.cancelDeadWork(nullable);
+    if (this.itemPositions && nullable.parent === this.rootPosition) {
+      const start = (nullable.slot as number) + 1;
+      for (let i = start; i < this.itemPositions.length; i++) {
+        const suffix = this.itemPositions[i];
+        if (!suffix) break;
+        if (suffix.dead) continue;
+        suffix.dead = true;
+        write(suffix, null);
+        this.cancelDeadWork(suffix);
+      }
+    }
   }
 
   private indexTicket(ticket: Pending, index: PendingIndex): void {

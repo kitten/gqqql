@@ -216,6 +216,7 @@ class StreamWork<Context> implements Work {
   bufferedTerminalErrors?: readonly ResponseError[];
   bufferedInvalidate?: ResponsePath;
   bufferedTimedOut = false;
+  pruned = false;
   pendingRead?: PromiseLike<Read>;
   private readonly leaf;
 
@@ -249,7 +250,12 @@ class StreamWork<Context> implements Work {
   }
 
   canReadMore(): boolean {
-    return !this.inFlight && !this.bufferedComplete && this.bufferedItems.length < streamBatchSize;
+    return (
+      !this.pruned &&
+      !this.inFlight &&
+      !this.bufferedComplete &&
+      this.bufferedItems.length < streamBatchSize
+    );
   }
 
   hasBuffered(): boolean {
@@ -392,7 +398,7 @@ class StreamWork<Context> implements Work {
       this.bufferedComplete = true;
       return true;
     }
-    if (this.delivery.cancellation.aborted) {
+    if (this.pruned || this.delivery.cancellation.aborted) {
       quiet(item.value);
       this.bufferedComplete = true;
       return true;
@@ -400,6 +406,10 @@ class StreamWork<Context> implements Work {
 
     const deadline = this.delivery.deadline;
     let value = item.value;
+    if (this.leaf && value == null && this.type.kind !== Kind.NonNullType && !deadline?.expired()) {
+      this.pushItem(null);
+      return false;
+    }
     if (
       this.leaf &&
       value != null &&
@@ -449,6 +459,7 @@ class StreamWork<Context> implements Work {
         return pending(done) ? Promise.resolve(done).then(() => undefined) : undefined;
       },
       cause => {
+        if (this.pruned || this.delivery.cancellation.aborted) return;
         this.recordSourceFailure(cause);
       },
     );
@@ -607,6 +618,7 @@ class StreamWork<Context> implements Work {
 
   discardBuffered(): void {
     const stages = this.bufferedStages;
+    this.pruned = true;
     this.queued = false;
     this.bufferedItems.length = 0;
     this.bufferedErrors = undefined;
@@ -1022,6 +1034,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
       if (this.boundedPending) this.releasePending();
       if (work.kind === 'defer') this.deferCount--;
     }
+    if (work.kind === 'stream') work.pruned = true;
     if (work.inFlight) {
       work.inFlight = false;
       this.inFlightCount--;

@@ -68,6 +68,20 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     options.trustedDocuments !== undefined,
     incremental,
   );
+  if (options.incremental !== undefined) {
+    if (
+      options.incremental === null ||
+      typeof options.incremental !== 'object' ||
+      Array.isArray(options.incremental)
+    ) {
+      throw new TypeError('Expected incremental to be an object.');
+    }
+    for (const key of Object.keys(options.incremental)) {
+      if (key !== 'flushWindowMs') {
+        throw new TypeError('Unknown incremental option: ' + key + '.');
+      }
+    }
+  }
   const incrementalOptions = incremental
     ? normalizeIncrementalOptions({
         maxPending:
