@@ -233,9 +233,15 @@ export function locatedError(
   path?: readonly (string | number)[] | null,
 ): GraphQLError {
   if (cause instanceof GraphQLError && cause.path !== undefined) return cause;
-  const message =
-    cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : String(cause);
-  return wrapError(message, { cause, nodes, path });
+  if (cause instanceof Error) return wrapError(cause.message, { cause, nodes, path });
+  const detail =
+    typeof cause === 'string'
+      ? JSON.stringify(cause)
+      : cause !== null && typeof cause === 'object'
+        ? '[object]'
+        : String(cause);
+  const originalError = new Error('Unexpected error value: ' + detail, { cause });
+  return wrapError(originalError.message, { cause, originalError, nodes, path });
 }
 
 function wrapError(

@@ -225,6 +225,8 @@ async function execute(args) {
 
 export async function checkEnvelop() {
   const mask = createDefaultMaskError(false);
+  const located = graphql.locatedError(hidden, undefined, ['secret']);
+  assert.equal(mask(located, 'Unexpected error.').message, 'Unexpected error.');
   let masked = false;
   const plugins = [
     useEngine({ ...graphql, execute }),

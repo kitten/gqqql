@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { expect, test, vi } from 'vitest';
 import {
   buildSchema,
@@ -154,4 +155,18 @@ test('keeps runtime error metadata independent without source positions', () => 
     locations: error.locations,
   });
   expect(other.locations).toBeUndefined();
+});
+
+test('wraps non-Error causes for masking when locating a failure', () => {
+  const object = { extensions: { code: 'PRIVATE' } };
+  const foreign = runInNewContext('new Error("foreign")');
+  for (const cause of ['upstream detail', object, foreign, null, undefined, 42]) {
+    const error = locatedError(cause, undefined, ['f']);
+    expect(error.originalError).toBeInstanceOf(Error);
+    expect(error.originalError?.cause).toBe(cause);
+    expect(error.message).toMatch(/^Unexpected error value: /);
+    expect(error.originalError?.message).toBe(error.message);
+    expect(error.extensions).toEqual({});
+    expect(error.path).toEqual(['f']);
+  }
 });
