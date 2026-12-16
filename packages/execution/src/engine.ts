@@ -2280,8 +2280,10 @@ export class Engine<Context> {
               }
               try {
                 const entry = result[index++];
-                if (this.rootPosition.dead) quiet(entry);
-                else if (!pending(entry)) {
+                if (this.rootPosition.dead) {
+                  quiet(entry);
+                  slot.ticket = undefined;
+                } else if (!pending(entry)) {
                   if (!this.finished && deadlinePassed(this.deadline)) this.missDeadline(slot.positions);
                   finish(key, slot, entry);
                 } else {
