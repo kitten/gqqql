@@ -43,9 +43,10 @@ positions. If any external visitor participates, expose
 full paths, stable frames and resolved owner coordinates. Compose visitors
 in order with independent traversal control. Check argument names at the
 resolved input position. A spread parameter with an invalid declared type
-still defines its argument name. Index parameters by fragment identity for
-spread inputs and local uses. Resolve names to the first declaration and
-retain required declarations in authored order for omission checks. Each call has fresh context and rule state.
+still defines its argument name. Index declared parameters by fragment
+identity for spread inputs and local uses. Resolve the first declaration
+and retain required parameters in authored order. Each call has fresh
+context and rule state.
 
 Keep the runner's additional rules separate from public replacement lists.
 Prepare missing checks in one walk. Handle unknown fields and types
@@ -78,19 +79,16 @@ then report unused fragments in definition order. Compute per-operation
 closures only when variable checks need them. With no variable uses, report
 unused definitions directly and skip reachability. Resolve each operation's
 variable definitions and reachable usages once for the selected checks.
-For operations entering a shared fragment, check operation uses first.
-Group the entire ordered fragment closure by variable binding, input type,
-default presence and OneOf requirement. Preserve first-use order for
-undefined names. Link repeated occurrences within each fragment. Merge
-those groups for the same ordered spread roots, keeping links between
-fragments local to the closure so overlapping closures can differ in order.
+Check operation uses before following spreads. Group repeated uses within
+each fragment by binding, input type, default presence and OneOf requirement.
+Merge groups for matching ordered spread roots. Keep links between fragments
+local to the closure and preserve first-use order for undefined names.
 For each compatibility rule, merge only the failing groups by authored
 position. Keep duplicate failures and their original coordinates. Stop
 at the rule's remaining error cap without scanning compatible repeats.
-Retain only the latest closure’s ordered fragment groups
-so forwarding fragments do not duplicate a shared tail.
-Keep fragment-local bindings separate. Bound pending diagnostics by the
-error cap and format them only at their reporting hook.
+Retain only the latest closure’s groups so forwarding fragments do not
+duplicate a shared tail. Bound pending diagnostics by the error cap and
+format them only at their reporting hook.
 Leave fragment-name uniqueness, unused-fragment and fragment-cycle rules
 out of the standard fragment-free schedule. Keep checks for unknown
 spread targets and inline-fragment conditions in that schedule.
@@ -139,10 +137,10 @@ Within one validation, summarize shared subscription selections once.
 Keep only whether they contribute no response key, one particular key or
 multiple keys. Propagate key changes and the presence of diagnostics
 back to callers until stable, including around cycles. Share the traversal
-stack across summaries and release parent links after propagation. Flatten inline
-selections into the enclosing operation or named fragment’s diagnostic
-sequence. Keep only local failures and the first spread of each reporting
-target. Reserve targets in encounter order and expand them in stack order.
+stack and release parent links after propagation. Fold inline selections
+into the enclosing operation or fragment. Keep only local failures and
+the first spread of each reporting target. Reserve targets in encounter
+order and expand them in stack order.
 Stream failures directly to the reporter so the error cap ends replay.
 Merge aliases by response key and stop at fields. Check
 directives on spreads even when the target was already visited. Preserve

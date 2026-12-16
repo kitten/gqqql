@@ -65,12 +65,11 @@ test('replays subscription diagnostics in stack order once per named fragment an
 test('collapses repeated inline paths to a shared subscription error', () => {
   const operations = Array.from({ length: 48 }, (_, i) => 'subscription S' + i + '{...G}');
   const path = '...{'.repeat(12) + '...Z' + '}'.repeat(12);
-  const document = parse(
-    operations.join(' ') +
-      ' fragment G on Subscription {' +
-      path.repeat(16) +
-      '} fragment Z on Subscription {t @skip(if:true)}',
-  );
+  const document = parse(`
+    ${operations.join(' ')}
+    fragment G on Subscription { ${path.repeat(16)} }
+    fragment Z on Subscription { t @skip(if:true) }
+  `);
   const lookups = vi.spyOn(Set.prototype, 'has');
   const claims = vi.spyOn(Map.prototype, 'has');
   try {

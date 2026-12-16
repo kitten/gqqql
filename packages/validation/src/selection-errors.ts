@@ -26,15 +26,14 @@ export function summarize<S, T, R extends Summary<T>>(
   const changed: R[] = [];
   const pending: ({ set: S } | { expand: R })[] = [];
   let summary: R;
-  let children: Set<R> | undefined;
 
   function inline(set: S) {
     pending.push({ set });
   }
   function spread(child: R, set?: S) {
     if (set !== undefined) work.push({ set, summary: child });
-    if (children?.has(child)) return;
-    (children ??= new Set()).add(child);
+    // NOTE(@kitten): A parent scans all its inline selections before the next parent.
+    if (child.parents?.at(-1) === summary) return;
     if (!child.parents) {
       child.parents = [];
       changed.push(child);
@@ -50,7 +49,6 @@ export function summarize<S, T, R extends Summary<T>>(
 
   for (const item of work) {
     summary = item.summary;
-    children = undefined;
     scan(item.set, summary, inline, spread, error);
     while (pending.length) {
       const next = pending.pop()!;

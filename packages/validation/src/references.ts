@@ -87,22 +87,6 @@ function references(context: RuleContext) {
     }
     return found;
   }
-  function reachable(root: ExecutableDefinition, visit: (entry: References) => boolean) {
-    const seen = new Set<ExecutableDefinition>();
-    const pending = [root];
-    while (pending.length) {
-      const definition = pending.pop()!;
-      if (seen.has(definition)) continue;
-      seen.add(definition);
-      const entry = graph.facts?.get(definition);
-      if (!entry) continue;
-      if (entry.usages.length && !visit(entry)) return;
-      for (let i = entry.spreads.length - 1; i >= 0; i--) {
-        const fragment = context.fragments.get(entry.spreads[i]);
-        if (fragment) pending.push(fragment);
-      }
-    }
-  }
   function addSpreads(definition: ExecutableDefinition, used: Set<Fragment>): void {
     const spreads = graph.facts?.get(definition)?.spreads;
     if (spreads) {
@@ -112,39 +96,62 @@ function references(context: RuleContext) {
       }
     }
   }
-  function usages(
-    operation: Operation,
-    visit: (uses: readonly Usage[], runs?: readonly UsageRun[]) => boolean,
-  ) {
+  function usages(operation: Operation, visit: (uses: readonly (Usage | UsageRun)[]) => boolean) {
     const entry = graph.facts?.get(operation);
-    if (!entry || graph.operationOnly || !entry.spreads.length) return entry && visit(entry.usages);
-    if (!graph.shareFragmentClosures) return reachable(operation, item => visit(item.usages));
-    if (entry.usages.length && !visit(entry.usages)) return;
+    if (!entry || (entry.usages.length && !visit(entry.usages))) return;
 
     const roots = entry.spreads;
-    const previousRoots = shared?.roots;
+    if (graph.operationOnly || !roots.length) return;
+
+    const previous = shared;
     if (
-      !shared ||
-      roots.length !== previousRoots?.length ||
-      roots.some((name, i) => name !== previousRoots[i])
+      previous &&
+      roots.length === previous.roots.length &&
+      roots.every((name, i) => name === previous.roots[i])
     ) {
-      const groups = groupUses<UsageRun>((previous, current) => {
+      visit(previous.runs);
+      return;
+    }
+
+    const groups =
+      graph.shareFragmentClosures &&
+      groupUses<UsageRun>((previous, current) => {
         previous.next = current;
       });
-      let offset = 0;
-      reachable(operation, item => {
-        if (item !== entry) {
-          const { usages } = item;
-          for (const first of (item.distinct ??= constraints(usages))) {
-            groups.add(usages[first], { usages, offset, first });
-          }
-          offset += usages.length;
-        }
-        return true;
-      });
-      shared = { roots, runs: groups.distinct };
+    let offset = 0;
+    const seen = new Set<Fragment>();
+    const pending: Fragment[] = [];
+    function enqueue(spreads: readonly string[]) {
+      for (let i = spreads.length - 1; i >= 0; i--) {
+        const fragment = context.fragments.get(spreads[i]);
+        if (fragment) pending.push(fragment);
+      }
     }
-    visit(EMPTY, shared.runs);
+    enqueue(roots);
+    while (pending.length) {
+      const fragment = pending.pop()!;
+      if (seen.has(fragment)) continue;
+      seen.add(fragment);
+      const item = graph.facts?.get(fragment);
+      if (!item) continue;
+      enqueue(item.spreads);
+      const { usages } = item;
+      if (!usages.length) continue;
+      if (!groups) {
+        if (!visit(usages)) return;
+        continue;
+      }
+      for (const first of (item.distinct ??= constraints(usages))) {
+        groups.add(usages[first], { usages, offset, first });
+      }
+
+      offset += usages.length;
+    }
+
+    if (groups) {
+      shared = { roots, runs: groups.distinct };
+      visit(shared.runs);
+    }
   }
   const graph = {
     add,
@@ -195,7 +202,7 @@ export function recordReferences(
                 position,
                 local:
                   definition.kind === Kind.Fragment
-                    ? fragmentVariables(context, definition).byName.get(name)
+                    ? fragmentVariables(context, definition)?.byName.get(name)
                     : undefined,
                 onFragmentDefinition: context.definitionChild?.kind === Kind.Directive,
               }
@@ -451,12 +458,13 @@ function checkVariables(
     const defined = new Map<string, VariableDefinition>();
     for (const variable of variables) defined.set(variable.name, variable);
     const used = new Set<string>();
-    graph.usages(definition, (usages, runs) => {
-      const count = runs?.length ?? usages.length;
+    graph.usages(definition, usages => {
       let pending: Partial<Record<Compatibility, Cursor[]>> | undefined;
-      for (let i = 0; i < count && leading.length < limit; i++) {
-        const run = runs?.[i];
-        const usage = run ? run.usages[run.first] : usages[i];
+      for (const item of usages) {
+        if (leading.length >= limit) break;
+
+        const grouped = 'first' in item;
+        const usage = grouped ? item.usages[item.first] : item;
         const { name, position, local } = usage;
         const variable = local ?? defined.get(name);
         if (!local) {
@@ -469,11 +477,11 @@ function checkVariables(
           for (const mode of modes) {
             const failures = checks[mode]!;
             if (failures.length >= limit || allowed(variable, position, mode)) continue;
-            if (!run) failures.push(usage);
+            if (!grouped) failures.push(usage);
             else {
               const heap = ((pending ??= {})[mode] ??= []);
               if (failures.length + heap.length < limit) {
-                heap.push({ run, index: run.first, order: run.offset + run.first });
+                heap.push({ run: item, index: item.first, order: item.offset + item.first });
               }
             }
           }

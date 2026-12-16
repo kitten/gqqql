@@ -67,19 +67,18 @@ test('merges interleaved failures with independent prefixes for each compatibili
 test('groups equivalent variable positions across a shared fragment closure', () => {
   const operations = Array.from({ length: 48 }, (_, i) => 'query Q' + i + '($v:Int){...G}');
   const fragments = operations.map((_, i) => 'F' + i);
-  const document = parse(
-    operations.join(' ') +
-      ' fragment G on Query {...' +
-      fragments.join(' ...') +
-      '} ' +
-      fragments.map(name => 'fragment ' + name + ' on Query {' + name + ':f(n:$v)}').join(' '),
-  );
+  const document = parse(`
+    ${operations.join(' ')}
+    fragment G on Query { ...${fragments.join(' ...')} }
+    ${fragments.map(name => `fragment ${name} on Query { ${name}:f(n:$v) }`).join(' ')}
+  `);
   let reads = 0;
-  for (const definition of document.definitions) {
-    for (const variable of definition.variables) {
-      const type = variable.type;
-      Object.defineProperty(variable, 'type', { get: () => (reads++, type) });
-    }
+  for (const {
+    variables: [variable],
+  } of document.definitions) {
+    if (!variable) continue;
+    const type = variable.type;
+    Object.defineProperty(variable, 'type', { get: () => (reads++, type) });
   }
   expect(validate(schema, document)).toEqual([]);
   expect(reads).toBeLessThan(operations.length * 10);

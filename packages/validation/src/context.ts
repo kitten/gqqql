@@ -218,7 +218,9 @@ interface FragmentVariables {
 export function fragmentVariables(
   context: RuleContext & { parameters?: Map<Fragment, FragmentVariables> },
   fragment: Fragment,
-): FragmentVariables {
+): FragmentVariables | undefined {
+  if (!fragment.variables.length) return;
+
   const parameters = (context.parameters ??= new Map());
   const found = parameters.get(fragment);
   if (found) return found;
@@ -403,7 +405,7 @@ export function createContext(
         case Kind.Argument: {
           if (fragmentArguments && previous?.node.kind === Kind.FragmentSpread) {
             const target = fragments.get(previous.node.name);
-            const variable = target && fragmentVariables(context, target).byName.get(node.name);
+            const variable = target && fragmentVariables(context, target)?.byName.get(node.name);
             if (variable && inputType(schema, variable.type)) {
               frame.input = { type: variable.type, defaultValue: variable.defaultValue };
             }

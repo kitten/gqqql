@@ -152,7 +152,7 @@ export const argumentNames = on([Kind.Argument], context => node => {
       context.report('Unknown argument ' + documentName(node.name) + '.', frameOwner(parent));
     } else if (parent?.node.kind === Kind.FragmentSpread) {
       const target = context.fragments.get(parent.node.name);
-      if (target && !fragmentVariables(context, target).byName.has(node.name)) {
+      if (target && !fragmentVariables(context, target)?.byName.has(node.name)) {
         context.report(
           'Unknown argument ' +
             documentName(node.name) +
@@ -183,11 +183,11 @@ export const requiredArguments = on(
   context => node => {
     const target = node.kind === Kind.FragmentSpread && context.fragments.get(node.name);
     const definitions = target
-      ? fragmentVariables(context, target).required
+      ? fragmentVariables(context, target)?.required
       : (context.frame.field ?? context.frame.directive)?.arguments;
     const args = node.arguments;
     for (const arg of definitions ?? EMPTY) {
-      if (arg.type.kind !== Kind.NonNullType || arg.defaultValue !== null) continue;
+      if (!target && (arg.type.kind !== Kind.NonNullType || arg.defaultValue !== null)) continue;
       const value = findSupplied(context.frame, args, arg.name);
       if (value && value.kind !== Kind.Null) continue;
       if (node.kind === Kind.FragmentSpread) {

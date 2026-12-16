@@ -33,17 +33,14 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
             }
           }
 
+          if (!isRoot && guarded) continue;
           for (const directive of selection.directives) {
             if (directive.name !== 'defer' && directive.name !== 'stream') continue;
-            const condition = argument(directive, 'if');
-            if (
-              isRoot ||
-              (subscription &&
-                !guarded &&
-                (condition === undefined || (condition.kind === Kind.Boolean && condition.value)))
-            ) {
-              error({ directive, isRoot });
+            if (!isRoot) {
+              const condition = argument(directive, 'if');
+              if (condition && (condition.kind !== Kind.Boolean || !condition.value)) continue;
             }
+            error({ directive, isRoot });
           }
           if (selection.kind === Kind.FragmentSpread) {
             const state = Number(subscription) * 4 + Number(isRoot) * 2 + Number(guarded);
@@ -70,10 +67,10 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
         }
       },
     );
-    const reported = new Set<Directive>();
+    let reported: Set<Directive> | undefined;
     replay(operation, ({ directive, isRoot }) => {
-      if (reported.has(directive)) return;
-      reported.add(directive);
+      if (reported?.has(directive)) return;
+      (reported ??= new Set()).add(directive);
       context.report(
         'Directive @' +
           directive.name +

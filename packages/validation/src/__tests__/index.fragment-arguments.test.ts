@@ -253,17 +253,13 @@ describe('fragment arguments', () => {
 
 it('indexes fragment variables for spread arguments, required inputs and local uses', () => {
   const names = Array.from({ length: 48 }, (_, i) => 'v' + i);
-  const document = parseWithFragmentArguments(
-    '{box{...F(' +
-      names.map(name => name + ':1').join(' ') +
-      ') ' +
-      '...F '.repeat(48) +
-      '}} fragment F(' +
-      names.map(name => '$' + name + ':Int').join(' ') +
-      ') on Box {' +
-      'value(n:$v47) '.repeat(48) +
-      '}',
-  );
+  const args = names.map(name => name + ':1').join(' ');
+  const parameters = names.map(name => '$' + name + ':Int').join(' ');
+  const uses = ('value(n:$' + names.at(-1) + ') ').repeat(names.length);
+  const document = parseWithFragmentArguments(`
+    { box { ...F(${args}) ${'...F '.repeat(names.length)} } }
+    fragment F(${parameters}) on Box { ${uses} }
+  `);
   let reads = 0;
   for (const variable of document.definitions[1].variables) {
     const { name, type } = variable;
@@ -292,9 +288,5 @@ it('keeps same-name local and operation variables separate across shared fragmen
   const errors = validate(schema, document, {
     rules: [specifiedRules.allVariableUsagesAreAllowed],
   });
-  expect(errors.map(error => error.coordinate)).toEqual([
-    'Box.value(n:)',
-    'Box.value(n:)',
-    'Box.value(n:)',
-  ]);
+  expect(errors.map(error => error.coordinate)).toEqual(Array(3).fill('Box.value(n:)'));
 });
