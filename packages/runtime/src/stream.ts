@@ -2,6 +2,7 @@
 import type { GraphQLResult } from '@gqqql/execution';
 import { formatError } from '@gqqql/errors';
 import type { ResultFormatter } from './format';
+import { framesPerTurn, yieldToHost } from './transport';
 import { maskResult } from './masking';
 
 type Chunk = Uint8Array<ArrayBuffer>;
@@ -13,6 +14,7 @@ export function streamBody(
   signal: AbortSignal,
 ): ReadableStream<Chunk> {
   const iterator = chunks[Symbol.asyncIterator]();
+  let frames = 0;
   let closed = false;
   let abort: () => void;
 
@@ -43,6 +45,10 @@ export function streamBody(
             controller.close();
           } else {
             controller.enqueue(chunk.value);
+            if (++frames === framesPerTurn) {
+              frames = 0;
+              await yieldToHost();
+            }
           }
         } catch (error) {
           if (stop()) {

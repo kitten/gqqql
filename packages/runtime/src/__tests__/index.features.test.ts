@@ -233,6 +233,25 @@ describe('OneOf profile', () => {
 
 describe('incremental delivery profile', () => {
   test.each(['text/event-stream', 'multipart/mixed'])(
+    'yields to the event loop while draining a ready list over %s',
+    async accept => {
+      const runtime = createGraphQL({ features: { incrementalDelivery: true } });
+      const run = runtime.createRunner({
+        schema: runtime.schemaFromSDL(sdl),
+        root: { values: Array.from({ length: 512 }, (_, i) => i) },
+      });
+      const response = await run(post('{ values @stream(initialCount: 0) }', undefined, accept));
+      const reader = response.body!.getReader();
+      let chunks = 0;
+      const sample = new Promise<number>(resolve => setImmediate(() => resolve(chunks)));
+      while (!(await reader.read()).done) chunks++;
+      const partial = await sample;
+      expect(partial).toBeGreaterThan(0);
+      expect(partial).toBeLessThan(chunks);
+    },
+  );
+
+  test.each(['text/event-stream', 'multipart/mixed'])(
     'delivers scoped @stream via %s only when enabled',
     async accept => {
       const on = createGraphQL({

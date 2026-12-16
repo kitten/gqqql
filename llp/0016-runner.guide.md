@@ -248,14 +248,16 @@ carrying the reply. Wait for write completion before pulling another frame
 or ending the response. For a backpressured owned frame, either completion
 or `drain` permits the next pull. A corked write can flush without `drain`.
 Always wait for completion before reusing a borrowed response buffer.
-After every 256 chunks in a response, yield with `setImmediate` before
-the next pull so timers and other connections can run even when every
-write completes immediately.
 Cancel the producer on write failure or disconnect.
 An optional Fetch context sees an already-consumed body for parsed POST
 parameters. The shared transport symbol recognizes the exact runner
 handler across ESM and CommonJS. Callable wrappers, including proxies,
 use the Fetch entry. That path also accepts callables that block reflection.
+
+Bound consecutive frames per HTTP response or WebSocket operation. Yield
+to the host event loop before pulling more so timers, cancellation and
+other connections can run even when every read and write completes
+immediately. Use `setImmediate` where available and a timer otherwise.
 
 In SSE framing, the terminal EventSource event includes an empty data line.
 This dispatches the named event without adding another JSON payload to

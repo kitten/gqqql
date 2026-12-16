@@ -8,6 +8,7 @@ import type {
 import type { Http2ServerRequest, Http2ServerResponse } from 'node:http2';
 import { setImmediate } from 'node:timers/promises';
 import {
+  framesPerTurn,
   legacyContentType,
   modernContentType,
   isPayloadTooLarge,
@@ -353,7 +354,7 @@ async function writeStream(
         outgoing.off('drain', resume!);
         resume = undefined;
       }
-      if (++writes === 256) {
+      if (++writes === framesPerTurn) {
         writes = 0;
         await setImmediate();
       }

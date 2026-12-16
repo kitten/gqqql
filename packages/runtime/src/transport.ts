@@ -2,6 +2,15 @@
 export const modernContentType = 'application/graphql-response+json; charset=utf-8';
 export const legacyContentType = 'application/json; charset=utf-8';
 
+export const framesPerTurn = 256;
+
+export function yieldToHost(): Promise<void> {
+  return new Promise(resolve => {
+    if (typeof setImmediate === 'function') setImmediate(resolve);
+    else setTimeout(resolve, 0);
+  });
+}
+
 export interface RunnerRequest {
   readonly method: string;
   readonly url: string | URL;

@@ -380,6 +380,32 @@ test('multiplexes subscriptions and cancels them on complete or disconnect', asy
   );
 });
 
+test('yields to the event loop while sending a ready list synchronously', async () => {
+  const attach = createWebSocketRunner({
+    schema: withIncrementalDirectives(schema),
+    root: { values: Array.from({ length: 512 }, (_, i) => i) },
+  });
+  let frames = 0;
+  const sample = deferredPromise<number>();
+  const complete = deferredPromise<void>();
+  const connection = attach({
+    protocol: graphqlTransportWs,
+    close: vi.fn(),
+    send(text) {
+      const { type } = JSON.parse(text);
+      if (type === 'next' && ++frames === 1) setImmediate(() => sample.resolve(frames));
+      if (type === 'complete') complete.resolve();
+    },
+  });
+  await connection.receive('{"type":"connection_init"}');
+  await connection.receive(
+    '{"type":"subscribe","id":"s","payload":{"query":"{ values @stream(initialCount: 0) }"}}',
+  );
+  await complete.promise;
+  expect(await sample.promise).toBeLessThan(frames);
+  connection.closed();
+});
+
 test('delivers incremental results before complete', async () => {
   await withSocket({ schema: withIncrementalDirectives(schema) }, async client => {
     const { send, read } = wire(client);

@@ -12,6 +12,7 @@ import { ParserLimitError } from '@gqqql/query-parser';
 import { prepareRunner, type OperationParameters } from './operation';
 import type { RunnerOptions } from './runner';
 import { maskDelivery, maskResult } from './masking';
+import { framesPerTurn, yieldToHost } from './transport';
 import { assertParameters, HTTPRequestError } from './request';
 
 export type { RunnerSecurityPolicy } from './security';
@@ -180,6 +181,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       }
 
       async function drain(delivery: AsyncIterator<GraphQLResult | IncrementalPayload>) {
+        let frames = 0;
         while (!operation.cancelled) {
           const step = await delivery.next();
           if (operation.cancelled) return;
@@ -189,6 +191,10 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           }
           const sent = next(step.value);
           if (sent) await sent;
+          if (++frames === framesPerTurn) {
+            frames = 0;
+            await yieldToHost();
+          }
         }
       }
 
