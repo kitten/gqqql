@@ -138,7 +138,8 @@ Use native indexed membership for subscription root fragment conditions.
 Within one validation, summarize shared subscription selections once.
 Keep only whether they contribute no response key, one particular key or
 multiple keys. Propagate key changes and the presence of diagnostics
-back to callers until stable, including around cycles. Flatten inline
+back to callers until stable, including around cycles. Share the traversal
+stack across summaries and release parent links after propagation. Flatten inline
 selections into the enclosing operation or named fragment’s diagnostic
 sequence. Keep only local failures and the first spread of each reporting
 target. Reserve targets in encounter order and expand them in stack order.

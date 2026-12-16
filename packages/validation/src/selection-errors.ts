@@ -7,6 +7,7 @@ type Step<T> =
 export interface Summary<T> {
   readonly steps: Step<T>[];
   reports?: boolean;
+  parents?: this[];
 }
 
 export function summarize<S, T, R extends Summary<T>>(
@@ -22,46 +23,54 @@ export function summarize<S, T, R extends Summary<T>>(
   merge?: (parent: R, child: R) => boolean,
 ) {
   const work: { set: S; summary: R }[] = [{ set: root, summary: operation }];
-  const parents = new Map<R, R[]>();
-  const changed = new Set<R>();
-  for (const { set, summary } of work) {
-    const pending: ({ set: S } | { expand: R })[] = [{ set }];
-    const children = new Set<R>();
-    function inline(set: S) {
-      pending.push({ set });
+  const changed: R[] = [];
+  const pending: ({ set: S } | { expand: R })[] = [];
+  let summary: R;
+  let children: Set<R> | undefined;
+
+  function inline(set: S) {
+    pending.push({ set });
+  }
+  function spread(child: R, set?: S) {
+    if (set !== undefined) work.push({ set, summary: child });
+    if (children?.has(child)) return;
+    (children ??= new Set()).add(child);
+    if (!child.parents) {
+      child.parents = [];
+      changed.push(child);
     }
-    function spread(child: R, set?: S) {
-      if (set !== undefined) work.push({ set, summary: child });
-      if (children.has(child)) return;
-      children.add(child);
-      const callers = parents.get(child);
-      if (callers) callers.push(summary);
-      else parents.set(child, [summary]);
-      changed.add(child);
-      summary.steps.push({ claim: child });
-      pending.push({ expand: child });
-    }
-    function error(value: T) {
-      summary.reports = true;
-      summary.steps.push({ error: value });
-    }
+    child.parents.push(summary);
+    summary.steps.push({ claim: child });
+    pending.push({ expand: child });
+  }
+  function error(value: T) {
+    summary.reports = true;
+    summary.steps.push({ error: value });
+  }
+
+  for (const item of work) {
+    summary = item.summary;
+    children = undefined;
+    scan(item.set, summary, inline, spread, error);
     while (pending.length) {
-      const item = pending.pop()!;
-      if ('expand' in item) summary.steps.push(item);
-      else scan(item.set, summary, inline, spread, error);
+      const next = pending.pop()!;
+      if ('expand' in next) summary.steps.push(next);
+      else scan(next.set, summary, inline, spread, error);
     }
   }
 
   for (const child of changed) {
-    changed.delete(child);
-    for (const parent of parents.get(child) ?? []) {
-      if (merge?.(parent, child)) changed.add(parent);
+    for (const parent of child.parents!) {
+      let update = merge?.(parent, child);
       if (child.reports && !parent.reports) {
         parent.reports = true;
-        changed.add(parent);
+        update = true;
       }
+      if (update && parent.parents) changed.push(parent);
     }
   }
+
+  for (const child of changed) child.parents = undefined;
 
   for (const { summary } of work) {
     let kept = 0;
