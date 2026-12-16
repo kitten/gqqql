@@ -107,6 +107,12 @@ function materializeBatch(batch: ColumnBatch): Target[] {
   return records;
 }
 
+function initBatchIndices(count: number): number[] {
+  const indices = new Array<number>(count);
+  for (let k = 0; k < count; k++) indices[k] = k;
+  return indices;
+}
+
 function flushWorkBatch(work: Work): Target[] {
   if (work.batch) {
     work.records = materializeBatch(work.batch);
@@ -1593,6 +1599,19 @@ export class Engine<Context> {
     }
   }
 
+  private enqueueChildBatch(
+    field: FieldPlan, batch: ColumnBatch, objectType: ObjectType,
+    indices: number[] | undefined, childSources: unknown[], childDatas: Data[], count: number,
+  ): void {
+    if (!count) return;
+    childSources.length = count;
+    childDatas.length = count;
+    this.enqueueBatch(field.children!, objectType, {
+      depth: batch.depth + 1, parent: batch, key: field.responseKey, required: !field.nullable,
+      targets: batch.datas, indices, sources: childSources, datas: childDatas,
+    });
+  }
+
   private completeDirectObjectBatch(
     field: FieldPlan, batch: ColumnBatch, objectType: ObjectType, args: Arguments, binder: DirectColumnBinder<Context>,
   ): ScalarResume | undefined {
@@ -1616,20 +1635,11 @@ export class Engine<Context> {
     });
     for (let i = 0; i < length; i++) {
       if (this.errors !== undefined && !isBatchAlive(batch, i)) {
-        if (!indices) {
-          indices = new Array<number>(count);
-          for (let k = 0; k < count; k++) indices[k] = k;
-        }
+        indices ??= initBatchIndices(count);
         continue;
       }
       if (deadline !== undefined && deadlinePassed(deadline)) {
-        if (count) {
-          childSources.length = count;
-          childDatas.length = count;
-          this.enqueueBatch(field.children!, objectType, {
-            depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-          });
-        }
+        this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
         return [i, undefined];
       }
       const data = datas[i];
@@ -1641,43 +1651,22 @@ export class Engine<Context> {
         const view = slot.view;
         const owned = view && viewPosition(view, false)?.ownedSignals;
         if (deadline !== undefined && deadlinePassed(deadline)) {
-          if (count) {
-            childSources.length = count;
-            childDatas.length = count;
-            this.enqueueBatch(field.children!, objectType, {
-              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-            });
-          }
+          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
           return [i, value, view && viewPosition(view, true)];
         }
         if (value == null) {
           if (required) {
-            if (count) {
-              childSources.length = count;
-              childDatas.length = count;
-              this.enqueueBatch(field.children!, objectType, {
-                depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-              });
-            }
+            this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
             return [i, value, view && viewPosition(view, true)];
           }
           if (owned) this.releaseSignals(owned);
           data[key] = null;
-          if (!indices) {
-            indices = new Array<number>(count);
-            for (let k = 0; k < count; k++) indices[k] = k;
-          }
+          indices ??= initBatchIndices(count);
           continue;
         }
         if (typeof value !== 'object' || isFieldFailure(value) || isLazy(value) || pending(value) ||
             (returnedErrors && value instanceof Error)) {
-          if (count) {
-            childSources.length = count;
-            childDatas.length = count;
-            this.enqueueBatch(field.children!, objectType, {
-              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-            });
-          }
+          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
           return [i, value, view && viewPosition(view, true)];
         }
         if (owned) this.releaseSignals(owned);
@@ -1691,30 +1680,15 @@ export class Engine<Context> {
         const view = slot.view;
         const failed = view ? viewPosition(view, true)! : createPosition(batchPosition(batch, i), key, required, data);
         if (deadline !== undefined && deadlinePassed(deadline)) {
-          if (count) {
-            childSources.length = count;
-            childDatas.length = count;
-            this.enqueueBatch(field.children!, objectType, {
-              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-            });
-          }
+          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
           return [i, fieldFailure(cause), failed];
         }
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
         this.fail(failed, field, cause);
-        if (!indices) {
-          indices = new Array<number>(count);
-          for (let k = 0; k < count; k++) indices[k] = k;
-        }
+        indices ??= initBatchIndices(count);
       }
     }
-    if (count) {
-      childSources.length = count;
-      childDatas.length = count;
-      this.enqueueBatch(field.children!, objectType, {
-        depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-      });
-    }
+    this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
   }
 
   private completeObjectPrefixBatch(
@@ -1738,20 +1712,11 @@ export class Engine<Context> {
     let count = 0;
     for (let i = 0; i < length; i++) {
       if (this.errors !== undefined && !isBatchAlive(batch, i)) {
-        if (!indices) {
-          indices = new Array<number>(count);
-          for (let k = 0; k < count; k++) indices[k] = k;
-        }
+        indices ??= initBatchIndices(count);
         continue;
       }
       if (deadline !== undefined && deadlinePassed(deadline)) {
-        if (count) {
-          childSources.length = count;
-          childDatas.length = count;
-          this.enqueueBatch(field.children!, objectType, {
-            depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-          });
-        }
+        this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
         return [i, undefined];
       }
       const source = sources[i];
@@ -1767,43 +1732,22 @@ export class Engine<Context> {
         if (this.rootPosition.dead) { quiet(value); return; }
         const owned = view && viewPosition(view, false)?.ownedSignals;
         if (deadline !== undefined && deadlinePassed(deadline)) {
-          if (count) {
-            childSources.length = count;
-            childDatas.length = count;
-            this.enqueueBatch(field.children!, objectType, {
-              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-            });
-          }
+          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
           return [i, value, view && viewPosition(view, true)];
         }
         if (value == null) {
           if (required) {
-            if (count) {
-              childSources.length = count;
-              childDatas.length = count;
-              this.enqueueBatch(field.children!, objectType, {
-                depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-              });
-            }
+            this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
             return [i, value, view && viewPosition(view, true)];
           }
           if (owned) this.releaseSignals(owned);
           data[key] = null;
-          if (!indices) {
-            indices = new Array<number>(count);
-            for (let k = 0; k < count; k++) indices[k] = k;
-          }
+          indices ??= initBatchIndices(count);
           continue;
         }
         if (typeof value !== 'object' || isFieldFailure(value) || isLazy(value) || pending(value) ||
             (returnedErrors && value instanceof Error)) {
-          if (count) {
-            childSources.length = count;
-            childDatas.length = count;
-            this.enqueueBatch(field.children!, objectType, {
-              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-            });
-          }
+          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
           return [i, value, view && viewPosition(view, true)];
         }
         if (owned) this.releaseSignals(owned);
@@ -1816,30 +1760,15 @@ export class Engine<Context> {
       } catch (cause) {
         const failed = view ? viewPosition(view, true)! : createPosition(batchPosition(batch, i), key, required, data);
         if (deadline !== undefined && deadlinePassed(deadline)) {
-          if (count) {
-            childSources.length = count;
-            childDatas.length = count;
-            this.enqueueBatch(field.children!, objectType, {
-              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-            });
-          }
+          this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
           return [i, fieldFailure(cause), failed];
         }
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
         this.fail(failed, field, cause);
-        if (!indices) {
-          indices = new Array<number>(count);
-          for (let k = 0; k < count; k++) indices[k] = k;
-        }
+        indices ??= initBatchIndices(count);
       }
     }
-    if (count) {
-      childSources.length = count;
-      childDatas.length = count;
-      this.enqueueBatch(field.children!, objectType, {
-        depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
-      });
-    }
+    this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
   }
 
   private completeScalarPrefix(
