@@ -629,32 +629,60 @@ function prepareSubscription<Context>(
       if (!isSourceStream(source)) {
         throw new TypeError('The subscription source must return an async iterable.');
       }
-      let collected: CollectedFields | undefined = operation.bindings
-        ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]])
+
+      const bindings = operation.bindings;
+      const rootGroup = bindings
+        ? { type: operation.rootType, fields, others: undefined }
         : undefined;
+      const rootFieldVars = bindings?.fields.get(field);
+      const rootChildEntries = field.children ? bindings?.scopes.get(field.children) : undefined;
+      let activeEvents = 0;
+      const releaseEventBindings = () => {
+        if (--activeEvents !== 0 || !bindings) return;
+
+        const scopes: typeof bindings.scopes = new WeakMap();
+        const boundFields: typeof bindings.fields = new WeakMap();
+        if (rootFieldVars) boundFields.set(field, rootFieldVars);
+        if (field.children && rootChildEntries) scopes.set(field.children, rootChildEntries);
+        bindings.scopes = scopes;
+        bindings.fields = boundFields;
+      };
+      let collected: CollectedFields | undefined;
       return {
         source,
         execute: (event: unknown, cancellation: StreamCancellation, deadline?: number) => {
-          const fields = (collected ??= new Map());
-          return inlineEvents
-            ? new IncrementalDelivery(
-                operation,
-                request,
-                variables,
-                coercion,
-                true,
-                deadline,
-                cancellation,
-              ).runSubscriptionEvent(event, fields)
-            : new Engine(
-                operation,
-                request,
-                variables,
-                coercion,
-                deadline,
-                cancellation,
-                asyncLists,
-              ).runSubscriptionEvent(event, fields);
+          const eventFields = rootGroup
+            ? new Map([[operation.root, rootGroup]])
+            : (collected ??= new Map());
+          if (bindings) activeEvents++;
+          try {
+            const outcome = inlineEvents
+              ? new IncrementalDelivery(
+                  operation,
+                  request,
+                  variables,
+                  coercion,
+                  true,
+                  deadline,
+                  cancellation,
+                ).runSubscriptionEvent(event, eventFields)
+              : new Engine(
+                  operation,
+                  request,
+                  variables,
+                  coercion,
+                  deadline,
+                  cancellation,
+                  asyncLists,
+                ).runSubscriptionEvent(event, eventFields);
+            if (!bindings) return outcome;
+            if (pending(outcome)) return Promise.resolve(outcome).finally(releaseEventBindings);
+            releaseEventBindings();
+            return outcome;
+          } catch (cause) {
+            if (bindings) releaseEventBindings();
+            throw cause;
+          }
         },
       };
     } catch (cause) {

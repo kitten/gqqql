@@ -138,11 +138,16 @@ preparation even when custom scalar hooks are configured; pure scalar hooks
 receive an equivalent visible variable record (LLP 0009). Release both the
 prepared binding cache and the shared lookup index when preparation finishes,
 including on rejection or deadline expiry, and replace the request's binding
-`WeakMap`s with fresh maps retaining only collected root fields so in-flight
-operations and open subscriptions do not retain bindings or grown ephemeron
-tables from unexecuted paths. Re-bind deeper spreads lazily as execution or
-subscription delivery reaches them while reusing compiled argument plans and
-collected scopes (LLP 0009).
+`WeakMap`s with fresh maps retaining only collected query or mutation root
+fields (leaving subscription `coercion.rootFields` unset so subscription setup
+collects its root separately) so in-flight operations and open subscriptions do
+not retain bindings or grown ephemeron tables from unexecuted paths. Re-bind
+deeper spreads lazily as execution or subscription delivery reaches them while
+reusing compiled argument plans (LLP 0009). For fragment-argument
+subscriptions, share the collected root across events, keep deeper event
+collections local to each event, and replace the binding `WeakMap`s with
+root-only maps once no subscription events remain active so idle subscriptions
+do not retain executed fan-out after delivering events.
 
 Validate argument names, uniqueness, required inputs, types and variable
 uses with the relevant scope. Merge keys must account for variable

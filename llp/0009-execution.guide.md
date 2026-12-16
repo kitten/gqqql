@@ -30,7 +30,9 @@ supplies no group. Fields hold the response key,
 definition, child scope and nullability. Collection evaluates directives and
 merges in first-seen response order. Collect fields once for a reusable
 selection scope, concrete object type and set of bindings. Share those
-fields across phases of the execution and events of the same subscription.
+fields across phases of the execution and events of the same subscription;
+for fragment-argument subscriptions, share the collected root across events
+and keep deeper bound collections event-local (LLP 0017).
 For ordinary queries without fragment arguments, apply request-local
 indices to child scopes. Keep the root scope on the ordinary path. Intern
 single-set child scopes in one lazy index and use the ordered trie for
