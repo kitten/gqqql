@@ -481,12 +481,22 @@ class LazyResolverInfo implements GraphQLResolveInfo {
   }
   get getAsyncHelpers() { return this.#adapter.readAsyncHelpers(); }
 
+  static #materialize(target: LazyResolverInfo) {
+    if (!(target instanceof LazyResolverInfo)) return;
+    for (const key of infoKeys) {
+      const descriptor = LazyResolverInfo.#handler.getOwnPropertyDescriptor!(target, key)!;
+      Reflect.deleteProperty(target, key);
+      Object.defineProperty(target, key, descriptor);
+    }
+    Object.setPrototypeOf(target, Object.prototype);
+  }
+
   static readonly #handler: ProxyHandler<LazyResolverInfo> = {
     get: (target, key) => Reflect.get(target, key),
-    ownKeys: () => infoKeys,
+    ownKeys: target => target instanceof LazyResolverInfo ? infoKeys : Reflect.ownKeys(target),
     getOwnPropertyDescriptor(target, key) {
       const own = Reflect.getOwnPropertyDescriptor(target, key);
-      if (own) return own;
+      if (own || !(target instanceof LazyResolverInfo)) return own;
       if (!Object.hasOwn(infoDescriptors, key)) return;
       const getter = infoDescriptors[key].get;
       if (!getter) return;
@@ -496,12 +506,20 @@ class LazyResolverInfo implements GraphQLResolveInfo {
       const descriptors = target.#descriptors ??= {};
       return descriptors[key] ??= { configurable: true, enumerable: true, get: getter.bind(target) };
     },
+    set(target, key, value, receiver) {
+      LazyResolverInfo.#materialize(target);
+      return Reflect.set(target, key, value, receiver);
+    },
+    defineProperty(target, key, descriptor) {
+      LazyResolverInfo.#materialize(target);
+      return Reflect.defineProperty(target, key, descriptor);
+    },
+    deleteProperty(target, key) {
+      LazyResolverInfo.#materialize(target);
+      return Reflect.deleteProperty(target, key);
+    },
     preventExtensions(target) {
-      for (const key of infoKeys) {
-        if (!Object.hasOwn(target, key)) {
-          Object.defineProperty(target, key, this.getOwnPropertyDescriptor!(target, key)!);
-        }
-      }
+      LazyResolverInfo.#materialize(target);
       return Reflect.preventExtensions(target);
     },
   };

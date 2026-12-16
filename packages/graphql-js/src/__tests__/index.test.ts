@@ -1104,7 +1104,7 @@ test('retains foreign resolver metadata across replacement documents', () => {
   expect(first?.path).toEqual({ prev: undefined, key: 'field', typename: 'Query' });
 });
 
-test('retains enumerable resolver descriptors and detached helpers through a host proxy', () => {
+function resolverInfoThroughHostProxy() {
   const schema = buildSchema('type Query { value: Int }');
   let saved!: GraphQLResolveInfo;
   schema.getQueryType()!.getFields().value.resolve = (_, __, ___, info) => {
@@ -1112,6 +1112,11 @@ test('retains enumerable resolver descriptors and detached helpers through a hos
     return 1;
   };
   expect(executeSync({ schema, document: parse('{ alias: value }') })).toEqual({ data: { alias: 1 } });
+  return saved;
+}
+
+test('retains enumerable resolver descriptors and detached helpers through a host proxy', () => {
+  const saved = resolverInfoThroughHostProxy();
   const descriptors = Object.getOwnPropertyDescriptors(saved);
   expect(Reflect.ownKeys(saved)).toEqual([
     'fieldName', 'fieldNodes', 'returnType', 'parentType', 'path', 'schema', 'fragments',
@@ -1131,6 +1136,30 @@ test('retains enumerable resolver descriptors and detached helpers through a hos
   expect(getAbortSignal()).toBe(saved.getAbortSignal());
   expect(getAsyncHelpers()).toBe(saved.getAsyncHelpers());
   expect({ ...Object.freeze(saved) }).toEqual({ ...copy });
+});
+
+test('honors resolver info assignment and deletion through a host proxy', () => {
+  const saved = resolverInfoThroughHostProxy();
+  const keys = Object.keys(saved);
+  const replacement = () => undefined;
+  expect(Reflect.set(saved, 'getAbortSignal', replacement)).toBe(true);
+  expect(saved.getAbortSignal).toBe(replacement);
+  expect(Reflect.set(saved, 'fieldNodes', [])).toBe(false);
+  expect(Object.keys(saved)).toEqual(keys);
+
+  const locked = resolverInfoThroughHostProxy();
+  Object.defineProperty(locked, 'getAbortSignal', { configurable: false });
+  expect(Reflect.deleteProperty(locked, 'getAbortSignal')).toBe(false);
+  expect(Reflect.set(locked, 'getAbortSignal', replacement)).toBe(true);
+  for (const key of ['fieldNodes', 'getAbortSignal'] as const) {
+    const saved = resolverInfoThroughHostProxy();
+    expect(Reflect.deleteProperty(saved, key)).toBe(true);
+    expect(key in saved).toBe(false);
+    expect(saved[key]).toBeUndefined();
+    expect(Object.hasOwn({ ...saved }, key)).toBe(false);
+    expect(Reflect.set(saved, key, replacement)).toBe(true);
+    expect(saved[key]).toBe(replacement);
+  }
 });
 
 test('passes lazy resolver info for merged fields with the original request context', () => {
