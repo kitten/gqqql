@@ -191,7 +191,13 @@ crossing published paths within a coalesced payload accumulate their invalidated
 boundaries across the batch, skip later invalidated entries in the same batch,
 and scan the remaining active ledger once after the batch loop to prune
 invalidated work, close abandoned iterators, discard any buffered stage work,
-and emit `completed` entries without announcing pruned children. Track unsettled
+and emit `completed` entries without announcing pruned children.
+
+Keep a lone announced defer in a single slot. Its completion releases its
+reservation before child announcements, so a chain of synchronous defers
+can reuse the slot. When a second item, a stream or the general scheduler
+needs the ordered index, transfer the first defer into it before later work.
+Keep the index for the rest of the delivery. Track unsettled
 deferred stages separately from streamed work in queue order so stream-blocking
 checks never scan active streams. This preserves the publication, batching,
 coalescing, inlining and cancel transitions of

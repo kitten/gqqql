@@ -764,7 +764,8 @@ export class IncrementalDelivery<Context> implements StageCollector {
   fieldErrorLimitExceeded = false;
   firstWork?: Work;
   works?: Work[];
-  private readonly work = new Map<string, DeferWork<Context> | StreamWork<Context>>();
+  private singleDefer?: DeferWork<Context>;
+  private workById?: Map<string, DeferWork<Context> | StreamWork<Context>>;
   private settled?: (DeferWork<Context> | StreamWork<Context> | undefined)[];
   private settledHead = 0;
   private inFlightCount = 0;
@@ -1082,19 +1083,36 @@ export class IncrementalDelivery<Context> implements StageCollector {
     }
   }
 
+  private get work(): Map<string, DeferWork<Context> | StreamWork<Context>> {
+    if (this.workById) return this.workById;
+    const index = (this.workById = new Map());
+    const first = this.singleDefer;
+    if (first) {
+      this.singleDefer = undefined;
+      index.set(first.id, first);
+      if (!first.settled) this.unsettledDefers = new Set<DeferWork<Context>>().add(first);
+    }
+    return index;
+  }
+
   private register(work: DeferWork<Context> | StreamWork<Context>): PendingResult {
     const id = String(this.nextId++);
     work.id = id;
     work.queueOrder = this.queueSeq++;
-    this.work.set(id, work);
-    if (work.kind === 'defer') (this.unsettledDefers ??= new Set()).add(work);
+    if (work.kind === 'defer' && !this.singleDefer && !this.workById) {
+      this.singleDefer = work;
+    } else {
+      this.work.set(id, work);
+      if (work.kind === 'defer') (this.unsettledDefers ??= new Set()).add(work);
+    }
     const { path, label } = work;
     return label === undefined ? { id, path } : { id, path, label };
   }
 
   private remove(id: string, work: DeferWork<Context> | StreamWork<Context>): boolean {
-    const deleted = this.work.delete(id);
+    const deleted = this.singleDefer === work || this.work.delete(id);
     if (deleted) {
+      if (this.singleDefer === work) this.singleDefer = undefined;
       if (this.boundedPending) this.releasePending();
       if (work.kind === 'defer') this.unsettledDefers?.delete(work);
     }
@@ -1699,8 +1717,12 @@ export class IncrementalDelivery<Context> implements StageCollector {
         return;
       }
       this.started = true;
-      if (this.work.size === 1 && this.settledCount() === 0 && this.flushWindowMs === undefined) {
-        const work = this.work.values().next().value!;
+      if (
+        (this.singleDefer || this.workById?.size === 1) &&
+        this.settledCount() === 0 &&
+        this.flushWindowMs === undefined
+      ) {
+        const work = this.singleDefer ?? this.work.values().next().value!;
         if (work.kind === 'defer' && !work.inFlight && !work.settled) {
           const result = work.start();
           if (pending(result)) {
@@ -1817,7 +1839,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
     const pendingResults = data !== null ? this.announceStage(work, invalidations) : undefined;
     const value: {
       -readonly [K in keyof SubsequentIncrementalPayload]: SubsequentIncrementalPayload[K];
-    } = { hasNext: this.work.size !== 0 };
+    } = { hasNext: !!pendingResults };
     if (pendingResults) value.pending = pendingResults;
     if (patch) value.incremental = [patch];
     value.completed = completed;
@@ -2209,7 +2231,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
 
     this.tail = undefined;
     if (this.firstWork) this.discardStage(this);
-    if (this.started && this.work.size) {
+    if (this.started && (this.singleDefer || this.workById?.size)) {
       for (const work of this.work.values()) {
         if (work.kind === 'defer') {
           if (work.firstWork) this.discardStage(work);
@@ -2219,7 +2241,8 @@ export class IncrementalDelivery<Context> implements StageCollector {
       }
     }
 
-    this.work.clear();
+    this.singleDefer = undefined;
+    this.workById?.clear();
     this.inFlightCount = 0;
     if (this.settled) this.settled.length = 0;
     this.settledHead = 0;
