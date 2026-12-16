@@ -388,7 +388,9 @@ test.each([false, true])('WebSocket observes incremental profile %s', async incr
     );
     await completed;
     expect(messages.map(message => message.type)).toEqual(
-      incrementalDelivery ? ['connection_ack', 'next', 'next', 'complete'] : ['connection_ack', 'error'],
+      incrementalDelivery
+        ? ['connection_ack', 'next', 'next', 'complete']
+        : ['connection_ack', 'error'],
     );
     expect(messages[1].payload).toEqual(
       incrementalDelivery

@@ -3145,12 +3145,8 @@ describe('incremental directive and pending ceilings', () => {
 
     const custom = createRunner({ schema: incremental, security: { limits: { [name]: 2 } } });
     expect(
-      (
-        await custom.runOperation(
-          { query: '{ ... @defer { one } list @stream { value } }' },
-          host,
-        )
-      ).phase,
+      (await custom.runOperation({ query: '{ ... @defer { one } list @stream { value } }' }, host))
+        .phase,
     ).toBe('execution');
     expect(
       await custom.runOperation(
@@ -3159,15 +3155,14 @@ describe('incremental directive and pending ceilings', () => {
       ),
     ).toMatchObject(rejection);
 
-    // Zero disallows @defer/@stream while keeping ordinary queries working on an incremental schema.
     const zero = createRunner({ schema: incremental, security: { limits: { [name]: 0 } } });
     expect((await zero.runOperation({ query: '{ one two }' }, host)).phase).toBe('execution');
-    expect(
-      await zero.runOperation({ query: '{ ... @defer { one } }' }, host),
-    ).toMatchObject(rejection);
-    expect(
-      await zero.runOperation({ query: '{ list @stream { value } }' }, host),
-    ).toMatchObject(rejection);
+    expect(await zero.runOperation({ query: '{ ... @defer { one } }' }, host)).toMatchObject(
+      rejection,
+    );
+    expect(await zero.runOperation({ query: '{ list @stream { value } }' }, host)).toMatchObject(
+      rejection,
+    );
     expect(
       await zero.runOperation({ query: '{ ... @defer(if: false) { one } }' }, host),
     ).toMatchObject(rejection);
@@ -3222,9 +3217,9 @@ describe('incremental directive and pending ceilings', () => {
       query A { ... @defer { a: one } ... @defer { b: one } ... @defer { c: one } }
       query B { ... @defer { a: one } ... @defer { b: one } ... @defer { c: one } }
     `;
-    expect(
-      (await run.runOperation({ query: perOperation, operationName: 'A' }, host)).phase,
-    ).toBe('execution');
+    expect((await run.runOperation({ query: perOperation, operationName: 'A' }, host)).phase).toBe(
+      'execution',
+    );
   });
 
   test('leaves custom directives on non-incremental schemas alone and exempts trusted documents', async () => {

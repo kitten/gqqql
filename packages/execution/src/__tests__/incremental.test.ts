@@ -961,7 +961,6 @@ it('runs sibling @defer stages concurrently while keeping loader caches isolated
   await Promise.resolve();
   expect(started).toEqual(['bio', 'years']);
 
-  // Second settles before first; delivered immediately without waiting for first.
   second.resolve(42);
   expect((await nextPayload).value).toEqual({
     incremental: [{ id: '1', data: { years: 42 } }],
@@ -977,14 +976,11 @@ it('runs sibling @defer stages concurrently while keeping loader caches isolated
   });
   expect(batch).toHaveBeenCalledTimes(1);
 
-  // Two sibling @defer stages requesting the same loader key get separate Engine caches.
   const sharedBatch = vi.fn((keys: readonly string[]) => keys.map(key => key + '-v'));
   const sharedLoader = createLoader({ batch: sharedBatch });
   const isolated = await executeIncrementally({
     schema,
-    document: parse(
-      '{ viewer { name ... @defer { bio } ... @defer { name2: bio } } }',
-    ),
+    document: parse('{ viewer { name ... @defer { bio } ... @defer { name2: bio } } }'),
     root: { viewer: { name: 'Ada' } },
     plainResolvers: { 'Person.bio': () => sharedLoader.load('k') },
   });
@@ -1002,7 +998,6 @@ it('dynamically inlines over-budget @defer and bounded @stream branches while pr
   }));
   const document = parse('{ viewer { friends { name ... @defer { bio } } } }');
 
-  // maxPending: 0 inlines everything into a single ordinary ExecutionResult.
   const allInline = await executeIncrementally(
     { schema, document, root: { viewer: { friends } } },
     { maxPending: 0 },
@@ -1011,7 +1006,6 @@ it('dynamically inlines over-budget @defer and bounded @stream branches while pr
     data: { viewer: { friends: friends.map(({ name, bio }) => ({ name, bio })) } },
   });
 
-  // maxPending: 3 defers first 3 rows and inlines the remaining 7.
   const capped = await payloads(
     await executeIncrementally(
       { schema, document, root: { viewer: { friends } } },
@@ -1041,7 +1035,6 @@ it('dynamically inlines over-budget @defer and bounded @stream branches while pr
     hasNext: false,
   });
 
-  // Non-null error inside an inlined @defer bubbles cleanly to the enclosing boundary.
   const brokenInline = await executeIncrementally(
     {
       schema,
@@ -1055,7 +1048,6 @@ it('dynamically inlines over-budget @defer and bounded @stream branches while pr
     errors: [{ path: ['viewer', 'required'] }],
   });
 
-  // Bounded array @stream inlines cleanly when maxPending is 0.
   const inlineStream = await executeIncrementally(
     {
       schema,
@@ -1066,7 +1058,6 @@ it('dynamically inlines over-budget @defer and bounded @stream branches while pr
   );
   expect(inlineStream).toEqual({ data: { loose: [1, 2, 3] } });
 
-  // Unbounded non-array @stream over maxPending reports an error without hanging.
   const infinite = {
     [Symbol.iterator]: () => ({ next: () => ({ done: false, value: 1 }) }),
   };
@@ -1106,7 +1097,6 @@ it('dynamically inlines over-budget @defer and bounded @stream branches while pr
 });
 
 it('coalesces between-pulls completions across ticks for both @defer and @stream', async () => {
-  // @defer between-pulls accumulation: three sibling defers settle while consumer is busy.
   const d0 = deferredPromise<string>();
   const d1 = deferredPromise<string>();
   const d2 = deferredPromise<number>();
@@ -1132,12 +1122,10 @@ it('coalesces between-pulls completions across ticks for both @defer and @stream
     completed: [{ id: '0' }],
     hasNext: true,
   });
-  // Consumer pauses across multiple ticks while B and C settle.
   d1.resolve('Bio');
   await new Promise(resolve => setTimeout(resolve, 5));
   d2.resolve(99);
   await new Promise(resolve => setTimeout(resolve, 5));
-  // Next pull receives both B and C coalesced into one payload.
   expect((await deferOut.next()).value).toEqual({
     incremental: [
       { id: '1', data: { bio: 'Bio' } },
@@ -1147,7 +1135,6 @@ it('coalesces between-pulls completions across ticks for both @defer and @stream
     hasNext: false,
   });
 
-  // @stream between-pulls accumulation via lookahead buffering.
   async function* asyncNumbers() {
     yield 1;
     yield 2;
@@ -1171,7 +1158,6 @@ it('coalesces between-pulls completions across ticks for both @defer and @stream
     incremental: [{ id: '0', subPath: [1], items: [2] }],
     hasNext: true,
   });
-  // Simulate slow consumer / socket write backpressure across ticks.
   await new Promise(resolve => setTimeout(resolve, 20));
   expect((await streamOut.next()).value).toEqual({
     incremental: [{ id: '0', subPath: [2], items: [3, 4] }],
@@ -1183,7 +1169,6 @@ it('coalesces between-pulls completions across ticks for both @defer and @stream
 it('coalesces staggered async @defer and @stream completions with flushWindowMs and flushes immediately when done or cancelled', async () => {
   vi.useFakeTimers();
   try {
-    // 1. Staggered @defer branches merge inside flushWindowMs and flush immediately once all settle.
     const a = deferredPromise<string>();
     const b = deferredPromise<number>();
     const deferOut = stream(
@@ -1205,9 +1190,7 @@ it('coalesces staggered async @defer and @stream completions with flushWindowMs 
     await vi.advanceTimersByTimeAsync(0);
     a.resolve('Bio');
     await vi.advanceTimersByTimeAsync(0);
-    // Timer armed because B is still in flight.
     expect(vi.getTimerCount()).toBe(1);
-    // B settles at 10ms (< 50ms window): flushes IMMEDIATELY and clears timer.
     await vi.advanceTimersByTimeAsync(10);
     b.resolve(7);
     await vi.advanceTimersByTimeAsync(0);
@@ -1221,7 +1204,6 @@ it('coalesces staggered async @defer and @stream completions with flushWindowMs 
       hasNext: false,
     });
 
-    // 2. Single slow @defer flushes immediately with zero flush-window timer wait.
     const single = deferredPromise<string>();
     const singleOut = stream(
       await executeIncrementally(
@@ -1246,7 +1228,6 @@ it('coalesces staggered async @defer and @stream completions with flushWindowMs 
       hasNext: false,
     });
 
-    // 3. Staggered async @stream items merge into one multi-item patch inside flushWindowMs.
     const item1 = deferredPromise<IteratorResult<number>>();
     const item2 = deferredPromise<IteratorResult<number>>();
     const item3 = deferredPromise<IteratorResult<number>>();
@@ -1292,7 +1273,6 @@ it('coalesces staggered async @defer and @stream completions with flushWindowMs 
       hasNext: false,
     });
 
-    // 4. Cancellation during an open flush window cancels timer immediately without dangling handles.
     const c1 = deferredPromise<string>();
     const c2 = deferredPromise<number>();
     const cancelOut = stream(

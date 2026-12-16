@@ -1094,6 +1094,7 @@ export class Engine<Context> {
         break;
       }
     }
+
     const result = this.start();
     return pending(result)
       ? Promise.resolve(result).then(settled => ({ items, positions, result: settled }))

@@ -516,7 +516,6 @@ test('coalesced sibling @defer and multi-item @stream agree across native, shim,
       );
       if (implementation === 'native') {
         nativeFrames = frames;
-        // All three synchronous units coalesce into a single subsequent payload.
         assert.equal(frames.frames.length, 1);
         assert.equal(frames.frames[0].patches?.length, 3);
         assert.equal(frames.frames[0].completed?.length, 3);

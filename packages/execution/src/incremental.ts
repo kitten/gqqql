@@ -86,6 +86,7 @@ export function normalizeIncrementalOptions(
   ) {
     throw new RangeError('maxPending must be a non-negative safe integer or Infinity.');
   }
+
   const flushWindowMs = options?.flushWindowMs;
   if (
     flushWindowMs !== undefined &&
@@ -255,7 +256,11 @@ class StreamWork<Context> implements Work {
     return this.bufferedItems.length > 0 || this.bufferedComplete;
   }
 
-  private pushItem(value: unknown, errors?: readonly ResponseError[], stage?: StageCollector): void {
+  private pushItem(
+    value: unknown,
+    errors?: readonly ResponseError[],
+    stage?: StageCollector,
+  ): void {
     if (this.bufferedItems.length === 0) this.bufferedStart = this.index;
     this.bufferedItems.push(value);
     this.index++;
@@ -715,8 +720,8 @@ export class IncrementalDelivery<Context> {
   readonly cancellation = new StreamCancellation();
   readonly deadline: ExecutionDeadline | undefined;
   private readonly work = new Map<string, DeferWork<Context> | StreamWork<Context>>();
-  private readonly inFlight = new Set<DeferWork<Context> | StreamWork<Context>>();
   private readonly settled: (DeferWork<Context> | StreamWork<Context>)[] = [];
+  private inFlightCount = 0;
   private sources?: Set<ListCursor>;
   private sourcesByBoundary?: Map<SourceScope, Set<ListCursor>>;
   private directivePlans?: WeakMap<Directive, ArgumentCoercionPlan>;
@@ -728,8 +733,8 @@ export class IncrementalDelivery<Context> {
   private head?: PayloadRead;
   private tail?: PayloadRead;
   private onAdvance?: () => void;
-  private readonly flushTimer: FlushSchedule;
-  private readonly lookaheadTimer: FlushSchedule;
+  private flushTimer?: FlushSchedule;
+  private lookaheadTimer?: FlushSchedule;
   private readonly maxPending: number;
   private readonly flushWindowMs: number | undefined;
   private readonly onParentAbort: (() => void) | undefined;
@@ -744,13 +749,14 @@ export class IncrementalDelivery<Context> {
     private readonly parent: AbortSource | undefined = options.signal,
     incrementalOptions?: IncrementalDeliveryOptions,
   ) {
-    const normalized = normalizeIncrementalOptions(
-      incrementalOptions ? { ...incrementalOptions, inline } : { inline },
-    );
-    this.maxPending = normalized.maxPending;
-    this.flushWindowMs = normalized.flushWindowMs;
-    this.flushTimer = new FlushSchedule(() => this.flush());
-    this.lookaheadTimer = new FlushSchedule(() => this.runLookahead());
+    if (incrementalOptions) {
+      const normalized = normalizeIncrementalOptions(incrementalOptions);
+      this.maxPending = normalized.maxPending;
+      this.flushWindowMs = normalized.flushWindowMs;
+    } else {
+      this.maxPending = defaultMaxPending;
+      this.flushWindowMs = undefined;
+    }
     this.deadline =
       typeof deadline === 'number' ? new ExecutionDeadline(options.signal, deadline) : deadline;
     if (parent) {
@@ -933,7 +939,16 @@ export class IncrementalDelivery<Context> {
     boundary: ResponsePath,
     stage?: StageCollector,
   ): void {
-    const work = new DeferWork(this, path, selection.label, selection, type, value, position, boundary);
+    const work = new DeferWork(
+      this,
+      path,
+      selection.label,
+      selection,
+      type,
+      value,
+      position,
+      boundary,
+    );
     if (stage) (stage.works ??= []).push(work);
     else this.register(work);
   }
@@ -991,7 +1006,10 @@ export class IncrementalDelivery<Context> {
       this.releasePending();
       if (work.kind === 'defer') this.deferCount--;
     }
-    this.inFlight.delete(work);
+    if (work.inFlight) {
+      work.inFlight = false;
+      this.inFlightCount--;
+    }
     if (work.cursor) this.release(work.cursor);
   }
 
@@ -1000,6 +1018,7 @@ export class IncrementalDelivery<Context> {
     invalidations?: Invalidations,
   ): PendingResult[] | undefined {
     if (!stage?.works?.length) return undefined;
+
     let announced: PendingResult[] | undefined;
     for (const work of stage.works as (DeferWork<Context> | StreamWork<Context>)[]) {
       if (!work.alive() || (invalidations && invalidated(invalidations, work.path))) {
@@ -1008,6 +1027,7 @@ export class IncrementalDelivery<Context> {
         (announced ??= []).push(this.register(work));
       }
     }
+
     stage.works = undefined;
     stage.sources = undefined;
     return announced;
@@ -1085,8 +1105,8 @@ export class IncrementalDelivery<Context> {
       this.abort();
     } else if (this.head) {
       queueMicrotask(onAdvance);
-    } else if (this.started && !this.lookaheadTimer.scheduled && this.hasLookaheadWork()) {
-      this.lookaheadTimer.scheduleTurn();
+    } else if (this.started && !this.lookaheadTimer?.scheduled && this.hasLookaheadWork()) {
+      this.getLookaheadTimer().scheduleTurn();
     }
   }
 
@@ -1098,7 +1118,7 @@ export class IncrementalDelivery<Context> {
   }
 
   private hasLookaheadWork(): boolean {
-    if (this.inFlight.size >= maxConcurrentStages || this.deadline?.expired()) return false;
+    if (this.inFlightCount >= maxConcurrentStages || this.deadline?.expired()) return false;
     for (const work of this.work.values()) {
       if (work.inFlight) continue;
       if (work.kind === 'defer') {
@@ -1110,12 +1130,20 @@ export class IncrementalDelivery<Context> {
     return false;
   }
 
-  private readonly runLookahead = (): void => {
+  private getFlushTimer(): FlushSchedule {
+    return (this.flushTimer ??= new FlushSchedule(() => this.flush()));
+  }
+
+  private getLookaheadTimer(): FlushSchedule {
+    return (this.lookaheadTimer ??= new FlushSchedule(() => this.runLookahead()));
+  }
+
+  private runLookahead(): void {
     if (this.cancellation.aborted || this.head || !this.work.size || this.deadline?.expired()) {
       return;
     }
     this.pump(true);
-  };
+  }
 
   private blockedByDefer(stream: StreamWork<Context>): boolean {
     if (this.deferCount === 0) return false;
@@ -1158,20 +1186,19 @@ export class IncrementalDelivery<Context> {
   private scheduleDelivery(): void {
     if (!this.head || this.cancellation.aborted || this.settled.length === 0) return;
     if (this.shouldFlushNow()) {
-      if (this.flushWindowMs !== undefined) this.flushTimer.cancel();
-      this.flushTimer.scheduleMicrotask();
+      if (this.flushWindowMs !== undefined) this.flushTimer?.cancel();
+      this.getFlushTimer().scheduleMicrotask();
       return;
     }
     if (this.flushWindowMs === undefined) {
-      this.flushTimer.scheduleMicrotask();
+      this.getFlushTimer().scheduleMicrotask();
       return;
     }
     this.pump(true);
-    this.flushTimer.scheduleWindow(this.flushWindowMs);
+    this.getFlushTimer().scheduleWindow(this.flushWindowMs);
   }
 
   private onAsyncDeferSettled(work: DeferWork<Context>, outcome: WorkResult): void {
-    this.inFlight.delete(work);
     if (this.cancellation.aborted || !this.work.has(work.id)) {
       this.discardStage(work.stage);
       work.stage = undefined;
@@ -1184,7 +1211,6 @@ export class IncrementalDelivery<Context> {
   }
 
   private onAsyncStreamSettled(work: StreamWork<Context>): void {
-    this.inFlight.delete(work);
     if (this.cancellation.aborted || !this.work.has(work.id)) {
       work.discardBuffered();
       return;
@@ -1201,19 +1227,24 @@ export class IncrementalDelivery<Context> {
   }
 
   private launchStream(work: StreamWork<Context>): boolean {
-    if (!work.canReadMore() || this.inFlight.size >= maxConcurrentStages) return false;
+    if (!work.canReadMore() || this.inFlightCount >= maxConcurrentStages) return false;
     const outcome = work.start();
     if (pending(outcome)) {
       work.inFlight = true;
-      this.inFlight.add(work);
+      this.inFlightCount++;
       Promise.resolve(outcome).then(
         () => {
-          work.inFlight = false;
+          if (work.inFlight) {
+            work.inFlight = false;
+            this.inFlightCount--;
+          }
           this.onAsyncStreamSettled(work);
         },
         error => {
-          work.inFlight = false;
-          this.inFlight.delete(work);
+          if (work.inFlight) {
+            work.inFlight = false;
+            this.inFlightCount--;
+          }
           this.rejectRead(error);
         },
       );
@@ -1227,7 +1258,7 @@ export class IncrementalDelivery<Context> {
     let syncInvalidations: Invalidations | undefined;
     for (const work of this.work.values()) {
       if (this.cancellation.aborted) return;
-      if (this.inFlight.size >= maxConcurrentStages) break;
+      if (this.inFlightCount >= maxConcurrentStages) break;
       if (work.inFlight) continue;
       if (syncInvalidations && invalidated(syncInvalidations, work.path)) continue;
 
@@ -1236,15 +1267,20 @@ export class IncrementalDelivery<Context> {
         const outcome = work.start();
         if (pending(outcome)) {
           work.inFlight = true;
-          this.inFlight.add(work);
+          this.inFlightCount++;
           Promise.resolve(outcome).then(
             result => {
-              work.inFlight = false;
+              if (work.inFlight) {
+                work.inFlight = false;
+                this.inFlightCount--;
+              }
               this.onAsyncDeferSettled(work, result);
             },
             error => {
-              work.inFlight = false;
-              this.inFlight.delete(work);
+              if (work.inFlight) {
+                work.inFlight = false;
+                this.inFlightCount--;
+              }
               this.rejectRead(error);
             },
           );
@@ -1273,21 +1309,21 @@ export class IncrementalDelivery<Context> {
   advanceNext(onAdvance: () => void): void {
     this.onAdvance = onAdvance;
     this.started = true;
-    this.lookaheadTimer.cancel();
+    this.lookaheadTimer?.cancel();
     try {
       if (this.deadline?.expired()) {
-        this.flushTimer.cancel();
+        this.flushTimer?.cancel();
         this.finishRead({ done: false, value: this.completeTimedOut([], []) }, onAdvance);
         return;
       }
       this.pump(false);
       if (this.settled.length > 0) {
         if (this.flushWindowMs === undefined || this.shouldFlushNow()) {
-          this.flushTimer.cancel();
+          this.flushTimer?.cancel();
           this.finishRead(this.publish(), onAdvance);
         } else {
           this.pump(true);
-          this.flushTimer.scheduleWindow(this.flushWindowMs);
+          this.getFlushTimer().scheduleWindow(this.flushWindowMs);
         }
       }
     } catch (cause) {
@@ -1311,10 +1347,7 @@ export class IncrementalDelivery<Context> {
     }
   }
 
-  private pruneInvalidated(
-    invalidations: Invalidations,
-    completed: CompletedResult[],
-  ): void {
+  private pruneInvalidated(invalidations: Invalidations, completed: CompletedResult[]): void {
     for (const work of this.work.values()) {
       if (!work.alive() || invalidated(invalidations, work.path)) {
         const { id } = work;
@@ -1451,8 +1484,8 @@ export class IncrementalDelivery<Context> {
     patches: IncrementalPatch[],
     initialInvalidations?: Invalidations,
   ): IncrementalPayload {
-    this.flushTimer.cancel();
-    this.lookaheadTimer.cancel();
+    this.flushTimer?.cancel();
+    this.lookaheadTimer?.cancel();
     let invalidations = initialInvalidations;
     for (const work of this.work.values()) {
       if (!work.announced) continue;
@@ -1470,7 +1503,12 @@ export class IncrementalDelivery<Context> {
         const drained = work.drain();
         patches.push(
           drained.errors?.length
-            ? { id: work.id, subPath: [drained.start], items: drained.items, errors: drained.errors }
+            ? {
+                id: work.id,
+                subPath: [drained.start],
+                items: drained.items,
+                errors: drained.errors,
+              }
             : { id: work.id, subPath: [drained.start], items: drained.items },
         );
         if (drained.stages) {
@@ -1506,8 +1544,8 @@ export class IncrementalDelivery<Context> {
 
   abort(): void {
     if (this.cancellation.aborted) return;
-    this.flushTimer.cancel();
-    this.lookaheadTimer.cancel();
+    this.flushTimer?.cancel();
+    this.lookaheadTimer?.cancel();
     this.deadline?.stop();
     if (this.onParentAbort) this.parent?.removeEventListener('abort', this.onParentAbort);
     this.cancellation.abort(this.parent?.reason);
@@ -1525,8 +1563,9 @@ export class IncrementalDelivery<Context> {
         work.discardBuffered();
       }
     }
+
     this.work.clear();
-    this.inFlight.clear();
+    this.inFlightCount = 0;
     this.settled.length = 0;
     this.reservedPending = 0;
     this.deferCount = 0;

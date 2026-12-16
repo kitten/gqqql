@@ -301,9 +301,7 @@ test.each([
       }
     }
     expect(outputs).toEqual(
-      source.includes('@defer')
-        ? [{ object: null }]
-        : [[{ ...kept, child: 'ran' }], [null], [null]],
+      source.includes('@defer') ? [{ object: null }] : [[{ ...kept, child: 'ran' }, null, null]],
     );
     expect(errors).toEqual(paths.map(path => ({ message: 'denied', path })));
     expect(calls).toEqual(expectedCalls);

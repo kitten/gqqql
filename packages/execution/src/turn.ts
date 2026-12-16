@@ -5,8 +5,8 @@ export function yieldToHost(): Promise<void> {
 }
 
 export class FlushSchedule {
-  private handle: ReturnType<typeof setTimeout> | ReturnType<typeof setImmediate> | undefined;
-  private immediate = false;
+  private timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+  private immediateHandle: ReturnType<typeof setImmediate> | undefined;
   private microtask = false;
   private active = false;
 
@@ -30,11 +30,9 @@ export class FlushSchedule {
     }
     this.active = true;
     if (typeof globalThis.setImmediate === 'function') {
-      this.immediate = true;
-      this.handle = globalThis.setImmediate(this.fireHost);
+      this.immediateHandle = globalThis.setImmediate(this.fireHost);
     } else {
-      this.immediate = false;
-      this.handle = setTimeout(this.fireHost, 0);
+      this.timeoutHandle = setTimeout(this.fireHost, 0);
     }
   }
 
@@ -48,21 +46,21 @@ export class FlushSchedule {
       this.microtask = false;
     }
     this.active = true;
-    this.immediate = false;
-    this.handle = setTimeout(this.fireHost, ms);
+    this.timeoutHandle = setTimeout(this.fireHost, ms);
   }
 
   cancel(): void {
     this.active = false;
     this.microtask = false;
-    if (this.handle !== undefined) {
-      const handle = this.handle;
-      this.handle = undefined;
-      if (this.immediate && typeof globalThis.clearImmediate === 'function') {
-        globalThis.clearImmediate(handle as ReturnType<typeof setImmediate>);
-      } else {
-        clearTimeout(handle as ReturnType<typeof setTimeout>);
-      }
+    if (this.immediateHandle !== undefined) {
+      const handle = this.immediateHandle;
+      this.immediateHandle = undefined;
+      globalThis.clearImmediate?.(handle);
+    }
+    if (this.timeoutHandle !== undefined) {
+      const handle = this.timeoutHandle;
+      this.timeoutHandle = undefined;
+      clearTimeout(handle);
     }
   }
 
@@ -82,8 +80,8 @@ export class FlushSchedule {
   private readonly fireHost = (): void => {
     if (!this.active) return;
     this.active = false;
-    this.handle = undefined;
-    this.immediate = false;
+    this.immediateHandle = undefined;
+    this.timeoutHandle = undefined;
     this.onFlush();
   };
 }

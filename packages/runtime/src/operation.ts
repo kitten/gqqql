@@ -71,7 +71,9 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     ? normalizeIncrementalOptions({
         maxPending:
           options.incremental?.maxPending ??
-          (options.trustedDocuments === undefined ? security.limits.maxPendingIncremental : Infinity),
+          (options.trustedDocuments === undefined
+            ? security.limits.maxPendingIncremental
+            : Infinity),
         flushWindowMs: options.incremental?.flushWindowMs,
       })
     : options.incremental
