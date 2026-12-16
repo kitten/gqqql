@@ -29,7 +29,7 @@ it('binds nested spreads without enumerating operation variables', () => {
   `);
   const ownKeys = vi.fn(Reflect.ownKeys);
   const variables = new Proxy<Arguments>({ show: true }, { ownKeys });
-  const operation = bindFragmentArguments(plan(schema, document), variables, new InputPlan(), true);
+  const operation = bindFragmentArguments(plan(schema, document), variables, new InputPlan());
   const fields = collectFields(operation, operation.root, operation.rootType, variables);
   expect(fields.map(field => field.name)).toEqual(['item', 'other']);
   expect(ownKeys).not.toHaveBeenCalled();

@@ -74,7 +74,6 @@ test.each([
           plan(schema, parseWithFragmentArguments(source)),
           EMPTY_VALUES,
           new InputPlan(),
-          true,
         )
       : plan(schema, parse(source));
     const possibleTypes = new Map(operation.schema.possibleTypes);

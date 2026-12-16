@@ -160,12 +160,7 @@ function prepareOperation<Context>(
   }
   const cost = (request as ExecutionIntegrationOptions<Context>)[operationCost];
   const operation = template.hasFragmentArguments
-    ? bindFragmentArguments(
-        template,
-        variables,
-        (inputs ??= new InputPlan(scalars)),
-        cost !== undefined,
-      )
+    ? bindFragmentArguments(template, variables, (inputs ??= new InputPlan(scalars)))
     : template;
   let previous: SchemaField | undefined;
   let slots: ReturnType<typeof compileFieldInputs> | undefined;

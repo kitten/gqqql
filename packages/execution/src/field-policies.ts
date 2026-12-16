@@ -284,6 +284,11 @@ export function prepareFieldPolicies(
       totals: new Map(),
     },
   ];
+  const fragmentBindings = operation.bindings;
+  if (fragmentBindings) {
+    fragmentBindings.prepared = new WeakMap();
+    fragmentBindings.shared = new WeakMap();
+  }
   try {
     while (pending.length) {
       const visit = pending[pending.length - 1];
@@ -335,7 +340,13 @@ export function prepareFieldPolicies(
       const single =
         root && operation.operation.operation === 'query' && rootFieldSchedule(operation);
       const fields = single ? [single] : collectFields(operation, scope, type, variables);
-      if (root && !(scope instanceof RecipeScope)) coercion.rootFields = fields;
+      if (
+        root &&
+        !(scope instanceof RecipeScope) &&
+        operation.operation.operation !== 'subscription'
+      ) {
+        coercion.rootFields = fields;
+      }
       for (const field of fields) {
         const policy = field.coordinate && policies?.[field.coordinate];
         const applied = policy && (policy.pagination || policy.bulkIds) ? check(field) : undefined;
@@ -378,9 +389,44 @@ export function prepareFieldPolicies(
   } catch (cause) {
     if (!(cause instanceof FragmentArgumentError)) throw cause;
     return cause.error;
+  } finally {
+    if (fragmentBindings) {
+      // NOTE(@kitten): Replace grown WeakMaps so V8 does not retain large empty ephemeron tables.
+      const priorScopes = fragmentBindings.scopes;
+      const priorFields = fragmentBindings.fields;
+      const scopes: typeof priorScopes = new WeakMap();
+      const fields: typeof priorFields = new WeakMap();
+      let keptApplied: typeof applied;
+      if (coercion.rootFields) {
+        for (const field of coercion.rootFields) {
+          const bound = priorFields.get(field);
+          if (bound) fields.set(field, bound);
+          if (field.children) {
+            const entries = priorScopes.get(field.children);
+            if (entries) scopes.set(field.children, entries);
+          }
+          const existing = applied
+            ?.get(field.node)
+            ?.get(field.definition)
+            ?.get(bound ?? variables);
+          if (existing) {
+            keptApplied ??= new WeakMap();
+            let definitions = keptApplied.get(field.node);
+            if (!definitions) keptApplied.set(field.node, (definitions = new WeakMap()));
+            let byBinding = definitions.get(field.definition);
+            if (!byBinding) definitions.set(field.definition, (byBinding = new WeakMap()));
+            byBinding.set(bound ?? variables, existing);
+          }
+        }
+      }
+      fragmentBindings.scopes = scopes;
+      fragmentBindings.fields = fields;
+      fragmentBindings.prepared = undefined;
+      fragmentBindings.shared = undefined;
+      if (applied) applied = keptApplied ?? new WeakMap();
+    }
   }
 
-  if (operation.bindings) operation.bindings.shared = undefined;
   if (!applied) return coercion;
   return {
     ...coercion,

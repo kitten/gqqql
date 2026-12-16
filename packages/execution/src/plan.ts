@@ -580,9 +580,9 @@ interface ScopedSet {
 export interface FragmentBindings {
   readonly variables: ValueMap;
   readonly inputs: InputPlan;
-  readonly scopes: WeakMap<SelectionScope, readonly ScopedSet[]>;
-  readonly fields: WeakMap<FieldPlan, ValueMap>;
-  readonly prepared?: WeakMap<FragmentSpread, WeakMap<ValueMap, ValueMap>>;
+  scopes: WeakMap<SelectionScope, readonly ScopedSet[]>;
+  fields: WeakMap<FieldPlan, ValueMap>;
+  prepared?: WeakMap<FragmentSpread, WeakMap<ValueMap, ValueMap>>;
   shared?: WeakMap<Fragment, SharedBinding>;
 }
 
@@ -635,7 +635,6 @@ export function bindFragmentArguments(
   operation: OperationPlan,
   variables: ValueMap,
   inputs: InputPlan,
-  reuse = false,
 ): OperationPlan {
   return {
     ...operation,
@@ -644,7 +643,6 @@ export function bindFragmentArguments(
       inputs,
       scopes: new WeakMap(),
       fields: new WeakMap(),
-      ...(reuse && { prepared: new WeakMap(), shared: new WeakMap() }),
     },
   };
 }
@@ -712,8 +710,7 @@ function fragmentVariables(
       bindings.variables,
       shared?.locals ?? result.value,
     );
-  // NOTE(@kitten): Scalar hooks can observe the scope and produce distinct results on each path.
-  if (shared && !bindings.inputs.scalars?.size) shared.scope = values;
+  if (shared) shared.scope = values;
   if (bindings.prepared) {
     if (!prepared) bindings.prepared.set(spread, (prepared = new WeakMap()));
     prepared.set(caller, values);

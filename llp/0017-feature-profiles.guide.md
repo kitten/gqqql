@@ -128,15 +128,21 @@ Coerce omissions, defaults, nulls and argument
 values using the draft's input-position rules. Carry the resulting scope
 into field arguments, directives and nested spreads.
 
-During input policy preparation, share one local value record per
-fragment and distinct tuple of coerced arguments within the request.
+During input policy preparation, share one local value record and scope per
+fragment and distinct tuple of coerced arguments within the request, and
+reuse prepared `(spread, caller)` bindings across visits of the same walk.
 Compare declared slots with `Object.is`. Keep omission distinct from null,
 preserve signed zero and compare objects by identity. Never traverse opaque
-scalar values. Reuse the resulting scope across equivalent spreads when
-there are no scalar hooks. With hooks, keep a separate scope per spread
-and caller so hooks can observe each binding and produce distinct results.
-Discard the lookup index when preparation finishes. Reuse the prepared
-bindings during execution and subscription delivery.
+scalar values. Reuse the shared scope across equivalent spreads during
+preparation even when custom scalar hooks are configured; pure scalar hooks
+receive an equivalent visible variable record (LLP 0009). Release both the
+prepared binding cache and the shared lookup index when preparation finishes,
+including on rejection or deadline expiry, and replace the request's binding
+`WeakMap`s with fresh maps retaining only collected root fields so in-flight
+operations and open subscriptions do not retain bindings or grown ephemeron
+tables from unexecuted paths. Re-bind deeper spreads lazily as execution or
+subscription delivery reaches them while reusing compiled argument plans and
+collected scopes (LLP 0009).
 
 Validate argument names, uniqueness, required inputs, types and variable
 uses with the relevant scope. Merge keys must account for variable

@@ -340,10 +340,16 @@ Documents that the runner did not mark as validated keep ordered merged
 scopes.
 Resolve costs and applicable input policies before invoking any field
 resolver, including before the first mutation write. Include declared
-fields reached via fragments and incremental selections. Reuse those
-request-local coerced inputs at execution, including fragment bindings.
-Keep schema-owned declarations separate from AST proofs. See LLP 0007,
-LLP 0009 and LLP 0010.
+fields reached via fragments and incremental selections. Reuse request-local
+coerced policy arguments at execution when their binding stays live. Release
+temporary fragment-binding preparation caches when the policy walk finishes,
+including on error or deadline expiry, and replace the request's fragment-binding
+and fragment-bound policy `WeakMap`s with fresh maps holding only collected root
+fields so in-flight operations and open subscriptions do not retain bindings or
+grown ephemeron tables from unexecuted spread paths (LLP 0017). Re-apply declared
+policies lazily when execution reaches deeper fragment scopes. Leave subscription
+root collection separate from `coercion.rootFields` (LLP 0009). Keep schema-owned
+declarations separate from AST proofs. See LLP 0007, LLP 0009 and LLP 0010.
 
 ### Execution and delivery
 
