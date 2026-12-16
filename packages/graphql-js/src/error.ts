@@ -93,9 +93,9 @@ export class GraphQLError extends Error {
       options.nodes == null ? undefined : 'kind' in options.nodes ? [options.nodes] : options.nodes;
     const source = options.source ?? nodes?.find(node => node.loc)?.loc?.source;
     const positions = options.positions ?? undefined;
-    const extensions = options.extensions ?? extensionsOf(cause) ?? Object.create(null);
     const path = options.path ?? undefined;
     const originalError = options.originalError ?? (cause instanceof Error ? cause : undefined);
+    const extensions = options.extensions ?? extensionsOf(originalError) ?? Object.create(null);
     if (nodes === undefined && source === undefined && positions === undefined) {
       Object.defineProperties(this, unlocatedProperties);
       this.path = path;

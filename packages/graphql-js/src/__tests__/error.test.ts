@@ -112,23 +112,45 @@ test('preserves explicit syntax record locations alongside offsets and cause', (
   expect(error.locations).toBe(locations);
 });
 
+test('keeps a JSON cause out of resolver error extensions', () => {
+  const cause: unknown = JSON.parse('{"extensions":{"internal":"private"}}');
+  const error = new GraphQLError('Upstream failed', { cause });
+  expect(error.cause).toBe(cause);
+  expect(error.extensions).toEqual({});
+  const result = executeSync({
+    schema: buildSchema('type Query { value: Int }'),
+    document: parse('{ value }'),
+    rootValue: {
+      value() {
+        throw error;
+      },
+    },
+  });
+  expect(result.errors![0].toJSON()).toEqual({
+    message: 'Upstream failed',
+    path: ['value'],
+    extensions: { coordinate: 'Query.value' },
+  });
+});
+
 test('keeps runtime error metadata independent without source positions', () => {
   const path = ['rows', 1];
   const cause = { extensions: { code: 'FAILED' } };
-  const originalError = new Error('original');
+  const originalError = Object.assign(new Error('original'), { extensions: { code: 'PUBLIC' } });
   const error = new GraphQLError('failed', { path, cause, originalError });
   const other = new GraphQLError('other', { cause: originalError });
   expect(error.path).toBe(path);
   expect(error.cause).toBe(cause);
   expect(error.originalError).toBe(originalError);
-  expect(error.extensions).toBe(cause.extensions);
+  expect(error.extensions).toBe(originalError.extensions);
   expect(other.originalError).toBe(originalError);
+  expect(other.extensions).toBe(originalError.extensions);
   expect(Object.keys(error)).toEqual(['message', 'path', 'extensions', 'locations']);
   expect(Reflect.set(error, 'locations', [{ line: 1, column: 2 }])).toBe(true);
   expect(error.toJSON()).toEqual({
     message: 'failed',
     path,
-    extensions: cause.extensions,
+    extensions: originalError.extensions,
     locations: error.locations,
   });
   expect(other.locations).toBeUndefined();

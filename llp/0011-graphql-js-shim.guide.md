@@ -115,6 +115,9 @@ need to preserve their identities.
   treating CRLF as one terminator. Apply the Source origin to printed
   excerpts. Use schema coordinates when a document has no positions.
   Keep message, extensions, stack and locations writable for hosts.
+  In `GraphQLError`, prefer explicit extensions. Otherwise inherit them
+  from `originalError`. Use `cause` as the fallback for `originalError`
+  only when it is an `Error`, so JSON causes stay out of the response.
   Use `maxLexicalTokens` before `maxTokens`. Mercurius recognizes the v17
   error `Syntax Error: Document contains more than N tokens. Parsing aborted.`
   with the effective limit in place of N. Keep the same wording for

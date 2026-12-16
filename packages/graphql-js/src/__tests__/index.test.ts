@@ -1944,7 +1944,7 @@ test('adapts native error records with the same path, cause and owned extension 
   expect(wrapped.cause).toBe(value);
   expect(wrapped.originalError).toBeInstanceOf(Error);
   expect(wrapped.originalError?.cause).toBe(value);
-  expect(wrapped.extensions).toBe(value.extensions);
+  expect(wrapped.extensions).toEqual({});
 });
 
 test('keeps syntax diagnostics with or without an explicit source', () => {
