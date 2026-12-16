@@ -422,6 +422,26 @@ describe('coercion plans', () => {
     expect(value(result.coerce(7))).toEqual({ serialized: '7' });
   });
 
+  it('accepts enum names as variable strings but requires enum literals for defaults', () => {
+    const operation = parse(`query(
+      $optional: Color, $empty: Color = null, $required: Color! = RED, $color: Color = "BLUE"
+    ) { sample }`).definitions[0];
+    if (operation.kind !== Kind.Operation) throw new Error('Expected an operation');
+    const coerce = (raw: Record<string, unknown>) => coerceVariables(schema, operation.variables, raw);
+    const result = value(coerce({ color: 'BLUE' }));
+    expect(result).toEqual({ empty: null, required: 'RED', color: 'BLUE' });
+    expect(Object.hasOwn(result, 'optional')).toBe(false);
+    expect(value(coerce({ color: null })).color).toBeNull();
+    expect(coerce({ required: null })).toMatchObject({
+      ok: false, error: { message: 'Expected a non-null input value.', extensions: { inputPath: ['required'] } },
+    });
+    for (const raw of [{}, { color: 'GREEN' }, { color: parseValue('BLUE') }]) {
+      expect(coerce(raw)).toMatchObject({
+        ok: false, error: { message: 'Expected an enum value of type "Color".', extensions: { inputPath: ['color'] } },
+      });
+    }
+  });
+
   it('matches compiled variable coercion for built-in scalars, defaults, __proto__, and complex inputs', () => {
     const source = `query Q(
       $i: Int! = 7,
