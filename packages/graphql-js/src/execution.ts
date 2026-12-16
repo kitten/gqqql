@@ -230,7 +230,9 @@ function resolveByPredicate(
     for (let i = 0; i < possible.length; i++) {
       const type = possible[i];
       const result =
-        (types ? hooks?.[type.name] : type.isTypeOf)?.call(type, value, context, info) ?? false;
+        (types
+          ? hooks?.[type.name]?.(value, context, info)
+          : type.isTypeOf?.(value, context, info)) ?? false;
       if (result === true && first < 0) first = i;
       if (typeof result !== 'boolean') {
         (checks ??= new Array(possible.length).fill(false))[i] = result;

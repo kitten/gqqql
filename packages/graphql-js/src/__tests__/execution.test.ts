@@ -846,7 +846,36 @@ test('isolates writable null-prototype args across direct-batch rows and preserv
   expect(retained[2].getAbortSignal()?.aborted).toBe(false);
 });
 
-test.each(['__typename', 'resolveType', 'typeResolver', 'predicate'])(
+const abstractResolutionModes = ['__typename', 'resolveType', 'typeResolver', 'predicate'];
+
+test.each(abstractResolutionModes)(
+  'bubbles a synchronous object check failure through a required abstract field via %s',
+  mode => {
+    const schema = buildSchema('type Query { item: Item! } union Item = Row type Row { id: Int }');
+    const row = schema.getType('Row') as GraphQLObjectType;
+    const check = vi.fn(() => false);
+    if (mode === 'predicate') check.mockReturnValueOnce(true);
+    row.isTypeOf = check;
+    const resolve = () => 'Row';
+    if (mode === 'resolveType') {
+      (schema.getType('Item') as GraphQLAbstractType).resolveType = resolve;
+    }
+    const read = vi.fn();
+    const result = executeSync({
+      schema,
+      document: parse('{ item { ... on Row { id } } }'),
+      rootValue: { item: { __typename: mode === '__typename' ? 'Row' : undefined, id: read } },
+      typeResolver: mode === 'typeResolver' ? resolve : undefined,
+    });
+    expect(result.data).toBeNull();
+    expect(result.errors?.map(error => error.path)).toEqual([['item']]);
+    expect(check).toHaveBeenCalledTimes(mode === 'predicate' ? 2 : 1);
+    for (const receiver of check.mock.contexts) expect(receiver).toBe(row);
+    expect(read).not.toHaveBeenCalled();
+  },
+);
+
+test.each(abstractResolutionModes)(
   'checks the resolved object before completing abstract list items via %s',
   async mode => {
     const schema = buildSchema(`
