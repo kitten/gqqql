@@ -62,8 +62,12 @@ Never commit credentials, tokens or machine-local paths.
   rules with exemptions removed in verification. Require exactly one matching
   diagnostic per approved rule, file and operation key. Disambiguate repeated
   operations by stable syntax or ownership without line numbers. Remove stale
-  exemptions when moving a site. Lint unused bindings across library source,
-  excluding intentional omissions in object rest destructuring.
+  exemptions when moving a site. Enforce engine-controlled safe error recording
+  in execution source with `gqqql/safe-engine-error`, keeping `this.fail(...)`
+  reserved for untrusted causes and requiring `this.failRecord(...)` or
+  `markSafeError(...)` for limit and input records (LLP 0018). Lint unused
+  bindings across library source, excluding intentional omissions in object rest
+  destructuring.
 
 ## Root layout
 

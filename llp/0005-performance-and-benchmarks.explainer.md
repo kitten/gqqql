@@ -34,11 +34,13 @@ a lookup. Never introduce a cache keyed by arbitrary caller values, even
 with weak keys. Bind scalar constants to an existing plan under its hook
 environment. Only true, false and null have shared literal records (LLP 0003).
 
-Review module maps, weak collections and captured literal tables in the
-[lint configuration](../.oxlintrc.json). List exact sites for fixed tables,
-private identity metadata or reuse on a permitted owner. Check the writes
-too. A listed map cannot accept foreign keys just because its type permits
-them. Leave temporary lookup tables local to the operation.
+Review module maps, weak collections, captured literal tables and closure-captured
+collections allocated in functions that return a function/object or assign a
+closure in the [lint configuration](../.oxlintrc.json). Extract returned wrappers
+to top-level helpers when walk-only collections should stay uncaptured, or list
+exact sites for fixed tables, private identity metadata or reuse on a permitted
+owner. Check the writes too. A listed map cannot accept foreign keys just because
+its type permits them. Leave temporary lookup tables local to the operation.
 
 Keep request values, executable state and dynamic schedules local to one
 request or delivery. Retained state is limited to schema-owned facts, the
@@ -75,9 +77,16 @@ Check repeated linear searches on a stable collection when the lookup
 depends on a loop or immediate array callback. Review growing accumulators
 at both the search and append. Preserve first-match semantics and order.
 A new index belongs to the operation or existing owner of the collection.
-Use native schema membership helpers for possible types. Keep indeterminate
-receivers, indirect calls and pairwise algorithms under review with work
-counters. Avoid imposing a complexity score or extracting hot loops for lint.
+Use native schema membership helpers for possible types. Audit nested
+`Map`/`Set` iterator loops, front-of-array queue mutations (`.shift()`,
+`.unshift()`, `.splice(0, ...)`), `Object.keys`/`Object.values` and iterator
+`.next()` lookups inside loops with `gqqql/no-collection-scan-in-loop`, and
+audit every `O(implementers)` loop over `possibleTypes.get(...)`,
+`getPossibleTypes(...)` or `possibleTypes(...)` in execution, shim and
+validation sources with `gqqql/no-unlisted-possible-types-loop`. Keep
+indeterminate receivers, indirect calls and pairwise algorithms under review
+with work counters. Avoid imposing a complexity score or extracting hot loops
+for lint.
 
 Retain these bounded searches under exact audited keys. Schema discovery
 and extension consider only query, mutation and subscription. Programmatic

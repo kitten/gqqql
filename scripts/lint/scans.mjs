@@ -29,7 +29,9 @@ function owner(source, node) {
     if (current.type === 'MethodDefinition') {
       name = [current.parent.parent.id?.name, current.key.name].filter(Boolean).join('.');
     }
-    if (current.type === 'Property' && !current.computed) name = current.key.name ?? current.key.value;
+    if (current.type === 'Property' && !current.computed && functions.has(current.value.type)) {
+      name = current.key.name ?? current.key.value;
+    }
     if (current.type === 'VariableDeclarator' && current.init && within(node, current.init)) {
       if (functions.has(current.init.type) || callbacks.length) name = current.id.name;
     }
@@ -237,6 +239,237 @@ function visits(membership) {
   };
 }
 
+const collectionIterators = new Set(['keys', 'values', 'entries']);
+const queueMutations = new Set(['shift', 'unshift']);
+const objectIterators = new Set(['keys', 'values']);
+
+function setType(type) {
+  if (type?.type === 'TSTypeOperator') return setType(type.typeAnnotation);
+  if (type?.type === 'TSUnionType') {
+    return type.types.some(setType)
+      && type.types.every(part => ['TSUndefinedKeyword', 'TSNullKeyword'].includes(part.type) || setType(part));
+  }
+  return ['Set', 'ReadonlySet'].includes(type?.typeName?.name);
+}
+
+function isGlobal(source, node, name) {
+  node = unwrap(node);
+  if (node?.type === 'Identifier') return node.name === name && !variable(source, node)?.defs.length;
+  return node?.type === 'MemberExpression' && member(node) === name
+    && node.object.type === 'Identifier' && node.object.name === 'globalThis'
+    && !variable(source, node.object)?.defs.length;
+}
+
+function classProperty(node, prop) {
+  for (let current = node.parent; current; current = current.parent) {
+    if (current.type === 'ClassDeclaration' || current.type === 'ClassExpression') {
+      return current.body.body.find(item => item.type === 'PropertyDefinition'
+        && !item.computed && (item.key.name === prop || item.key.value === prop));
+    }
+  }
+}
+
+function isSetExpr(source, node, seen = new Set()) {
+  node = unwrap(node);
+  if (!node) return false;
+  if (node.type === 'NewExpression') return isGlobal(source, node.callee, 'Set');
+  if (node.type === 'ConditionalExpression') {
+    return isSetExpr(source, node.consequent, seen) || isSetExpr(source, node.alternate, seen);
+  }
+  if (node.type === 'LogicalExpression') {
+    return isSetExpr(source, node.left, seen) || isSetExpr(source, node.right, seen);
+  }
+  if (node.type === 'MemberExpression' && unwrap(node.object)?.type === 'ThisExpression') {
+    const prop = member(node);
+    const def = prop && classProperty(node, prop);
+    if (!def) return false;
+    return setType(def.typeAnnotation?.typeAnnotation) || isSetExpr(source, def.value, seen);
+  }
+  if (node.type !== 'Identifier') return false;
+  const binding = variable(source, node);
+  if (!binding || seen.has(binding)) return false;
+  seen.add(binding);
+  const def = binding.defs[0];
+  if (setType(def?.name.typeAnnotation?.typeAnnotation)) return true;
+  if (isSetExpr(source, def?.node.init, seen)) return true;
+  return binding.references.some(ref => ref.isWrite() && !ref.init
+    && ref.identifier.parent?.type === 'AssignmentExpression'
+    && ref.identifier.parent.left === ref.identifier
+    && isSetExpr(source, ref.identifier.parent.right, seen));
+}
+
+function loopBodyTag(source, body) {
+  const statement = body.type === 'BlockStatement' && body.body.length === 1 ? body.body[0] : body;
+  if (statement?.type === 'ForOfStatement') return 'for(' + normalized(source, unwrap(statement.right)) + ')';
+  if (statement?.type === 'ExpressionStatement' && statement.expression.type === 'AssignmentExpression') {
+    return normalized(source, statement.expression);
+  }
+}
+
+function emitGrouped(source, groups, report, messageId = 'problem') {
+  for (const group of groups.values()) {
+    const controls = group.map(({ node }) => group.length > 1 ? (control(source, node) ?? '') : '');
+    const tags = controls.map((tag, index) => {
+      if (group.length === 1) return '';
+      if (controls.filter(value => value === tag).length === 1) return tag;
+      const node = group[index].node;
+      const body = loops.has(node.type) ? loopBodyTag(source, node.body) : undefined;
+      return body ? (tag ? tag + '/' + body : body) : null;
+    });
+    for (const [index, { node, declaration, detail, data }] of group.entries()) {
+      const tag = tags[index];
+      const unique = group.length === 1 || (tag !== null && tags.filter(value => value === tag).length === 1);
+      report(node, tag ? detail + '/' + tag : detail, messageId, data, unique ? declaration : null);
+    }
+  }
+}
+
+function collectionScans() {
+  return (report, context) => {
+    const source = context.sourceCode;
+    const groups = new Map();
+    function record(node, detail, iteration) {
+      const declaration = owner(source, node);
+      const key = declaration + '/' + detail;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ node, declaration, detail, data: { iteration: iteration.loc.start.line } });
+    }
+    return {
+      ForOfStatement(node) {
+        const iteration = enclosing(node).next().value;
+        if (!iteration) return;
+        const right = unwrap(node.right);
+        if (right?.type === 'CallExpression' && right.arguments.length === 0
+            && collectionIterators.has(member(right.callee))) {
+          record(node, normalized(source, unwrap(right.callee.object)) + '.' + member(right.callee) + '()', iteration);
+        } else if (isSetExpr(source, right)) {
+          record(node, normalized(source, right), iteration);
+        }
+      },
+      CallExpression(node) {
+        const iteration = enclosing(node).next().value;
+        if (!iteration) return;
+        const method = member(node.callee);
+        if (!method) return;
+        const target = unwrap(node.callee.object);
+        if (queueMutations.has(method)) {
+          record(node, normalized(source, target) + '.' + method, iteration);
+        } else if (method === 'splice' && node.arguments[0]?.type === 'Literal' && node.arguments[0].value === 0) {
+          record(node, normalized(source, target) + '.splice(0)', iteration);
+        } else if (objectIterators.has(method) && isGlobal(source, target, 'Object')) {
+          record(node, 'Object.' + method, iteration);
+        } else if (method === 'next' && node.arguments.length === 0 && target?.type === 'CallExpression'
+            && target.arguments.length === 0 && collectionIterators.has(member(target.callee))) {
+          record(node, normalized(source, unwrap(target.callee.object)) + '.' + member(target.callee) + '().next', iteration);
+        }
+      },
+      'Program:exit'() {
+        emitGrouped(source, groups, report);
+      },
+    };
+  };
+}
+
+function isPossibleTypesExpr(source, node, seen = new Set()) {
+  node = unwrap(node);
+  if (!node) return false;
+  if (node.type === 'LogicalExpression') {
+    return isPossibleTypesExpr(source, node.left, seen) || isPossibleTypesExpr(source, node.right, seen);
+  }
+  if (node.type === 'ConditionalExpression') {
+    return isPossibleTypesExpr(source, node.consequent, seen) || isPossibleTypesExpr(source, node.alternate, seen);
+  }
+  if (node.type === 'Identifier') {
+    const binding = variable(source, node);
+    if (!binding || seen.has(binding)) return false;
+    seen.add(binding);
+    const def = binding.defs[0];
+    if (isPossibleTypesExpr(source, def?.node.init, seen)) return true;
+    return binding.references.some(ref => ref.isWrite() && !ref.init
+      && ref.identifier.parent?.type === 'AssignmentExpression'
+      && ref.identifier.parent.left === ref.identifier
+      && isPossibleTypesExpr(source, ref.identifier.parent.right, seen));
+  }
+  if (node.type !== 'CallExpression') return false;
+  const callee = unwrap(node.callee);
+  if (callee?.type === 'Identifier') {
+    return callee.name === 'possibleTypes'
+      || imported(variable(source, callee)?.defs[0], 'possibleTypes', schemaModules);
+  }
+  if (member(callee) === 'getPossibleTypes') return true;
+  return member(callee) === 'get' && member(unwrap(callee.object)) === 'possibleTypes';
+}
+
+function possibleTypesLengthTarget(source, node) {
+  let found;
+  anyChild(source, node, child => {
+    if (member(child) === 'length' && isPossibleTypesExpr(source, child.object)) {
+      found = unwrap(child.object);
+      return true;
+    }
+    if (child.type === 'Identifier') {
+      const binding = variable(source, child);
+      const init = stable(binding) && unwrap(binding.defs[0]?.node.init);
+      if (member(init) === 'length' && isPossibleTypesExpr(source, init.object)) {
+        found = unwrap(init.object);
+        return true;
+      }
+    }
+    return false;
+  });
+  return found;
+}
+
+function possibleTypesLoops() {
+  return (report, context) => {
+    const source = context.sourceCode;
+    const groups = new Map();
+    function record(node, detail) {
+      const declaration = owner(source, node);
+      const key = declaration + '/' + detail;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ node, declaration, detail, data: {} });
+    }
+    function checkCondition(node, kind) {
+      if (!node.test) return;
+      const target = possibleTypesLengthTarget(source, node.test);
+      if (target) record(node, normalized(source, target) + '.' + kind);
+    }
+    return {
+      ForOfStatement(node) {
+        if (isPossibleTypesExpr(source, node.right)) {
+          record(node, normalized(source, unwrap(node.right)));
+        }
+      },
+      ForInStatement(node) {
+        if (isPossibleTypesExpr(source, node.right)) {
+          record(node, normalized(source, unwrap(node.right)));
+        }
+      },
+      ForStatement(node) {
+        checkCondition(node, 'for');
+      },
+      WhileStatement(node) {
+        checkCondition(node, 'while');
+      },
+      DoWhileStatement(node) {
+        checkCondition(node, 'while');
+      },
+      CallExpression(node) {
+        const method = member(node.callee);
+        if (!iterations.has(method)) return;
+        const target = unwrap(node.callee.object);
+        if (isPossibleTypesExpr(source, target)) {
+          record(node, normalized(source, target) + '.' + method);
+        }
+      },
+      'Program:exit'() {
+        emitGrouped(source, groups, report);
+      },
+    };
+  };
+}
+
 export function scanRules(guard) {
   return {
     'prefer-indexed-type-membership': guard(
@@ -245,5 +478,11 @@ export function scanRules(guard) {
       problem: 'Repeated scan at "{{site}}" in iteration on line {{iteration}}.',
       growingCollection: 'Repeated scan at "{{site}}" in iteration on line {{iteration}} grows on line {{append}}.',
     }, visits(false)),
+    'no-collection-scan-in-loop': guard(
+      'Review collection scan or queue operation at "{{site}}" in iteration on line {{iteration}}.',
+      collectionScans()),
+    'no-unlisted-possible-types-loop': guard(
+      'Audit O(implementers) possible-types loop at "{{site}}" against its governing LLP.',
+      possibleTypesLoops()),
   };
 }

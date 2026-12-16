@@ -4,6 +4,8 @@ import { lintFixtures } from '../helpers/lint.mjs';
 
 const scan = 'no-repeated-linear-scan';
 const membership = 'prefer-indexed-type-membership';
+const collectionScan = 'no-collection-scan-in-loop';
+const possibleLoop = 'no-unlisted-possible-types-loop';
 const file = 'packages/execution/src/engine.ts';
 
 function lint(code, exceptions = {}, audit = false, path = file) {
@@ -220,4 +222,105 @@ test('limits the schema model fallback to the overlap helper', () => {
     }
   `, {}, true, 'packages/schema/src/model.ts');
   expect(issues.map(issue => JSON.parse(issue.message).site)).toEqual(['bypass/possibleTypes(schema,name).includes']);
+});
+
+test('flags nested collection scans, queue mutations, Object.keys/values and values().next() in loops', () => {
+  const code = `
+    class Delivery {
+      private pending = new Set<string>();
+      run(overflowQueue: Map<number, object>, queue: number[], obj: Record<string, number>, flag: boolean) {
+        const localSet = new Set<string>();
+        for (const k of overflowQueue.keys()) use(k);
+        const topKeys = Object.keys(obj);
+        const single = overflowQueue.values().next().value;
+        while (overflowQueue.size) {
+          const current = overflowQueue;
+          for (const readyDepth of current.keys()) use(readyDepth);
+          for (const wave of current.values()) use(wave);
+          for (const pair of current.entries()) use(pair);
+          for (const name of localSet) use(name);
+          for (const id of this.pending) use(id);
+          const next = current.values().next().value;
+          queue.shift();
+          queue.unshift(0);
+          queue.splice(0, 1);
+          queue.splice(2, 1);
+          Object.keys(obj);
+          Object.values(obj);
+          if (flag) for (const wave of current.values()) wave.a = 1;
+          else for (const wave of current.values()) wave.b = 2;
+        }
+        return [topKeys, single];
+      }
+    }
+  `;
+  const audit = lintFixtures({ [file]: code }, {
+    rules: { ['gqqql/' + collectionScan]: ['error', {}, true] },
+  }).sort((a, b) => a.labels[0].span.offset - b.labels[0].span.offset);
+  expect(audit.map(issue => JSON.parse(issue.message).site)).toEqual([
+    'Delivery.run/current.keys()',
+    'Delivery.run/current.values()',
+    'Delivery.run/current.entries()',
+    'Delivery.run/localSet',
+    'Delivery.run/this.pending',
+    'Delivery.run/current.values().next',
+    'Delivery.run/queue.shift',
+    'Delivery.run/queue.unshift',
+    'Delivery.run/queue.splice(0)',
+    'Delivery.run/Object.keys',
+    'Delivery.run/Object.values',
+    'Delivery.run/current.values()/if(flag)/wave.a=1',
+    'Delivery.run/current.values()/if(flag)/wave.b=2',
+  ]);
+  const approved = lintFixtures({ [file]: code }, {
+    rules: {
+      ['gqqql/' + collectionScan]: ['error', {
+        [file]: { 'Delivery.run/current.keys()': '@ref LLP 0005#unnecessary-work' },
+      }],
+    },
+  });
+  expect(approved).toHaveLength(12);
+});
+
+test('audits possible-types loops across direct, aliased, indexed and callback forms and rejects ambiguous sites', () => {
+  const path = 'packages/graphql-js/src/execution.ts';
+  const code = `
+    import { possibleTypes as possible } from '@gqqql/schema/internal';
+    function audit(native, schema, type, abstract, flag: boolean) {
+      hasPossibleType(native.possibleTypes.get(type.name), type);
+      if (possible(schema, type.name).length > 0) use();
+      for (const item of native.possibleTypes.get(type.name) ?? []) expand(item);
+      const members = schema.getPossibleTypes(abstract);
+      if (flag) for (let i = 0; i < members.length; i++) expand(members[i]);
+      for (let i = 0; i < members.length; i++) expand(members[i]);
+      possible(schema, type.name).forEach(expand);
+    }
+    function ambiguous(schema, abstract) {
+      const members = schema.getPossibleTypes(abstract);
+      for (const item of members) expand(item);
+      for (const item of members) expand(item);
+    }
+  `;
+  const audit = lintFixtures({ [path]: code }, {
+    rules: { ['gqqql/' + possibleLoop]: ['error', {}, true] },
+  }).sort((a, b) => a.labels[0].span.offset - b.labels[0].span.offset);
+  expect(audit.map(issue => JSON.parse(issue.message).site)).toEqual([
+    'audit/native.possibleTypes.get(type.name)??[]',
+    'audit/members.for/if(flag)',
+    'audit/members.for',
+    'audit/possible(schema,type.name).forEach',
+    null,
+    null,
+  ]);
+  const remaining = lintFixtures({ [path]: code }, {
+    rules: {
+      ['gqqql/' + possibleLoop]: ['error', {
+        [path]: {
+          'audit/members.for/if(flag)': '@ref LLP 0011#resolver-routing-by-coordinate',
+          'ambiguous/members': '@ref LLP 0011#resolver-routing-by-coordinate',
+        },
+      }],
+    },
+  });
+  expect(remaining).toHaveLength(5);
 });

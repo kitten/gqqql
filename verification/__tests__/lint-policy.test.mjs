@@ -162,6 +162,125 @@ const cases = [
     forbidden: 'function createWebSocketRunner() { const documents = Object.create(null); return () => documents[key]; }',
   },
   {
+    rule: 'no-unlisted-document-cache', file: 'packages/execution/src/field-policies.ts',
+    allowed: 'function wrapPolicyCoercion(coercion, rootApplied: Map<object, object>) {\n'
+      + '  return { ...coercion, arguments(field) { return rootApplied.get(field); } };\n'
+      + '}\n'
+      + 'function prepareFieldPolicies(coercion, items: object[]) {\n'
+      + '  const rootApplied = new Map<object, object>();\n'
+      + '  const seen = new Set<object>();\n'
+      + '  const kept = items.filter(item => !seen.has(item) && (seen.add(item), true));\n'
+      + '  let walkApplied: Map<object, object> | undefined;\n'
+      + '  function checkField(field: object) { walkApplied ??= new Map(); return walkApplied.get(field); }\n'
+      + '  for (const item of kept) checkField(item);\n'
+      + '  return wrapPolicyCoercion(coercion, rootApplied);\n'
+      + '}',
+    forbidden: 'function prepareFieldPolicies(coercion) {\n'
+      + '  const walkCache = new Map<object, object>();\n'
+      + '  let applied: WeakMap<object, object> | undefined;\n'
+      + '  function check(field: object) { applied ??= new WeakMap(); return applied.get(field); }\n'
+      + '  return { ...coercion, arguments(field: object) { return walkCache.get(field) ?? check(field); } };\n'
+      + '}\n'
+      + 'let globalHandler: (() => number) | undefined;\n'
+      + 'function register(target: { onEvent?: () => boolean }) {\n'
+      + '  const names = new Set<string>();\n'
+      + '  const seen = new WeakSet<object>();\n'
+      + '  globalHandler = () => names.size;\n'
+      + '  target.onEvent = () => seen.has(target);\n'
+      + '}',
+    count: 4,
+  },
+  {
+    rule: 'no-collection-scan-in-loop', file: 'packages/execution/src/engine.ts',
+    allowed: 'class Engine {\n'
+      + '  drain(wave: Map<string, Map<string, object>>, map: Map<string, number>, obj: Record<string, number>, arr: number[]) {\n'
+      + '    for (const k of map.keys()) use(k);\n'
+      + '    const keys = Object.keys(obj);\n'
+      + '    const first = map.values().next().value;\n'
+      + '    for (let i = 0; i < arr.length; i++) arr.splice(i, 1);\n'
+      + '    while (this.waveCount) {\n'
+      + '      for (const types of wave.values()) {\n'
+      + '        for (const record of types.values()) this.resolveRecord(record);\n'
+      + '      }\n'
+      + '    }\n'
+      + '    return [keys, first];\n'
+      + '  }\n'
+      + '}',
+    forbidden: 'class Engine {\n'
+      + '  private activeSet = new Set<string>();\n'
+      + '  bad(queue: number[], map: Map<string, number>, obj: Record<string, number>) {\n'
+      + '    const seen = new Set<string>();\n'
+      + '    while (this.overflowQueue?.size) {\n'
+      + '      const overflow = this.overflowQueue;\n'
+      + '      for (const depth of overflow.keys()) use(depth);\n'
+      + '      for (const value of map.values()) use(value);\n'
+      + '      for (const entry of map.entries()) use(entry);\n'
+      + '      for (const name of seen) use(name);\n'
+      + '      for (const name of this.activeSet) use(name);\n'
+      + '      const first = map.values().next().value;\n'
+      + '      queue.shift();\n'
+      + '      queue.unshift(1);\n'
+      + '      queue.splice(0, 1);\n'
+      + '      Object.keys(obj);\n'
+      + '      Object.values(obj);\n'
+      + '    }\n'
+      + '  }\n'
+      + '}',
+    count: 11,
+  },
+  {
+    rule: 'safe-engine-error', file: 'packages/execution/src/engine.ts',
+    allowed: 'class Engine {\n'
+      + '  run(position, field, cause: unknown, args: { error: ErrorRecord }) {\n'
+      + '    this.fail(position, field, cause);\n'
+      + '    this.fail(position, field, markSafeError(new Error("safe")));\n'
+      + '    this.fail(position, field, "Cannot return null for non-nullable field " + field.name + ".");\n'
+      + '    this.failRecord(position, field, args.error);\n'
+      + '    this.failRecord(position, field, { message: "GraphQL operation exceeds maxPendingIncremental.", extensions: { code: "OPERATION_LIMIT_EXCEEDED" } });\n'
+      + '  }\n'
+      + '}',
+    forbidden: 'class Engine {\n'
+      + '  run(position, field, cause: unknown, args: { error: ErrorRecord }, stream: { error: ErrorRecord }, record: ErrorRecord) {\n'
+      + '    this.fail(position, field, "GraphQL operation exceeds maxPendingIncremental.", { code: "OPERATION_LIMIT_EXCEEDED" });\n'
+      + '    this.fail(position, field, `Static template limit error.`);\n'
+      + '    this.fail(position, field, args.error, args.error.extensions);\n'
+      + '    this.fail(position, field, stream.error);\n'
+      + '    this.fail(position, field, record);\n'
+      + '    this.fail(position, field, cause, { code: "OPERATION_LIMIT_EXCEEDED" });\n'
+      + '    const ext = { code: "OPERATION_LIMIT_EXCEEDED" };\n'
+      + '    this.fail(position, field, cause, ext);\n'
+      + '  }\n'
+      + '}',
+    count: 7,
+  },
+  {
+    rule: 'no-unlisted-possible-types-loop', file: 'packages/graphql-js/src/execution.ts',
+    allowed: 'function resolveByPredicate(types) {\n'
+      + '  return (value, context, info, abstract) => {\n'
+      + '    const possible = types ?? info.schema.getPossibleTypes(abstract);\n'
+      + '    for (let i = 0; i < possible.length; i++) use(possible[i]);\n'
+      + '  };\n'
+      + '}\n'
+      + 'function adapt(schema, type) {\n'
+      + '  const possible = schema.getPossibleTypes(type);\n'
+      + '  for (const object of possible) use(object);\n'
+      + '}\n'
+      + 'function check(native, schema, name, concrete) {\n'
+      + '  hasPossibleType(native.possibleTypes.get(name), concrete);\n'
+      + '  return possibleTypes(schema, name).length > 0;\n'
+      + '}',
+    forbidden: 'function operationRouting(native, schema, type, abstract) {\n'
+      + '  for (const possible of native.possibleTypes.get(type.name) ?? []) expand(possible);\n'
+      + '  for (const member of possibleTypes(schema, type.name)) expand(member);\n'
+      + '  const list = schema.getPossibleTypes(abstract);\n'
+      + '  for (let i = 0; i < list.length; i++) expand(list[i]);\n'
+      + '  let j = 0;\n'
+      + '  while (j < list.length) expand(list[j++]);\n'
+      + '  possibleTypes(schema, type.name).map(item => item.name);\n'
+      + '}',
+    count: 5,
+  },
+  {
     rule: 'no-descriptor-probe', file: 'packages/execution/src/index.ts',
     allowed: 'const value = Reflect.get(parent, key);',
     forbidden: 'const value = Reflect["getOwnPropertyDescriptor"](parent, key);\n'

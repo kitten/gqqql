@@ -76,9 +76,13 @@
           "error",
           {
             "packages/execution/src/engine.ts": {
+              "Engine.batchField/perPosition": "@ref LLP 0009#executor",
               "Engine.missDeadline/misses": "@ref LLP 0018#execution-and-delivery",
               "SignalScopes.live": "@ref LLP 0009#executor",
               "SignalScopes.add/scopes": "@ref LLP 0009#executor"
+            },
+            "packages/execution/src/execute.ts": {
+              "execute/collected": "@ref LLP 0009#executor"
             },
             "packages/execution/src/incremental.ts": {
               "IncrementalDelivery.work": "@ref LLP 0010#intent-and-status",
@@ -107,7 +111,8 @@
             },
             "packages/graphql-js/src/execution.ts": {
               "routingBySchema": "@ref LLP 0011#resolver-routing-by-coordinate",
-              "routing/authored": "@ref LLP 0011#resolver-routing-by-coordinate"
+              "routing/authored": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "adapt/operations": "@ref LLP 0011#resolver-routing-by-coordinate"
             },
             "packages/graphql-js/src/feature-schema.ts": {
               "fragmentSchemas": "@ref LLP 0017#profile-boundaries",
@@ -128,10 +133,18 @@
               "GraphQLSchema.implementations": "@ref LLP 0011#resolver-routing-by-coordinate",
               "wrappers": "@ref LLP 0011#resolver-routing-by-coordinate"
             },
+            "packages/graphql-js/src/schema/views.ts": {
+              "createViews/types": "@ref LLP 0011#shapes-at-the-boundary-decided",
+              "createViews/directives": "@ref LLP 0011#shapes-at-the-boundary-decided"
+            },
             "packages/graphql-js/src/validation.ts": {
               "ValidationContext.signatures": "@ref LLP 0011#resolver-routing-by-coordinate",
               "ValidationContext.variableUsages": "@ref LLP 0011#resolver-routing-by-coordinate",
-              "adapters": "@ref LLP 0011#dispatch-for-specified-validation-rules"
+              "adapters": "@ref LLP 0011#dispatch-for-specified-validation-rules",
+              "MaxIntrospectionDepthRule/admitted": "@ref LLP 0011#dispatch-for-specified-validation-rules"
+            },
+            "packages/graphql-js/src/validation-incremental.ts": {
+              "labels": "@ref LLP 0010#execution-and-validation-decisions"
             },
             "packages/validation/src/context.ts": {
               "createContext/noFragments": "@ref LLP 0008#empty-reference-inputs-at-document-exit"
@@ -140,9 +153,29 @@
               "Admission.constructor/summaries": "@ref LLP 0018#validation",
               "Admission.constructor/facts": "@ref LLP 0018#validation"
             },
+            "packages/validation/src/incremental.ts": {
+              "incrementalDelivery/labels": "@ref LLP 0010#execution-and-validation-decisions"
+            },
+            "packages/validation/src/merge.ts": {
+              "createMerging/edges": "@ref LLP 0008#design-notes",
+              "createMerging/fragments": "@ref LLP 0008#design-notes"
+            },
+            "packages/validation/src/references.ts": {
+              "groupUses/last": "@ref LLP 0008#design-notes",
+              "fragmentId/fragmentIds": "@ref LLP 0008#design-notes",
+              "usages/cached/nested-binding": "@ref LLP 0008#design-notes",
+              "fragmentNameUniqueness/names": "@ref LLP 0008#design-notes"
+            },
+            "packages/validation/src/structure.ts": {
+              "operationNameUniqueness/names": "@ref LLP 0008#design-notes",
+              "singleRootField/fragments": "@ref LLP 0008#design-notes"
+            },
             "packages/values/src/input.ts": {
               "defaultCompilers": "@ref LLP 0007#schema-model",
-              "InputPlan.fragmentScope/names": "@ref LLP 0017#fragment-argument-semantics"
+              "InputPlan.fragmentScope/names": "@ref LLP 0017#fragment-argument-semantics",
+              "inputCompiler/objects": "@ref LLP 0007#schema-model",
+              "compileObject/choices": "@ref LLP 0007#schema-model",
+              "bindLiteral/supplied/nested-binding": "@ref LLP 0005#reuse-and-retention"
             },
             "packages/runtime/src/document.ts": {
               "CachedDocument.source": "@ref LLP 0018#reuse-proof",
@@ -150,6 +183,15 @@
               "CachedDocument.bytes": "@ref LLP 0018#reuse-proof",
               "CachedDocument.validatedSchema": "@ref LLP 0016#decisions",
               "CachedDocument.createParseFIFO/documents": "@ref LLP 0016#decisions"
+            },
+            "packages/runtime/src/index.ts": {
+              "createGraphQL/imports": "@ref LLP 0017#profile-boundaries"
+            },
+            "packages/runtime/src/security.ts": {
+              "compileFieldAdmission/scopes": "@ref LLP 0018#validation"
+            },
+            "packages/runtime/src/websocket.ts": {
+              "attach/active": "@ref LLP 0016#websocket-adapter"
             },
             "packages/validation/src/rules.ts": {
               "configuredRules": "@ref LLP 0008#design-notes"
@@ -179,7 +221,8 @@
               "standardDirectives": "@ref LLP 0007#schema-model"
             },
             "packages/schema/src/introspection.ts": {
-              "availableTypes": "@ref LLP 0007#introspection-and-coordinates"
+              "availableTypes": "@ref LLP 0007#introspection-and-coordinates",
+              "context/views": "@ref LLP 0007#introspection-and-coordinates"
             },
             "packages/schema/src/model.ts": {
               "membershipSets": "@ref LLP 0007#schema-model",
@@ -188,6 +231,9 @@
             "packages/schema/src/reference.ts": {
               "cursorTypes": "@ref LLP 0007#schema-pointer",
               "createSchemaPointer/types": "@ref LLP 0007#schema-pointer"
+            },
+            "packages/schema/src/validation-directives.ts": {
+              "directiveCycles/vertices": "@ref LLP 0007#schema-validation"
             },
             "packages/visitor/src/index.ts": {
               "compositions": "@ref LLP 0006#design-notes"
@@ -215,6 +261,69 @@
             "packages/validation/src/validate.ts": {
               "validate/specifiedFactories.includes/if(specifiedFactories.includes(rule))": "@ref LLP 0005#unnecessary-work",
               "validate/specifiedFactories.includes/if(proof.standard||!specifiedFactories.includes(rule))": "@ref LLP 0005#unnecessary-work"
+            }
+          }
+        ],
+        "gqqql/no-collection-scan-in-loop": [
+          "error",
+          {
+            "packages/builder/src/runtime.ts": {
+              "compileSchema/Object.keys/if(fragment.registries)": "@ref LLP 0019#builder-composition-and-native-bundle",
+              "compileSchema/Object.keys/if(registry==='abstractResolvers')": "@ref LLP 0019#builder-composition-and-native-bundle"
+            },
+            "packages/execution/src/depth-plan.ts": {
+              "fieldsFor/Object.keys": "@ref LLP 0009#field-plans"
+            },
+            "packages/execution/src/engine.ts": {
+              "Engine.drain/wave.values()": "@ref LLP 0009#executor",
+              "Engine.drain/types.values()": "@ref LLP 0009#executor",
+              "Engine.drainLoaders/misses.values()/if(misses.size&&!this.rootPosition.dead)/for(slot.positions)": "@ref LLP 0009#executor",
+              "Engine.drainLoaders/misses.values()/if(misses.size&&!this.rootPosition.dead)/slot.batch=batch": "@ref LLP 0009#executor",
+              "Engine.drainLoaders/misses.values()/if(ticket)": "@ref LLP 0009#executor"
+            },
+            "packages/execution/src/field-policies.ts": {
+              "scanRoot/usedVars/if(ownerRelevant&&node.directives.length)": "@ref LLP 0018#before-execution",
+              "scanRoot/usedVars/if(hasScalars&&owner&&owner.variables.length)": "@ref LLP 0018#before-execution",
+              "scanRoot/usedVars/if(argValue)": "@ref LLP 0018#before-execution",
+              "analyzeFragmentArguments/usedVars": "@ref LLP 0018#before-execution"
+            },
+            "packages/execution/src/incremental.ts": {
+              "IncrementalDelivery.publish/settled.splice(0)": "@ref LLP 0010#execution-and-validation-decisions"
+            },
+            "packages/graphql-js/src/schema/programmatic.ts": {
+              "collect/Object.values": "@ref LLP 0011#shapes-at-the-boundary-decided"
+            },
+            "packages/graphql-js/src/schema/views.ts": {
+              "bindings/Object.values/if(isObjectType(type)||isInterfaceType(type))": "@ref LLP 0011#shapes-at-the-boundary-decided",
+              "bindings/Object.values/if(isInputObjectType(type))": "@ref LLP 0011#shapes-at-the-boundary-decided",
+              "bindings/Object.values/if(isEnumType(type))": "@ref LLP 0011#shapes-at-the-boundary-decided"
+            },
+            "packages/graphql-js/src/value.ts": {
+              "projectIterative/Object.keys": "@ref LLP 0011#variable-and-argument-adaptation"
+            },
+            "packages/runtime/src/document.ts": {
+              "freezeTree/Object.values": "@ref LLP 0016#decisions"
+            },
+            "packages/runtime/src/security.ts": {
+              "compileDepthPolicy/Object.keys": "@ref LLP 0018#validation",
+              "compileDepthPolicy/entries.values()": "@ref LLP 0018#validation"
+            },
+            "packages/schema/src/build.ts": {
+              "finishSchema/type.interfaces.length>1?newSet(type.interfaces):type.interfaces": "@ref LLP 0007#schema-model"
+            },
+            "packages/schema/src/typed-construction.ts": {
+              "indexAncestors/names": "@ref LLP 0007#schema-model"
+            },
+            "packages/schema/src/validate.ts": {
+              "implTransitive/names": "@ref LLP 0007#schema-validation",
+              "implTransitive/newSet(type.interfaces)": "@ref LLP 0007#schema-validation",
+              "typeChecks/family(['implFieldProvided','implArgProvided','implArgInvariant','implExtraArgOptional','implFieldCovariant','implDeprecation',])/type.interfaces.length>1?newSet(type.interfaces):type.interfaces": "@ref LLP 0007#schema-validation",
+              "typeChecks/family(['implFieldProvided','implArgProvided','implArgInvariant','implExtraArgOptional','implFieldCovariant','implDeprecation',])/target.fieldMap.values()": "@ref LLP 0007#schema-validation",
+              "typeChecks/family(['implFieldProvided','implArgProvided','implArgInvariant','implExtraArgOptional','implFieldCovariant','implDeprecation',])/expected.argumentMap.values()": "@ref LLP 0007#schema-validation",
+              "typeChecks/family(['implFieldProvided','implArgProvided','implArgInvariant','implExtraArgOptional','implFieldCovariant','implDeprecation',])/field.argumentMap.values()": "@ref LLP 0007#schema-validation"
+            },
+            "packages/validation/src/references.ts": {
+              "usages/store.entries().next": "@ref LLP 0008#design-notes"
             }
           }
         ]
@@ -261,7 +370,33 @@
         "packages/execution/src/**/*.ts"
       ],
       "rules": {
-        "eslint/no-loop-func": "error"
+        "eslint/no-loop-func": "error",
+        "gqqql/safe-engine-error": "error"
+      }
+    },
+    {
+      "files": [
+        "packages/{execution,graphql-js,validation}/src/**/*.ts"
+      ],
+      "rules": {
+        "gqqql/no-unlisted-possible-types-loop": [
+          "error",
+          {
+            "packages/execution/src/operation-recipe.ts": {
+              "bakeFields/possibilities": "@ref LLP 0009#operation-recipes"
+            },
+            "packages/graphql-js/src/execution.ts": {
+              "resolveByPredicate/possible.for": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "adapt/possible": "@ref LLP 0011#resolver-routing-by-coordinate"
+            },
+            "packages/graphql-js/src/schema/schema.ts": {
+              "GraphQLSchema.getPossibleTypes/toNativeSchema(this).possibleTypes.get(type.name)??[].map": "@ref LLP 0011#shapes-at-the-boundary-decided",
+              "doTypesOverlap/left.some": "@ref LLP 0011#shapes-at-the-boundary-decided",
+              "doTypesOverlap/left.for/if(left.length<32||right.length<32)": "@ref LLP 0011#shapes-at-the-boundary-decided",
+              "doTypesOverlap/left.for": "@ref LLP 0011#shapes-at-the-boundary-decided"
+            }
+          }
+        ]
       }
     },
     {

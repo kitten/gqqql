@@ -1,11 +1,15 @@
 // @ref LLP 0001#tooling-rules
-import { functions, unwrap, variable as resolveVariable } from './ast.mjs';
+import { functions, stable, unwrap, variable as resolveVariable } from './ast.mjs';
 import documentName from './document-name.mjs';
 import paragraphs from './paragraphs.mjs';
 import { scanRules } from './scans.mjs';
 import { acceptsSourceComment } from '../check-documentation.mjs';
 
 const collections = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
+const syncArrayMethods = new Set([
+  'every', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex',
+  'flatMap', 'forEach', 'map', 'reduce', 'reduceRight', 'some', 'sort',
+]);
 const input = /^(?:args|arguments|argumentValues|coerced|inputs?|variables|variableValues)$/;
 const astKey = /^(?:ast|doc(?:ument)?)$/i;
 const documentKey = /^(?:ast|doc(?:ument)?|query(?:Text)?|sourceText)$/i;
@@ -41,7 +45,9 @@ function owner(node) {
         const type = parent.parent.parent.id?.name;
         return type ? type + '.' + method : method;
       }
-      const fn = name(current.id) ?? (parent.type === 'VariableDeclarator' ? name(parent.id) : name(parent.key));
+      const fn = name(current.id) ?? (parent.type === 'VariableDeclarator' ? name(parent.id) : name(parent.key))
+        ?? (parent.type === 'CallExpression' && parent.parent?.type === 'VariableDeclarator'
+          ? name(parent.parent.id) : undefined);
       if (fn) return fn;
     }
   }
@@ -133,29 +139,102 @@ const noUnlistedDocumentCache = guard(
   'Review retained collection "{{site}}" against LLP 0005#reuse-and-retention.',
   (report, context) => {
     const source = context.sourceCode;
+    function variableEscapes(variable, ownerFn, seen, direct) {
+      if (!variable) return false;
+      if (seen.has(variable) && (!direct || seen.get(variable))) return false;
+      seen.set(variable, direct || Boolean(seen.get(variable)));
+      const ownerScope = source.getScope(ownerFn).variableScope;
+      return variable.references.some(reference => {
+        if (!reference.isRead()) return false;
+        if (reference.from.variableScope !== ownerScope) {
+          return nodeEscapes(reference.from.variableScope.block, ownerFn, seen, true);
+        }
+        return nodeEscapes(reference.identifier, ownerFn, seen, direct);
+      });
+    }
+    function nodeEscapes(node, ownerFn, seen, direct = true) {
+      if (!node || node === ownerFn) return false;
+      if (seen.has(node) && (!direct || seen.get(node))) return false;
+      seen.set(node, direct || Boolean(seen.get(node)));
+      if (node.type === 'FunctionDeclaration' && node.id) {
+        return variableEscapes(resolveVariable(source, node.id), ownerFn, seen, direct);
+      }
+      let isValue = direct;
+      for (let current = node, parent = node.parent; parent; current = parent, parent = parent.parent) {
+        if (parent === ownerFn) {
+          return ownerFn.type === 'ArrowFunctionExpression' && ownerFn.expression && current === ownerFn.body;
+        }
+        if (functions.has(parent.type)) return nodeEscapes(parent, ownerFn, seen, true);
+        if (parent.type === 'ReturnStatement') return true;
+        if (parent.type === 'CallExpression') {
+          if (parent.callee === current) return false;
+          if (parent.arguments[0] === current
+              && parent.callee.type === 'MemberExpression' && syncArrayMethods.has(name(parent.callee))) {
+            return false;
+          }
+          isValue = false;
+        } else if (parent.type === 'NewExpression') {
+          if (parent.callee === current) return false;
+          isValue = false;
+        } else if (parent.type === 'VariableDeclarator' && parent.init === current) {
+          return source.getDeclaredVariables(parent).some(variable => variableEscapes(variable, ownerFn, seen, isValue));
+        } else if (parent.type === 'AssignmentExpression' && parent.right === current) {
+          if (!isValue) return false;
+          const left = unwrap(parent.left);
+          if (left?.type === 'MemberExpression') return true;
+          if (left?.type === 'Identifier') {
+            const target = resolveVariable(source, left);
+            if (!target) return true;
+            const ownerScope = source.getScope(ownerFn).variableScope;
+            if (target.scope.variableScope !== ownerScope) return true;
+            return variableEscapes(target, ownerFn, seen, true);
+          }
+          return true;
+        }
+      }
+      return false;
+    }
+    function capturedByEscapingClosure(variable) {
+      const ownerScope = variable?.scope.variableScope;
+      const ownerFn = ownerScope?.block;
+      if (!ownerFn || !functions.has(ownerFn.type)) return false;
+      return variable.references.some(reference =>
+        reference.from.variableScope !== ownerScope
+        && nodeEscapes(reference.from.variableScope.block, ownerFn, new Map(), true));
+    }
     function allocation(node, retained, detail) {
       const storage = binding(node);
       const ancestors = source.getAncestors(node);
-      const field = ancestors.findLast(ancestor =>
+      const fieldIndex = ancestors.findLastIndex(ancestor =>
         functions.has(ancestor.type) || ancestor.type === 'PropertyDefinition');
-      const declaration = ancestors.findLast(ancestor => ancestor.type === 'VariableDeclarator');
+      const field = fieldIndex >= 0 ? ancestors[fieldIndex] : undefined;
+      const declIndex = ancestors.findLastIndex(ancestor => ancestor.type === 'VariableDeclarator');
+      const declaration = declIndex > fieldIndex ? ancestors[declIndex] : undefined;
+      const assignIndex = ancestors.findLastIndex(ancestor => ancestor.type === 'AssignmentExpression');
+      const assignment = assignIndex > fieldIndex ? ancestors[assignIndex] : undefined;
       const inputs = node.typeArguments ?? declaration?.id.typeAnnotation;
       const types = inputs ? source.getText(inputs) : '';
       const typedDocument = documentType.test(types);
       const fn = name(field?.id) ?? name(field?.parent?.id) ?? name(field?.parent?.key);
-      const assignment = ancestors.findLast(ancestor => ancestor.type === 'AssignmentExpression');
       const literalKeys = /<\s*(?:Const)?Value(?:Node)?\s*,/.test(types);
-      const factoryCache = field && (literalKeys || /^(?:create|make)[A-Z]/.test(fn ?? '')
+      const assignedVar = assignment && assignIndex > declIndex && unwrap(assignment.left)?.type === 'Identifier'
+        ? resolveVariable(source, unwrap(assignment.left))
+        : undefined;
+      const declaredVars = declaration ? source.getDeclaredVariables(declaration) : [];
+      const candidateVars = assignedVar ? [assignedVar] : declaredVars;
+      const legacyFactoryCache = field && (literalKeys || /^(?:create|make)[A-Z]/.test(fn ?? '')
         && (typedDocument || documentStore.test(storage ?? '') || documentMemo.test(storage ?? '')))
-        && declaration && source.getDeclaredVariables(declaration).some(variable =>
+        && declaredVars.some(variable =>
           variable.references.some(reference => reference.from.variableScope !== variable.scope.variableScope));
+      const closureCache = field && functions.has(field.type) && candidateVars.some(capturedByEscapingClosure);
+      const factoryCache = legacyFactoryCache || closureCache;
       if (
         (!field && (retained || typedDocument || documentStore.test(storage ?? '')))
         || field?.type === 'PropertyDefinition'
         || (assignment && (owner(node)?.endsWith('.constructor') || assignment.left.type === 'Identifier')
           && retainedReceiver(source, assignment.left))
         || factoryCache
-      ) report(node, factoryCache && declaration.parent.parent !== field.body ? 'nested-binding' : detail);
+      ) report(node, factoryCache && declaration && declaration.parent.parent !== field.body ? 'nested-binding' : detail);
     }
     return {
       NewExpression(node) {
@@ -307,6 +386,66 @@ const noNullProtoInHotPath = guard(
   }),
 );
 
+const safeEngineError = guard(
+  'Use this.failRecord(...) or markSafeError(...) for engine-controlled errors instead of this.fail(...) at "{{site}}".',
+  (report, context) => {
+    const source = context.sourceCode;
+    function isStaticString(expression, seen = new Set()) {
+      const node = unwrap(expression);
+      if (!node) return false;
+      if (node.type === 'Literal') return typeof node.value === 'string';
+      if (node.type === 'TemplateLiteral') return node.expressions.length === 0;
+      if (node.type !== 'Identifier') return false;
+      const binding = resolveVariable(source, node);
+      if (!stable(binding) || seen.has(binding)) return false;
+      seen.add(binding);
+      return isStaticString(binding.defs[0].node.init, seen);
+    }
+    function isErrorRecord(expression, seen = new Set()) {
+      const node = unwrap(expression);
+      if (!node) return false;
+      if (node.type === 'MemberExpression' && name(node) === 'error') return true;
+      if (node.type !== 'Identifier') return false;
+      const binding = resolveVariable(source, node);
+      if (!binding || seen.has(binding)) return false;
+      seen.add(binding);
+      const def = binding.defs[0];
+      if (def?.name.typeAnnotation?.typeAnnotation?.typeName?.name === 'ErrorRecord') return true;
+      return stable(binding) && isErrorRecord(def?.node.init, seen);
+    }
+    function hasLimitExtension(expression, seen = new Set()) {
+      const node = unwrap(expression);
+      if (!node) return false;
+      if (node.type === 'ObjectExpression') {
+        return node.properties.some(property => property.type === 'Property'
+          && name(property.key) === 'code'
+          && unwrap(property.value)?.type === 'Literal'
+          && unwrap(property.value).value === 'OPERATION_LIMIT_EXCEEDED');
+      }
+      if (node.type === 'MemberExpression' && name(node) === 'extensions') {
+        return isErrorRecord(node.object, seen);
+      }
+      if (node.type !== 'Identifier') return false;
+      const binding = resolveVariable(source, node);
+      if (!stable(binding) || seen.has(binding)) return false;
+      seen.add(binding);
+      return hasLimitExtension(binding.defs[0].node.init, seen);
+    }
+    return {
+      CallExpression(node) {
+        const callee = node.callee;
+        if (callee.type !== 'MemberExpression' || unwrap(callee.object)?.type !== 'ThisExpression'
+            || name(callee) !== 'fail') return;
+        const cause = node.arguments[2];
+        const extensions = node.arguments[3];
+        if (isStaticString(cause)) report(node, 'string-literal');
+        else if (isErrorRecord(cause)) report(node, 'error-record');
+        else if (hasLimitExtension(extensions)) report(node, 'limit-extensions');
+      },
+    };
+  },
+);
+
 const noPolicyComments = {
   create(context) {
     return {
@@ -352,6 +491,7 @@ export default { rules: {
   'no-defensive-input-copy': noDefensiveInputCopy,
   'single-thenable-helper': singleThenableHelper,
   'no-null-proto-in-hot-path': noNullProtoInHotPath,
+  'safe-engine-error': safeEngineError,
   'no-policy-comments': noPolicyComments,
   'no-legacy-fragment-option': noLegacyFragmentOption,
 } };
