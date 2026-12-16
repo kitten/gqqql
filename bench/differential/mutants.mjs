@@ -21,10 +21,8 @@ export const mutants = [
   {
     id: 'validate-unknown-field',
     file: 'packages/validation/src/context.ts',
-    find: `  if (parent) {
-    report('Field ' + documentName(name) + ' is not defined on ' + parent.name + '.', parent.name);
-  }`,
-    replace: '',
+    find: 'if (parent) {',
+    replace: 'if (parent && !name) {',
   },
   {
     id: 'validate-subscription-root-count',
@@ -73,7 +71,7 @@ export const mutants = [
     id: 'collect-drop-merged-selections',
     file: 'packages/execution/src/plan.ts',
     find: '  const first = fields[0];',
-    replace: '  const first = fields[0];\n  if (fields.length > 0) return first;',
+    replace: '  const first = fields[0];\n  if (fields.length > 0) return first;\n',
   },
   {
     id: 'collect-ignore-fragment-bindings',
@@ -130,8 +128,8 @@ export const surfaceMutants = [
     id: 'introspection-hide-deprecated-entries',
     suite: 'introspection.test.ts',
     file: 'packages/schema/src/introspection.ts',
-    find: `    if (includeDeprecated || !hasDirective(item, 'deprecated')) result.push(project(item));`,
-    replace: "  for (const item of items) if (!hasDirective(item, 'deprecated')) result.push(project(item));",
+    find: '  const result: U[] = [];',
+    replace: '  includeDeprecated = false;\n  const result: U[] = [];',
   },
   {
     id: 'introspection-drop-specified-by',
@@ -229,8 +227,8 @@ export const deliveryProtocolMutants = [
     id: 'delivery-retain-invalidated-work',
     suite: 'incremental.test.ts',
     file: 'packages/execution/src/incremental.ts',
-    find: 'if (!work.alive() || (invalidate && byPath(invalidate, work.path))) {',
-    replace: 'if (!work.alive()) {',
+    find: 'prefix.length <= path.length && prefix.every',
+    replace: 'prefix.length > path.length && prefix.every',
   },
   {
     id: 'http-wrong-get-mutation-status',
