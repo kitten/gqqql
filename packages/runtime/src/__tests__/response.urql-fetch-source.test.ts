@@ -294,3 +294,114 @@ test('urql reconstructs a streamed list from multipart item patches and completi
     { data: { numbers: [1, 2, 3] }, hasNext: false },
   ]);
 });
+
+test.each([multipart, sse])(
+  'urql assembles multi-item @stream patches with combined completed over %s',
+  async accept => {
+    const streamSchema = buildTestSchema('type Query { numbers: [Int!]! }');
+    const numbers = Array.from({ length: 140 }, (_, index) => index + 1);
+    const run = createRunner({
+      schema: withIncrementalDirectives(streamSchema),
+      root: { numbers },
+    });
+    const { results } = fetchResults(run, 'query', '{ numbers @stream(initialCount: 2) }', accept);
+    const snapshots = [];
+    for await (const { data, hasNext, error } of results) {
+      expect(error).toBeUndefined();
+      snapshots.push({ data: { numbers: [...data.numbers] }, hasNext });
+    }
+    expect(snapshots).toEqual([
+      { data: { numbers: numbers.slice(0, 2) }, hasNext: true },
+      { data: { numbers: numbers.slice(0, 66) }, hasNext: true },
+      { data: { numbers: numbers.slice(0, 130) }, hasNext: true },
+      { data: { numbers }, hasNext: false },
+    ]);
+  },
+);
+
+test.each([multipart, sse])(
+  'urql assembles coalesced sibling @defer and multi-item @stream payloads over %s',
+  async accept => {
+    const mixedSchema = buildTestSchema(`
+      type Query { viewer: Person! numbers: [Int!]! }
+      type Person { name: String! bio: String! role: String! }
+    `);
+    const run = createRunner({
+      schema: withIncrementalDirectives(mixedSchema),
+      root: {
+        viewer: { name: 'Zoë', bio: 'Writer', role: 'Editor' },
+        numbers: [10, 20, 30, 40],
+      },
+    });
+    const query = `
+      {
+        viewer {
+          name
+          ... @defer(label: "Bio") { bio }
+          ... @defer(label: "Role") { role }
+        }
+        numbers @stream(initialCount: 1, label: "Nums")
+      }
+    `;
+    const { results } = fetchResults(run, 'query', query, accept);
+    const snapshots = [];
+    for await (const { data, hasNext, error } of results) {
+      expect(error).toBeUndefined();
+      snapshots.push({ data, hasNext });
+    }
+    expect(snapshots).toEqual([
+      { data: { viewer: { name: 'Zoë' }, numbers: [10] }, hasNext: true },
+      {
+        data: {
+          viewer: { name: 'Zoë', bio: 'Writer', role: 'Editor' },
+          numbers: [10, 20, 30, 40],
+        },
+        hasNext: false,
+      },
+    ]);
+  },
+);
+
+test.each([multipart, sse])(
+  'urql assembles staggered async @defer and @stream coalesced via flushWindowMs over %s',
+  async accept => {
+    const mixedSchema = buildTestSchema(`
+      type Query { viewer: Person! numbers: [Int!]! }
+      type Person { name: String! bio: String! }
+    `);
+    const run = createRunner({
+      schema: withIncrementalDirectives(mixedSchema),
+      root: { viewer: { name: 'Zoë' } },
+      resolvers: {
+        'Person.bio': async () => {
+          await new Promise(resolve => setTimeout(resolve, 2));
+          return 'Async bio';
+        },
+        'Query.numbers': async function* () {
+          yield 1;
+          await new Promise(resolve => setTimeout(resolve, 2));
+          yield 2;
+          await new Promise(resolve => setTimeout(resolve, 2));
+          yield 3;
+        },
+      },
+      incremental: { flushWindowMs: 25 },
+    });
+    const query = '{ viewer { name ... @defer { bio } } numbers @stream(initialCount: 1) }';
+    const { results } = fetchResults(run, 'query', query, accept);
+    const snapshots = [];
+    for await (const { data, hasNext, error } of results) {
+      expect(error).toBeUndefined();
+      snapshots.push({ data, hasNext });
+    }
+    expect(snapshots.at(0)).toEqual({
+      data: { viewer: { name: 'Zoë' }, numbers: [1] },
+      hasNext: true,
+    });
+    expect(snapshots.at(-1)).toEqual({
+      data: { viewer: { name: 'Zoë', bio: 'Async bio' }, numbers: [1, 2, 3] },
+      hasNext: false,
+    });
+    expect(snapshots.length).toBeLessThanOrEqual(3);
+  },
+);

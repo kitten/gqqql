@@ -178,7 +178,6 @@ async function observe(
     assert.equal(Object.hasOwn(part, 'data'), false);
     assert.equal(Object.hasOwn(part, 'errors'), false);
     assert.ok(part.pending?.length || part.incremental?.length || part.completed?.length, 'empty stage');
-    if (implementation !== 'stock') assert.ok((part.incremental?.length ?? 0) <= 1);
     announce(part.pending ?? []);
     for (const patch of part.incremental ?? []) {
       if (implementation !== 'stock') assert.ok(!part.pending?.some(({ id }) => id === patch.id));
@@ -196,7 +195,6 @@ async function observe(
         assert.ok(patch.items?.length, 'empty or missing stream items');
         const start = observed.offset + observed.items.length;
         assert.deepEqual(patch.subPath, implementation === 'stock' ? undefined : [start]);
-        if (implementation !== 'stock') assert.equal(patch.items.length, 1);
         for (const [offset, value] of patch.items.entries()) {
           const index = start + offset;
           const itemErrors = patchErrors.filter(error => error.path?.[observed.path.length] === index);
@@ -472,4 +470,61 @@ async function cancel(seed: number, pendingRead: boolean) {
 test.each(differentialSeeds(8))('staged cancellation with seed %i', async seed => {
   await cancel(seed, false);
   await cancel(seed, true);
+});
+
+test('coalesced sibling @defer and multi-item @stream agree across native, shim, and stock', async () => {
+  const query = `
+    {
+      view {
+        head
+        ... @defer(label: "box") { box { value } }
+        ... @defer(label: "opt") { optional }
+        rows: loose @stream(initialCount: 1, label: "rows") { token }
+      }
+      retained
+    }
+  `;
+  const root = {
+    view: {
+      head: 1,
+      box: { value: 2 },
+      optional: 3,
+      loose: [{ token: 10 }, { token: 20 }, { token: 30 }, { token: 40 }],
+    },
+    retained: 9,
+  };
+  const boxGroup = group('box', ['view']);
+  boxGroup.deferred.push({ data: { box: { value: 2 } }, errors: [] });
+  const optGroup = group('opt', ['view']);
+  optGroup.deferred.push({ data: { optional: 3 }, errors: [] });
+  const rowsGroup = group('rows', ['view', 'rows'], 1);
+  rowsGroup.items.push(
+    { index: 1, value: { token: 20 }, errors: [] },
+    { index: 2, value: { token: 30 }, errors: [] },
+    { index: 3, value: { token: 40 }, errors: [] },
+  );
+  let nativeFrames: Awaited<ReturnType<typeof observe>> | undefined;
+  for (const implementation of implementations) {
+    const parts = await open(implementation, query, {}, root);
+    try {
+      const frames = await observe(
+        implementation,
+        parts,
+        { view: { head: 1, rows: [{ token: 10 }] }, retained: 9 },
+        ['box', 'opt', 'rows'],
+        [boxGroup, optGroup, rowsGroup],
+      );
+      if (implementation === 'native') {
+        nativeFrames = frames;
+        // All three synchronous units coalesce into a single subsequent payload.
+        assert.equal(frames.frames.length, 1);
+        assert.equal(frames.frames[0].patches?.length, 3);
+        assert.equal(frames.frames[0].completed?.length, 3);
+        assert.equal(frames.frames[0].hasNext, false);
+      }
+      if (implementation === 'shim') assert.deepEqual(frames, nativeFrames);
+    } finally {
+      await parts.remaining.return?.();
+    }
+  }
 });

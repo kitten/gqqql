@@ -367,3 +367,71 @@ test('subscription SSE finishes an empty stream and closes a producer on encodin
   expect((await second).done).toBe(true);
   expect(closed).toBe(true);
 });
+
+test.each(transports)(
+  'urql requires explicit subPath to place multi-item stream patches over $contentType',
+  async ({ contentType, encode }) => {
+    const withSubPath: readonly IncrementalPayload[] = [
+      {
+        data: { numbers: [1] },
+        pending: [{ id: '0', path: ['numbers'] }],
+        hasNext: true,
+      },
+      {
+        incremental: [{ id: '0', subPath: [1], items: [2, 3] }],
+        hasNext: true,
+      },
+      {
+        incremental: [{ id: '0', subPath: [3], items: [4, 5] }],
+        completed: [{ id: '0' }],
+        hasNext: false,
+      },
+    ];
+    const withoutSubPath: readonly IncrementalPayload[] = [
+      {
+        data: { numbers: [1] },
+        pending: [{ id: '0', path: ['numbers'] }],
+        hasNext: true,
+      },
+      {
+        incremental: [{ id: '0', items: [2, 3] }],
+        completed: [{ id: '0' }],
+        hasNext: false,
+      },
+    ];
+
+    async function collect(sourcePayloads: readonly IncrementalPayload[]) {
+      async function* source() {
+        for (const payload of sourcePayloads) yield payload;
+      }
+      const url = 'https://example.test/graphql';
+      const operation = makeOperation('query', createRequest('{ numbers }', {}), {
+        url,
+        requestPolicy: 'network-only',
+        fetch: async () =>
+          new Response(bodyFrom(encode(source())), {
+            headers: { 'Content-Type': contentType },
+          }),
+      });
+      const out = [];
+      for await (const { data, hasNext, error } of toAsyncIterable(
+        makeFetchSource(operation, url, {}),
+      )) {
+        expect(error).toBeUndefined();
+        out.push({ data, hasNext });
+      }
+      return out;
+    }
+
+    expect(await collect(withSubPath)).toEqual([
+      { data: { numbers: [1] }, hasNext: true },
+      { data: { numbers: [1, 2, 3] }, hasNext: true },
+      { data: { numbers: [1, 2, 3, 4, 5] }, hasNext: false },
+    ]);
+    // NOTE(@kitten): urql does not implicitly append omitted-subPath stream items.
+    expect(await collect(withoutSubPath)).toEqual([
+      { data: { numbers: [1] }, hasNext: true },
+      { data: { 0: 2, 1: 3, numbers: [1] }, hasNext: false },
+    ]);
+  },
+);
