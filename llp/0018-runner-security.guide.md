@@ -411,8 +411,9 @@ duration of the widest active level: synchronous resolvers already in that
 level may still start after expiry, and a flat single-level query that
 finishes synchronously after expiry reports `OPERATION_TIMEOUT` at
 publication (HTTP 294 alongside its completed `data`), except on the direct
-uncancellable scalar root path above, which nulls the scalar with a
-field-path timeout when its exit sample expires.
+scalar root path above, which nulls the scalar with a field-path timeout when
+expiry is observed at exit or completion (retaining completed `data` only when
+a cancellable direct scalar root expires at its later publication sample).
 No payload or patch restarts that deadline. When `subscriptionEventMs` is
 finite and subscription input policies or cost checks apply, give input
 preparation its own `subscriptionEventMs` budget and report expiry as a

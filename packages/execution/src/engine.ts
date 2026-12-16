@@ -3374,10 +3374,7 @@ export class Engine<Context> {
     const limit = stream?.initialCount ?? Infinity;
     const required = type.kind === Kind.NonNullType;
 
-    const add = (item: IteratorResult<unknown>) => {
-      if (item.done) return;
-
-      const entry = item.value;
+    const add = (entry: unknown) => {
       if (!isAlive(position)) {
         quiet(entry);
         return;
@@ -3414,14 +3411,12 @@ export class Engine<Context> {
           syncReads = 0;
           return Promise.resolve(item)
             .then(value => {
-              if (
-                this.deadline !== undefined &&
-                this.listExpired(position, value.done ? undefined : value.value)
-              ) {
+              const entry = value.done ? undefined : value.value;
+              if (this.deadline !== undefined && this.listExpired(position, entry)) {
                 cursor.close();
                 return;
               }
-              add(value);
+              if (!value.done) add(entry);
               return read();
             })
             .catch(cause => {
@@ -3429,17 +3424,18 @@ export class Engine<Context> {
               cursor.close();
             });
         }
+        const entry = item.done ? undefined : item.value;
         if (
           this.deadlineMisses ||
           (this.deadline !== undefined &&
             (++syncReads & (iterableDeadlineStride - 1)) === 0 &&
             deadlinePassed(this.deadline))
         ) {
-          this.expireList(position, item.done ? undefined : item.value);
+          this.expireList(position, entry);
           cursor.close();
           return;
         }
-        add(item);
+        if (!item.done) add(entry);
       }
     };
     const finish = () => {
@@ -4079,6 +4075,7 @@ export class Engine<Context> {
           );
           if (ticket) for (const slot of misses.values()) slot.ticket = ticket;
         } catch (cause) {
+          if (!this.finished && deadlinePassed(this.deadline)) this.missDeadline(positions);
           fail(cause);
         }
       }

@@ -825,4 +825,69 @@ describe('async timeout signal and ExecutionDeadline', () => {
 
     expect(result).toEqual({ data: { numbers: [1, 2] } });
   });
+
+  it('reads a lazy iterator result value getter only once during async cursor settlement', async () => {
+    let valueReads = 0;
+    let pulled = 0;
+    const nodes = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            if (pulled++ > 0) return Promise.resolve({ done: true as const, value: undefined });
+            const item: IteratorResult<{ value: number }> = {
+              done: false,
+              get value() {
+                valueReads++;
+                return { value: 42 };
+              },
+            };
+            return Promise.resolve(item);
+          },
+        };
+      },
+    };
+    const result = await execute({
+      schema: incrementalNodesSchema,
+      document: parse('{ nodes { value } }'),
+      root: { nodes },
+      ...{ [operationDeadline]: performance.now() + 60_000 },
+    });
+
+    expect(valueReads).toBe(1);
+    expect(result).toEqual({ data: { nodes: [{ value: 42 }] } });
+  });
+
+  it('reports deadline timeout instead of backend error when a synchronous loader batch throws past expiry', () => {
+    const schema = buildTestSchema('type Query { ok: String bad: String }');
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const select = vi.fn((loaded: string) => loaded);
+    const okLoader = createLoader({
+      batch: (keys: readonly string[]) => keys.map(key => `ok-${key}`),
+    });
+    const badLoader = createLoader({
+      batch() {
+        now = 10;
+        throw new Error('backend-boom');
+      },
+    });
+    const result = execute({
+      schema,
+      document: parse('{ ok bad }'),
+      resolvers: {
+        'Query.ok': () => okLoader.load('a', select),
+        'Query.bad': () => badLoader.load('b'),
+      },
+      ...{ [operationDeadline]: 10 },
+    });
+
+    expect(select).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      data: { ok: null, bad: null },
+      errors: [
+        { ...deadlineError, path: ['ok'] },
+        { ...deadlineError, path: ['bad'] },
+      ],
+    });
+  });
 });
