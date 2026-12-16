@@ -1,12 +1,13 @@
-# September 2026 specification examples
+# GraphQL specification examples
 
-The extractor pins the published HTML and a canonical inventory SHA-256.
-The inventory covers every numbered block, section/anchor, source range and
-decoded code hash. The expanded inventory is derived locally rather than committed.
-The GraphQL specification is licensed under
-OWFa 1.0. Its text stays in a locally generated fixture file so the repository
-remains MIT-only. Run this gate for conformance-sensitive changes and
-milestone verification. It is separate from the default test run.
+These tests cover the 153 examples and 65 counterexamples in the
+[September 2026 GraphQL specification](https://spec.graphql.org/September2026/).
+
+## Run the examples
+
+The specification has its own licence (OWFa 1.0), so the tests read a
+locally generated copy. After [installation](../../README.md#building-from-source),
+run this from the repository root with `curl` available.
 
 ```sh
 spec_file=$(mktemp)
@@ -16,27 +17,24 @@ rm "$spec_file"
 pnpm --filter ./verification run spec-examples
 ```
 
-Generation verifies the HTML hash, both block totals, unique anchors, contiguous
-numbering and the independently pinned inventory digest. Vitest verifies that
-same digest before using fixtures, then checks each decoded code hash.
-[LLP 0004](../../llp/0004-conformance-and-verification.explainer.md#published-example-readings) describes updating the inventory.
+The [extractor](extract.mjs) checks the downloaded HTML against a pinned
+SHA-256 digest. It also checks a second digest for the list of numbered
+blocks. Each entry includes the section, anchor, source range and a hash
+of the decoded code. The [generator](generate.mjs) writes `fixtures.local.json`
+only after those checks pass.
 
-Sections 6 and 7 share `runtime-examples.test.mjs`; every other section uses
-`<section>.test.mjs`. Call
-`specCases(section, assertions)` with assertions keyed by the
-printed example number. Each callback receives the inventory entry plus
-`code`. The helper requires exactly one assertion per block in that section. Use enclosing context for
-excerpts. Expected results and rejection reasons come from the surrounding
-spec text. Appendix A blocks 217 and 218 demonstrate the publication's
-non-normative prose markup. Those cases check their classification and the
-separate Appendix A runtime case checks that the experimental `@defer`
-directive requires opt-in.
+## Find a case
 
-The full run compares suite filenames against that section-to-file mapping. To run
-an individual section while editing it, pass its filename, for example
-`pnpm --filter ./verification run spec-examples spec-examples/3.test.mjs`.
+The printed example number identifies the assertion in its section's test
+file. Sections 6 and 7 share [runtime-examples.test.mjs](runtime-examples.test.mjs).
+You can rerun just the type system cases with the same fixture.
 
-For an edition update, `generate.mjs <HTML> --print-inventory` prints the
-expanded inventory to stdout and its canonical digest to stderr without writing
-fixtures. This preserves local metadata review while keeping derived records
-out of the repository. The pinned digest is independent of local fixture data.
+```sh
+pnpm --filter ./verification run spec-examples spec-examples/3.test.mjs
+```
+
+[Counterexample 28](https://spec.graphql.org/September2026/#example-b874e)
+is valid GraphQL. It illustrates how omitting blank lines at the edges of a
+block string can make it harder to read.
+The [readings for individual examples](../../llp/0004-conformance-and-verification.explainer.md#published-example-readings)
+explain where the surrounding text supplies context missing from the code.

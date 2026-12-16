@@ -1,215 +1,41 @@
 # @gqqql/runtime
 
-With `createGraphQL()`, you can parse a query, build a schema and run the
-query with the same feature settings. The [runner APIs](#runner-and-transport-apis)
-serve that schema over Fetch, Node HTTP or WebSockets.
+`@gqqql/runtime` runs [GraphQL](https://spec.graphql.org/September2026/) operations in your application and serves them over Fetch, Node HTTP or WebSockets.
+
+## Implementation
+
+Fragment arguments affect both the syntax you can write and the values
+the executor passes to a fragment. Enable them once in `createGraphQL`
+and all its methods use the same settings.
+
+For an HTTP endpoint, create one runner per schema and reuse it across
+requests. A runner can reuse the parse tree, validation and execution plan
+for a repeated query. Variables and context belong to the individual request.
+
+See [feature profiles](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md)
+and the [runner design](https://github.com/kitten/gqqql/blob/main/llp/0016-runner.guide.md).
+
+## Quick start
 
 ```sh
 pnpm add @gqqql/runtime
 ```
 
+In a Node.js 24 ES module project, save this as `example.ts` and run
+`pnpm exec node example.ts`. If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
+save it as `verification/example.ts` and run `pnpm exec node verification/example.ts`
+from the repository root.
+
+The same resolver serves a French greeting over HTTP and an English one
+in a direct call. The HTTP handler reads the language from a header. In
+`runOperation`, you supply the context yourself.
+
 ```ts
 import { createGraphQL } from '@gqqql/runtime';
 
 const graphql = createGraphQL();
-const schema = graphql.schemaFromSDL('type Query { hello: String! }');
-const document = graphql.parse('{ hello }');
-const result = await graphql.execute({
-  schema,
-  document,
-  root: { hello: 'world' },
-});
-console.log(JSON.stringify(result)); // {"data":{"hello":"world"}}
-```
-
-## Feature settings
-
-OneOf input objects are on by default. Fragment arguments and incremental
-delivery are off. For example, `createGraphQL({ features: { incrementalDelivery: true } })`
-enables async lists and the `@defer` and `@stream` directives. With this
-setting, `execute` combines the results into one response and
-`executeIncrementally` can return a stream of updates. Subscription events
-can contain async lists, but subscription documents can't use either directive.
-
-Schemas built with this runtime retain its settings. If you pass a schema
-with different settings, the runtime throws a `TypeError`. Matching settings
-work across ESM and CommonJS. For a native schema without a profile, each
-runtime binds the schema once using its type graph. The runtime rebuilds a
-structural copy on each import.
-
-[Feature profiles](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md)
-describe how these settings apply across packages. Standalone calls such as
-`graphql.execute(request)` run without the runner's request limits and error masking.
-
-## Runtime API
-
-The [package root](https://github.com/kitten/gqqql/blob/main/packages/runtime/src/index.ts)
-exports `createGraphQL`, `markSafeError`, `responseErrorCause` and
-`graphqlTransportWs`. `GraphQLRuntime` is the return type of `createGraphQL`.
-`FieldPolicy` describes the limits and cost of a field. You can also import
-the runner, operation, WebSocket and security types from the root.
-
-### `createGraphQL`
-
-```ts
-export declare function createGraphQL(options?: {
-    readonly features?: FeatureSettings;
-}): Readonly<{
-    features: Readonly<{
-        fragmentArguments: boolean;
-        oneOf: boolean;
-        incrementalDelivery: boolean;
-    }>;
-    parse: typeof parseWithFragmentArguments;
-    parseSchema: typeof parseSchema;
-    schemaFromSDL(input: string | SchemaDocument, options?: {
-        readonly fieldPolicies?: Schema["fieldPolicies"];
-    }): SourceSchema;
-    schemaFromConfig(config: SchemaConfig): SourceSchema;
-    schemaFromIntrospection(input: IntrospectionResult): SourceSchema;
-    extendSchema(schema: Schema, input: string | SchemaDocument): Schema;
-    validateSchema(schema: Schema): readonly import("@gqqql/schema").SchemaError[];
-    validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly import("@gqqql/errors").ErrorRecord[];
-    plan(schema: Schema, document: ValidationDocument, operationName?: string | null): import("@gqqql/execution").OperationPlan;
-    execute: <Context>(request: ExecutionRequest<Context>) => import("@gqqql/execution").PromiseOrValue<import("@gqqql/execution").GraphQLResult>;
-    executeIncrementally<Context>(request: ExecutionRequest<Context>): import("@gqqql/execution").PromiseOrValue<import("@gqqql/execution").IncrementalExecutionResult>;
-    subscribe<Context>(request: ExecutionRequest<Context>): import("@gqqql/execution").PromiseOrValue<import("@gqqql/execution").SubscriptionResult>;
-    createRunner<Context>(options: RunnerOptions<Context>): Runner<Context>;
-    createWebSocketRunner<Context>(options: WebSocketOptions<Context>): ReturnType<typeof createWebSocketRunner<Context>>;
-}>;
-```
-
-The methods below belong to the object returned by `createGraphQL()`.
-For example, enabling fragment arguments makes `graphql.parse` use the
-`parseWithFragmentArguments` parser named in the declaration.
-
-#### `features`
-
-The resolved boolean settings for `fragmentArguments`, `oneOf` and
-`incrementalDelivery`, including defaults for omitted options.
-
-#### `parse(source)`
-
-[Parses a query, mutation or subscription](https://github.com/kitten/gqqql/blob/main/packages/query-parser/README.md)
-into a native `Document`. Invalid syntax throws a syntax error record.
-
-#### `parseSchema(source)`
-
-[Parses SDL](https://github.com/kitten/gqqql/blob/main/packages/schema-parser/README.md)
-into a `SchemaDocument`. This checks syntax. The schema builder checks
-feature settings.
-
-#### `schemaFromSDL(input, options?)`
-
-Builds a schema from SDL text or a parsed `SchemaDocument`. The lower-level
-`@gqqql/schema` function accepts only a parsed document. Both accept
-`options.fieldPolicies` for field limits and costs.
-
-#### `schemaFromConfig(config)`
-
-Builds a schema from the type definitions, operation roots and optional
-field policies in a `SchemaConfig`.
-
-#### `schemaFromIntrospection(input)`
-
-Reconstructs a schema from an `IntrospectionResult`, including the
-`__schema` wrapper.
-
-#### `extendSchema(schema, input)`
-
-Applies extensions from SDL text or a `SchemaDocument` to a new schema.
-The original schema stays unchanged.
-
-#### `validateSchema(schema)`
-
-Returns the [schema validation errors](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md),
-or an empty array for a valid schema.
-
-#### `validate(schema, document, options?)`
-
-Checks a document against the schema and returns an array of errors.
-[Validation options](https://github.com/kitten/gqqql/blob/main/packages/validation/README.md)
-cover additional or replacement rules, error limits and scalar hooks.
-
-#### `plan(schema, document, operationName?)`
-
-Returns an [execution plan](https://github.com/kitten/gqqql/blob/main/packages/execution/README.md)
-for the named operation. With a single operation you can omit the name or
-pass `null`. The call throws a `RequestProblem` if the operation is missing
-or ambiguous, the schema lacks its root type, or the document uses disabled
-fragment arguments.
-
-#### `execute(request)`
-
-Runs the operation and returns one `GraphQLResult`, directly or as a promise.
-With incremental delivery enabled, the result includes all deferred and
-streamed data. Async lists work even without `@defer` or `@stream`.
-
-#### `executeIncrementally(request)`
-
-Returns an `IncrementalExecutionResult`, directly or as a promise. The result
-is either a single `GraphQLResult` or an async iterator that yields the
-initial payload followed by updates.
-
-#### `subscribe(request)`
-
-Opens a subscription and returns a `SubscriptionResult`, directly or as a
-promise. Setup errors appear in a single result. A successful subscription
-yields a GraphQL result for each event.
-
-#### `createRunner(options)`
-
-Returns a Fetch handler with a `runOperation` method for decoded requests.
-See [runner options and transports](#runner-and-transport-apis).
-
-#### `createWebSocketRunner(options)`
-
-Returns a function that attaches a GraphQL session to a socket. The resulting
-`WebSocketConnection` exposes `receive` and `closed` methods.
-
-### `FeatureSettings`
-
-```ts
-export type { FeatureSettings } from '@gqqql/ast';
-```
-
-These [settings](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md)
-are the optional flags in `createGraphQL({ features })`.
-
-### `markSafeError`
-
-```ts
-export { markSafeError } from '@gqqql/errors';
-```
-
-Marks an error whose message and selected extensions can reach the client.
-[Error masking](#marksafeerrorerror-extensions) also applies to replacement errors.
-
-### `RunnerSecurityPolicy`
-
-```ts
-export type { RunnerSecurityPolicy } from '@gqqql/runtime/runner';
-```
-
-Configures [request limits, deadlines and masking](#interface-runnersecuritypolicy).
-
-## Runner and transport APIs
-
-This handler uses the same query in two ways. For a Fetch request it reads
-the language from a header. For a decoded operation the host supplies the
-language directly.
-
-```sh
-pnpm add @gqqql/runtime @gqqql/schema @gqqql/schema-parser
-```
-
-```ts
-import { createRunner } from '@gqqql/runtime/runner';
-import { schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
-
-const schema = schemaFromSDL(parseSchema('type Query { greeting: String! }'));
-const handle = createRunner<{ language: string }>({
+const schema = graphql.schemaFromSDL('type Query { greeting: String! }');
+const handle = graphql.createRunner<{ language: string }>({
   schema,
   context: request => ({ language: request.headers.get('Accept-Language') ?? 'en' }),
   plainResolvers: {
@@ -222,13 +48,30 @@ const response = await handle(new Request('https://example.test/graphql', {
   headers: { 'Content-Type': 'application/json', 'Accept-Language': 'fr' },
   body: JSON.stringify(operation),
 }));
-console.log(await response.json()); // { data: { greeting: 'Bonjour !' } }
+console.log(JSON.stringify(await response.json())); // {"data":{"greeting":"Bonjour !"}}
 
 const { phase, result } = await handle.runOperation(operation, { context: { language: 'en' } });
-console.log(phase, result); // execution { data: { greeting: 'Hello!' } }
+console.log(phase, JSON.stringify(result)); // execution {"data":{"greeting":"Hello!"}}
 ```
 
-### HTTP requests and caching
+## Behavior
+
+### Feature settings
+
+OneOf input objects are on by default. Fragment arguments and incremental
+delivery are off. For example, `createGraphQL({ features: { incrementalDelivery: true } })`
+enables async lists and the `@defer` and `@stream` directives. With this
+setting, `execute` combines the results into one response and
+`executeIncrementally` can return a stream of updates. Subscription events
+can contain async lists, but subscription documents can't use either directive.
+
+Schemas built with this runtime retain its settings. If you pass a schema
+with different settings, the runtime throws a `TypeError`. Matching settings
+work across ESM and CommonJS. For a native schema without a profile, each
+runtime binds the schema once using its type graph. If you pass a structural
+copy instead, the runtime rebuilds it on each import.
+
+### HTTP requests
 
 Fetch and Node handlers accept UTF-8 JSON over POST. GET and HEAD requests
 need a nonempty `GraphQL-Require-Preflight` header by default. A mutation
@@ -239,17 +82,39 @@ For subscriptions, the client requests `text/event-stream` explicitly.
 Incremental queries can use multipart responses, server-sent events (SSE)
 or a single JSON response. Both adapters handle backpressure and cancellation.
 
+### Caching queries
+
 The default cache holds up to 256 parsed documents and 8 MiB of UTF-8
 source. It matches the exact query text and evicts the oldest entry first.
-A hit leaves the eviction order unchanged. The runner can reuse validation
-results and execution plans for cached documents. Cached nodes are readonly
+A hit leaves the eviction order unchanged. Cached nodes are read-only
 and frozen in development.
 
-See [HTTP and WebSocket runners](https://github.com/kitten/gqqql/blob/main/llp/0016-runner.guide.md),
-[security defaults](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md)
-and [trusted documents](https://github.com/kitten/gqqql/blob/main/llp/0015-trusted-documents.guide.md).
+`parseCache: false` disables caching. The default cache skips individual
+sources over 8 MiB without evicting other entries. Parser limits still apply.
 
-### Transport imports
+A custom `parseCache` provides synchronous `get(key)` and `set(key, document)`
+methods. A miss returns `undefined`. The cache controls its size and eviction.
+Keys include the feature settings and exact source. Each cached document
+belongs to one runner. A mismatch in source or runner identity triggers a
+fresh parse. Trusted registries ignore custom caches.
+
+### Request limits and trust
+
+Standalone calls such as `graphql.execute(request)` bypass the runner’s
+request limits and error masking. The HTTP and WebSocket runners apply
+[security defaults](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md)
+to client queries. With a [trusted registry](https://github.com/kitten/gqqql/blob/main/llp/0015-trusted-documents.guide.md),
+clients can only select operations from documents you registered. Check
+those documents before registering them because they bypass the limits
+on arbitrary query text. Transport limits, deadlines, error masking and
+field input checks still apply.
+
+## API Reference
+
+Import `createGraphQL`, `graphqlTransportWs`, `markSafeError` and
+`responseErrorCause` from `@gqqql/runtime`. The root also exports the
+runtime, runner and WebSocket types except `FetchHandler`. For the
+standalone functions, use these paths.
 
 | Import | Exports |
 |---|---|
@@ -258,11 +123,103 @@ and [trusted documents](https://github.com/kitten/gqqql/blob/main/llp/0015-trust
 | `@gqqql/runtime/response` | `serialize`, `httpStatus`, `mediaType`, `negotiateMediaType`, `MediaOffer`, `GraphQLMediaType`, `encodeMultipart`, `encodeIncrementalEventStream`, `encodeSubscriptionEventStream` |
 | `@gqqql/runtime/websocket` | `createWebSocketRunner`, `graphqlTransportWs`, `GraphQLWebSocket`, `WebSocketOptions`, `WebSocketConnection`, `RunnerSecurityPolicy`, `markSafeError` |
 
-[`@gqqql/execution`](https://github.com/kitten/gqqql/blob/main/packages/execution/README.md)
-exports `ExecutionRequest`, `GraphQLResult`, `IncrementalPayload` and `PromiseOrValue`.
-[`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md)
-exports `Document` and `Operation`. `ValidationRule` comes from
-[`@gqqql/validation`](https://github.com/kitten/gqqql/blob/main/packages/validation/README.md).
+### `createGraphQL(options?: { readonly features?: FeatureSettings }): GraphQLRuntime`
+
+The methods on this object share one feature profile. Use its runner
+factories when you need request limits and error masking.
+
+#### `parse(source: string): Document`
+
+[Parses a query, mutation or subscription](https://github.com/kitten/gqqql/blob/main/packages/query-parser/README.md)
+into a native `Document`. Invalid syntax throws a syntax error record.
+
+#### `parseSchema(source: string): SchemaDocument`
+
+[Parses schema definition language (SDL) text](https://github.com/kitten/gqqql/blob/main/packages/schema-parser/README.md)
+into a `SchemaDocument`. This checks syntax. The schema builder checks
+feature settings.
+
+#### `schemaFromSDL(input: string | SchemaDocument, options?: { readonly fieldPolicies?: Schema["fieldPolicies"] }): SourceSchema`
+
+Builds a schema from SDL text or a parsed `SchemaDocument`. The lower-level
+`@gqqql/schema` function accepts only a parsed document. Both accept
+`options.fieldPolicies` for field limits and costs.
+
+#### `schemaFromConfig(config: SchemaConfig): SourceSchema`
+
+Builds a schema from the type definitions, operation roots and optional
+field policies in a `SchemaConfig`.
+
+#### `schemaFromIntrospection(input: IntrospectionResult): SourceSchema`
+
+Reconstructs a schema from an `IntrospectionResult`, including the
+`__schema` wrapper.
+
+#### `extendSchema(schema: Schema, input: string | SchemaDocument): Schema`
+
+Applies extensions from SDL text or a `SchemaDocument` to a new schema.
+The original schema stays unchanged.
+
+#### `validateSchema(schema: Schema): readonly SchemaError[]`
+
+Returns the [schema validation errors](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md),
+or an empty array for a valid schema.
+
+#### `validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[]`
+
+Checks a document against the schema and returns an array of errors.
+[Validation options](https://github.com/kitten/gqqql/blob/main/packages/validation/README.md)
+cover additional or replacement rules, error limits and scalar hooks.
+
+#### `plan(schema: Schema, document: ValidationDocument, operationName?: string | null): OperationPlan`
+
+Returns an [execution plan](https://github.com/kitten/gqqql/blob/main/packages/execution/README.md)
+for the named operation. With a single operation you can omit the name or
+pass `null`. The call throws a `RequestProblem` if the operation is missing
+or ambiguous, the schema lacks its root type, or the document uses disabled
+fragment arguments.
+
+#### `execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult>`
+
+Runs the operation and returns one `GraphQLResult`, directly or as a promise.
+Enabling incremental delivery includes all deferred and streamed data in
+that result and allows async lists even without `@defer` or `@stream`.
+
+#### `executeIncrementally<Context>(request: ExecutionRequest<Context>): PromiseOrValue<IncrementalExecutionResult>`
+
+Returns an `IncrementalExecutionResult`, directly or as a promise. The result
+is either a single `GraphQLResult` or an async iterator that yields the
+initial payload followed by updates.
+
+#### `subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult>`
+
+Opens a subscription and returns a `SubscriptionResult`, directly or as a
+promise. Setup errors appear in a single result. A successful subscription
+yields a GraphQL result for each event.
+
+#### `createRunner<Context>(options: RunnerOptions<Context>): Runner<Context>`
+
+Returns a Fetch handler with a `runOperation` method for decoded requests.
+
+#### `createWebSocketRunner<Context>(options: WebSocketOptions<Context>): ReturnType<typeof createWebSocketRunner<Context>>`
+
+Returns a function that attaches a GraphQL session to a socket. The resulting
+`WebSocketConnection` exposes `receive` and `closed` methods.
+
+### `type GraphQLRuntime = ReturnType<typeof createGraphQL>`
+
+The `features` property includes a boolean for every setting, including
+any you left out.
+
+### `interface FeatureSettings`
+
+Under `features`, set `oneOf`, `fragmentArguments` or `incrementalDelivery`
+to override the [defaults](#feature-settings).
+
+### `type FieldPolicy = NonNullable<Schema['fieldPolicies']>[string]`
+
+Attach policies by field coordinate in `schemaFromSDL` or `schemaFromConfig`.
+See [pagination, bulk IDs and cost](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md).
 
 ### `createRunner<Context = unknown>(options: RunnerOptions<Context>): Runner<Context>`
 
@@ -277,9 +234,7 @@ For a decoded request, call `handle.runOperation(parsedBody, host)`.
 The host can pass a cancellation signal as `host.signal`. If `Context`
 excludes `undefined`, the call also takes `host.context`.
 
-The promise resolves to an `OperationResult` with the GraphQL result,
-the selected operation when available and the phase that produced the result
-(`request`, `parse`, `operation`, `validation`, `input` or `execution`).
+The promise resolves to an `OperationResult`.
 Decoded calls combine incremental results into a single response and return
 an operation error for subscriptions. Unexpected execution or formatter
 failures reject the promise. The Fetch handler reports transport failures
@@ -298,142 +253,7 @@ go unreported. Parsing, schema construction, feature binding, configuration
 checks and trusted document registration can still throw. Both runner
 factories on `createGraphQL()` accept this option.
 
-### `type RunnerPhase`
-
-```ts
-export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialize';
-```
-
-`onPhase` reports the elapsed time in milliseconds. The `plan` phase selects
-the operation. The `execute` phase includes preparing the execution schedule
-or reusing a cached plan. Stream timings cover setup and initial delivery.
-
-### `type FetchHandler`
-
-```ts
-export type FetchHandler = (request: Request) => Promise<Response>;
-```
-
-`FetchHandler` describes the callable part of a runner. `Runner` also
-exposes `ready` and `runOperation`.
-
-### `interface RunnerSecurityPolicy`
-
-```ts
-export interface RunnerSecurityPolicy {
-    readonly limits?: Partial<Limits>;
-    readonly introspection?: Partial<IntrospectionPolicy>;
-    readonly deadlines?: Partial<Deadlines>;
-    readonly http?: Partial<HTTPPolicy>;
-    readonly maskErrors?: boolean;
-}
-```
-
-Omitted settings keep their defaults. Numeric limits accept positive safe
-integers or `Infinity`. A deadline of `0` disables its timer. Zero also
-works for alias, directive and coordinate re-entry limits, where it forbids
-that use. Unknown settings and invalid numbers cause construction to fail.
-
-- `limits` bounds parsing and execution. The table below lists the defaults.
-- `introspection` defaults to `'bounded'` for query text and `'manifest'` for
-  trusted IDs. Mode `'deny'` still allows `__typename`.
-- `deadlines` sets timeouts in milliseconds. The defaults are 15,000 for
-  `queryMs`, 60,000 for `mutationMs` and 15,000 for `subscriptionEventMs`.
-  The subscription timeout applies separately to input checks and each event.
-- `http` limits request bodies (`maxBodyBytes`) to 1,048,576 bytes and encoded
-  request targets (`maxRequestTargetBytes`) to 8,192 bytes. `preflightHeader`
-  defaults to `GraphQL-Require-Preflight`.
-- `maskErrors` defaults to `true`. Unexpected resolver failures get the code
-  `INTERNAL_SERVER_ERROR`. Request checks preserve their own error codes.
-
-```ts
-interface DepthLimits {
-  readonly maxDepth: number;
-  readonly maxListDepth: number;
-  readonly maxSelfReferences: number;
-}
-type CoordinateOverrides = Readonly<Record<string, Partial<DepthLimits>>>;
-type DepthPolicy = DepthLimits & { readonly coordinateOverrides: CoordinateOverrides };
-interface Limits extends ParserLimits, DepthPolicy {
-  readonly maxAliasesPerOperation: number;
-  readonly maxDirectivesPerDocument: number;
-  readonly maxDirectivesPerLocation: number;
-  readonly maxIncrementalLabelCodeUnits: number;
-  readonly maxQueryRootKeys: number;
-  readonly maxMutationRootKeys: number;
-  readonly maxExpandedSelections: number;
-  readonly maxFieldMergeComparisons: number;
-  readonly maxVariableListDepth: number;
-  readonly maxValidationErrors: number;
-  readonly maxOperationCost: number;
-}
-interface Deadlines {
-  readonly queryMs: number;
-  readonly mutationMs: number;
-  readonly subscriptionEventMs: number;
-}
-interface HTTPPolicy {
-  readonly maxBodyBytes: number;
-  readonly maxRequestTargetBytes: number;
-  readonly preflightHeader: string;
-}
-type IntrospectionMode = 'bounded' | 'manifest' | 'deny';
-type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
-```
-
-`ParserLimits` comes from [`@gqqql/query-parser`](https://github.com/kitten/gqqql/blob/main/packages/query-parser/README.md).
-
-| `limits` field | Default / measure |
-|---|---|
-| `maxSourceCodeUnits` | 262,144 UTF-16 code units |
-| `maxTokens` | 5,000 significant tokens |
-| `maxNameCodeUnits` | 256 UTF-16 code units in one name, including an alias |
-| `maxSyntaxNesting` | 128 active grammar constructs. The bounded parser caps this at 256 even for trusted documents and `Infinity`. |
-| `maxDepth` | 12 fields |
-| `maxListDepth` | 4 list wrappers |
-| `maxSelfReferences` | 1 coordinate re-entry, rejecting the third occurrence of the same field coordinate along a path |
-| `coordinateOverrides` | Depth, list nesting and repetition limits by field coordinate |
-| `maxAliasesPerOperation` | 30 expanded aliases |
-| `maxDirectivesPerDocument` | 50 AST directive occurrences |
-| `maxDirectivesPerLocation` | 8 at one attachment site |
-| `maxIncrementalLabelCodeUnits` | 256 UTF-16 code units per `@defer` or `@stream` label with incremental delivery enabled |
-| `maxQueryRootKeys` | 50 distinct response keys |
-| `maxMutationRootKeys` | 10 distinct response keys |
-| `maxExpandedSelections` | 100,000 per operation |
-| `maxFieldMergeComparisons` | 100,000 per document |
-| `maxVariableListDepth` | Maximum list depth across schema inputs, with a minimum of 1 |
-| `maxValidationErrors` | 20 returned errors |
-| `maxOperationCost` | `Infinity` for the combined cost of fields and lists |
-
-The runner derives `maxVariableListDepth` from field arguments, input object
-fields and directive arguments. Variables inside custom scalar literals may
-need a higher limit, including those passed through fragment arguments.
-
-Bounded introspection defaults to a depth of 15, a list depth of 3 and
-two re-entries per field, or nine for `__Type.ofType`. Trusted registries
-bypass the limits on arbitrary query text. Transport limits, deadlines,
-error masking and field input checks still apply.
-[`@gqqql/schema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md)
-describes pagination, bulk ID and cost settings.
-
-### `markSafeError(error, extensions?)`
-
-```ts
-export { markSafeError } from '@gqqql/errors';
-```
-
-For example, `throw markSafeError(new Error('Sign in.'), { code: 'SIGN_IN' })`
-exposes the message and code to the client. Masking runs after `formatResult`.
-Copying an error with `{ ...error }` loses its safe marker. You can return
-the original error or mark a replacement with `markSafeError`.
-
-If `context(request)` fails, the formatter receives `phase: 'request'` and
-an undefined `host.context`. `responseErrorCause(result.errors[0])` returns
-the original error. Cancellation and deadlines take precedence. If the
-factory throws the request's abort reason, the runner skips formatting even
-when that reason is marked safe.
-
-### `RunnerOptions<Context>`
+### `type RunnerOptions<Context = unknown>`
 
 The runner accepts the schema and resolver settings from `ExecutionRequest`.
 It reads custom scalars from a `Map` that stays fixed for the runner's lifetime.
@@ -451,20 +271,131 @@ It reads custom scalars from a `Map` that stays fixed for the runner's lifetime.
 - `formatResult` can replace a result synchronously. It receives the operation
   phase and result along with the host context and signal. It runs before
   masking for decoded, Fetch and Node results, including streamed results.
+- `parseCache` controls [document reuse](#caching-queries).
 - `security` configures [limits and masking](#interface-runnersecuritypolicy).
 
-#### Parse cache
+### `type Runner<Context = unknown>`
 
-`parseCache: false` disables caching. The default cache skips individual
-sources over 8 MiB without evicting other entries. Parser limits still apply.
+Call the runner with a Fetch request. Its `ready` promise and `runOperation`
+method are available even when you have no HTTP server.
 
-A custom `parseCache` provides synchronous `get(key)` and `set(key, document)`
-methods. A miss returns `undefined`. The cache controls its size and eviction.
-Keys include the feature settings and exact source. Each cached document
-belongs to one runner. A mismatch in source or runner identity triggers a
-fresh parse. Trusted registries ignore custom caches.
+### `type FetchHandler = (request: Request) => Promise<Response>`
 
-### `createNodeHandler(handle)`
+The callable part of a runner. The Node adapter also accepts a synchronous
+function returning a `Response`.
+
+### `type OperationContext<Context = unknown>`
+
+The host supplies a decoded operation’s `context` and optional `signal`.
+The context is optional only if its type includes `undefined`.
+
+### `interface OperationResult`
+
+Inspect `phase` to distinguish a rejected request from a field error during
+execution. The selected `operation` is absent if selection failed.
+
+### `type OperationPhase = 'request' | 'parse' | 'operation' | 'validation' | 'input' | 'execution'`
+
+This identifies the stage that produced a result. Use `RunnerPhase` for timings.
+
+### `type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialize'`
+
+`onPhase` reports the elapsed time in milliseconds. The `plan` phase selects
+the operation. The `execute` phase includes preparing the execution schedule
+or reusing a cached plan. Stream timings cover setup and initial delivery.
+
+### `interface RunnerSecurityPolicy`
+
+Set `limits`, `introspection`, `deadlines`, `http` and `maskErrors` under
+`security`. You can override individual settings within each group.
+Numeric limits accept positive safe integers or `Infinity`. A deadline of
+`0` disables its timer. Under `limits`, setting an alias, directive or
+coordinate re-entry limit to zero forbids that use. Unknown settings
+and invalid numbers cause construction to fail.
+
+`maskErrors` defaults to `true`. Unexpected resolver failures get the code
+`INTERNAL_SERVER_ERROR`. Turning off masking can expose private error messages.
+
+### `type Limits`
+
+| `limits` field | Default / measure |
+|---|---|
+| `maxSourceCodeUnits` | 262,144 UTF-16 code units |
+| `maxTokens` | 5,000 significant tokens |
+| `maxNameCodeUnits` | 256 UTF-16 code units in one name, including an alias |
+| `maxSyntaxNesting` | 128 active grammar constructs. The bounded parser caps this at 256 even for trusted documents and `Infinity`. |
+| `maxDepth` | 12 fields |
+| `maxListDepth` | 4 list wrappers |
+| `maxSelfReferences` | 1 coordinate re-entry, rejecting the third occurrence of the same field coordinate along a path |
+| `coordinateOverrides` | No field-specific overrides |
+| `maxAliasesPerOperation` | 30 expanded aliases |
+| `maxDirectivesPerDocument` | 50 AST directive occurrences |
+| `maxDirectivesPerLocation` | 8 at one attachment site |
+| `maxIncrementalLabelCodeUnits` | 256 UTF-16 code units per `@defer` or `@stream` label with incremental delivery enabled |
+| `maxQueryRootKeys` | 50 distinct response keys |
+| `maxMutationRootKeys` | 10 distinct response keys |
+| `maxExpandedSelections` | 100,000 per operation |
+| `maxFieldMergeComparisons` | 100,000 per document |
+| `maxVariableListDepth` | Maximum list depth across schema inputs, with a minimum of 1 |
+| `maxValidationErrors` | 20 returned errors |
+| `maxOperationCost` | `Infinity` for the combined cost of fields and lists |
+
+The runner derives `maxVariableListDepth` from field arguments, input object
+fields and directive arguments. Variables inside custom scalar literals may
+need a higher limit, including those passed through fragment arguments.
+
+### `interface DepthLimits`
+
+`maxDepth` counts fields, `maxListDepth` counts list wrappers and
+`maxSelfReferences` counts returns to the same field along one path.
+
+### `type DepthPolicy = DepthLimits & { readonly coordinateOverrides: CoordinateOverrides; }`
+
+A coordinate override affects paths through that field. Other fields
+keep the group’s limits.
+
+### `type CoordinateOverrides = Readonly<Record<string, Partial<DepthLimits>>>`
+
+Use schema field names such as `User.friends`. Aliasing a selection in a
+query doesn’t change its coordinate.
+
+### `type IntrospectionMode = 'bounded' | 'manifest' | 'deny'`
+
+Open endpoints default to `'bounded'`. Trusted registries default to
+`'manifest'`. Both accept `'deny'`, which still allows `__typename`.
+
+### `type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode; }`
+
+Bounded introspection defaults to a depth of 15 fields, a list depth of 3
+and two re-entries per field, or nine for `__Type.ofType`.
+
+### `interface Deadlines`
+
+The defaults are 15,000 ms for `queryMs`, 60,000 ms for `mutationMs` and
+15,000 ms for `subscriptionEventMs`. The subscription timeout applies
+separately to input checks and each event.
+
+### `interface HTTPPolicy`
+
+`maxBodyBytes` defaults to 1,048,576 bytes and `maxRequestTargetBytes` to
+8,192 bytes. The default `preflightHeader` is `GraphQL-Require-Preflight`.
+
+### `markSafeError<ErrorValue extends { readonly message: string; }>(error: ErrorValue, extensions?: ResponseError['extensions']): ErrorValue`
+
+For example, `throw markSafeError(new Error('Sign in.'), { code: 'SIGN_IN' })`
+exposes the message and code to the client. Masking runs after `formatResult`.
+Copying an error with `{ ...error }` loses its safe marker. You can return
+the original error or mark a replacement with `markSafeError`.
+
+### `responseErrorCause(error: ResponseError): unknown`
+
+If `context(request)` fails, the formatter receives `phase: 'request'` and
+an undefined `host.context`. `responseErrorCause(result.errors[0])` returns
+the original error. Cancellation and deadlines take precedence. If the
+factory throws the request's abort reason, the runner skips formatting even
+when that reason is marked safe.
+
+### `createNodeHandler(handle: (request: Request) => Response | Promise<Response>): RequestListener & ((incoming: Http2ServerRequest, outgoing: Http2ServerResponse) => void)`
 
 Pass the returned listener to `http.createServer` or `http2.createServer`.
 The Node adapter accepts a Fetch handler that returns a `Response` directly
@@ -500,27 +431,22 @@ specificity, parameters and server order. Returns the selected media type
 as a string literal of type `T`, or `null` if no offer matches. An explicit
 offer needs an exact type and subtype with positive quality.
 
-### `interface MediaOffer`
+### `type GraphQLMediaType = 'application/graphql-response+json' | 'application/json'`
 
-```ts
-export interface MediaOffer<T extends string> {
-    readonly mediaType: T;
-    readonly parameters?: Readonly<Record<string, string>>;
-    readonly explicit?: boolean;
-}
-```
+For streaming responses, negotiate a multipart or event stream offer separately.
 
-- `mediaType`: offered type/subtype string.
-- `parameters`: offered media parameters such as `charset` or multipart `boundary`.
-- `explicit`: when true, wildcard ranges alone do not select this offer.
+### `interface MediaOffer<T extends string>`
 
-### `encodeSubscriptionEventStream(results: AsyncIterable<GraphQLResult>)`
+`mediaType` names the type and subtype. Optional `parameters` can specify a
+charset or multipart boundary. Set `explicit` to require an exact match.
+
+### `encodeSubscriptionEventStream(results: AsyncIterable<GraphQLResult>): AsyncIterableIterator<Uint8Array<ArrayBuffer>>`
 
 Yields UTF-8 server-sent events named `next` and `complete`. The encoder
 masks unexpected errors in results and failures from the source. Calling
 `return()` on the iterator cancels the source, including a pending read.
 
-### `encodeIncrementalEventStream(payloads: AsyncIterable<IncrementalPayload>)`
+### `encodeIncrementalEventStream(payloads: AsyncIterable<IncrementalPayload>): AsyncIterableIterator<Uint8Array<ArrayBuffer>>`
 
 Yields one UTF-8 SSE chunk per payload (`data: <JSON>\n\n`), without event
 names. The stream ends with its source. Calling `return()` cancels pending
@@ -533,42 +459,27 @@ payload closes the response. The boundary defaults to `'-'`. An invalid
 boundary throws on the first read. Calling `return()` cancels the source.
 As with incremental SSE, the encoder leaves error messages intact.
 
-### `type GraphQLMediaType`
+### `createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>): (socket: GraphQLWebSocket, ...args: undefined extends Context ? [context?: Context] : [context: Context]) => WebSocketConnection`
 
-```ts
-export type GraphQLMediaType = 'application/graphql-response+json' | 'application/json';
-```
-
-### `createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>)`
-
-Returns `attach(socket, context)`. If `Context` excludes `undefined`, the
-call takes a context even when you supply an initialization hook.
+Returns `attach(socket, context)`. When `Context` excludes `undefined`,
+pass the initial context even if you supply an initialization hook.
 
 The host negotiates the protocol, checks access and origin, and forwards
-text frames to `connection.receive(message)`. The adapter handles
-initialization, ping and pong, operation IDs, results and cancellation.
-If `send` returns a promise, the adapter waits for it before reading the
-next result. Protocol or send failures close the socket. A disconnect
-cancels active operations.
+text frames to `connection.receive(message)`. If `send` returns a promise,
+the adapter waits for it before reading the next result. Protocol or
+send failures close the socket. A disconnect cancels active operations.
 
-### `graphqlTransportWs`
+### `graphqlTransportWs = "graphql-transport-ws"`
 
-The WebSocket subprotocol string `'graphql-transport-ws'` for host negotiation.
+Compare the protocol negotiated by your host with this value before
+attaching the socket.
 
 ### `interface GraphQLWebSocket`
-
-```ts
-export interface GraphQLWebSocket {
-    readonly protocol: string;
-    send(text: string): void | Promise<void>;
-    close(code: number, reason: string): void;
-}
-```
 
 The adapter compares `protocol` with `graphqlTransportWs`, writes JSON
 text through `send` and passes a code and short reason to `close`.
 
-### `WebSocketOptions<Context>`
+### `type WebSocketOptions<Context = unknown>`
 
 WebSockets share the HTTP runner's execution settings, schema validation,
 parse cache, trusted documents, additional rules and timing callback.
@@ -585,13 +496,6 @@ factory, result formatter, body limits and header checks don't apply here.
 The host sets limits on frame size and connection count.
 
 ### `interface WebSocketConnection`
-
-```ts
-export interface WebSocketConnection {
-    receive(message: string): Promise<void>;
-    closed(): void;
-}
-```
 
 `receive(message)` resolves when the adapter has handled a text frame.
 An operation can keep delivering results afterward. Calling `closed()`

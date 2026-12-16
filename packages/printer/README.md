@@ -1,35 +1,58 @@
 # @gqqql/printer
 
-Print a native AST as GraphQL source, from a single value or type reference to a complete query or schema.
+`@gqqql/printer` turns a native syntax tree into [GraphQL source text](https://spec.graphql.org/September2026/#sec-Language).
+
+## Implementation
+
+You can print a rewritten query for a request or a single type reference
+for a diagnostic. The printer walks the nodes in order and indents nested
+selections by two spaces. The tree omits comments and original spacing.
+
+For [block strings](https://spec.graphql.org/September2026/#sec-String-Value),
+GraphQL strips common indentation and trims leading and trailing blank
+lines. The printer can switch to a quoted string with escapes to preserve
+the value.
+[LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes)
+describes the trees the printer accepts.
+
+## Quick start
 
 ```sh
 pnpm add @gqqql/printer @gqqql/query-parser
 ```
 
+In an ESM project on Node.js 24, save the example as `example.ts` and run
+`pnpm exec node example.ts`.
+
+A compact query is easier to inspect with each field on its own line.
+
 ```ts
 import { print } from '@gqqql/printer';
 import { parse } from '@gqqql/query-parser';
 
-console.log(print(parse('{ hello }')));
-// {
-//   hello
-// }
+const card = parse('query Card{viewer{login avatar:avatarUrl}}');
+console.log(print(card));
 ```
 
-## Implementation
+```text
+query Card {
+  viewer {
+    login
+    avatar: avatarUrl
+  }
+}
+```
 
-The printer applies consistent indentation and preserves string values
-when escaping characters or formatting block strings. In documents that mix
-schema definitions and operations, it prints the `query` keyword wherever
-a bare selection set could look like part of a schema definition.
-
-See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes) and [LLP 0007](https://github.com/kitten/gqqql/blob/main/llp/0007-schema.guide.md#sdl-parsing).
+If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
+use `verification/example.ts` and run
+`pnpm exec node verification/example.ts` from the repository root.
 
 ## API Reference
 
-[Package entry point](https://github.com/kitten/gqqql/blob/main/packages/printer/src/index.ts)
-
 ### `print(node: Node): string`
 
-Returns GraphQL source for any native node, including a schema coordinate.
-The AST omits the original whitespace and comments.
+Returns source for any [native node](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md),
+including schema definitions and coordinates. In a mixed document, if
+`type Book` has no field block, the printer adds `query` before a bare
+selection set so its braces don't become the field block. After
+`type Book { title: String }`, the shorthand is unambiguous.

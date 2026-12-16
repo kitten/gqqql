@@ -1,14 +1,35 @@
 # @gqqql/execution
 
-Run queries, mutations and subscriptions against a native gqqql schema and a
-parsed document. For an HTTP handler that also validates requests and encodes
-responses, see [`@gqqql/runtime/runner`](https://github.com/kitten/gqqql/blob/main/packages/runtime/README.md#runner-and-transport-apis).
+`@gqqql/execution` runs [GraphQL queries, mutations and subscriptions](https://spec.graphql.org/September2026/#sec-Execution)
+against a native schema and a parsed document.
 
-## Installation and usage
+## Implementation
+
+When a query asks for the author of each book, you can collect the author
+IDs and fetch them together. The executor works breadth-first, so sibling
+fields can contribute keys to the same batch. Top-level mutation fields run
+one at a time to preserve the order of writes.
+
+After standard validation, repeated calls with the same parsed document
+can reuse an execution plan. Treat the document as read-only and parse a
+new one when the query changes. Variables and resolver results stay local
+to each request.
+
+See [LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md)
+for scheduling and [LLP 0010](https://github.com/kitten/gqqql/blob/main/llp/0010-incremental-delivery.guide.md)
+for incremental execution.
+
+## Quick start
+
+Fetch two users in one batch, even when the database returns the rows in
+a different order.
 
 ```sh
 pnpm add @gqqql/execution @gqqql/query-parser @gqqql/schema @gqqql/schema-parser
 ```
+
+In an ES module project with Node.js 24, save the program as `example.ts`
+and run `pnpm exec node example.ts`.
 
 ```ts
 import { createLoader, execute, orderResults, type PlainFieldResolver } from '@gqqql/execution';
@@ -31,480 +52,311 @@ const result = await execute({
   plainResolvers: { 'Query.user': user },
   validate: true,
 });
-console.log(result);
-// { data: { first: { name: 'Grace' }, second: { name: 'Ada' } } }
+console.log(JSON.stringify(result));
 ```
 
-The query asks for Grace first, but the rows start with Ada. The executor
-batches both IDs in one call. `orderResults` puts the rows in the order the
-loader requested, so `first` gets Grace and `second` gets Ada.
+```text
+{"data":{"first":{"name":"Grace"},"second":{"name":"Ada"}}}
+```
 
-## Implementation
+The query asks for Grace first, but the rows start with Ada. `orderResults`
+matches each row to the requested ID, so `first` gets Grace.
 
-The executor works breadth-first and runs top-level mutation fields one at a
-time. Two calls with the same parsed document can share a plan after standard
-validation. Reuse depends on the document's identity, so a changed query needs
-a new document. Copies supplied by the caller, variable values and results
-stay local to each request.
+If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
+save the program as `packages/execution/example.ts` instead and run
+`pnpm exec node packages/execution/example.ts` from the repository root.
 
-By default, list fields accept synchronous iterables. With incremental delivery
-enabled, they also accept async iterables, including in subscription events.
-`execute` returns one result even for queries with `@defer` or `@stream`.
+## Behavior
 
-The HTTP runner enforces configured pagination and bulk-ID limits and masks errors.
-Standalone execution leaves those tasks to the caller.
+### Validation and request limits
 
-See [execution and coercion (LLP 0009)](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md),
-[incremental delivery (LLP 0010)](https://github.com/kitten/gqqql/blob/main/llp/0010-incremental-delivery.guide.md) and
-[runner security (LLP 0018)](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md).
+`execute` and `subscribe` assume a valid document by default. Pass
+`validate: true` to check it before running resolvers. `executeIncrementally`
+enables validation by default.
+
+If you serve requests over HTTP, the [native runner](https://github.com/kitten/gqqql/blob/main/packages/runtime/README.md)
+also enforces pagination and bulk ID limits and masks unexpected errors.
+Standalone execution leaves those tasks to you. Resolver errors can expose
+private details if you pass them straight to clients.
+
+### Loader lifetime
+
+Calling `load` creates a lookup for the executor to batch. Return it from
+the resolver. Awaiting it won’t start a fetch.
+
+Each batch combines duplicate keys, even with `cache: false`. By default
+a loader handle also reuses successful results across batches. The cache is
+local to a request. Each subscription event starts fresh, as does each
+top-level mutation field so it can see the previous field’s writes. A
+failed key can be retried.
+
+### Delivering lists
+
+List fields accept synchronous iterables. Enabling incremental delivery on
+the schema also allows async iterables, including in subscription events.
+`execute` combines deferred fields and streamed items into one result.
+Use `executeIncrementally` when you want to consume patches as they arrive.
 
 ## API Reference
 
-The [public exports](https://github.com/kitten/gqqql/blob/main/packages/execution/src/index.ts)
-include the execution functions and their request and result types. The
-deadline helpers below come from `@gqqql/execution/internal`.
-
 ### `execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult>`
 
-Runs a query or mutation and returns the result directly for synchronous work
-or a promise-like object for asynchronous work. Set `validate: true` to
-check the document before execution. Request errors omit `data`. Field errors
-include the path to the affected field.
+Runs a query or mutation. Synchronous work returns a result directly.
+You can `await` either form. Request errors omit `data`, while errors during
+field resolution include the affected response path.
 
-### `executeIncrementally`
+### `executeIncrementally<Context>(request: ExecutionRequest<Context>, options?: { readonly inline?: boolean; }): PromiseOrValue<IncrementalExecutionResult>`
 
-Runs a query or mutation on a schema with incremental delivery enabled.
-Validation runs by default. The result can be an async iterator of payloads.
-Pass `{ inline: true }` to receive all the data in one result.
+`executeIncrementally<Context>(request: ExecutionRequest<Context>, options: { readonly inline: true; }): PromiseOrValue<GraphQLResult>`
 
-```ts
-export declare function executeIncrementally<Context>(request: ExecutionRequest<Context>, options: {
-    readonly inline: true;
-}): PromiseOrValue<GraphQLResult>;
-export declare function executeIncrementally<Context>(request: ExecutionRequest<Context>, options?: {
-    readonly inline?: boolean;
-}): PromiseOrValue<IncrementalExecutionResult>;
-```
+Requires a schema built with `incrementalDelivery` enabled. By default,
+an operation with pending work can return an async iterator of payloads.
+Pass `{ inline: true }` for one combined result.
 
 ### `subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult>`
 
-Opens the subscription source and returns an async iterator with one result
-per event. If setup fails, the caller gets a `RequestError`.
+Opens an async iterable source for the single subscription root field.
+Setup failures produce a `RequestError`. After setup, each source event
+becomes the root value for one execution.
+
+### `ExecutionRequest<Context = unknown>`
+
+Supply `schema` and `document`, plus `operationName` for a document with
+multiple operations. `root` is the initial parent value. `variables` defaults
+to an empty map. Use `scalars` for [custom scalar hooks](https://github.com/kitten/gqqql/blob/main/packages/values/README.md)
+and `validate` for a boolean or [validation options](https://github.com/kitten/gqqql/blob/main/packages/validation/README.md).
+
+For subscriptions, `subscribeResolvers` maps field coordinates to source
+resolvers. A missing entry falls back to `fallbackSubscribeResolver` or
+the default property lookup. See the [request declaration](https://github.com/kitten/gqqql/blob/main/packages/execution/src/execute.ts).
+
+### `ResolverOptions<Context = unknown>`
+
+Pass request state in `context` and an optional `AbortSignal` in `signal`.
+For each field coordinate the lookup order is `batchResolvers`, `resolvers`,
+`plainResolvers`, then `fallbackResolver`. The default reads the property
+named by the field. If it’s a method, the executor calls it on the parent
+with the arguments, context and field metadata.
+
+`abstractResolvers` uses interface and union names. `objectLoaders` uses
+concrete object type names. See the [resolver declarations](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolvers.ts).
+
+### `ResolverRegistry<T> = Readonly<Record<string, T | undefined>>`
+
+Use schema coordinates such as `Query.user` for field resolvers.
+Aliases affect response keys only.
+
+### `PlainFieldResolver<Parent = unknown, TArgs extends object = Record<string, unknown>, Context = unknown, Result = unknown> = (parent: Parent, args: Arguments<TArgs>, context: Context) => Result`
+
+Use this form when the resolver only needs its parent, coerced arguments
+and request context, as in the user lookup above.
+
+### `FieldResolver<Parent = unknown, TArgs extends object = Record<string, unknown>, Context = unknown, Result = unknown> = (parent: Parent, args: Arguments<TArgs>, context: Context, field: ResolverField<TArgs>) => Result`
+
+The last argument gives access to the selected field and request path.
+Pass `field.signal` to cancellable work.
+
+### `BatchResolver<Context = unknown, TArgs extends object = Record<string, unknown>, Parent = unknown, Result = unknown> = (field: ResolverField<TArgs>, parents: readonly Parent[], context: Context) => PromiseOrValue<readonly (Result | FieldFailure)[]>`
+
+Return one result per parent in the same order. A `FieldFailure` at one
+index affects only that entry before GraphQL null propagation.
+
+### `AbstractResolver<Context = unknown, TArgs extends object = Record<string, unknown>> = (value: unknown, context: Context, field: ResolverField<TArgs>) => PromiseOrValue<string | null | undefined>`
+
+Return the concrete object type name for an interface or union value.
+The object must be a possible type in the schema.
+
+### `ResolverField<TArgs extends object = Record<string, unknown>>`
+
+Extends `FieldPlan` with the schema, fragments, coerced arguments and
+variables. `path()` builds the response path on demand. In a batch,
+`path(index)` and `signalAt(index)` refer to one parent.
+
+### `Arguments<T extends object = Record<string, unknown>> = ValueMap<T>`
+
+Coerced arguments are read-only, including nested input objects.
+
+### `ResponsePath = readonly (string | number)[]`
+
+Paths use aliases where present and zero-based indices for list items.
+
+### `PromiseOrValue<T> = T | PromiseLike<T>`
+
+A synchronous resolver can return its result without allocating a promise.
+
+### `createLoader<Key, Context, Result, CacheKey = Key>(options: LoaderOptions<Key, Context, Result, CacheKey>): LoaderHandle<Key, Context, Result>`
+
+Creates a handle with its own cache settings. Two handles around the
+same batch function keep their results separate.
+
+### `LoaderOptions<Key, Context, Result, CacheKey = Key>`
+
+Supply `batch` and, for keys such as objects, an optional `cacheKey`
+function. By default the key itself is used with JavaScript `Map` equality.
+`cache` defaults to `true`. Keys that map to the same value share a row,
+so include every part of the lookup that can change its result.
+
+### `Loader<Key, Context = unknown, Result = unknown> = (keys: readonly Key[], context: Context, signal: AbortSignal) => PromiseOrValue<readonly (Result | FieldFailure)[]>`
+
+A batch receives unique keys in first-seen order. Return an array with
+one entry per key. Throwing fails the whole batch.
+
+### `LoaderHandle<Key, Context = unknown, Result = unknown>`
+
+`load(key)` returns a lazy lookup. With `load(key, select)`, the callback
+receives the resolved row and returns the part this caller needs. Other
+callers can select different fields from the same cached row.
+
+### `LoaderSource<Key, Context = unknown, Result = unknown> = Loader<Key, Context, Result> | LoaderHandle<Key, Context, Result>`
+
+Passing a bare batch function combines duplicates within a batch without
+caching across batches.
+
+### `lazy<Key, Context = unknown, Result = unknown, Selected = unknown>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>, select: (value: Awaited<Result>) => Selected): LazyValue<Key, Context, Awaited<Selected>>`
+
+`lazy<Key, Context = unknown, Result = unknown>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>): LazyValue<Key, Context, Awaited<Result>>`
+
+`lazy(handle, key, select)` is equivalent to `handle.load(key, select)`.
+This form also accepts a bare batch function.
+
+### `LazyValue<Key, Context = unknown, Result = unknown>`
+
+The executor groups lookups by loader identity. See the [loader types](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolver-values.ts).
+
+### `ObjectLoader<Context = unknown>`
+
+Use `isKey(value)` to distinguish a lookup key from an already loaded
+object. The executor sends matching keys to `loader` before resolving
+child fields.
+
+### `orderResults<Key, Result, CacheKey = Key, Missing extends Result | FieldFailure | null = Result | FieldFailure | null>(keys: readonly Key[], values: Iterable<Result>, keyOf: (value: Result) => Key, options: { readonly cacheKey?: (key: Key) => CacheKey; readonly missing: (key: Key) => Missing; }): readonly (Result | Missing)[]`
+
+`orderResults<Key, Result, CacheKey = Key, Missing extends Result | FieldFailure | null = Result | FieldFailure>(keys: readonly Key[], values: Iterable<Result>, keyOf: (value: Result) => Key, options?: { readonly cacheKey?: (key: Key) => CacheKey; readonly missing?: (key: Key) => Missing; }): readonly (Result | Missing | FieldFailure)[]`
+
+Matches rows by `keyOf`, ignoring unrequested rows. Duplicate matches
+throw `TypeError`. A missing row produces a `FieldFailure` unless you
+supply `missing`, for example `() => null`. Set `cacheKey` to normalize
+both requested keys and row keys.
+
+### `fieldFailure(cause: unknown): FieldFailure`
+
+Return this wrapper for a single field or batch entry. The executor
+reports the cause at that response path and applies field nullability.
+
+### `FieldFailure`
+
+Create failures with `fieldFailure` so the executor can distinguish them
+from ordinary values with a `cause` property.
 
 ### `getOperation(document: ValidationDocument, operationName?: string | null): Operation`
 
-Selects an operation by name. If `operationName` is absent or `null`, the
-document needs exactly one operation. A failed selection throws a
-`RequestProblem`.
+An omitted or `null` name requires exactly one operation. Failed
+selection throws a `RequestProblem`.
 
 ### `isRequestProblem(error: unknown): error is RequestProblem`
 
 Checks for the `kind: 'execution-request'` marker on a thrown value.
 
+### `RequestProblem`
+
+A selection or planning error with a `message`. The execution entry points
+turn these into request errors.
+
 ### `plan(schema: Schema, document: ValidationDocument, operationName?: string | null): OperationPlan`
 
-Uses `getOperation` to select the operation and builds a plan without calling resolvers.
+Selects an operation and builds a plan without invoking resolvers.
+The [plan types](https://github.com/kitten/gqqql/blob/main/packages/execution/src/plan.ts) describe the
+selection sets available to each field.
 
-### `interface FieldPlan`
+### `OperationPlan`
 
-Describes one selected field on a concrete object type.
+Pairs the selected operation with the schema, root type and root selection
+scope. `fragments` indexes named fragments from the document.
 
-```ts
-export interface FieldPlan {
-    readonly name: string;
-    readonly responseKey: string;
-    readonly parentType: ObjectType;
-    readonly definition: SchemaField;
-    readonly namedReturnType: NamedType | undefined;
-    readonly coordinate: string | undefined;
-    readonly nullable: boolean;
-    readonly node: Field;
-    readonly mergedNodes?: readonly Field[];
-    readonly children: SelectionScope | undefined;
-}
-```
+### `FieldPlan`
 
 For `first: user(id: "2")`, `name` is `user` and `responseKey` is `first`.
-Without an alias the two match. `node` is the original field selection and
-`mergedNodes` lists selections that share the response key. `children` holds
-the selection scope for nested fields.
-
-### `interface OperationPlan`
-
-Pairs the operation with its schema, root selection and named fragments.
+`node` is the original selection and `mergedNodes` lists selections sharing
+the response key. `children` holds the nested selection scope.
 
-```ts
-export interface OperationPlan {
-    readonly schema: Schema;
-    readonly document: ValidationDocument;
-    readonly operation: Operation;
-    readonly rootType: ObjectType;
-    readonly root: SelectionScope;
-    readonly fragments: ReadonlyMap<string, Fragment>;
-    readonly scopes: ScopeIndex;
-    readonly hasFragmentArguments?: boolean;
-    readonly bindings?: FragmentBindings;
-}
-```
+### `SelectionScope`
 
-`scopes` indexes groups of selection sets. For operations with fragment
-arguments, `bindings` records the inputs visible in each fragment scope.
+Groups selection sets for evaluation against a concrete object type.
+Merged fields can contribute several sets.
 
-### `interface RequestProblem`
+### `ScopeIndex`
 
-Describes a failure to select or prepare an operation.
+Indexes an ordered sequence of selection sets. Each `rest` lookup follows
+one more selection set toward its scope.
 
-```ts
-export interface RequestProblem {
-    readonly kind: 'execution-request';
-    readonly message: string;
-}
-```
+### `FragmentBindings`
 
-### `class ExecutionDeadline`
+Tracks variables and input plans for fragment arguments. Different spreads
+of the same fragment can supply different values.
 
-The runner uses this deadline to cancel work when the parent signal aborts
-or the operation runs out of time.
+### `GraphQLResult = ExecutionResult | RequestError`
 
-```ts
-export declare class ExecutionDeadline {
-    private readonly parent;
-    private readonly end;
-    private controller;
-    private composed;
-    private timer;
-    constructor(parent: AbortSignal | undefined, end: number);
-    get signal(): AbortSignal;
-    get activeSignal(): AbortSignal | undefined;
-    expired(): boolean;
-    expire(): void;
-    watch(): AbortSignal;
-    private arm;
-    stop(): void;
-    wait<T>(work: PromiseOrValue<T>, discard?: (value: T) => void): PromiseOrValue<T>;
-}
-```
+Check for the presence of `data`, since even a valid operation can
+produce `data: null`. See the [response types](https://github.com/kitten/gqqql/blob/main/packages/execution/src/response.ts).
 
-`end` is an absolute time on the `performance.now()` clock. Reading
-`signal` creates the combined cancellation signal on demand. `activeSignal`
-returns it only if it already exists.
+### `ExecutionResult`
 
-`watch()` starts the timer and `stop()` clears it. `expired()` checks the
-deadline, and `expire()` signals a timeout. `wait()` returns immediate
-values directly and watches pending work for cancellation or expiry.
-Its optional `discard` callback receives values that arrive too late.
+`data` can be `null` when an error propagates through non-null fields to
+the root. Partial results can contain both `data` and `errors`.
 
-### `deadlineError`
+### `RequestError`
 
-The timeout error has code `OPERATION_TIMEOUT` and message
-`The GraphQL operation deadline was exceeded.`
+Contains `errors` and no `data`. A failed subscription setup also uses
+this shape.
 
-```ts
-export declare const deadlineError: ResponseError;
-```
+### `ResponseData = Readonly<Record<string, unknown>>`
 
-### `deadlineExceeded`
+The response keys are the aliases or field names in the selection set.
 
-The cancellation reason for an expired operation.
-
-```ts
-export declare const deadlineExceeded: unique symbol;
-```
-
-### `inputDeadlineExceeded`
+### `SubscriptionResult = AsyncIterableIterator<ExecutionResult> | RequestError`
 
-Marks a timeout during input preparation.
-
-```ts
-export declare const inputDeadlineExceeded: unique symbol;
-```
+After successful setup, iterate to receive one result per source event.
+Breaking out of a `for await` loop closes the iterator.
 
-### `operationDeadline`
+### `IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<IncrementalPayload>`
 
-The runner passes an absolute deadline or an `ExecutionDeadline` under this key.
+An operation without pending work can return a single result even when
+incremental delivery is enabled.
 
-```ts
-export declare const operationDeadline: unique symbol;
-```
+### `IncrementalPayload = InitialIncrementalPayload | SubsequentIncrementalPayload`
 
-### `fieldFailure(cause: unknown): FieldFailure`
+Read `pending` to associate each ID with its path before applying patches.
 
-Wraps an error for one field or one entry in a batch. The executor reports it
-at the corresponding response path and applies the field’s nullability.
+### `InitialIncrementalPayload`
 
-### `lazy(loader, key, select?)`
+Carries the first data, a list of pending IDs and `hasNext: true`.
 
-Creates a lazy value. When a resolver returns it, the executor queues the
-lookup. The loader can be a batch function or a handle from `createLoader`. Calling
-`handle.load(key, select)` is equivalent to `lazy(handle, key, select)`.
-The optional `select` callback receives the loaded row.
-
-### Resolver types
-
-`PlainFieldResolver` receives the parent, coerced arguments and context.
-`FieldResolver` also receives a `ResolverField`. Both take type parameters in
-the order `Parent, TArgs, Context, Result`.
-
-`BatchResolver` receives the field, an ordered list of parents and context.
-It returns one value or `FieldFailure` per parent. Its type parameters are
-`Context, TArgs, Parent, Result`.
-
-A `ResolverRegistry<T>` maps field coordinates or type names to callbacks.
-For interfaces and unions, an `AbstractResolver` returns the concrete object
-type name. See the [resolver signatures](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolvers.ts).
-
-### Loader types
-
-A `Loader` receives keys in request order, the context and an abort signal.
-It returns one value or `FieldFailure` per key. If the rows arrive out of
-order, `orderResults` matches them by key as in the example above.
-
-`createLoader({ batch, cacheKey?, cache? })` returns a `LoaderHandle`.
-A `LoaderSource` can be the handle or a batch function. See the
-[loader signatures](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolver-values.ts).
-
-### `type PromiseOrValue`
-
-A value of type `T` or a promise-like object that resolves to `T`.
-
-```ts
-export type PromiseOrValue<T> = T | PromiseLike<T>;
-```
-
-### `interface ResolverField`
-
-Extends `FieldPlan` with the active schema, fragments, coerced arguments and
-request variables.
-
-```ts
-export interface ResolverField<TArgs extends object = Record<string, unknown>> extends FieldPlan {
-    readonly schema: Schema;
-    readonly fragments: ReadonlyMap<string, Fragment>;
-    readonly args: Arguments<TArgs>;
-    readonly signal: AbortSignal;
-    readonly variables: Arguments;
-    path(index?: number): ResponsePath;
-    signalAt(index: number): AbortSignal;
-}
-```
-
-`path()` builds the response path on demand. In a batch, `path(index)` and
-`signalAt(index)` give the path and cancellation signal for one parent.
-
-### `interface ResolverOptions`
-
-Configures the request context, cancellation signal, resolvers and object loaders.
-
-```ts
-export interface ResolverOptions<Context = unknown> {
-    readonly context?: Context;
-    readonly resolvers?: ResolverRegistry<FieldResolver<any, any, Context>>;
-    readonly plainResolvers?: ResolverRegistry<PlainFieldResolver<any, any, Context>>;
-    readonly fallbackResolver?: FieldResolver<any, any, Context>;
-    readonly batchResolvers?: ResolverRegistry<BatchResolver<Context, any, any>>;
-    readonly objectLoaders?: Readonly<Record<string, ObjectLoader<Context>>>;
-    readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context, any>>;
-    readonly signal?: AbortSignal;
-}
-```
-
-Field resolvers use schema coordinates such as `Query.user`. The executor
-checks `batchResolvers` first, then `resolvers`, then `plainResolvers`.
-If none matches, it uses `fallbackResolver` or the default property lookup.
-
-`objectLoaders` maps concrete object type names to loaders and key predicates.
-`abstractResolvers` uses interface or union names.
-
-### `type ResponsePath`
-
-A path through the response, with field names or aliases and zero-based list indices.
-
-```ts
-export type ResponsePath = readonly (string | number)[];
-```
-
-### `type CompletedResult`
-
-Identifies a deferred selection or stream that has finished and reports any
-errors that ended it.
-
-```ts
-export type CompletedResult = {
-    readonly id: string;
-    readonly errors?: readonly ResponseError[];
-};
-```
-
-### `type DeferredResult`
-
-A patch containing the fields of a deferred selection. Its `id` matches a
-previously announced `PendingResult`.
-
-```ts
-export type DeferredResult = PatchFields & {
-    readonly data: ResponseData;
-    readonly items?: never;
-};
-```
-
-### `type ExecutionResult`
-
-The data returned by an operation and any field errors. A field error can make the entire `data` value `null`.
-
-```ts
-export type ExecutionResult = {
-    readonly data: ResponseData | null;
-    readonly errors?: readonly ResponseError[];
-    readonly extensions?: Readonly<Record<string, unknown>>;
-};
-```
-
-### `type GraphQLResult`
-
-An execution result includes `data`, even when its value is `null`. A request error omits it.
-
-```ts
-export type GraphQLResult = ExecutionResult | RequestError;
-```
-
-### `type IncrementalPatch`
-
-A patch adds `data` for a deferred selection or `items` for a streamed list.
-
-```ts
-export type IncrementalPatch = DeferredResult | StreamedResult;
-```
-
-### `type IncrementalPath`
-
-Field names, aliases and list indices that locate a pending result or a patch.
-
-```ts
-export type IncrementalPath = readonly (string | number)[];
-```
-
-### `type IncrementalPayload`
-
-An incremental response starts with one initial payload, followed by updates.
-
-```ts
-export type IncrementalPayload = InitialIncrementalPayload | SubsequentIncrementalPayload;
-```
-
-### `type InitialIncrementalPayload`
-
-The first payload contains the initial data and announces pending work.
-`hasNext` is `true`.
-
-```ts
-export type InitialIncrementalPayload = ExecutionResult & {
-    readonly hasNext: true;
-    readonly pending: readonly PendingResult[];
-    readonly incremental?: never;
-    readonly completed?: never;
-};
-```
-
-### `type PendingResult`
-
-Announces the ID and path of a deferred selection or streamed list, along
-with its optional directive label.
-
-```ts
-export type PendingResult = {
-    readonly id: string;
-    readonly path: IncrementalPath;
-    readonly label?: string;
-};
-```
-
-### `type RequestError`
-
-Errors that prevented execution. The response has no `data` field.
-
-```ts
-export type RequestError = {
-    readonly data?: never;
-    readonly errors: readonly ResponseError[];
-    readonly extensions?: Readonly<Record<string, unknown>>;
-};
-```
-
-### `type ResponseData`
-
-A read-only record keyed by field name or alias.
-
-```ts
-export type ResponseData = Readonly<Record<string, unknown>>;
-```
-
-### `type StreamedResult`
-
-A patch containing more items for a streamed list. The index in `subPath`
-locates the items in the list.
-
-```ts
-export type StreamedResult = PatchFields & {
-    readonly items: readonly unknown[];
-    readonly data?: never;
-};
-```
-
-### `type SubsequentIncrementalPayload`
+### `SubsequentIncrementalPayload`
 
 An update can announce new IDs, deliver patches or mark IDs complete.
 The last update sets `hasNext` to `false`.
 
-```ts
-export type SubsequentIncrementalPayload = {
-    readonly hasNext: boolean;
-    readonly pending?: readonly PendingResult[];
-    readonly incremental?: readonly IncrementalPatch[];
-    readonly completed?: readonly CompletedResult[];
-    readonly extensions?: Readonly<Record<string, unknown>>;
-    readonly data?: never;
-    readonly errors?: never;
-};
-```
+### `PendingResult`
 
-### `interface ExecutionRequest`
+Associates an `id` with its response `path` and optional directive `label`.
 
-The schema and parsed document for a request, with optional variables,
-validation settings and resolver configuration.
+### `IncrementalPath = readonly (string | number)[]`
 
-```ts
-export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
-    readonly schema: Schema;
-    readonly document: ValidationDocument;
-    readonly operationName?: string | null;
-    readonly variables?: ValueMap;
-    readonly root?: unknown;
-    readonly scalars?: ReadonlyMap<string, ScalarHooks>;
-    readonly validate?: boolean | ValidationOptions;
-    readonly subscribeResolvers?: ResolverRegistry<FieldResolver<any, any, Context>>;
-    readonly fallbackSubscribeResolver?: FieldResolver<any, any, Context>;
-}
-```
+Append a patch’s optional `subPath` to the pending path for its ID.
 
-`operationName` selects an operation in a document with several operations.
-`validate` accepts a boolean or validation options, and `scalars` maps scalar
-names to coercion hooks.
+### `IncrementalPatch = DeferredResult | StreamedResult`
 
-For subscriptions, `subscribeResolvers` maps field coordinates to source
-resolvers. `fallbackSubscribeResolver` handles fields without a matching entry.
+Each patch references a pending ID. Use `data` or `items` to distinguish
+the two kinds of update.
 
-### `type IncrementalExecutionResult`
+### `DeferredResult`
 
-An ordinary result or async iterator of incremental response payloads.
+Merge `data` into the object at the patch location.
 
-```ts
-export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
-```
+### `StreamedResult`
 
-### `type SubscriptionResult`
+`items` contains the next list entries in order.
 
-An async iterator of event results or a `RequestError` if setup fails.
+### `CompletedResult`
 
-```ts
-export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | RequestError;
-```
+Remove this ID from the pending set. Any terminal errors appear in `errors`.

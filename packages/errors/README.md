@@ -1,113 +1,137 @@
 # @gqqql/errors
 
-Format errors from parsing, validation and execution for a GraphQL response.
-
-```sh
-pnpm add @gqqql/errors
-```
-
-```ts
-import { formatError, syntaxError } from '@gqqql/errors';
-
-const error = syntaxError('{', 1, 'Expected a field.');
-console.log(formatError(error));
-// { message: 'Expected a field.', locations: [{ line: 1, column: 2 }] }
-```
+`@gqqql/errors` formats native parse, validation and execution errors for the [`errors` array in a GraphQL response](https://spec.graphql.org/September2026/#sec-Errors).
 
 ## Implementation
 
-A syntax error stores the source text and an offset. `formatError` computes
-the line and column when you prepare the response. For validation and
-execution errors, it includes any source locations supplied by the caller.
+On a syntax error, the parser records the source and offset. `syntaxLocation`
+scans the source up to that offset when you request a line and column. Validation and
+execution errors can carry a response path even when no location is available.
 
-See [LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md#error-records) for error records and
-[LLP 0018](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md) for error masking in the runner.
+A resolver might throw a database error you need for debugging. The formatted
+error keeps a private link to the cause so you can log it without including
+the cause in the JSON response.
+[LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md#error-records)
+describes the two record shapes.
+
+## Quick start
+
+```sh
+pnpm add @gqqql/errors @gqqql/query-parser
+```
+
+In an ESM project on Node.js 24, save the example as `example.ts` and run
+`pnpm exec node example.ts`.
+
+The outer selection set in this query is missing a closing brace.
+
+```ts
+import { formatError, isSyntaxError } from '@gqqql/errors';
+import { parse } from '@gqqql/query-parser';
+
+try {
+  parse('query Card {\n  viewer { id }\n');
+} catch (error) {
+  if (!isSyntaxError(error)) throw error;
+  console.log(JSON.stringify({ errors: [formatError(error)] }));
+}
+```
+
+```text
+{"errors":[{"message":"Expected a name.","locations":[{"line":3,"column":1}]}]}
+```
+
+If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
+use `verification/example.ts` and run
+`pnpm exec node verification/example.ts` from the repository root.
+
+## Behavior
+
+### What reaches the client
+
+`formatError` passes the message and extensions through. They can leak
+private details even when the cause stays local. The [native runner](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md#rejection-and-delivery)
+masks unexpected errors by default. When you mark a resolver error safe,
+its message and any authorized extensions can reach the client.
 
 ## API Reference
 
-[Package entry point](https://github.com/kitten/gqqql/blob/main/packages/errors/src/index.ts)
-
-### `formatError(error: ErrorRecord): ResponseError`
-
-Returns a new response error. Explicit locations take precedence over computed
-ones. A schema coordinate appears in `extensions.coordinate`. The original
-`cause` stays out of the response and is available through `responseErrorCause`.
-
 ### `isSyntaxError(error: unknown): error is SyntaxErrorRecord`
 
-Checks for `kind: 'syntax'`, a numeric offset, and strings for the source and message.
-
-### `markSafeError<ErrorValue extends { readonly message: string; }>(error: ErrorValue, extensions?: Readonly<Record<string, unknown>>): ErrorValue`
-
-Marks the error’s message as safe to show to the client and returns the same
-object. The optional `extensions` replace the error’s own extensions in the
-response. For example, `throw markSafeError(new Error('Sign in.'), { code: 'SIGN_IN' })`
-exposes a message and a code. The function throws `TypeError` if the input
-isn’t an object or its `message` isn’t a string.
-
-### `responseErrorCause(error: ResponseError): unknown`
-
-Returns the cause saved by `formatError`, or `undefined` if none was recorded.
+Checks for `kind: 'syntax'`, a numeric offset and strings for the source
+and message. A parser limit error won't pass this check.
 
 ### `syntaxError(source: string, offset: number, message: string): SyntaxErrorRecord`
 
-Stores the source text, message and zero-based offset in UTF-16 code units.
+Creates a record with the full source and a zero-based offset in UTF-16
+code units. You can pass a JavaScript string index directly.
 
-### `syntaxLocation({ source, offset }: { readonly source: string; readonly offset: number }): SourceLocation`
+### `syntaxLocation({ source, offset }: Pick<SyntaxErrorRecord, 'source' | 'offset'>): SourceLocation`
 
-Clamps the offset to the source bounds and returns a one-based line and column.
-Columns count Unicode code points. A CRLF pair counts as one line break.
+Clamps the offset to the source bounds. Columns count Unicode code points,
+so an emoji such as `🐈` occupies one column and two UTF-16 code units.
+A CRLF pair counts as one line break.
+
+### `formatError(error: ErrorRecord): ResponseError`
+
+Returns a new response error. Explicit locations take precedence over
+computed ones. A schema coordinate overrides any existing
+`extensions.coordinate`.
+
+### `responseErrorCause(error: ResponseError): unknown`
+
+Returns the original cause or `undefined` if none was recorded. Use the
+object returned by `formatError`. Copies and JSON round trips lose the link.
+
+### `markSafeError<ErrorValue extends { readonly message: string; }>(error: ErrorValue, extensions?: ResponseError['extensions']): ErrorValue`
+
+Returns the same object, even if it's frozen. In a resolver,
+`throw markSafeError(new Error('Sign in.'), { code: 'SIGN_IN' })` exposes
+the message and code through the runner. Supplied extensions replace the
+error's own extensions. Omitting the argument authorizes its existing
+extensions. The input must be an object with a string message or the
+function throws `TypeError`.
 
 ### `interface ErrorRecord`
 
-Native diagnostic data before response formatting.
+The path identifies a place in the response by field name or alias and
+list index. A coordinate identifies the schema element. For a failed
+`author: user` field on `Query`, the path can be `['author']` and the
+coordinate `Query.user`.
 
 ```ts
+import type { SourceLocation } from '@gqqql/errors';
+
 interface ErrorRecord {
-    readonly message: string;
-    readonly locations?: readonly SourceLocation[];
-    readonly path?: readonly (string | number)[];
-    readonly coordinate?: string;
-    readonly extensions?: Readonly<Record<string, unknown>>;
-    readonly cause?: unknown;
+  readonly message: string;
+  readonly locations?: readonly SourceLocation[];
+  readonly path?: readonly (string | number)[];
+  readonly coordinate?: string;
+  readonly extensions?: Readonly<Record<string, unknown>>;
+  readonly cause?: unknown;
 }
 ```
 
-The `path` locates the error in the response using field aliases or names and
-list indices. The `coordinate` identifies the affected schema element.
+### `interface SyntaxErrorRecord extends ErrorRecord`
 
-### `interface ResponseError`
-
-An entry in the GraphQL response’s `errors` array.
-
-```ts
-interface ResponseError {
-    readonly message: string;
-    readonly locations?: readonly SourceLocation[];
-    readonly path?: readonly (string | number)[];
-    readonly extensions?: Readonly<Record<string, unknown>>;
-}
-```
+In addition to the diagnostic, a syntax error stores `readonly kind: 'syntax'`,
+`readonly source: string` and `readonly offset: number`.
 
 ### `interface SourceLocation`
 
-A one-based line and column pair.
+Both `readonly line: number` and `readonly column: number` start at one.
+
+### `interface ResponseError`
+
+The shape of a single entry in the response's `errors` array.
 
 ```ts
-interface SourceLocation {
-    readonly line: number;
-    readonly column: number;
-}
-```
+import type { SourceLocation } from '@gqqql/errors';
 
-### `interface SyntaxErrorRecord`
-
-A native error record with the source and a zero-based UTF-16 offset.
-
-```ts
-interface SyntaxErrorRecord extends ErrorRecord {
-    readonly kind: 'syntax';
-    readonly source: string;
-    readonly offset: number;
+interface ResponseError {
+  readonly message: string;
+  readonly locations?: readonly SourceLocation[];
+  readonly path?: readonly (string | number)[];
+  readonly extensions?: Readonly<Record<string, unknown>>;
 }
 ```

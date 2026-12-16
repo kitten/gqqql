@@ -1,136 +1,158 @@
 # @gqqql/visitor
 
-Use `visit` to inspect a native GraphQL syntax tree and `fold` to transform it.
-This visitor collects the field names in a query.
-
-```sh
-pnpm add @gqqql/visitor @gqqql/query-parser @gqqql/ast
-```
-
-```ts
-import { Kind } from '@gqqql/ast';
-import { parse } from '@gqqql/query-parser';
-import { Next, visit } from '@gqqql/visitor';
-
-const names: string[] = [];
-visit(parse('{ hello }'), {
-  enter(node) {
-    if (node.kind === Kind.Field) names.push(node.name);
-    return Next;
-  },
-});
-console.log(names); // ['hello']
-```
+`@gqqql/visitor` walks and transforms native syntax trees for [GraphQL documents](https://spec.graphql.org/September2026/#sec-Document).
 
 ## Implementation
 
-Visitors follow child properties and list indices in order. Several visitors
-can share one traversal. A folder visits children before their parent and
-copies only the branches that change.
+If several checks need to inspect each field in a query, you can compose
+their visitors and walk the tree once. Each check can skip a subtree or
+finish early while the others continue. For edits, `fold` works from the
+leaves up so a parent callback sees the changes to its children.
 
-See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes) and [LLP 0008](https://github.com/kitten/gqqql/blob/main/llp/0008-validation.guide.md#design-notes).
+Each walk uses an explicit stack. The JavaScript call stack stays the
+same depth as you descend through a nested query.
+See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes).
+
+## Quick start
+
+```sh
+pnpm add @gqqql/visitor @gqqql/ast @gqqql/printer @gqqql/query-parser
+```
+
+In an ESM project on Node.js 24, save the example as `example.ts` and run
+`pnpm exec node example.ts`.
+
+The query includes a local field that the server doesn't expose. Remove
+it before sending the request.
+
+```ts
+import { Kind } from '@gqqql/ast';
+import { print } from '@gqqql/printer';
+import { parse } from '@gqqql/query-parser';
+import { fold } from '@gqqql/visitor';
+
+const card = parse('query Card { viewer { login isExpanded @client } }');
+const serverQuery = fold(card, {
+  [Kind.Field](field) {
+    if (field.directives.some(directive => directive.name === 'client')) {
+      return undefined;
+    }
+    return field;
+  },
+});
+
+console.log(print(serverQuery));
+```
+
+```text
+query Card {
+  viewer {
+    login
+  }
+}
+```
+
+If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
+save this program as `packages/validation/visitor-example.ts`. The validation
+workspace already depends on all four packages, and the filename keeps it
+separate from the validation example. From the repository root, run
+`pnpm exec node packages/validation/visitor-example.ts`.
+
+## Behavior
+
+### Removing a node
+
+Returning `undefined` from a folder callback removes a list entry. At the
+root or on a child outside a list, it keeps the node with its updated
+children. A missing callback also keeps the node. If you remove the last
+selection inside a field, the result contains an empty selection set.
+Handle that case in the parent callback before printing the query.
+
+### Saving a path
+
+`visit` reuses one path array throughout the walk. If a diagnostic needs
+the path later, copy it inside the callback with `info.path.slice()`.
 
 ## API Reference
 
-[Package entry point](https://github.com/kitten/gqqql/blob/main/packages/visitor/src/index.ts)
-
-### `Break`
-
-Stop the current visitor for the rest of the walk.
-
-```ts
-declare const Break: 2;
-```
-
-### `Next`
-
-Continue to this node’s children and leave hook.
-
-```ts
-declare const Next: 0;
-```
-
-### `Skip`
-
-Skip this node’s children and leave hook for the current visitor.
-
-```ts
-declare const Skip: 1;
-```
-
-### `VisitFlow`
-
-The `VisitFlow` object holds the three control values. The type of the same name is their union.
-
-```ts
-declare const VisitFlow: {
-    readonly Next: 0;
-    readonly Skip: 1;
-    readonly Break: 2;
-};
-type VisitFlow = (typeof VisitFlow)[keyof typeof VisitFlow];
-```
-
-### `compose(...visitors: Visitor[]): Visitor`
-
-Combines visitors in callback order, flattening nested compositions.
-A visitor can skip a subtree or stop without affecting the others.
-
-### `visitorsOf(visitor: Visitor): readonly Visitor[]`
-
-Returns the visitors in callback order. For a single visitor, the result is
-a readonly list containing just that visitor.
-
-### `fold<K extends Kind>(root: Node & { readonly kind: K; }, folder: Folder): NodeByKind[K]`
-
-Runs the matching callback after visiting each node’s children. The returned
-tree shares unchanged nodes and lists with the original.
-
 ### `visit(root: Node, visitor: Visitor): void`
 
-Walks the tree depth first. Each callback receives the node and its path.
+Walks the tree depth first, in child property and list order. Each callback
+receives the node and its current path.
 
-### `visitAll(node: Node, visitor: { enter?(node: Node): void; leave?(node: Node): void; }): void`
+### `interface Visitor`
 
-Visits every node depth first. The optional `enter` and `leave` callbacks
-receive only the node. Their return values have no effect on traversal.
-
-### `type Folder`
-
-Each callback can return a replacement of the same kind. Returning `undefined`
-removes a list element. At the root or a child outside a list, it keeps the
-node with any changes to its children. Nodes without a callback also keep
-those changes.
+The optional `enter` callback runs before the children and `leave` runs
+afterward. Only `Break` affects traversal in `leave`.
 
 ```ts
-export type NodeByKind = { readonly [K in Kind]: Extract<Node, { kind: K }> };
-type Folder = {
-    [K in Kind]?: (node: NodeByKind[K]) => NodeByKind[K] | undefined;
-};
+import type { Node } from '@gqqql/ast';
+import type { VisitFlow, VisitInfo } from '@gqqql/visitor';
+
+interface Visitor {
+  enter?(node: Node, info: VisitInfo): VisitFlow | void;
+  leave?(node: Node, info: VisitInfo): VisitFlow | void;
+}
 ```
 
 ### `interface VisitInfo`
 
-The path from the root to the current node, in AST property names and array indices.
+`readonly path: readonly (string | number)[]` starts empty at the root.
+For the first definition it contains `['definitions', 0]`.
+
+### `const VisitFlow: { readonly Next: 0; readonly Skip: 1; readonly Break: 2; }`
+
+The type `VisitFlow = (typeof VisitFlow)[keyof typeof VisitFlow]` is the
+union of the three control values. You can also import each one directly.
+
+### `const Next: 0`
+
+Continue to this node's children and leave callback. Returning nothing has
+the same effect.
+
+### `const Skip: 1`
+
+Skip the children and leave callback for this visitor on the current node.
+
+### `const Break: 2`
+
+Stop this visitor for the rest of the walk, including pending leave callbacks.
+
+### `compose(...visitors: Visitor[]): Visitor`
+
+Pass the result to `visit`. Callbacks run in argument order, with nested
+compositions flattened. Each visitor keeps its own traversal state.
+
+### `visitorsOf(visitor: Visitor): readonly Visitor[]`
+
+Returns the flattened members in callback order. A single visitor gives
+you a list containing just that visitor.
+
+### `visitAll(node: Node, visitor: { enter?(node: Node): void; leave?(node: Node): void; }): void`
+
+Use this for a complete depth-first walk without paths. Both callbacks
+receive only the node. Their return values have no effect.
+
+### `fold<K extends Kind>(root: Node & { readonly kind: K; }, folder: Folder): NodeByKind[K]`
+
+Runs the matching callback after folding each node's children. The result
+shares unchanged nodes and lists with the input.
+
+### `type Folder`
+
+Each numeric kind selects an optional callback. A replacement must have
+the same kind as its input.
 
 ```ts
-interface VisitInfo {
-    readonly path: readonly (string | number)[];
-}
+import type { Kind } from '@gqqql/ast';
+import type { NodeByKind } from '@gqqql/visitor';
+
+type Folder = {
+  [K in Kind]?: (node: NodeByKind[K]) => NodeByKind[K] | undefined;
+};
 ```
 
-`visit` reuses the path array. To save a path for later, copy it during the callback with `info.path.slice()`.
+### `type NodeByKind = { readonly [K in Kind]: Extract<Node, { kind: K; }>; }`
 
-### `interface Visitor`
-
-Both callbacks are optional. `enter` runs before the children and `leave` runs afterward.
-
-```ts
-interface Visitor {
-    enter?(node: Node, info: VisitInfo): VisitFlow | void;
-    leave?(node: Node, info: VisitInfo): VisitFlow | void;
-}
-```
-
-Returning nothing continues the walk like `Next`. In `leave`, only `Break`
-affects traversal.
+Index the mapping with a tag to get the matching node type. For example,
+`NodeByKind[typeof Kind.Field]` is `Field`.

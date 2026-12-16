@@ -1,615 +1,321 @@
 # @gqqql/ast
 
-The native GraphQL abstract syntax tree (AST) uses plain records. You can
-inspect the nodes a parser returns or build them directly, as in this field
-selection.
-
-```sh
-pnpm add @gqqql/ast
-```
-
-```ts
-import { EMPTY, Kind, isSelection, type Field } from '@gqqql/ast';
-
-const field: Field = {
-  kind: Kind.Field, name: 'hello', alias: null,
-  arguments: EMPTY, directives: EMPTY, selectionSet: null,
-};
-console.log(isSelection(field)); // true
-```
+`@gqqql/ast` defines the native abstract syntax tree (AST) for [GraphQL operations](https://spec.graphql.org/September2026/#sec-Language) and [schema definitions](https://spec.graphql.org/September2026/#sec-Type-System).
 
 ## Implementation
 
-Each node has a numeric `kind`. Names are strings, missing subtrees are
-`null`, and child arrays follow source order. Nodes and arrays are readonly.
-The tree preserves the spelling of numbers and omits source positions.
-See [LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md#ast-shape).
+A query inspector can read the same records the parser passes to validation
+and execution. Each node has a numeric `kind` that narrows its TypeScript type.
+Names are strings, so reading a field name takes one property lookup.
+You can also construct nodes directly without loading a parser.
 
-The schema definition language (SDL) interfaces below share these private
-base types.
+The tree preserves child order and the spelling of numbers. It omits comments
+and source positions. [LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md#ast-shape)
+explains the representation.
+
+## Quick start
+
+```sh
+pnpm add @gqqql/ast @gqqql/query-parser
+```
+
+In an ESM project on Node.js 24, save the example as `example.ts` and run
+`pnpm exec node example.ts`.
+
+Which keys will appear in `data`? For each field selected directly on the
+query, use its alias if it has one.
 
 ```ts
-interface Described { readonly description: StringValue | null }
-interface WithConstDirectives { readonly directives: readonly Directive<ConstValue>[] }
-interface TypeDefinition extends Described, WithConstDirectives {
-  readonly name: string;
-  readonly extension: boolean;
+import { Kind } from '@gqqql/ast';
+import { parse } from '@gqqql/query-parser';
+
+const document = parse('query Home { me: viewer { id } unreadCount }');
+
+for (const definition of document.definitions) {
+  if (definition.kind !== Kind.Operation) continue;
+  for (const selection of definition.selectionSet.selections) {
+    if (selection.kind === Kind.Field) {
+      console.log(selection.alias ?? selection.name);
+    }
+  }
 }
 ```
+
+```text
+me
+unreadCount
+```
+
+If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
+use `verification/example.ts` and run
+`pnpm exec node verification/example.ts` from the repository root.
+
+## Behavior
+
+### Shared nodes
+
+Two occurrences of `true`, `false` or `null` can refer to the same object.
+To distinguish them, use the path from the document root. Nodes and their
+arrays are readonly. For edits, [`fold`](https://github.com/kitten/gqqql/blob/main/packages/visitor/README.md)
+returns a tree that shares unchanged branches with the original.
+
+### Missing values
+
+An absent child is `null`. A child list with no entries is `[]`.
+A GraphQL `null` literal is a node with `kind: Kind.Null`. For example,
+`$n: Int` has no default, while `$n: Int = null` has a default node.
 
 ## API Reference
 
-[Package entry point](https://github.com/kitten/gqqql/blob/main/packages/ast/src/index.ts)
-
-### `EMPTY`
-
-A shared empty array that fits any readonly AST list.
-
-```ts
-declare const EMPTY: readonly never[];
-```
+The [node declarations](https://github.com/kitten/gqqql/blob/main/packages/ast/src/index.ts)
+give the full readonly field types. The parsers return a `Document` for
+operations and a `SchemaDocument` for schema definition language (SDL).
 
 ### `Kind`
 
-The `Kind` object maps node names to numeric tags. The `Kind` type is the union of those tags.
+The [`Kind` object](https://github.com/kitten/gqqql/blob/main/packages/ast/src/kind.ts)
+maps node names to numeric tags. Its type alias
+`Kind = (typeof Kind)[keyof typeof Kind]` is the union of those tags.
 
-```ts
-declare const Kind: {
-    readonly Document: 0;
-    readonly Operation: 1;
-    readonly Fragment: 2;
-    readonly VariableDefinition: 3;
-    readonly SelectionSet: 4;
-    readonly Field: 5;
-    readonly FragmentSpread: 6;
-    readonly InlineFragment: 7;
-    readonly Argument: 8;
-    readonly Directive: 9;
-    readonly Variable: 10;
-    readonly Int: 11;
-    readonly Float: 12;
-    readonly String: 13;
-    readonly Boolean: 14;
-    readonly Null: 15;
-    readonly Enum: 16;
-    readonly List: 17;
-    readonly Object: 18;
-    readonly ObjectField: 19;
-    readonly NamedType: 20;
-    readonly ListType: 21;
-    readonly NonNullType: 22;
-    readonly TypeCoordinate: 23;
-    readonly MemberCoordinate: 24;
-    readonly ArgumentCoordinate: 25;
-    readonly DirectiveCoordinate: 26;
-    readonly DirectiveArgumentCoordinate: 27;
-    readonly SchemaDocument: 28;
-    readonly Schema: 29;
-    readonly RootOperation: 30;
-    readonly ScalarType: 31;
-    readonly ObjectType: 32;
-    readonly InterfaceType: 33;
-    readonly UnionType: 34;
-    readonly EnumType: 35;
-    readonly InputObjectType: 36;
-    readonly FieldDefinition: 37;
-    readonly InputValueDefinition: 38;
-    readonly EnumValueDefinition: 39;
-    readonly DirectiveDefinition: 40;
-};
-type Kind = (typeof Kind)[keyof typeof Kind];
-```
+### `const EMPTY: readonly never[]`
+
+A shared empty array you can use for any readonly child list.
+
+### `type Node`
+
+The union of all native nodes. Use it for a function that accepts any
+subtree, including a standalone value, type reference or schema coordinate.
 
 ### `isExecutableDefinition(node: Node): node is ExecutableDefinition`
 
-Checks whether the node is an operation or a named fragment.
+Narrows a definition to an operation or named fragment by its tag. Both
+guards expect an existing node and check only `kind`.
 
 ### `isSelection(node: Node): node is Selection`
 
-Checks whether the node is a field, fragment spread or inline fragment.
+Matches fields, fragment spreads and inline fragments. The enclosing
+`SelectionSet` has its own tag.
 
-### `interface Argument`
+### `interface Document<Definition extends ExecutableDefinition | TypeSystemDefinition = ExecutableDefinition>`
 
-A named argument. The generic parameter distinguishes ordinary from constant values.
+`definitions` holds the top-level nodes in source order. Its default element
+type covers executable documents. A mixed tree can also include SDL nodes.
 
-```ts
-interface Argument<T extends Value = Value> {
-    readonly kind: typeof Kind.Argument;
-    readonly name: string;
-    readonly value: T;
-}
-```
+### `type ExecutableDefinition = Operation | Fragment`
 
-### `type ConstValue`
+A fragment definition appears alongside the operations that use it.
+The spread inside a selection set refers to that fragment by name.
 
-A value with no variable references, even in nested lists and objects.
+### `interface Operation`
 
-```ts
-type ConstValue = LeafValue | ListValue<ConstValue> | ObjectValue<ConstValue>;
-```
+An anonymous operation has `name: null`. The shorthand `{ viewer { id } }`
+still has `operation: 'query'`. Its root selections are in `selectionSet`.
 
-### `interface Directive`
+### `type OperationKind = 'query' | 'mutation' | 'subscription'`
 
-A directive invocation and its ordered arguments.
+The same strings identify the operation in an executable document and its
+root type mapping in SDL.
 
-```ts
-interface Directive<T extends Value = Value> {
-    readonly kind: typeof Kind.Directive;
-    readonly name: string;
-    readonly arguments: readonly Argument<T>[];
-}
-```
+### `interface VariableDefinition`
 
-### `interface DirectiveDefinition`
-
-An SDL directive definition or extension. The `locations` array lists uppercase names such as `FIELD` and `QUERY`.
-
-```ts
-interface DirectiveDefinition extends TypeDefinition {
-    readonly kind: typeof Kind.DirectiveDefinition;
-    readonly arguments: readonly InputValueDefinition[];
-    readonly repeatable: boolean;
-    readonly locations: readonly string[];
-}
-```
-
-### `interface Document`
-
-A document contains operations and fragments by default. Its type parameter can also include SDL definitions.
-
-```ts
-interface Document<Definition extends ExecutableDefinition | TypeSystemDefinition = ExecutableDefinition> {
-    readonly kind: typeof Kind.Document;
-    readonly definitions: readonly Definition[];
-}
-```
-
-### `interface EnumType`
-
-An enum definition or extension with its values in declaration order.
-
-```ts
-interface EnumType extends TypeDefinition {
-    readonly kind: typeof Kind.EnumType;
-    readonly values: readonly EnumValueDefinition[];
-}
-```
-
-### `interface EnumValueDefinition`
-
-A named enum member with an optional description and directives.
-
-```ts
-interface EnumValueDefinition extends Described, WithConstDirectives {
-    readonly kind: typeof Kind.EnumValueDefinition;
-    readonly name: string;
-}
-```
-
-### `type ExecutableDefinition`
-
-An operation or named fragment.
-
-```ts
-type ExecutableDefinition = Operation | Fragment;
-```
-
-### `interface FeatureSettings`
-
-Settings for `createGraphQL` and `createBuilder`. By default, OneOf inputs
-are enabled and fragment arguments and incremental delivery are disabled.
-See [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md).
-
-```ts
-interface FeatureSettings {
-    readonly fragmentArguments?: boolean;
-    readonly oneOf?: boolean;
-    readonly incrementalDelivery?: boolean;
-}
-```
-
-### `interface Field`
-
-An executable field selection. `alias` and `selectionSet` are `null` when absent.
-
-```ts
-interface Field {
-    readonly kind: typeof Kind.Field;
-    readonly name: string;
-    readonly alias: string | null;
-    readonly arguments: readonly Argument[];
-    readonly directives: readonly Directive[];
-    readonly selectionSet: SelectionSet | null;
-}
-```
-
-### `interface FieldDefinition`
-
-An SDL output field, its argument definitions and output type.
-
-```ts
-interface FieldDefinition extends Described, WithConstDirectives {
-    readonly kind: typeof Kind.FieldDefinition;
-    readonly name: string;
-    readonly arguments: readonly InputValueDefinition[];
-    readonly type: TypeRef;
-}
-```
+In `$limit: Int = 10`, `name` is `'limit'`, `type` points to `Int` and
+`defaultValue` holds the integer literal. Directives here take constants.
 
 ### `interface Fragment`
 
-A named fragment. With fragment arguments enabled, `variables` holds its parameter declarations.
+`typeCondition` is the name after `on`. With fragment arguments enabled,
+`variables` holds the parameter declarations.
+
+### `interface SelectionSet`
+
+`selections` keeps the entries between braces in source order. Repeated
+fields remain separate until execution groups them.
+
+### `type Selection = Field | FragmentSpread | InlineFragment`
+
+A spread points elsewhere in the document. Fields and inline fragments can
+carry their own nested selections.
+
+### `interface Field`
+
+In `me: viewer`, `name` is `'viewer'` and `alias` is `'me'`.
 
 ```ts
-interface Fragment {
-    readonly kind: typeof Kind.Fragment;
-    readonly name: string;
-    readonly description: StringValue | null;
-    readonly variables: readonly VariableDefinition[];
-    readonly typeCondition: string;
-    readonly directives: readonly Directive[];
-    readonly selectionSet: SelectionSet;
+import type { Argument, Directive, Kind, SelectionSet } from '@gqqql/ast';
+
+interface Field {
+  readonly kind: typeof Kind.Field;
+  readonly name: string;
+  readonly alias: string | null;
+  readonly arguments: readonly Argument[];
+  readonly directives: readonly Directive[];
+  readonly selectionSet: SelectionSet | null;
 }
 ```
 
 ### `interface FragmentSpread`
 
-A spread such as `...UserDetails`. Its `arguments` array holds any values passed to the fragment.
-
-```ts
-interface FragmentSpread {
-    readonly kind: typeof Kind.FragmentSpread;
-    readonly name: string;
-    readonly arguments: readonly Argument[];
-    readonly directives: readonly Directive[];
-}
-```
+For `...Profile`, `name` is `'Profile'`. A spread can supply `arguments`
+when the fragment arguments feature is enabled.
 
 ### `interface InlineFragment`
 
-An inline fragment with an optional type condition. An omitted condition appears as `null`.
+`typeCondition` is `null` in a fragment such as `... @include(if: $show) { id }`.
+The fragment still has its own selection set.
 
-```ts
-interface InlineFragment {
-    readonly kind: typeof Kind.InlineFragment;
-    readonly typeCondition: string | null;
-    readonly directives: readonly Directive[];
-    readonly selectionSet: SelectionSet;
-}
-```
+### `interface Argument<T extends Value = Value>`
 
-### `interface InputObjectType`
+A name and a value of type `T`. Use `Argument<ConstValue>` where variables
+aren't allowed.
 
-An input object definition or extension.
+### `interface Directive<T extends Value = Value>`
 
-```ts
-interface InputObjectType extends TypeDefinition {
-    readonly kind: typeof Kind.InputObjectType;
-    readonly fields: readonly InputValueDefinition[];
-}
-```
+An application of a directive. The name omits the leading `@`, and the
+arguments have type `readonly Argument<T>[]`.
 
-### `interface InputValueDefinition`
+### `type Value = LeafValue | Variable | ListValue | ObjectValue`
 
-An SDL argument or input field, its type and optional constant default.
+An input expression can contain variables anywhere in a list or object.
 
-```ts
-interface InputValueDefinition extends Described, WithConstDirectives {
-    readonly kind: typeof Kind.InputValueDefinition;
-    readonly name: string;
-    readonly type: TypeRef;
-    readonly defaultValue: ConstValue | null;
-}
-```
+### `type ConstValue = LeafValue | ListValue<ConstValue> | ObjectValue<ConstValue>`
 
-### `interface InterfaceType`
-
-An interface definition or extension with parent interfaces and fields.
-
-```ts
-interface InterfaceType extends TypeDefinition {
-    readonly kind: typeof Kind.InterfaceType;
-    readonly interfaces: readonly string[];
-    readonly fields: readonly FieldDefinition[];
-}
-```
+Use this type for defaults. It excludes variables at every depth.
 
 ### `type LeafValue`
 
-A scalar, enum or null literal. Integers and floats retain their source text. The null literal has no `value` field.
-
-```ts
-type LeafValue = StringValue | {
-    readonly kind: typeof Kind.Int;
-    readonly value: string;
-} | {
-    readonly kind: typeof Kind.Float;
-    readonly value: string;
-} | {
-    readonly kind: typeof Kind.Boolean;
-    readonly value: boolean;
-} | {
-    readonly kind: typeof Kind.Null;
-} | {
-    readonly kind: typeof Kind.Enum;
-    readonly value: string;
-};
-```
-
-### `interface ListType`
-
-A list wrapper around another type reference.
-
-```ts
-interface ListType {
-    readonly kind: typeof Kind.ListType;
-    readonly type: TypeRef;
-}
-```
-
-### `interface ListValue`
-
-An ordered list literal.
-
-```ts
-interface ListValue<T = Value> {
-    readonly kind: typeof Kind.List;
-    readonly items: readonly T[];
-}
-```
-
-### `interface NamedType`
-
-A named type reference.
-
-```ts
-interface NamedType {
-    readonly kind: typeof Kind.NamedType;
-    readonly name: string;
-}
-```
-
-### `type Node`
-
-The union of traversable native AST nodes.
-
-```ts
-type Node = Document<ExecutableDefinition | TypeSystemDefinition> | ExecutableDefinition | VariableDefinition | SelectionSet | Selection | Argument | Directive | Value | ObjectField | TypeRef | SchemaCoordinate | SchemaDocument | TypeSystemDefinition | RootOperation | FieldDefinition | InputValueDefinition | EnumValueDefinition;
-```
-
-### `interface NonNullType`
-
-A non-null wrapper around a named or list type.
-
-```ts
-interface NonNullType {
-    readonly kind: typeof Kind.NonNullType;
-    readonly type: NamedType | ListType;
-}
-```
-
-### `interface ObjectField`
-
-A named field in an input object literal.
-
-```ts
-interface ObjectField<T = Value> {
-    readonly kind: typeof Kind.ObjectField;
-    readonly name: string;
-    readonly value: T;
-}
-```
-
-### `interface ObjectType`
-
-An object definition or extension with implemented interfaces and fields.
-
-```ts
-interface ObjectType extends TypeDefinition {
-    readonly kind: typeof Kind.ObjectType;
-    readonly interfaces: readonly string[];
-    readonly fields: readonly FieldDefinition[];
-}
-```
-
-### `interface ObjectValue`
-
-An ordered object literal.
-
-```ts
-interface ObjectValue<T = Value> {
-    readonly kind: typeof Kind.Object;
-    readonly fields: readonly ObjectField<T>[];
-}
-```
-
-### `interface Operation`
-
-A query, mutation, or subscription definition.
-
-```ts
-interface Operation {
-    readonly kind: typeof Kind.Operation;
-    readonly operation: OperationKind;
-    readonly name: string | null;
-    readonly description: StringValue | null;
-    readonly variables: readonly VariableDefinition[];
-    readonly directives: readonly Directive[];
-    readonly selectionSet: SelectionSet;
-}
-```
-
-### `type OperationKind`
-
-The three GraphQL operation categories.
-
-```ts
-type OperationKind = 'query' | 'mutation' | 'subscription';
-```
-
-### `interface RootOperation`
-
-The object type assigned to a root operation, such as `query: Query`.
-
-```ts
-interface RootOperation {
-    readonly kind: typeof Kind.RootOperation;
-    readonly operation: OperationKind;
-    readonly type: string;
-}
-```
-
-### `interface ScalarType`
-
-A scalar definition or extension.
-
-```ts
-interface ScalarType extends TypeDefinition {
-    readonly kind: typeof Kind.ScalarType;
-}
-```
-
-### `type SchemaCoordinate`
-
-A parsed reference to a schema element, such as `Query.hello` or `@skip(if:)`.
-
-```ts
-type SchemaCoordinate = {
-    readonly kind: typeof Kind.TypeCoordinate;
-    readonly name: string;
-} | {
-    readonly kind: typeof Kind.MemberCoordinate;
-    readonly type: string;
-    readonly member: string;
-} | {
-    readonly kind: typeof Kind.ArgumentCoordinate;
-    readonly type: string;
-    readonly member: string;
-    readonly argument: string;
-} | {
-    readonly kind: typeof Kind.DirectiveCoordinate;
-    readonly name: string;
-} | {
-    readonly kind: typeof Kind.DirectiveArgumentCoordinate;
-    readonly name: string;
-    readonly argument: string;
-};
-```
-
-- `member`: Field, enum value, or input-field name within the named type.
-- `argument`: Argument name within the field or directive.
-
-### `interface SchemaDefinition`
-
-An explicit schema definition or extension and its root operation mappings.
-
-```ts
-interface SchemaDefinition extends Described, WithConstDirectives {
-    readonly kind: typeof Kind.Schema;
-    readonly extension: boolean;
-    readonly operations: readonly RootOperation[];
-}
-```
-
-### `interface SchemaDocument`
-
-An SDL document with definitions and extensions in source order.
-
-```ts
-interface SchemaDocument {
-    readonly kind: typeof Kind.SchemaDocument;
-    readonly definitions: readonly TypeSystemDefinition[];
-}
-```
-
-### `type Selection`
-
-A field, named fragment spread, or inline fragment.
-
-```ts
-type Selection = Field | FragmentSpread | InlineFragment;
-```
-
-### `interface SelectionSet`
-
-Ordered selections under an operation, fragment, or composite field.
-
-```ts
-interface SelectionSet {
-    readonly kind: typeof Kind.SelectionSet;
-    readonly selections: readonly Selection[];
-}
-```
+Integers and floats retain their source text, so `1e3` survives parsing
+without rounding or normalization. The `value` property is a boolean for
+`Kind.Boolean`, a name for `Kind.Enum` and absent for `Kind.Null`.
 
 ### `interface StringValue`
 
-Decoded string contents and whether the source used block-string syntax.
-
-```ts
-interface StringValue {
-    readonly kind: typeof Kind.String;
-    readonly value: string;
-    readonly block: boolean;
-}
-```
-
-### `type TypeRef`
-
-A named, list, or non-null type reference.
-
-```ts
-type TypeRef = NamedType | ListType | NonNullType;
-```
-
-### `type TypeSystemDefinition`
-
-A schema, type or directive definition or extension.
-
-```ts
-type TypeSystemDefinition = SchemaDefinition | ScalarType | ObjectType | InterfaceType | UnionType | EnumType | InputObjectType | DirectiveDefinition;
-```
-
-### `interface UnionType`
-
-A union definition or extension with the names of its member types.
-
-```ts
-interface UnionType extends TypeDefinition {
-    readonly kind: typeof Kind.UnionType;
-    readonly members: readonly string[];
-}
-```
-
-### `type Value`
-
-A literal or variable reference.
-
-```ts
-type Value = LeafValue | Variable | ListValue | ObjectValue;
-```
+`value` contains the decoded text. `block` tells you whether the source
+used triple quotes.
 
 ### `interface Variable`
 
-The reference `$id` has the name `id`.
+The reference `$id` has `name: 'id'`. Its type belongs to the declaration.
 
-```ts
-interface Variable {
-    readonly kind: typeof Kind.Variable;
-    readonly name: string;
-}
-```
+### `interface ListValue<T = Value>`
 
-### `interface VariableDefinition`
+`items` holds the elements in order. A list literal uses `Kind.List`.
 
-A variable declaration with a type, optional constant default, and constant directives.
+### `interface ObjectValue<T = Value>`
 
-```ts
-interface VariableDefinition {
-    readonly kind: typeof Kind.VariableDefinition;
-    readonly name: string;
-    readonly description: StringValue | null;
-    readonly type: TypeRef;
-    readonly defaultValue: ConstValue | null;
-    readonly directives: readonly Directive<ConstValue>[];
-}
-```
+`fields` is a list, so duplicate input names remain visible to validation.
+
+### `interface ObjectField<T = Value>`
+
+A single entry in an input object. For `{ limit: 5 }`, the field has
+`name: 'limit'` and an integer node as its value.
+
+### `type TypeRef = NamedType | ListType | NonNullType`
+
+Read wrappers from the outside in. For `[ID!]!`, the outer node is
+`NonNullType`, followed by a list, another non-null wrapper and `ID`.
+
+### `interface NamedType`
+
+`name` is the lookup key for the underlying type in a schema.
+
+### `interface ListType`
+
+`type` points to the element type, which can itself be a list.
+
+### `interface NonNullType`
+
+`type` can be a named type or a list. The union excludes consecutive
+non-null wrappers.
+
+### `type SchemaCoordinate`
+
+The tag determines which parts of a [coordinate](https://spec.graphql.org/September2026/#sec-Schema-Coordinates)
+you can read.
+
+| Coordinate | Kind | Properties besides `kind` |
+| --- | --- | --- |
+| `Query` | `TypeCoordinate` | `name` |
+| `Query.user` | `MemberCoordinate` | `type`, `member` |
+| `Query.user(id:)` | `ArgumentCoordinate` | `type`, `member`, `argument` |
+| `@skip` | `DirectiveCoordinate` | `name` |
+| `@skip(if:)` | `DirectiveArgumentCoordinate` | `name`, `argument` |
+
+### `interface SchemaDocument`
+
+`definitions` preserves the order of declarations and extensions, even
+when several entries refer to the same type.
+
+### `type TypeSystemDefinition`
+
+A schema, type or directive declaration. The same node shapes represent
+extensions, with `extension: true`.
+
+### `interface SchemaDefinition`
+
+An explicit `schema` declaration or extension. Its `operations` array
+contains the root mappings.
+
+### `interface RootOperation`
+
+For `query: Storefront`, `operation` is `'query'` and `type` is the string
+`'Storefront'`.
+
+### `interface ScalarType`
+
+A scalar declaration carries its description and directives, including
+any `@specifiedBy` application. Coercion functions live outside the tree.
+
+### `interface ObjectType`
+
+`interfaces` contains the names after `implements`. Each entry in `fields`
+is a `FieldDefinition`.
+
+### `interface InterfaceType`
+
+An interface can implement other interfaces. Their names appear in
+`interfaces`, separate from the interface's own fields.
+
+### `interface FieldDefinition`
+
+`arguments` holds the input declarations, and `type` describes the return
+type. A field selection in a query uses `Field` instead.
+
+### `interface UnionType`
+
+`members` lists type names in declaration order. Resolving them requires
+a schema.
+
+### `interface EnumType`
+
+The entries in `values` have their own descriptions and directives.
+
+### `interface EnumValueDefinition`
+
+For `RED @deprecated`, the name is `'RED'` and the directive belongs to
+that value alone.
+
+### `interface InputObjectType`
+
+`fields` contains input declarations, each of which can have a default.
+
+### `interface InputValueDefinition`
+
+The same shape describes an input field, a field argument and a directive
+argument. Each `defaultValue` is a constant or `null` when absent.
+
+### `interface DirectiveDefinition`
+
+`repeatable` records the optional keyword. The `locations` array contains
+names such as `FIELD` and `QUERY`.
+
+### `interface FeatureSettings`
+
+Pass these optional booleans as `features` to `createGraphQL` or
+`createBuilder`. [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md#control-surface)
+describes which phases each option affects.
+
+| Setting | Purpose | Default |
+| --- | --- | --- |
+| `oneOf` | Support input objects marked `@oneOf` | `true` |
+| `fragmentArguments` | Allow parameters on fragments and arguments on spreads | `false` |
+| `incrementalDelivery` | Enable staged results with `@defer` and `@stream` | `false` |

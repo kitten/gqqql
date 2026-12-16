@@ -1,26 +1,42 @@
-# Runtime admission models
+# Request admission models
 
-[AdmissionProof](admission-proof.ts) explores three requests against one
-retained document and schema. Matching source, parser profile, policy and
-ownership establish the parser proof. Matching schema establishes the owner
-of the standard check and additional rules A, B and a fresh B closure.
-Completed static checks survive different rule subsets, scalar rejection and
-changes of scalar implementation. A cutoff leaves pending checks incomplete.
+These TLA+ models check when a [runner](../README.md) can reuse a validation
+result or serve a registered operation.
 
-The same owner has one input plan. The model follows one typed constant in
-that plan, using two identities for the applicable hook implementation.
-A hit requires the matching identity. Successful admission can replace the
-plan. Rejection or interruption leaves the previous binding intact. Eviction
-clears both kinds of evidence. Independent histories check publication
-against required work and its outcomes. The model treats scalar success as a
-verdict and leaves the value semantics to the pinned Coercion model.
+After [installation](../../../README.md#building-from-source), run either check from
+the repository root.
 
-The `standard` and `operation` probes exercise the default HTTP recipe route
-with and without a matching selected operation. The remaining probes include
-scalar hooks and stay outside that route. Separate branches check schema
-provenance and parser bounds.
+```sh
+pnpm --filter ./verification run models Registration
+pnpm --filter ./verification run models AdmissionProof
+```
 
-[Registration](registration.ts) checks trusted admission, digest readiness
-and publication separately. Run each model and its isolated mutants with
-`pnpm --filter ./verification run models AdmissionProof` or
-`pnpm --filter ./verification run models Registration`.
+## When is a document ready?
+
+The document’s hash can match its registered ID before planning finishes. [Registration](registration.ts)
+varies the order of these steps and checks that publication requires both
+a complete plan and a matching digest. With two possible schemas, one
+registration and one request, the model checks that only a known ID can run
+against the current schema. See [trusted documents](../../../llp/0015-trusted-documents.guide.md).
+
+## Which checks still apply?
+
+[AdmissionProof](admission-proof.ts) follows three requests for one retained
+document. An independent history records which checks succeeded. The model
+compares that history with what the runner reuses on the next request.
+
+| Cached work | What the model varies |
+| --- | --- |
+| Parsing | Source text, feature profile, policy and document ownership |
+| Validation | Schema, subsets of two additional rules and a fresh function for the same rule |
+| Operation preparation | Whether the selected operation matches |
+| Coercion of a typed constant | Two implementations of the same scalar hook |
+
+A rejected scalar can leave completed validation checks intact. An interrupted
+check can't count as a pass. The runner replaces the input plan only after
+the new checks pass. Eviction clears the stored evidence. The model treats coercion as
+success or failure. The [coercion comparison](../../../verification/reports/coerce.json)
+checks the values themselves.
+
+The [model guide](../../../llp/0012-tla-verification.guide.md#model-runner)
+covers the separate checks for schema provenance and parser bounds.

@@ -1,34 +1,39 @@
-# Validation composition model
+# Validation models
 
-[LLP 0008](../../../llp/0008-validation.guide.md) and
-[LLP 0012](../../../llp/0012-tla-verification.guide.md) use this model to
-check per-rule control in a shared traversal. The walk starts from a
-four-node tree. The root has two children in either order, and one of
-those children has a leaf. Each of two rules independently chooses
-`Next` everywhere or returns one `Skip` or `Break` on a selected enter
-or leave. This covers both rules interrupting at the same callback or at
-different callbacks, including a break while the other rule is skipped.
+These TLA+ models check how [validation](../README.md) shares a tree walk
+between rules and stops work when a request exceeds its budget.
 
-The composed walk keeps one stack of pending frames and tracks each
-rule's suspension depth and callback trace. An independent recursive
-walk prunes skipped subtrees and propagates breaks through ancestors.
-The two walks share the input tree and abstract rule decisions.
+After [installation](../../../README.md#building-from-source), run either model from
+the repository root.
 
-- `ruleTracesAgree` compares each rule's complete ordered sequence of
-  node identities and enter/leave phases. Recording the callback that
-  returned `Skip` or `Break` lets the comparison check both its delivery
-  and its effect on later callbacks.
-- `descentHasActiveRule` requires an active rule when the pending walk
-  moves deeper. The walk can still pass through queued siblings to
-  reach the leave that clears an ancestor's suspension.
+```sh
+pnpm --filter ./verification run models Composition
+pnpm --filter ./verification run models BudgetCutoff
+```
 
-The bounds cover traversal control and abstract rule results. They
-exclude larger trees, more rules, repeated interruptions by one rule,
-schema-pointer state, error formatting, cross-rule error order and
-`maxErrors`. The model checks the design independently of the runtime.
-The pinned graphql-tla `validate` kit and its `Validation.tla` reference
-supply Spec §5 rule verdicts for the validation adapter.
+## Can one rule skip a field without hiding it from another?
 
-Run `pnpm --filter ./verification run models composition` to check the generated model and
-its mutants. The runner checks that each mutant violates its named
-invariant in isolation and passes the other invariant.
+[Composition](composition.ts) compares a single walk with a separate recursive
+walk for each rule. The tree has four nodes. The root has two children in
+either order and one child has a leaf. Each rule can return
+`Next` throughout or interrupt once with `Skip` or `Break` on entry or exit.
+
+`ruleTracesAgree` compares the node and phase of every callback, including
+the one that interrupts the walk. `descentHasActiveRule` checks that at
+least one rule still needs to visit a deeper level. The walk can pass
+queued siblings on its way back to the ancestor where a rule resumes.
+
+The model excludes schema state, repeated interruptions and the order
+of errors across rules. The [validation report](../../../verification/reports/validate.json)
+compares actual GraphQL verdicts.
+
+## When does work stop?
+
+[BudgetCutoff](budget-cutoff.ts) counts both spreads of a shared fragment.
+Each adds one or two occurrences, so expanding both can exceed the model's
+limit of three. The model permits two field comparisons and rejects the
+next one before doing the work. Reporting a second error also stops validation.
+
+These small bounds let the checker explore both sides of each cutoff.
+The [runner defaults](../../../llp/0018-runner-security.guide.md#public-contract)
+give the limits used for real requests.

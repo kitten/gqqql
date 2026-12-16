@@ -1,40 +1,72 @@
 # @gqqql/schema-parser
 
-Parse GraphQL schema definition language (SDL) into a native syntax tree.
-Pass that tree to `@gqqql/schema` to build and validate a schema.
+`@gqqql/schema-parser` turns [GraphQL schema definition language (SDL)](https://spec.graphql.org/September2026/#sec-Type-System) into a native syntax tree.
+
+## Implementation
+
+When a schema spans several files, one file can extend a type declared in
+another. You can parse each file independently and inspect the declarations
+in source order. The parser marks extensions and leaves the work of resolving
+names, merging fields and validating the result to
+[`@gqqql/schema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md).
+
+The SDL parser handles constants and type references itself. Parsing a file
+doesn't load the operation parser. See
+[LLP 0007](https://github.com/kitten/gqqql/blob/main/llp/0007-schema.guide.md#sdl-parsing).
+
+## Quick start
 
 ```sh
 pnpm add @gqqql/schema-parser
 ```
 
-```ts
-import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
+In an ESM project on Node.js 24, save the example as `example.ts` and run
+`pnpm exec node example.ts`.
 
-const schema = parseSchema('type Query { hello: String }');
-const extension = parseSchemaExtension('extend type Query { goodbye: String }');
-console.log(schema.definitions.length, extension.definitions.length); // 1 1
+Which types does the catalog module extend?
+
+```ts
+import { parseSchemaExtension } from '@gqqql/schema-parser';
+
+const catalog = parseSchemaExtension(`
+  type Book { title: String! }
+  extend type Query { book(isbn: String!): Book }
+`);
+
+for (const definition of catalog.definitions) {
+  if (definition.extension && 'name' in definition) {
+    console.log(definition.name); // Query
+  }
+}
 ```
 
-## Implementation
+If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
+use `verification/example.ts` and run
+`pnpm exec node verification/example.ts` from the repository root.
 
-Each function reads the entire input and throws a native syntax error record
-for empty or malformed input. The tree preserves definition order and omits
-source positions. Constant values can nest lists and objects up to 256 levels
-deep. See [LLP 0007](https://github.com/kitten/gqqql/blob/main/llp/0007-schema.guide.md#sdl-parsing).
+## Behavior
+
+### Syntax errors
+
+Each function reads the entire string. Invalid input, including an empty string
+or trailing tokens, throws a [syntax error record](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md)
+with the source and offset. Parsed nodes omit source positions.
+Lists and objects in a constant can nest up to 256 levels. The next opening
+bracket or brace raises a syntax error.
 
 ## API Reference
 
-[Package entry point](https://github.com/kitten/gqqql/blob/main/packages/schema-parser/src/index.ts)
-
-### `parseConstValue(source: string): ConstValue`
-
-Parses one constant, such as a default value from an introspection result.
-A variable reference anywhere in the value raises a syntax error.
-
 ### `parseSchema(source: string): SchemaDocument`
 
-Parses SDL definitions. An `extend` declaration raises a syntax error.
+Reads a string of SDL definitions. Use this entry point if an `extend` declaration
+should count as a syntax error.
 
 ### `parseSchemaExtension(source: string): SchemaDocument`
 
-Parses extensions and new definitions together. Each extension has `extension: true`.
+Accepts both new definitions and extensions, even when the base type is
+absent from the file. Each `extend` declaration has `extension: true`.
+
+### `parseConstValue(source: string): ConstValue`
+
+Reads one constant, such as the default value string in an introspection
+result. A variable reference at any depth raises a syntax error.

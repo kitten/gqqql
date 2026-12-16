@@ -1,207 +1,152 @@
 # Execution models
 
-These bounded models cover [LLP 0009](../../../llp/0009-execution.guide.md) and
-[LLP 0012](../../../llp/0012-tla-verification.guide.md) for the dispatch
-logic in [src/engine.ts](../src/engine.ts) and the subscription stream in
-[src/stream.ts](../src/stream.ts). Incremental delivery follows
-[LLP 0010](../../../llp/0010-incremental-delivery.guide.md).
+These TLA+ models check which results the [executor](../README.md) can publish
+when fields finish out of order, work is cancelled or a client asks for
+another payload.
 
-## Breadth scheduling and refinement
+To check what happens when a client stops reading while the next item is
+on its way, run this from the repository root after [installation](../../../README.md#building-from-source).
 
-`BreadthSchedule.tla` is shared by the two breadth drivers. A dispatch
-takes every ready job for its field plan at the shallowest ready depth.
-Deeper work can dispatch while a shallower resolver awaits a result. The
-checker interleaves dispatches and individual job settlements. The local
-`Breadth.tla` driver has two parents, each with one child, and an
-independent sibling to exercise both batching and depth priority.
+```sh
+pnpm --filter ./verification run models Cancel
+```
 
-`BreadthConformance.tla` drives the same scheduler with all execution
-fixtures from the installed graphql-tla pin in
-[LLP 0012](../../../llp/0012-tla-verification.guide.md#steps).
-The fixture bounds include list lengths from zero through each
-fixture's maximum (at most two), its possible concrete types, null and error
-outcomes, and malformed outcomes where the fixture enables them. Scalars
-use the reference's symbolic leaf. Paths count list items as a completion
-level. A batch plan includes the response key and concrete type at each
-field step, and shares a plan across list indices. Mutation roots become
-eligible only after earlier roots complete. Nulled subtrees lose their
-queued work and any abandoned running jobs can be pruned.
+Replace `Cancel` with a name below to select another model. The
+[model runner](../../../llp/0012-tla-verification.guide.md#model-runner)
+also checks each mutant, a version with one deliberate fault. The named
+property has to catch the fault and the other properties have to pass.
 
-The bridge uses `Reference.tla` for field collection, completion, and
-response data, so the refinement checks scheduling, error accumulation,
-and publication over the shared completion semantics. It projects the
-fixture, settled outcomes, sent flag, and response snapshot into an
-instance of `GraphQLResponse` and checks its full `Spec`. This includes an
-eventual response under weak fairness of the scheduler, alongside the
-contract's response safety and serial mutation settlement. Concrete resolver
-values, microtask timing, loader internals, a single-parent fast path, and
-runtime equivalence are outside the breadth refinement. Loader scope safety is
-covered separately below.
+| Filter | Question |
+| --- | --- |
+| [Breadth](#scheduling-fields) | Which ready fields can run together? |
+| [LoaderScope](#sharing-a-loader) | Can two positions share a lookup and still receive different projections? |
+| [Cancel](#cancellation) | Who gets an abort signal and who closes the iterator? |
+| [DeliveryDeadline](#delivery-deadlines) | Where does a timeout appear if the deadline passes during a list read? |
+| [SubscriptionOverlap](#subscription-events) | Can a later event finish first? |
+| [Incremental](#incremental-delivery) | Which patches can follow a failed parent? |
 
-The scheduler and both drivers are hand-written TLA+ so the bridge can use
-upstream operators and the shared scheduler directly. Run
-`pnpm --filter ./verification run models Breadth` with the frozen dependencies installed.
-The runner stages the installed oracle modules in a temporary directory.
-It checks both scheduler mutants on `lists`, premature mutation dispatch
-on `mutationRoot`, and omitted response errors on `leaves`. [LLP 0012](../../../llp/0012-tla-verification.guide.md) defines mutant isolation.
+## Scheduling fields
 
-## Loader scope, key fan-out and cache epochs
+[BreadthSchedule](BreadthSchedule.tla) dispatches all ready jobs for one
+field plan at the shallowest ready depth. A deeper job can start while a
+shallower resolver awaits a result. [Breadth](Breadth.tla) interleaves
+dispatches and settlements for two parents with one child each and an
+independent sibling.
 
-`LoaderScope.tla` models one stable loader's two canonical keys, three response
-positions and two breadth flushes in each of two epochs. Position two uses an
-alias of position one's key and a distinct projection. It can join before the
-flush or subscribe to an already pending key, including after the other key
-settles. The next modeled flush waits for the current pending keys; arbitrary
-overlapping-depth flushes remain breadth-model and runtime-test obligations.
-The same symbolic context belongs
-to both epochs; the scope boundary, not context identity, determines freshness.
+[BreadthDefault](BreadthDefault.tla) separates reading a property from
+publishing its value. A pure synchronous read can happen early. Publication
+waits for the field's turn. If the first error nulls the list, later
+fields can't write below it or replace that error.
 
-The eight scenarios separate successful cache-enabled/disabled runs, per-key or
-whole-batch failures, one cancelled destination, deadline expiry, serial mutation
-roots, deferred deliveries, stream deliveries and subscription events. Each fresh
-Engine scenario and serial-root transition starts an empty cache. The mutation
-boundary waits for descendants; the other boundary scenarios check sequential
-Engine isolation, while overlapping events remain covered by SubscriptionOverlap.
+[BreadthConformance](BreadthConformance.tla) runs the scheduler against
+the pinned execution fixtures. A plan follows response keys and concrete
+types across list indices. List items add a level to the completion path.
+Mutation roots wait for earlier roots to complete. Nulling a subtree drops
+queued jobs and permits the scheduler to discard running jobs there.
 
-The fifteen properties check unique canonical backend keys, result-to-position
-ordering, raw-cache and per-position projection isolation, loadable materialization
-before object expansion, exactly-once per-key and whole-batch failure delivery
-to every live subscriber, success-only caching, no writes to cancelled or expired positions, shared-batch signal liveness
-and abortion when the last live row settles leaving abandoned rows pending,
-cross-wave hits and success retention, epoch freshness, settled serial roots and
-flushes at a ready breadth frontier. Successful completion is one transition;
-there is no invented promise hop. Missing backend rows, scalar coercion,
-projection exceptions, module-format tags, multi-loader separation and real
-scheduler timing remain runtime/type-test obligations under LLP 0019.
+The fixtures vary list lengths up to two items, concrete types, nulls,
+errors and, where enabled, malformed outcomes. The model uses symbolic
+scalar values. It shares field collection and completion with `Reference.tla`
+and checks the response against `GraphQLResponse`, including eventual
+publication under weak fairness (a continuously enabled action eventually
+runs). This checks scheduling and error accumulation. It leaves JavaScript
+microtask timing, single-parent optimisations and resolver values to tests.
 
-The twenty mutation needles independently remove dedupe, mismatch result indexes,
-store a projected value, expand a raw loadable key, cache a failure or expired
-result, drop a failed-key/batch subscriber, write a dead/expired position, abort a live duplicate, refetch or fail to retain a successful key,
-leak cache entries into a mutation/defer/stream/event epoch, advance a serial root
-early, flush before its wave is ready and retain a dead row's signal after its
-last live sibling settles. Each needle fails only its named property.
-`oracle.checks.mjs` supplies the eight local scenarios to the existing automatic
-model discovery in `verification/specs.mjs`; no model-name list is duplicated there.
+## Sharing a loader
 
-Run `pnpm --filter ./verification run models LoaderScope` after a frozen install.
-The module is hand-written TLA+ and has no generated source artifact.
+[LoaderScope](LoaderScope.tla) follows two keys across three response
+positions. Two positions request the same key with different projections.
+For example, one field might need a user's name and the other their email.
+The second can join before dispatch or while the shared lookup is pending.
+Cancelling one position leaves the request alive for the other.
 
-## Cancellation and iterator return
+The model allows two batches in each of two cache lifetimes. It checks
+key deduplication, result order, per-position projection, object expansion
+and delivery of individual and whole-batch errors. Only successes can enter
+the cache. Cancelled and expired positions can't receive writes. If the last
+live position settles while abandoned rows are pending, the shared signal
+aborts.
 
-`cancel.ts` models one abandoned subtree, one live sibling and one source
-iterator with at most one pull in flight. Subtree abandonment signals only
-the subtree. An external abort signals both. If the iterator has not
-exhausted, stopping invokes `return()` once. A pending pull can still
-resolve before or after that return settles, and its value is dropped.
-Pull failure, return rejection, and repeated iteration are outside the
-model. The mutants test abort scope, return invocation, and late delivery
-separately.
+The [eight scenarios](oracle.checks.mjs) reuse one context across lifetimes
+to expose accidental sharing across mutation roots, deferred or streamed
+deliveries and subscription events. Serial roots wait for descendants.
+The next batch waits for pending keys, so overlapping batches at different
+depths are outside this model. Missing rows, throwing projections, scalar
+conversion, module formats and multiple loaders need separate tests.
+See [loader execution](../../../llp/0019-code-first-builder.guide.md).
 
-## Delivery deadlines and list admission
+## Cancellation
 
-`delivery-deadline.ts` covers one incremental delivery or subscription event,
-including expiry before execution, after a completed field and before publication.
-Its two-entry list bound selects list and item nullability independently,
-and covers both ordinary and loadable completion. A generic-path boolean
-abstracts interface/union arrays and object iterables that share the generic
-admission loop; it does not multiply those equivalent source shapes into
-separate scenarios. Retrieving the second entry can advance the clock to the
-deadline before child admission; an ordinary clock tick can also win between
-retrieval and admission. The second read can succeed, throw or reject. A failing read before expiry
-remains an ordinary iterator error; after expiry it uses the same list cutoff
-before global pending-ticket deadline capture.
-An admitted first object can leave a descendant queued
-and a lazy or promise-valued child pending. A child timeout can already have
-been recorded before list admission notices expiry. An independent pending
-sibling remains outside the list even when its required boundary bubbles to
-the root. The clock remains bounded to three ticks.
+[Cancel](cancel.ts) follows one subtree, a sibling and a source iterator.
+Abandoning the subtree signals just that subtree. Aborting the request
+signals both. Stopping calls `return()` once if the source hasn't ended.
+If a pending pull finishes after cancellation, its value is discarded
+even when `return()` is still pending.
 
-`listAdmissionOwnsExpiry` requires exactly one timeout at the list position,
-no admitted expired child, a null list and bubbling determined solely by list
-nullability. `listExpiryCutsOffQueuedDescendants` requires immediate list
-invalidation before collecting pending timeouts: neither queued descendants nor
-admitted lazy/promise children acquire new timeout errors below that list.
-`listExpiryKeepsRecordedChildTimeout` preserves a child timeout recorded before
-the cutoff, and `listExpiryKeepsCapturedPending` retains unrelated pending errors
-across list invalidation and required-root bubbling. The ten admission needles
-skip the list guard on loadable arrays, attribute the timeout to an item, let
-item nullability control bubbling, leave queued descendants live, erase an
-already captured sibling timeout, capture admitted lazy/promise children before
-the cutoff, skip invalidation only on the generic path, drop a previously
-recorded child timeout and discard unrelated pending work on required-root
-bubbling. Two further needles capture a pending descendant before invalidation
-only on a synchronous read throw or asynchronous pull rejection.
-Existing delivery, cancellation, completed-field and source/event deadline
-properties and their isolated needles remain enabled. Runtime tests own actual
-array getters, iterator methods, abstract resolution, error paths and the full
-nullability matrix; this model checks symbolic admission and capture ordering
-across those same nullable choices.
+The model treats the synchronous work after a live pull as one step.
+Cancellation can win before that step. The model allows one
+pull and excludes pull failures, rejected returns and repeated iteration.
 
-Run `pnpm --filter ./verification run models DeliveryDeadline` for the thirteen
-properties and twenty-one isolated needles, or use the full model gate.
+## Delivery deadlines
 
-## Subscription overlap and unsubscribe
+[DeliveryDeadline](delivery-deadline.ts) follows one incremental delivery
+or subscription event over three clock ticks. It covers expiry before work
+starts, after a field completes and before publication.
 
-`subscription-overlap.ts` admits at most two source events through one
-pending pull at a time. Both events can execute concurrently and complete
-in either order. The model chooses source order for publication and assigns
-each event a distinct symbolic result. Unsubscribe signals all in-flight
-executions and prevents late pulls from starting more work or late and
-buffered completions from producing responses. The source return protocol
-is checked in `cancel.ts`. Source errors, backpressure beyond the two-event
-bound, and natural stream termination are outside the overlap model.
+A list has two entries. Reading the second can succeed, throw or reject,
+and time can run out during the read or before the item enters execution.
+A failure before expiry remains an iterator error. At expiry, the timeout
+belongs to the list. List nullability determines how far the null travels,
+regardless of item nullability.
 
-The five mutants cover out-of-order publication, cross-event result mixing,
-missing event cancellation, buffered delivery after close, and an event
-admitted from a pending pull after close.
+The first item can still have queued children or pending lazy values and
+promises. The model checks that the executor discards those descendants
+before collecting other timeouts. It preserves previously recorded child
+timeouts and unrelated sibling errors even if the list failure reaches
+the root. The cases vary ordinary and loadable items and cover the shared
+path for abstract types and object iterables. Actual getters, iterator
+methods and concrete type resolution are outside the model.
+
+## Subscription events
+
+[SubscriptionOverlap](subscription-overlap.ts) permits one outstanding
+pull and two concurrent events. Either event can finish first. Each has a
+distinct result so the comparison can detect mixed data as well as replies
+sent out of source order.
+
+Unsubscribing cancels both active executions. A late pull can't start
+another event, and buffered or late results can't reach the client.
+The model excludes source errors, natural termination and backpressure
+beyond two events. [Cancel](#cancellation) covers iterator cleanup.
 
 ## Incremental delivery
 
-`IncrementalSchedule.tla` models the lazy execution policy for RFC #1110.
-Each request for another payload admits one stage. An initial or deferred
-stage resolves a group, and a stream stage resolves at most one item or
-finishes the source. A stream can publish a null item with an incremental
-error when items are nullable. A boundary failure sends the error on the
-unit's `completed` notice, discards its unpublished patch, and leaves
-previously published data intact. Child work enters the queue in the same
-payload that announces it, after testing that its parent was published live.
-Independent pending units can execute in either order.
+[IncrementalSchedule](IncrementalSchedule.tla) starts one stage per request
+for a payload. An initial or deferred stage resolves a group. A stream
+stage resolves at most one item or ends the source. A nullable item can
+produce a null and an error. If a whole unit fails, the error travels on
+its `completed` notice. The unpublished patch disappears and earlier data
+stays intact.
 
-The mixed fixture has two sibling deferred fragments, a fragment nested
-inside one of them, a stream under the initial result and a second stream
-under the deferred result. A root or object failure can suppress the
-initial stream and deferred work. A boundary failure in the enclosing
-fragment suppresses both children, and a nullable child-list failure
-suppresses just its stream. The mixed fixture bounds each stream to one
-incremental item and uses non-null items. Its properties check demand,
-live parents, item count per stage, terminal failure payloads, pending and
-completion accounting, preservation of published data, and eventual
-completion including releasing abandoned iterators. Each local property
-has a mutant that fails with that property alone and passes with all
-the others.
+The mixed case has two sibling deferred fragments, a nested fragment and
+two streams, one under the initial result and one under a deferred fragment.
+Each stream has at most one additional non-null item. A failed parent can
+suppress both nested units, while a failed nullable list suppresses only
+its own stream. The model checks that child work enters the queue with
+its announcement and only for a live parent. Independent units can finish
+in either order.
 
-`IncrementalDefer.tla` and `IncrementalStream.tla` project execution
-outcomes and observations from that same scheduler into the pinned upstream
-`Defer` and `Stream` modules. The projections check all of the published
-invariant and temporal property operators directly with `INSTANCE`.
-The defer projection uses the oracle's operation shape with all directives
-honored. The stream projection uses one initial item and at most two
-incremental items, checks both item nullabilities, and includes consumer
-cancellation and cleanup of a source acquired during an initial stage.
-Initial list exhaustion, initial null propagation and later source errors
-are separate outcomes.
+The pinned comparison kit has no incremental delivery protocol.
+[IncrementalDefer](IncrementalDefer.tla) and
+[IncrementalStream](IncrementalStream.tla) apply the upstream safety and
+temporal properties directly to observations from this scheduler. The
+defer case honours every directive. The stream cases allow one initial
+and up to two additional items, both item nullabilities, cancellation,
+source cleanup, early exhaustion, initial null propagation and later errors.
 
-Run `pnpm --filter ./verification run models Incremental` with the frozen dependencies
-installed. This checks the mixed model and all three oracle configurations.
-The bridge asserts each upstream operator through the `Safety` and
-`Observations` properties. Its local mutants isolate those two configured
-properties. The pinned kit has no incremental area.
-
-The models verify symbolic stage outcomes and payload observations. They
-assume fair progress by a consuming client and settling stages for
-termination. Resolver calls within a stage, early execution, inlining,
-hung sources, cancellation of mixed workloads, and transport encoding are
-outside the bound. The stream projection checks properties rather than
-refining the upstream transition relation, which permits speculative pulls
-and batched deliveries. Runtime conformance requires separate execution
-tests that observe demand, iterator calls, and payloads.
+The upstream `Stream` model permits speculative pulls and batched deliveries,
+so the comparison checks observable properties without requiring identical
+steps. Eventual completion assumes a client that keeps reading and stages
+that settle. The models omit hung sources, cancellation in the mixed case,
+resolver calls within a stage, early execution, inlining and transport
+encoding. See [incremental delivery](../../../llp/0010-incremental-delivery.guide.md).

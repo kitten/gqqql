@@ -1,68 +1,60 @@
-# SDL build model
+# Schema construction models
 
-This is the bounded SDL builder model for LLP 0007 and LLP 0012. It starts
-from a parsed document with distinct, valid definitions and additions.
-Reservation installs name-keyed slots in definition order. Overlay collects
-extensions in document order, and finalizers can run in either order after
-overlay. References keep their outer-to-inner wrappers and resolve their
-named leaf to a reserved slot. This allows cyclic and self references
-without requiring an already finalized target. Publication waits for all
-finalizers and exposes explicit or conventional operation roots.
+These TLA+ models check whether [building a schema](../README.md) preserves
+field order, type references and operation roots when definitions refer to
+each other or extensions arrive in batches.
 
-The fixtures vary definition order, extension order and whether the
-document declares its schema explicitly. They cover two object types,
-object field additions interleaved across targets, nested output wrappers,
-an explicit query root and an extension-provided mutation root, and a
-conventional query root with no mutation or subscription. Parsing, invalid
-or duplicate definitions and extensions, other type and extension kinds,
-arguments, directives, built-ins and introspection are outside this model.
-Its invariants describe the build contract without running the TypeScript
-schema implementation.
+After [installation](../../../README.md#building-from-source), run all three models
+from the repository root.
 
-## TypeSystem comparison
+```sh
+pnpm --filter ./verification run models SdlBuild
+```
 
-The published field projection is the ordered sequence of
-`[name, type: [name, wrappers]]` records for each name in
-`TypeSystem!Extended(S).types`. Explicit roots preserve the operations
-sequence in `Extended(S)`. Effective roots are the optional names returned
-by `TypeSystem!RootTypeName(Extended(S), op)`. Slots are internal to gqqql
-and have no upstream counterpart.
+## Resolving a cycle
 
-`pnpm --filter ./verification run models SdlBuild` checks the symbolic fixture expectations and
-the bridge against the installed `TypeSystem.tla` from
-the pinned `@0no-co/graphql-tla` dependency. The runner
-stages the oracle module in a temporary directory. The same four mutations
-run against both models, using the oracle-based field and root properties
-in the bridge.
+In [SdlBuild](sdl-build.ts), `Query.item` refers to `Item` and `Item.back`
+refers to `Query`. Finishing either type before reserving the other name would leave a
+reference unresolved.
+The builder reserves a slot for each name, collects extensions in document
+order and resolves references to the reserved slots. It keeps the list and
+non-null wrappers in order. Either type can finish first. Both have to
+finish before the schema becomes visible.
 
-## Sequential extension
+The model starts with valid, distinct definitions and additions in a parsed
+document. It varies the order of the two definitions and interleaves field
+additions to both types. One fixture uses the conventional `Query` root.
+The other explicitly selects `Item` for queries and adds a mutation root
+in an extension. The model omits arguments, directives, built-ins and
+introspection.
 
-The same filter runs [SdlBuildExtensions](SdlBuildExtensions.tla), a
-hand-written companion that imports the pinned TypeSystem directly. It
-checks every partition of each one-to-five edit sequence into nonempty
-batches, starting with both a proved native graph and an unproved SDL
-graph. At every boundary the reference applies `Extended`, `RootTypeName`
-and `Verdict` to the entire authored prefix. The comparison covers ordered
-type records, the optional mutation root and the exact set of broken rules.
+## Comparing the result with TypeSystem
 
-The candidate reserves new definitions before applying a batch. It checks
-each addition against its current owner using the oracle's extension rules,
-then uses `Merge` to update that owner. It carries collision facts, unresolved
-extensions and separate directive extension sites. The repair trace checks
-that an unrelated edit leaves a missing target invalid, its definition
-restores the original addition after the declared field, and the next edit
-can use native proof again. The SDL twin remains unproved throughout.
+[SdlBuildTypeSystem](SdlBuildTypeSystem.tla) compares each type's ordered
+field names, target names and wrappers with `TypeSystem!Extended(S)` from
+the pinned `graphql-tla` package. It compares explicit roots in declaration
+order and effective roots with `RootTypeName`. The reference has no slots, so the
+comparison uses the published types and roots.
 
-The fixtures specify which batches can use local validation. Plain edits
-exercise object and enum reserved names, union member kinds and duplicates
-within and across additions. Full validation covers a new conventional
-`Mutation` with and without an explicit schema, a pre-existing implementer,
-an old directive argument affected by a required input field, cycles through
-an enum value or scalar application, and a cycle closed by a second directive
-extension. The latter distinguishes definition and extension rule failures.
+## Applying extensions in batches
 
-This model assumes valid, distinct definitions, matching extension kinds
-and a fixed feature profile. It abstracts allocation, index maintenance,
-diagnostic order and coordinates. Built-in extensions, nested defaults,
-field policies, structural imports and the implicit schema extension
-reading in LLP 0007 remain outside these traces.
+[SdlBuildExtensions](SdlBuildExtensions.tla) checks every way to split each
+sequence of one to five edits into nonempty batches. After each batch, the
+reference rebuilds the entire document so far. The model compares the
+ordered type records, mutation root and set of broken rules with the result
+of updating just the affected types.
+
+In the repair case, an extension arrives before its target. An unrelated
+edit leaves the error in place. Defining the missing type restores the
+extension's field after the declared field. The next edit can use local
+validation again if the starting schema had already passed native validation.
+The same sequence starting from unchecked SDL doesn't acquire that proof.
+
+The [scenarios](oracle.checks.mjs) also cover collisions, reserved names,
+union members, changes to existing implementers and inputs, and directive
+cycles. They assume matching extension kinds, distinct definitions and a
+fixed feature profile. They don't compare diagnostic order, coordinates,
+allocation or index maintenance. Built-in extensions, nested defaults,
+field policies, structural imports and the
+[implicit schema extension case](../../../llp/0007-schema.guide.md#unspecified-readings)
+fall outside these sequences.

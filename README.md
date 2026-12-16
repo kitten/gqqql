@@ -1,82 +1,154 @@
 # gqqql
 
-gqqql is a GraphQL engine written in TypeScript. It parses, validates and
-executes queries without generating code at runtime. Serve requests with
-Fetch or Node HTTP, or use `@gqqql/graphql-js` with an existing GraphQL.js
-integration.
+gqqql is a TypeScript GraphQL engine that parses, validates and executes queries without generating code at runtime.
 
-The packages are still unpublished. The TypeScript examples use workspace
-packages. The `pnpm add` commands show how to install them after publication.
+```ts
+import { createGraphQL } from '@gqqql/runtime';
 
-The [compatibility guide](packages/graphql-js/README.md)
-lists the GraphQL.js APIs the shim supports and where its behaviour differs.
+const gql = createGraphQL();
+const schema = gql.schemaFromSDL('type Query { stock: Int! }');
+const document = gql.parse('{ stock }');
+const result = await gql.execute({ schema, document, root: { stock: 12 }, validate: true });
+console.log(JSON.stringify(result)); // {"data":{"stock":12}}
+```
 
-## Quickstart
+Every product page in your shop asks for the same fields. Only the product
+ID changes. You could cache the response, but then a customer might see
+yesterday's stock count. What can you reuse if you need a fresh answer?
 
-### Native Fetch handler
+- **[Query plans.](#how-a-request-runs)** The runner can reuse a parsed document and its plan. Each request supplies its own variables and gets fresh resolver results.
+- **[Batch loading.](packages/execution/README.md)** A loader can fetch suppliers for a whole page of products in one call, even if several products share a supplier.
+- **[Typed schemas.](packages/builder/README.md)** Define fields in TypeScript and infer resolver arguments from their input types.
+- **[HTTP and subscriptions.](packages/runtime/README.md)** Serve a schema over Fetch or Node HTTP and deliver subscription events over server-sent events or WebSockets.
+- **[Request limits.](#serving-untrusted-queries)** The native runner bounds query depth and expansion before your resolvers run.
+- **[GraphQL.js compatibility.](packages/graphql-js/README.md)** The shim exposes familiar functions such as `buildSchema` and `graphql` and converts between native and GraphQL.js syntax trees.
+
+[Skip to installation](#installation)
+
+## Installation
+
+For the examples on this page, install the runtime in an ES module project.
 
 ```sh
 pnpm add @gqqql/runtime
 ```
 
+Save either example as `example.ts`. Node.js 24 can run it directly.
+
+```sh
+pnpm exec node example.ts
+```
+
+### Building from source
+
+To try the version in this checkout, build from the repository root with
+pnpm 12.14.0 and Node.js 22 or newer.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run build
+```
+
+Save the example as `verification/example.ts` in the checkout. That workspace
+already depends on the built packages. From the root, run it with Node.js 24.
+
+```sh
+pnpm exec node verification/example.ts
+```
+
+## Start here
+
+Use [runtime](packages/runtime/README.md) if you already have a schema in
+GraphQL's schema definition language (SDL). With [builder](packages/builder/README.md)
+you can write the schema and resolvers together in TypeScript.
+For an existing GraphQL.js integration, check the
+[shim's compatibility table](packages/graphql-js/README.md#differences-from-graphqljs-171)
+against the APIs you use.
+
+### Look up stock over HTTP
+
+Give the query a variable so the client can ask for another product without
+changing the document. The resolver looks up the ID in a map. A missing
+product returns `null`, which distinguishes it from a product with no stock.
+
 ```ts
 import { createGraphQL } from '@gqqql/runtime';
 
-const graphql = createGraphQL();
-const schema = graphql.schemaFromSDL('type Query { greeting(name: String!): String! }');
-const handle = graphql.createRunner({
+const gql = createGraphQL();
+const schema = gql.schemaFromSDL('type Query { stock(id: ID!): Int }');
+const inventory = new Map([['pen', 12], ['pad', 0]]);
+const handle = gql.createRunner({
   schema,
   plainResolvers: {
-    'Query.greeting': (_, { name }: { name: string }) => `Hello, ${name}!`,
+    'Query.stock': (_, { id }: { id: string }) => inventory.get(id) ?? null,
   },
 });
 
-const response = await handle(new Request('https://example.test/graphql', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    query: 'query Greet($name: String!) { greeting(name: $name) }',
-    variables: { name: 'Ada' },
-  }),
-}));
-console.log(await response.json());
-// { data: { greeting: 'Hello, Ada!' } }
+for (const id of ['pen', 'pad', 'book']) {
+  const response = await handle(new Request('https://example.test/graphql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: 'query Stock($id: ID!) { stock(id: $id) }',
+      variables: { id },
+    }),
+  }));
+  console.log(id, await response.text());
+}
 ```
 
-The handler reads `name` from the request variables and passes it to
-`Query.greeting`. The same handler works in a Fetch host or with the
-[Node adapter](packages/runtime/README.md#createnodehandlerhandle).
-For GET and HEAD requests, the default runner checks for a nonempty
-`GraphQL-Require-Preflight` header, such as `GraphQL-Require-Preflight: 1`.
-
-### GraphQL.js-compatible integration
-
-```sh
-pnpm add @gqqql/graphql-js
+```text
+pen {"data":{"stock":12}}
+pad {"data":{"stock":0}}
+book {"data":{"stock":null}}
 ```
 
-```ts
-import { buildSchema, graphql } from '@gqqql/graphql-js';
+The example calls the Fetch handler in memory. In a server, pass the
+incoming `Request` to `handle` and return its `Response`. For a host that
+already decoded the body, [`runOperation`](packages/runtime/README.md)
+accepts the query and variables directly.
 
-const schema = buildSchema('type Query { greeting: String! }');
-const result = await graphql({
-  schema,
-  source: '{ greeting }',
-  rootValue: { greeting: 'Hello, GraphQL!' },
-});
-console.log(result);
-// { data: { greeting: 'Hello, GraphQL!' } }
-```
+## How a request runs
 
-If a dependency imports `graphql`, pnpm can install the shim under that name.
+**Parse.** The runner keeps a bounded cache of parsed documents. The query
+text stays the same in the stock example, so the runner can reuse the tree
+after the first request.
 
-```sh
-pnpm add graphql@npm:@gqqql/graphql-js
-```
+**Validate and plan.** Validation rules share a walk of the tree. The runner
+can reuse completed checks for the same schema and rules. A plan describes
+which fields to resolve and where their results go.
 
-Transitive dependencies may also need a pnpm override. The shim targets
-[GraphQL.js 17.1](packages/graphql-js/README.md#differences-from-graphqljs-171).
-Some older exports and internal modules are unavailable.
+**Execute.** Each request binds its own inputs. The executor groups ready
+work at the same depth so loaders can batch calls across list items.
+Top-level mutation fields run serially. The plan can stay the same even as
+items sell out.
+
+## Feature settings
+
+Pass `features` to `createGraphQL` or `createBuilder`. A schema retains its
+[feature settings](llp/0017-feature-profiles.guide.md) so parsing, validation
+and execution agree on which extensions are available.
+
+| Setting | Purpose | Default |
+| --- | --- | --- |
+| `oneOf` | Require a single entry with a non-null value in a `@oneOf` input. Disabling it rejects schemas that use the directive. | `true` |
+| `fragmentArguments` | Allow parameters on fragment definitions and arguments on spreads. Check that your client tools accept the extended syntax. | `false` |
+| `incrementalDelivery` | Enable `@defer` and `@stream`. Clients need a streaming transport to receive separate updates. | `false` |
+
+## Serving untrusted queries
+
+For client-supplied queries, native runners limit request size, query
+complexity and introspection.
+By default, queries have a 15-second deadline and mutations have 60 seconds.
+Unexpected errors are masked because a resolver exception can contain
+private data. Standalone execution and the GraphQL.js shim don't apply the
+[runner's defaults](llp/0018-runner-security.guide.md#public-contract).
+
+Your host handles authentication, CORS and WebSocket upgrades. Check access
+to each product in your own application. Even a
+[registered query](llp/0015-trusted-documents.guide.md) can take a product ID
+from an untrusted caller. GET and HEAD requests need a nonempty
+`GraphQL-Require-Preflight` header by default.
 
 ## Packages
 
@@ -84,76 +156,47 @@ Some older exports and internal modules are unavailable.
 |---|---|
 | [@gqqql/builder](packages/builder/README.md) | Typed code-first schemas, loaders and resolver bundles |
 | [@gqqql/runtime](packages/runtime/README.md) | Fetch, Node HTTP and WebSocket handlers, request limits and response encoders |
-| [@gqqql/graphql-js](packages/graphql-js/README.md) | GraphQL.js-compatible AST, schema, error and execution adapters |
-| [@gqqql/ast](packages/ast/README.md) | Native AST types and numeric kind tags |
+| [@gqqql/graphql-js](packages/graphql-js/README.md) | GraphQL.js-compatible syntax trees, schemas, errors and execution |
+| [@gqqql/ast](packages/ast/README.md) | Native syntax tree types and numeric kind tags |
 | [@gqqql/errors](packages/errors/README.md) | Native error records and response formatting |
 | [@gqqql/query-parser](packages/query-parser/README.md) | Parsing for queries, values, types and schema coordinates |
 | [@gqqql/schema-parser](packages/schema-parser/README.md) | Schema and extension document parsing |
-| [@gqqql/printer](packages/printer/README.md) | GraphQL AST printing |
-| [@gqqql/visitor](packages/visitor/README.md) | Visitors, composed traversal and AST folding |
+| [@gqqql/printer](packages/printer/README.md) | Formatting syntax trees as GraphQL text |
+| [@gqqql/visitor](packages/visitor/README.md) | Walking and transforming syntax trees |
 | [@gqqql/schema](packages/schema/README.md) | Schema construction, validation, introspection and coordinates |
 | [@gqqql/validation](packages/validation/README.md) | Executable-document validation and custom rules |
 | [@gqqql/values](packages/values/README.md) | Variable, argument and scalar coercion |
 | [@gqqql/execution](packages/execution/README.md) | Query, mutation, subscription and incremental execution |
 
-## Performance
+## Conformance and limits
 
-The native packages store syntax trees as compact records. Validation rules
-share one walk of the tree, and the executor visits sibling fields together.
-Repeated queries can reuse a cached plan. Variables and resolver results
-stay local to each request.
+gqqql tracks the [GraphQL working draft](https://spec.graphql.org/draft/)
+and uses the [September 2026 edition](https://spec.graphql.org/September2026/)
+as its published reference. Ordinary native validation and execution errors
+omit the source locations recommended by the specification. The shim targets
+GraphQL.js 17.1 and doesn't support `graphql-jit` or Mercurius JIT mode.
 
-The [benchmark guide](llp/0013-benchmark-harness.guide.md) describes the cache
-settings, what each benchmark measures and how to compare the shim with GraphQL.js.
+In a local run on 16 December 2026 at `5b829c5e`, all 4,126 tests in the
+default suite passed. In the separate [graphql-tla comparison](verification/README.md),
+gqqql matched the reference on all 3,357 graded validation cases.
+The remaining 13 cases had no specified verdict.
 
-## Conformance and security
-
-gqqql tracks the GraphQL working draft and uses the September 2026 edition
-as its published reference. The [conformance guide](llp/0004-conformance-and-verification.explainer.md)
-connects specification sections to tests, published examples, comparisons
-with `graphql-tla` and local TLA+ models.
-
-The [conformance reports](verification/reports/) list the features tested
-and the differences found. Native validation and execution errors generally
-omit source locations, which the specification recommends including. Parse
-errors and custom scalar errors for literals can include locations when the
-source is available. The [verification guide](llp/0012-tla-verification.guide.md)
-covers how the comparisons handle missing locations.
-
-Native runners [limit request size, query complexity and introspection](llp/0018-runner-security.guide.md),
-set execution deadlines and mask unexpected errors. You can configure limits
-per field or register trusted documents. The host handles CORS, authentication
-and WebSocket upgrades. Standalone APIs and the GraphQL.js shim don't inherit
-the runner's defaults. [SECURITY.md](SECURITY.md) covers vulnerability reporting.
-
-## Feature support
-
-gqqql supports queries, mutations, subscriptions, schema construction and
-introspection. OneOf input objects are on by default. To enable fragment
-arguments or incremental delivery (`@defer` and `@stream`), pass
-[`features` to `createGraphQL`](packages/runtime/README.md#creategraphql).
-[LLP 0017](llp/0017-feature-profiles.guide.md) describes the supported parts
-of each proposal. The shim doesn't support `graphql-jit` or Mercurius JIT mode.
-
-## Development
-
-The workspace uses Node.js 22 or newer and the pnpm version pinned in
-`package.json`.
+To repeat both checks, run these commands from the root of a
+[source build](#building-from-source).
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm run check
-pnpm run test
+pnpm test
+pnpm --filter ./verification run conformance:built
 ```
 
-`pnpm run build` generates JavaScript and type declarations for each package.
-After you generate the
-[published examples](verification/spec-examples/README.md), `pnpm run verify`
-runs the [full verification suite](verification/README.md).
+The [execution report](verification/reports/execution.json) records where
+locations were missing. A separate suite runs the [published examples](verification/spec-examples/README.md)
+against the rules they illustrate. Bounded [TLA+ models](packages/execution/tla/README.md)
+explore schedules that are hard to reproduce in a test, such as cancelling
+a subscription while the next event is in flight.
 
-The [contributing guide](CONTRIBUTING.md) covers local development.
-The [architecture map](packages/README.md) links to each package's design
-documents.
+The [architecture map](packages/README.md) links each package to its design
+notes. For local development, see [Contributing](CONTRIBUTING.md).
 
 ## License
 

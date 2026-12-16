@@ -1,38 +1,50 @@
-# graphql-tla verification
+# GraphQL conformance checks
 
-Run `pnpm --filter ./verification run conformance` to build the packages the
-adapter uses, run the pinned kit in strict mode and publish reports after
-every enabled stage passes. `conformance:built` runs the same gate after an
-existing successful build; the root `pnpm verify` uses that route.
+This private workspace compares [gqqql](../README.md) with the pinned
+`graphql-tla` reference and runs the [TLA+ models](../llp/0012-tla-verification.guide.md#model-runner).
 
-- parse and parse-sdl cover executable, type system, extension and combined
-  documents. The adapter checks the native AST and returns its syntax verdict.
-- schema and schema-extensions exercise building immutable schemas and running
-  the default validation rules. Separate adapter tests submit the unspecified
-  schema vectors and check the readings recorded in LLP 0007.
-- coordinate resolves coordinates against built schemas. The coordinate-parse
-  report also checks production kind and names directly against every syntax
-  vector.
-- introspect and custom-directives require the September 2026 profile. The
-  adapter sends queries through the native executor (LLP 0009).
-- validate runs all default document validation rules against the kit's SDL
-  schemas and combined documents. The report records the kit's unspecified
-  readings, documented in LLP 0008.
+## Reproduce the reports
 
-- coerce captures the arguments and paths passed to real resolvers, including
-  calls below the root and arguments received by subscription source resolvers.
-  It uses the unvalidated execution entry points and the standard JSON parser.
-- execution lets the kit settle real resolver promises and list items, then
-  records the responses and subscription lifecycle. [LLP 0012](../llp/0012-tla-verification.guide.md) records the claimed profile and strict gate.
+After [building the packages](../README.md#building-from-source), run the comparison
+from the repository root.
 
-The pinned kit has no `@defer` or `@stream` operation protocol.
-The incremental model bridge runs the upstream properties directly with
-`pnpm --filter ./verification run models Incremental`.
+```sh
+pnpm --filter ./verification run conformance:built
+```
 
-[Gate and report contract](../llp/0012-tla-verification.guide.md).
+The [adapter](adapter.mjs) runs the built packages against reference cases.
+The [runner](kit.mjs) replaces the local [reports](reports/) only after all
+stages pass.
 
-Run adapter tests with `pnpm test --project verification`. The
-[published-example recipe](spec-examples/README.md) generates the fixture for
-`pnpm --filter ./verification run spec-examples`. The conditional trusted-runner
-comparison is `pnpm --filter ./verification run conformance:trusted`, after
-ordinary conformance reports exist.
+Ordinary execution errors omit source locations, so a passing run can show
+failures for `errorLocationsPresent`. For operations with fragment arguments,
+the kit reports the same advisory under the INFO check `fragmentArguments`.
+The runner accepts no other fragment argument failures.
+The [report guide](../llp/0012-tla-verification.guide.md#steps)
+explains which checks have no applicable cases.
+
+| To investigate | Open |
+| --- | --- |
+| Executable documents and schema syntax | [Parsing](reports/parse.json) |
+| Schema construction, extensions and introspection | [Schema](reports/schema.json), [introspection](reports/introspect.json) |
+| A coordinate such as `Query.stock` | [Syntax](reports/coordinate-parse.json), [resolution](reports/coordinate.json) |
+| Whether an operation is valid | [Validation](reports/validate.json) |
+| Values passed to resolvers | [Input coercion](reports/coerce.json) |
+| Responses, errors and subscriptions | [Execution](reports/execution.json) |
+
+## Other checks
+
+The [published examples](spec-examples/README.md) pair each numbered block
+with the rule it illustrates. The models explore different orders of events,
+such as which resolver finishes first.
+
+| Model and command | What can go wrong? |
+| --- | --- |
+| [Schema construction](../packages/schema/tla/README.md) | Splitting extensions into batches changes the resulting schema. |
+| [Validation](../packages/validation/tla/README.md) | One rule skips callbacks that another rule still needs. |
+| [Request admission](../packages/runtime/tla/README.md) | A cached check belongs to a different schema or policy. |
+| [Execution](../packages/execution/tla/README.md) | A cancelled operation publishes a late result. |
+
+The pinned comparison protocol doesn't cover `@defer` or `@stream`.
+The [incremental delivery models](../packages/execution/tla/README.md#incremental-delivery)
+compare payloads directly with the upstream TLA+ definitions.

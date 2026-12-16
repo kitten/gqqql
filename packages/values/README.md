@@ -1,124 +1,164 @@
 # @gqqql/values
 
-Convert request values and GraphQL literals to the types in a schema, or
-convert resolver results to scalar and enum values. Compile a plan once
-and reuse it with different inputs.
+`@gqqql/values` applies GraphQL’s [input](https://spec.graphql.org/September2026/#sec-Input-Objects) and
+[scalar coercion](https://spec.graphql.org/September2026/#sec-Scalars) rules to request values, literals and resolver results.
+
+## Implementation
+
+A saved query accepts different variables on each request, but its argument
+definitions stay the same. Compile the definitions once and reuse the
+plan for each request. You can also compile a single
+input type to check values outside the executor.
+
+Plans assume a valid schema. Argument plans rely on document validation to
+check argument names, uniqueness and variable types. See
+[LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#field-plans)
+for how the executor uses them.
+
+## Quick start
+
+A client can leave out the page size to get the schema default. What happens
+if it sends `null`?
 
 ```sh
-pnpm add @gqqql/values @gqqql/schema @gqqql/schema-parser
+pnpm add @gqqql/values @gqqql/schema @gqqql/schema-parser @gqqql/ast
 ```
+
+In an ES module project with Node.js 24, save the program as `example.ts`
+and run `pnpm exec node example.ts`.
 
 ```ts
 import { schemaFromSDL, typeRef } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { compileInputCoercion } from '@gqqql/values';
 
-const schema = schemaFromSDL(parseSchema('type Query { count: Int! }'));
-const plan = compileInputCoercion(schema, typeRef('Int!'));
-console.log(plan.coerceInput(42)); // { ok: true, value: 42 }
-console.log(plan.coerceInput(null).ok); // false
+const schema = schemaFromSDL(parseSchema(`
+  input Page { size: Int! = 20 }
+  type Query { books(page: Page): [String!]! }
+`));
+const page = compileInputCoercion(schema, typeRef('Page!'));
+
+for (const input of [{}, { size: null }, { size: 12 }]) {
+  const result = page.coerceInput(input);
+  console.log(result.ok ? JSON.stringify(result.value) : result.error.extensions?.inputPath);
+}
 ```
 
-## Implementation
+```text
+{"size":20}
+[ 'size' ]
+{"size":12}
+```
 
-Each call returns a coerced value or the first error. An input of
-`undefined` counts as omitted, so a default can apply. An explicit `null`
-stays `null` for a nullable type and fails for a non-null type. Coerced maps
-have a null prototype. Enum values use the names declared in the schema.
+If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
+save the program as `packages/values/example.ts` instead and run
+`pnpm exec node packages/values/example.ts` from the repository root.
 
-An error can include `extensions.inputPath` to locate a nested input.
-The executor supplies response paths and schema coordinates.
+## Behavior
 
-Plans assume a validated schema. Argument plans also assume that document
-validation has checked argument names, uniqueness and variable types.
-See [LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#field-plans) for coercion and hooks.
+### Omitted and null inputs
+
+A default applies when you omit a property or pass `undefined`. An explicit
+`null` stays `null` for a nullable input and fails for a non-null input.
+In the example, `[ 'size' ]` points to the field that rejected `null`.
+
+### Custom scalars
+
+The built-in scalars have fixed conversions. For a custom scalar, supply a
+hook for each conversion you use. A JSON variable goes through `coerceInput`,
+while a literal in the query goes through `coerceLiteral`. A missing hook
+fails the conversion.
 
 ## API Reference
 
-The [package entry point](https://github.com/kitten/gqqql/blob/main/packages/values/src/index.ts)
-exports the public plans and hooks. `TypeRef`, `Value`,
-`InputValueDefinition`, `VariableDefinition`, `Argument` and `ScalarType` come
-from [`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md). `Schema` and `Enum` come from
-[`@gqqql/schema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md).
+The syntax types come from [`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md).
+[`@gqqql/schema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md) supplies `Schema` and `Enum`.
 
 ### `compileInputCoercion(schema: Schema, type: TypeRef, options?: CoercionOptions): InputCoercionPlan`
 
-Builds a plan that converts runtime values and parsed literals to the specified input type.
+The plan handles list and non-null wrappers as well as defaults on input
+object fields.
+
+### `InputCoercionPlan`
+
+Use `coerceInput(value: unknown)` for a runtime value or
+`coerceLiteral(value: Value, variables?: ValueMap)` for a parsed value.
+Both return a `CoercionResult`. If you omit the variable map,
+`coerceLiteral` uses `EMPTY_VALUES`.
 
 ### `compileVariableCoercion(schema: Schema, definitions: readonly VariableDefinition[], options?: CoercionOptions): VariableCoercionPlan`
 
-Compiles variable definitions into a plan that applies defaults for omitted variables.
+Only variables declared by the operation appear in the output, even if
+the client supplied extra keys.
+
+### `VariableCoercionPlan`
+
+`coerce(variables?: ValueMap): CoercionResult<ValueMap>` applies variable
+defaults, starting with an empty map when you omit the argument.
 
 ### `compileArgumentCoercion(schema: Schema, definitions: readonly (InputValueDefinition | VariableDefinition)[], args: readonly Argument[], options?: CoercionOptions): ArgumentCoercionPlan`
 
-Matches the arguments in the document to field, directive or fragment
-parameter definitions. The plan takes variables that have already been coerced.
+Matches argument nodes to field, directive or fragment parameter definitions.
+The same plan can bind the arguments for several executions.
+
+### `ArgumentCoercionPlan`
+
+`coerce(variables?: ValueMap): CoercionResult<ValueMap>` combines literal
+arguments with already coerced variables. The map defaults to empty.
 
 ### `compileLeafResultCoercion(type: Enum | ScalarType, options?: CoercionOptions): LeafResultCoercionPlan`
 
-Builds a plan for a single non-null scalar or enum result. The executor
-handles nullability, lists and objects.
+Compiles the last conversion before a scalar or enum reaches the response.
+Enum results must match a name declared in the schema.
 
-### `CoercionFailure`
+### `LeafResultCoercionPlan`
 
-```ts
-export type CoercionFailure = { readonly ok: false; readonly error: ErrorRecord };
-```
+`coerce(value: unknown): CoercionResult` takes one non-null result.
+The executor handles lists, objects and null propagation.
 
-The error can include a path to the invalid input or a value thrown by a scalar hook.
-
-### `CoercionResult`
+### `CoercionResult<T = unknown>`
 
 ```ts
+import type { CoercionFailure } from '@gqqql/values';
+
 export type CoercionResult<T = unknown> =
   | { readonly ok: true; readonly value: T }
   | CoercionFailure;
 ```
 
-Check `ok` before reading the result. On success, `value` holds the coerced
-value, which can be `undefined` for an omitted input. On failure, `error`
-holds an `ErrorRecord`.
+Check `ok` before reading `value`. An omitted input can succeed with
+`value: undefined`.
+
+### `CoercionFailure`
+
+Coercion stops at the first failure. Its `error` can include
+`extensions.inputPath` with field names and list indices within the input.
 
 ### `ErrorRecord`
 
-```ts
-export type { ErrorRecord } from '@gqqql/errors';
-```
-
 Re-exported from [`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md).
+A scalar hook that throws leaves the thrown value in `cause`.
 
-### `ValueMap`
+### `ValueMap<T = Record<string, unknown>>`
 
-```ts
-type ReadonlyInput<T> = T extends (...args: never[]) => unknown ? T
-  : T extends object ? { readonly [Key in keyof T]: ReadonlyInput<T[Key]> }
-  : T;
-export type ValueMap<T = Record<string, unknown>> = ReadonlyInput<T>;
-```
+The input map and nested properties are read-only. Coerced maps have a
+null prototype, so use `Object.hasOwn` to check for a key.
 
-The map and its nested properties are read-only. Function types stay unchanged.
+### `EMPTY_VALUES: ValueMap`
 
-### `EMPTY_VALUES`
-
-```ts
-export declare const EMPTY_VALUES: ValueMap;
-```
-
-A shared empty map for calls without variables or arguments. It has a null prototype.
+The shared empty map for calls without arguments or variables.
 
 ### `CoercionOptions`
 
-```ts
-export interface CoercionOptions {
-  readonly scalars?: ReadonlyMap<string, ScalarHooks>;
-}
-```
-
-`scalars` maps custom scalar names to their hooks.
+The optional `scalars` map associates schema type names with `ScalarHooks`.
+By default there are no custom hooks.
 
 ### `ScalarHooks`
 
 ```ts
+import type { Value } from '@gqqql/ast';
+import type { ValueMap } from '@gqqql/values';
+
 export interface ScalarHooks {
   readonly coerceInput?: (value: unknown) => unknown;
   readonly coerceLiteral?: (literal: Value, variables: ValueMap) => unknown;
@@ -126,81 +166,6 @@ export interface ScalarHooks {
 }
 ```
 
-A hook rejects a value by returning `undefined` or throwing. A thrown value
-becomes the cause of the error. Coercion also fails if the required hook
-is missing.
-
-- `coerceInput` converts a request value to the scalar's internal representation.
-- `coerceLiteral` reads a parsed literal and the coerced variables.
-- `coerceResult` converts a resolver result to the scalar's external representation.
-
-### `coerceVariables(schema: Schema, definitions: readonly VariableDefinition[], variables?: ValueMap, options?: CoercionOptions): CoercionResult<ValueMap>`
-
-The executor imports this function from `@gqqql/values/internal` to coerce
-request variables directly.
-
-### `builtinPropertyResultCoercers`
-
-```ts
-export declare const builtinPropertyResultCoercers: Readonly<{ canonicalBooleanResult: (value: unknown) => boolean; canonicalIDResult: (value: unknown) => string; canonicalIntResult: (value: unknown) => number; canonicalStringResult: (value: unknown) => string; }>;
-```
-
-These helpers from `@gqqql/values/internal` convert property values to
-built-in scalar results. On invalid input they throw an error record.
-
-### Internal input plans
-
-`checkLiteral` from `@gqqql/values/internal` checks a constant with the
-configured scalar hook. It returns `undefined` if the hook is absent or
-the literal contains variables. The enclosing `InputPlan` can reuse a
-successful result at the same argument or default position.
-
-### `InputCoercionPlan`
-
-```ts
-export interface InputCoercionPlan {
-  coerceInput(value: unknown): CoercionResult;
-  coerceLiteral(value: Value, variables?: ValueMap): CoercionResult;
-}
-```
-
-`coerceInput` accepts a runtime value. `coerceLiteral` accepts a syntax
-node and an optional map of coerced variables.
-
-### `VariableCoercionPlan`
-
-```ts
-export interface VariableCoercionPlan {
-  coerce(variables?: ValueMap): CoercionResult<ValueMap>;
-}
-```
-
-`coerce` applies the variable definitions and their defaults to raw request
-variables. With no argument, it starts with an empty map.
-
-### `ArgumentCoercionPlan`
-
-```ts
-export interface ArgumentCoercionPlan {
-  coerce(variables?: ValueMap): CoercionResult<ValueMap>;
-}
-```
-
-`coerce` combines argument literals with values from the supplied map of
-coerced variables. The map defaults to empty.
-
-### `LeafResultCoercionPlan`
-
-```ts
-export interface LeafResultCoercionPlan {
-  coerce(value: unknown): CoercionResult;
-}
-```
-
-`coerce` converts one non-null resolver result to a scalar or enum value.
-
-## Integration entrypoint
-
-`@gqqql/values/internal` also exports `compileVariableArguments` and
-`coerceVariableArguments` to bind field arguments to variables in the
-current request.
+A hook can reject a value by returning `undefined` or throwing. `coerceResult`
+converts the resolver result to its external representation. Returning
+`null` from that hook also fails the conversion.

@@ -1,11 +1,31 @@
 # @gqqql/validation
 
-Check a GraphQL document against a native schema before execution.
-Call `validate` directly or let the native runner validate incoming requests.
+`@gqqql/validation` checks operations and fragments against a native schema
+using the [GraphQL validation rules](https://spec.graphql.org/September2026/#sec-Validation).
+
+## Implementation
+
+You can check saved queries against a new schema before deploying it, or
+validate an incoming operation before running resolvers. The rules share
+a traversal of the document. Each call gets a fresh context
+with a shared fragment index and the current position in the schema.
+
+An application rule can skip a subtree or stop early without interrupting
+other visitors. See [LLP 0008](https://github.com/kitten/gqqql/blob/main/llp/0008-validation.guide.md)
+for rule ordering and [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md)
+for checks that depend on schema features.
+
+## Quick start
+
+A storefront still requests `price` after the catalog schema drops the field.
+Check the saved query without fetching any products.
 
 ```sh
 pnpm add @gqqql/validation @gqqql/query-parser @gqqql/schema @gqqql/schema-parser
 ```
+
+In an ES module project with Node.js 24, save the program as `example.ts`
+and run `pnpm exec node example.ts`.
 
 ```ts
 import { parse } from '@gqqql/query-parser';
@@ -13,201 +33,108 @@ import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 
-const schema = schemaFromSDL(parseSchema('type Query { hello: String! }'));
-const document = parse('{ hello }');
-console.log(validate(schema, document)); // []
+const schema = schemaFromSDL(parseSchema(`
+  type Query { product: Product }
+  type Product { name: String! }
+`));
+const document = parse('{ product { name price } }');
+for (const error of validate(schema, document)) {
+  console.log(error.message);
+}
 ```
 
-## Implementation
+```text
+Field price is not defined on Product.
+```
 
-Each call creates a fresh context for the rules. The validator runs checks
-for each kind of node as it walks the document. A custom visitor can skip a
-subtree or stop early without interrupting the other visitors.
+If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
+save the program as `packages/validation/example.ts` instead and run
+`pnpm exec node packages/validation/example.ts` from the repository root.
 
-`validate` returns error records with schema coordinates where available.
-To check the schema itself, use `validateSchema` from `@gqqql/schema`.
+## Behavior
 
-See [LLP 0008](https://github.com/kitten/gqqql/blob/main/llp/0008-validation.guide.md) for validation and
-[LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md) for feature-aware rules.
+### Choosing which checks to run
+
+Use `additionalRules` to run your own checks alongside the standard ones.
+Passing `rules` replaces the standard checks. For example,
+`rules: [specifiedRules.fieldSelections]` checks field selections alone,
+so an empty result tells you nothing about unused variables.
+
+### Stopping early
+
+`maxErrors: 0` and `rules: []` both skip validation and return an empty
+array. A separate limit on field merging can end validation with a single
+`Validation aborted.` error. If messages and coordinates exhaust the
+[text budget](https://github.com/kitten/gqqql/blob/main/packages/validation/src/validate.ts),
+earlier errors remain and the abort message appears last.
 
 ## API Reference
 
-The [package entry point](https://github.com/kitten/gqqql/blob/main/packages/validation/src/index.ts)
-exports the functions and types below. The signatures refer to error records
-from [`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md),
-syntax nodes from [`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md),
-schema types from [`@gqqql/schema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md),
-visitor hooks from [`@gqqql/visitor`](https://github.com/kitten/gqqql/blob/main/packages/visitor/README.md)
-and scalar hooks from [`@gqqql/values`](https://github.com/kitten/gqqql/blob/main/packages/values/README.md).
-
 ### `validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[]`
 
-Returns errors in the order the rules report them. By default, the checks
-reflect the features enabled on the schema. Passing `rules: []` or
-`maxErrors: 0` returns an empty array without running any checks.
-
-Two limits can end validation early. If field merging exceeds the document's
-work limit, the only error is `Validation aborted.` If messages and coordinates
-exceed the [text limit](https://github.com/kitten/gqqql/blob/main/packages/validation/src/validate.ts),
-the earlier errors remain and `Validation aborted.` appears last. Both limits
-apply independently of `maxErrors`. Generated messages shorten long names
-from the document.
-
-### `InputPosition`
-
-```ts
-export interface InputPosition {
-  readonly type: TypeRef;
-  readonly defaultValue: ConstValue | null;
-  readonly coordinate?: string;
-  readonly oneOf?: boolean;
-}
-```
-
-Describes the type expected at a particular input position. `defaultValue`
-holds the default literal or `null` if there is none. A diagnostic can use
-`coordinate` to identify the input in the schema. `oneOf` marks fields of
-OneOf input objects.
-
-### `RuleContext`
-
-```ts
-type SchemaField = import('@gqqql/schema').Field;
-interface AdmissionFrame {
-  parentType?: OutputType;
-  field?: SchemaField;
-  admissionDepth?: number;
-  admissionLists?: number;
-  admissionRepeats?: number;
-  admissionIntrospection?: boolean;
-  admissionParent?: AdmissionFrame;
-}
-export interface Frame extends AdmissionFrame {
-  node: Node;
-  directive?: Directive;
-  input?: InputPosition;
-  owner?: string;
-}
-export interface RuleContext {
-  readonly schema: Schema;
-  readonly document: Document<ExecutableDefinition | TypeSystemDefinition>;
-  readonly executableDocument: Document;
-  readonly fragments: ReadonlyMap<string, Fragment>;
-  readonly definition: ExecutableDefinition | undefined;
-  readonly definitionChild: Node | undefined;
-  readonly fragmentArguments: boolean;
-  readonly frame: Readonly<Frame>;
-  readonly parent: Readonly<Frame> | undefined;
-  report(message: string, coordinate?: string): void;
-}
-```
-
-Each rule receives the schema and the original `document`. The
-`executableDocument` contains only operations and fragments, and
-`fragments` indexes the fragments by name. `fragmentArguments` indicates
-whether the document uses fragment arguments.
-
-During traversal, `frame` describes the current node and `parent` the
-enclosing node. `definition` tracks the current operation or fragment,
-and `definitionChild` tracks its immediate child on the current path.
-Call `report(message, coordinate)` to add an error. The coordinate is optional.
-
-### `ValidationRule`
-
-```ts
-export type ValidationRule = (context: RuleContext) => Visitor;
-```
-
-A rule takes a context and returns a visitor with `enter` or `leave` hooks, or both.
-
-### `singletonListVariableUsages`
-
-```ts
-export declare const singletonListVariableUsages: ValidationRule;
-```
-
-This opt-in check allows a variable of type `Int` where `[Int]` is expected.
-It also applies to nested lists and handles defaults like the standard check.
-
-### `strictVariableUsages`
-
-```ts
-export declare const strictVariableUsages: ValidationRule;
-```
-
-With this option, a nullable variable fails validation in a non-null position
-or a OneOf field even when the variable or input position has a default.
+Returns errors in report order, with schema coordinates where available.
+The default checks reflect the schema’s enabled features. To check the schema
+itself, use [`validateSchema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md).
 
 ### `ValidationDocument`
 
-```ts
-export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
-```
-
-A document can include type system definitions alongside operations and
-fragments. The standard checks report those definitions as non-executable.
+A parsed `Document<ExecutableDefinition | TypeSystemDefinition>`. The
+standard checks report type system definitions as non-executable.
 
 ### `ValidationOptions`
 
-```ts
-export type ValidationOptions = {
-  readonly maxErrors?: number;
-  readonly scalars?: ReadonlyMap<string, ScalarHooks>;
-} & (
-  | { readonly rules?: readonly ValidationRule[]; readonly additionalRules?: never }
-  | { readonly rules?: never; readonly additionalRules?: readonly ValidationRule[] }
-);
-```
+| Setting | Purpose | Default |
+| --- | --- | --- |
+| `maxErrors` | Stop after this many errors. Invalid counts throw `RangeError`. | `Infinity` |
+| `scalars` | Check custom scalar literals with [coercion hooks](https://github.com/kitten/gqqql/blob/main/packages/values/README.md). | No custom hooks |
+| `rules` | Replace the rule list. | Standard checks for the schema |
+| `additionalRules` | Append checks to the standard ones. | No extra checks |
 
-`rules` replaces the standard checks. `additionalRules` runs extra checks
-after the standard ones on each node. The two options are mutually exclusive.
+`maxErrors` accepts a non-negative safe integer or `Infinity`. The two
+rule options are mutually exclusive.
 
-`maxErrors` defaults to `Infinity`. The validator accepts a non-negative
-safe integer or `Infinity` and throws `RangeError` for other numbers.
+### `ValidationRule = (context: RuleContext) => Visitor`
 
-`scalars` maps scalar names to coercion hooks. If a hook rejects a literal,
-the error message limits the literal and the hook's message separately.
-Each shortened part ends in `... (truncated)`.
+Create any per-call state inside the rule function. The returned
+[visitor](https://github.com/kitten/gqqql/blob/main/packages/visitor/README.md) can implement `enter`,
+`leave` or both.
 
-### `specifiedRules`
+### `RuleContext`
 
-```ts
-export declare const specifiedRules: Readonly<Record<
-  "executableDefinitions"
-  | "operationTypeExistence"
-  | "operationNameUniqueness"
-  | "loneAnonymousOperation"
-  | "singleRootField"
-  | "fieldSelections"
-  | "fieldSelectionMerging"
-  | "leafFieldSelections"
-  | "argumentNames"
-  | "argumentUniqueness"
-  | "requiredArguments"
-  | "fragmentNameUniqueness"
-  | "fragmentSpreadTypeExistence"
-  | "fragmentsOnCompositeTypes"
-  | "fragmentsMustBeUsed"
-  | "fragmentSpreadTargetDefined"
-  | "fragmentSpreadsMustNotFormCycles"
-  | "fragmentSpreadIsPossible"
-  | "valuesOfCorrectType"
-  | "inputObjectFieldNames"
-  | "inputObjectFieldUniqueness"
-  | "inputObjectRequiredFields"
-  | "directivesAreDefined"
-  | "directivesAreInValidLocations"
-  | "directivesAreUniquePerLocation"
-  | "variableUniqueness"
-  | "variablesAreInputTypes"
-  | "allVariableUsesDefined"
-  | "allVariablesUsed"
-  | "allVariableUsagesAreAllowed",
-  ValidationRule
->>;
-```
+`document` includes every definition. `executableDocument` contains only
+operations and fragments, and `fragments` indexes the fragments by name.
+During a visit, `definition` gives the enclosing operation or fragment and
+`definitionChild` its immediate child on the current path.
 
-A read-only map of built-in checks by name. For example, passing
-`rules: [specifiedRules.fieldSelections]` checks field selections alone.
-Unlike the default checks, `rules: Object.values(specifiedRules)` omits
-the extra checks for incremental delivery.
+Call `report(message: string, coordinate?: string)` to add an error. The
+[context declaration](https://github.com/kitten/gqqql/blob/main/packages/validation/src/context.ts)
+lists the available schema and traversal state.
+
+### `Frame`
+
+`context.frame` describes the current node and `context.parent` the enclosing
+node. Use `frame.parentType` to distinguish fields with the same name
+on different objects.
+
+### `InputPosition`
+
+When `frame.input` is present, `type` is the expected input type and
+`defaultValue` is a constant literal or `null` for no default. The optional
+`coordinate` locates the input in the schema. `oneOf` marks OneOf fields.
+
+### `specifiedRules: Readonly<Record<keyof typeof registrations, ValidationRule>>`
+
+The [registrations for built-in rules](https://github.com/kitten/gqqql/blob/main/packages/validation/src/validate.ts)
+are indexed by name. Replacing the defaults with `Object.values(specifiedRules)`
+omits the extra checks for incremental delivery.
+
+### `singletonListVariableUsages: ValidationRule`
+
+Replace `specifiedRules.allVariableUsagesAreAllowed` with this rule to
+accept an `Int` variable where `[Int]` is expected. It also handles nested
+lists. Adding it alongside the standard rule still produces an error.
+
+### `strictVariableUsages: ValidationRule`
+
+Rejects a nullable variable in a non-null position or a OneOf field even
+when the variable or input position has a default.
