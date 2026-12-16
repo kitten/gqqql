@@ -340,3 +340,86 @@ test('supports tightening high-fanout introspection fields via coordinate overri
     },
   });
 });
+
+test('accepts maxSelfReferences: 0 in introspection policy and coordinate overrides while rejecting other zero or negative settings', async () => {
+  const noSelfRef = createRunner({
+    schema: wideSchema,
+    security: { introspection: { maxSelfReferences: 0 } },
+  });
+  expect(
+    (
+      await noSelfRef.runOperation(
+        { query: '{ __type(name: "Node") { possibleTypes { interfaces { name } } } }' },
+        host,
+      )
+    ).phase,
+  ).toBe('execution');
+  expect(
+    await noSelfRef.runOperation(
+      {
+        query:
+          '{ __type(name: "Node") { possibleTypes { interfaces { possibleTypes { name } } } } }',
+      },
+      host,
+    ),
+  ).toMatchObject({
+    phase: 'validation',
+    result: {
+      errors: [
+        {
+          message: 'GraphQL document exceeds maxSelfReferences.',
+          extensions: { code: limitCode },
+        },
+      ],
+    },
+  });
+
+  const noReentryOverrides = createRunner({
+    schema: wideSchema,
+    security: {
+      introspection: {
+        coordinateOverrides: {
+          '__Type.possibleTypes': { maxSelfReferences: 0 },
+          '__Type.interfaces': { maxSelfReferences: 0 },
+        },
+      },
+    },
+  });
+  expect(
+    (
+      await noReentryOverrides.runOperation(
+        { query: '{ __type(name: "Node") { possibleTypes { interfaces { name } } } }' },
+        host,
+      )
+    ).phase,
+  ).toBe('execution');
+  for (const query of [
+    '{ __type(name: "Node") { possibleTypes { interfaces { possibleTypes { name } } } } }',
+    '{ __type(name: "Item0") { interfaces { possibleTypes { interfaces { name } } } } }',
+  ]) {
+    expect(await noReentryOverrides.runOperation({ query }, host)).toMatchObject({
+      phase: 'validation',
+      result: {
+        errors: [
+          {
+            message: 'GraphQL document exceeds maxSelfReferences.',
+            extensions: { code: limitCode },
+          },
+        ],
+      },
+    });
+  }
+
+  for (const introspection of [
+    { maxDepth: 0 },
+    { maxListDepth: 0 },
+    { maxSelfReferences: -1 },
+    { coordinateOverrides: { '__Type.possibleTypes': { maxDepth: 0 } } },
+    { coordinateOverrides: { '__Type.possibleTypes': { maxListDepth: 0 } } },
+    { coordinateOverrides: { '__Type.possibleTypes': { maxSelfReferences: -1 } } },
+  ]) {
+    expect(() => createRunner({ schema: wideSchema, security: { introspection } })).toThrow(
+      RangeError,
+    );
+  }
+});

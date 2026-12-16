@@ -226,7 +226,7 @@ function compileDepthPolicy(
       for (const key of Object.keys(config) as (keyof DepthLimits)[]) {
         const limit = config[key];
         if (limit !== undefined) {
-          mapped[key] = numericSetting(limit, key, introspection ? undefined : 'limits');
+          mapped[key] = numericSetting(limit, key, 'limits');
         }
       }
 
@@ -429,7 +429,7 @@ export function resolveSecurity(
   if (lists) defaults.maxVariableListDepth = lists.inputDepth;
   const limitPolicy = numbers(defaults, limits, 'limits');
   const ordinaryDepth = depthLimits(limitPolicy);
-  const introspectionDepth = numbers(defaultIntrospection, introspection);
+  const introspectionDepth = numbers(defaultIntrospection, introspection, 'limits');
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
   const inspection = compileDepthPolicy(
     schema,
