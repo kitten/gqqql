@@ -1,29 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
+import { join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
+import { lintFixtures } from '../helpers/lint.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const config = JSON.parse(readFileSync(join(root, '.oxlintrc.json'), 'utf8'));
 const customRules = Object.assign({}, ...config.overrides.map(override => override.rules));
-const plugin = { name: 'gqqql', specifier: join(root, 'scripts/lint/gqqql.mjs') };
-
-function runLint(directory, rules, files) {
-  const lintConfig = join(directory, '.oxlintrc.json');
-  writeFileSync(lintConfig, JSON.stringify({
-    categories: { correctness: 'off' },
-    jsPlugins: [plugin],
-    ...rules,
-  }));
-  const result = spawnSync('pnpm', ['exec', 'oxlint', '-c', lintConfig, '--format', 'json', ...files], {
-    cwd: root, encoding: 'utf8',
-  });
-  if (result.error) throw result.error;
-  if (![0, 1].includes(result.status) || !result.stdout) throw new Error(result.stderr || result.stdout);
-  return { status: result.status, diagnostics: JSON.parse(result.stdout).diagnostics };
-}
 
 test('lint overrides cover the files whose exceptions they declare', () => {
   for (const { files, rules } of config.overrides) {
@@ -56,25 +41,15 @@ function audit(overrides, read = file => readFileSync(join(root, file))) {
     }
     return { files: globs, rules: cleared };
   });
-  const scratch = mkdtempSync(join(tmpdir(), 'gqqql-lint-audit-'));
-  try {
-    for (const file of files) {
-      const target = join(scratch, file);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, read(file));
-    }
-    const { diagnostics } = runLint(scratch, { ignorePatterns: config.ignorePatterns, overrides: replay }, [join(scratch, 'packages')]);
-    const matches = new Map();
-    for (const { code, filename, message } of diagnostics) {
-      const rule = code.replace('(', '/').replace(/\)$/, '');
-      const file = relative(scratch, resolve(root, filename)).replaceAll('\\', '/');
-      const key = JSON.stringify([rule, file, JSON.parse(message).site]);
-      matches.set(key, (matches.get(key) ?? 0) + 1);
-    }
-    return [...expected].filter(key => matches.get(key) !== 1);
-  } finally {
-    rmSync(scratch, { recursive: true });
+  const sources = Object.fromEntries([...files].map(file => [file, read(file)]));
+  const diagnostics = lintFixtures(sources, { ignorePatterns: config.ignorePatterns, overrides: replay });
+  const matches = new Map();
+  for (const { code, filename, message } of diagnostics) {
+    const rule = code.replace('(', '/').replace(/\)$/, '');
+    const key = JSON.stringify([rule, filename, JSON.parse(message).site]);
+    matches.set(key, (matches.get(key) ?? 0) + 1);
   }
+  return [...expected].filter(key => matches.get(key) !== 1);
 }
 
 test('each approved exception matches exactly one live site with the approval maps cleared', () => {
@@ -256,21 +231,10 @@ const cases = [
 ];
 
 test.each(cases)('lint policy $rule accepts its boundary and rejects the recurring pattern', ({ rule, file, allowed, forbidden, count = 1 }) => {
-  const scratch = mkdtempSync(join(tmpdir(), 'gqqql-lint-fixture-'));
-  try {
-    const fixture = join(scratch, file);
-    mkdirSync(dirname(fixture), { recursive: true });
-    const id = rule.includes('/') ? rule : 'gqqql/' + rule;
-    function lint(source) {
-      writeFileSync(fixture, source);
-      const result = runLint(scratch, { rules: { [id]: customRules[id] } }, [fixture]);
-      return { status: result.status, diagnostics: result.diagnostics.map(issue => issue.code) };
-    }
-    expect(lint(allowed)).toEqual({ status: 0, diagnostics: [] });
-    expect(lint(forbidden)).toEqual({ status: 1, diagnostics: Array(count).fill(id.replace('/', '(') + ')') });
-  } finally {
-    rmSync(scratch, { recursive: true });
-  }
+  const id = rule.includes('/') ? rule : 'gqqql/' + rule;
+  const lint = source => lintFixtures({ [file]: source }, { rules: { [id]: customRules[id] } });
+  expect(lint(allowed)).toEqual([]);
+  expect(lint(forbidden).map(issue => issue.code)).toEqual(Array(count).fill(id.replace('/', '(') + ')'));
 });
 
 test('the LLP gate checks directory spelling, references and explicit rejected-trial sections', () => {

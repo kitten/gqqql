@@ -1,40 +1,19 @@
 // @ref LLP 0005#unnecessary-work
-import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
+import { lintFixtures } from '../helpers/lint.mjs';
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
 const scan = 'no-repeated-linear-scan';
 const membership = 'prefer-indexed-type-membership';
 const file = 'packages/execution/src/engine.ts';
 
 function lint(code, exceptions = {}, audit = false, path = file) {
-  const directory = mkdtempSync(join(tmpdir(), 'gqqql-scans-'));
-  try {
-    const config = join(directory, '.oxlintrc.json');
-    const target = join(directory, path);
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, code);
-    writeFileSync(config, JSON.stringify({
-      categories: { correctness: 'off' },
-      jsPlugins: [{ name: 'gqqql', specifier: join(root, 'scripts/lint/gqqql.mjs') }],
-      rules: {
-        ['gqqql/' + scan]: ['error', { [path]: exceptions }, audit],
-        ['gqqql/' + membership]: ['error', {}, audit],
-      },
-    }));
-    const result = spawnSync('pnpm', ['exec', 'oxlint', '-c', config, '--format', 'json', target],
-      { cwd: root, encoding: 'utf8' });
-    if (result.error) throw result.error;
-    const { diagnostics } = JSON.parse(result.stdout);
-    expect(result.status, result.stderr).toBe(diagnostics.length ? 1 : 0);
-    return diagnostics.sort((a, b) => a.labels[0].span.offset - b.labels[0].span.offset);
-  } finally {
-    rmSync(directory, { recursive: true });
-  }
+  const diagnostics = lintFixtures({ [path]: code }, {
+    rules: {
+      ['gqqql/' + scan]: ['error', { [path]: exceptions }, audit],
+      ['gqqql/' + membership]: ['error', {}, audit],
+    },
+  });
+  return diagnostics.sort((a, b) => a.labels[0].span.offset - b.labels[0].span.offset);
 }
 
 test('replays the six removed searches and checks their replacements', () => {
