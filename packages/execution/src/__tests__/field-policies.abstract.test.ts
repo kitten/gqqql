@@ -1,3 +1,4 @@
+import type { Field } from '@gqqql/ast';
 import { resolveFeatures } from '@gqqql/ast/internal';
 import { parse } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
@@ -24,12 +25,41 @@ function nodeSchema(count: number, fragmentArguments = false) {
   );
 }
 
+test.each([Infinity, 1000])(
+  'shares field collection across equivalent objects at ceiling %s',
+  ceiling => {
+    function reads(count: number) {
+      const document = parse('{ node { child { leaf } } }');
+      const node = document.definitions[0].selectionSet.selections[0] as Field;
+      const child = node.selectionSet!.selections[0] as Field;
+      const leaf = child.selectionSet!.selections[0];
+      let names = 0;
+      Object.defineProperty(leaf, 'name', {
+        get() {
+          names++;
+          return 'leaf';
+        },
+      });
+      const operation = plan(nodeSchema(count), document);
+      const coercion = createCoercion(undefined, () => ({ ok: true, value: EMPTY_VALUES }));
+      names = 0;
+      for (let request = 0; request < 2; request++) {
+        expect(
+          prepareFieldPolicies(operation, EMPTY_VALUES, coercion, ceiling, undefined, true),
+        ).toBe(coercion);
+      }
+      return names;
+    }
+    expect(reads(24)).toBe(reads(4));
+  },
+);
+
 test.each([
-  ['plain', '{ node { child { leaf } } }', Infinity, false],
+  ['plain', '{ node { child { child { child { child { leaf } } } } } }', Infinity, false],
   ['zero page', '{ node { list(n: 0) { leaf } } }', 1000, false],
   [
     'bound',
-    '{ ...F(show: true) } fragment F($show: Boolean!) on Query { node { child @include(if: $show) { leaf } } }',
+    '{ ...F(show: true) } fragment F($show: Boolean!) on Query { node { child @include(if: $show) { child { child { child { leaf } } } } } }',
     Infinity,
     true,
   ],
@@ -67,9 +97,38 @@ test.each([
       true,
     );
     expect(result).toHaveProperty('arguments');
-    expect(reads).toBe(2 * count);
+    // NOTE(@kitten): Each distinct field inspects the objects once, then each group reads its representative.
+    expect(reads).toBeLessThanOrEqual(4 * count);
   },
 );
+
+test('checks concrete policy arguments in order before charging equivalent siblings', () => {
+  const schema = nodeSchema(4);
+  const calls: string[] = [];
+  const coercion = createCoercion(undefined, field => {
+    calls.push(field.parentType.name);
+    return { ok: true, value: { n: field.parentType.name === 'T2' ? -1 : 0 } };
+  });
+  const operation = plan(schema, parse('{ node { child { list { leaf } } } }'));
+  expect(prepareFieldPolicies(operation, EMPTY_VALUES, coercion, 3, undefined, true)).toMatchObject(
+    {
+      extensions: { code: 'INPUT_LIMIT_EXCEEDED' },
+    },
+  );
+  expect(calls).toEqual(['T3', 'T2']);
+});
+
+test('separates fragment conditions and concrete cost overrides', () => {
+  const schema = profileSchemaFromSDL(nodeSchema(5).document, resolveFeatures({}), {
+    'T2.leaf': { costWeight: 4 },
+  });
+  const operation = plan(schema, parse('{ node { leaf ...F } } fragment F on T1 { extra: leaf }'));
+  const coercion = createCoercion(undefined, () => ({ ok: true, value: EMPTY_VALUES }));
+  const walk = (ceiling: number) =>
+    prepareFieldPolicies(operation, EMPTY_VALUES, coercion, ceiling, undefined, true);
+  expect(walk(10)).toBe(coercion);
+  expect(walk(9)).toMatchObject({ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } });
+});
 
 test('charges the abstract subtree at every parent and bounds unvalidated cycles', () => {
   const schema = nodeSchema(4);

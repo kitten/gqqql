@@ -301,9 +301,16 @@ inferred, require a declared bound or reject the costed operation.
 Conservatively bound unresolved type branches and conditional delivery.
 For each selection scope and binding, sum the costs of all possible
 objects once per abstract return type. Reuse that sum before enumerating
-objects again. Keep separate totals when an implementation narrows a
-field's return type. Check the deadline on each newly opened concrete
-scope and charge the sum at every use with its own list multiplicity.
+objects again. Within a request, index where adjacent possible objects
+differ for each selected field and fragment condition. Collect a scope
+together for adjacent objects that agree on field presence, named return
+types, list nesting, policy identity and fragment applicability. Keep concrete
+argument checks separate for pagination and bulk IDs. Finish the first
+object in traversal order before charging the rest of its group, retaining
+the deadline checks and input error order. Keep separate totals when an
+implementation narrows a field's return type. Check the deadline when
+indexing a new field or condition and on each newly opened concrete scope.
+Charge the sum at every use with its own list multiplicity.
 When the schema declares field policies, omit traversal only with an
 unlimited cost ceiling and proof that every reachable selection is fixed
 and no selected concrete field has a pagination or bulk ID policy. Preserve every scope and final input deadline check.

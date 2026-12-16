@@ -1,7 +1,13 @@
 // @ref LLP 0018#before-execution
-import { Kind, type Field } from '@gqqql/ast';
+import { Kind, type Field, type SelectionSet } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import type { Field as SchemaField, NamedType } from '@gqqql/schema/internal';
+import {
+  getField,
+  unwrapType,
+  type Field as SchemaField,
+  type NamedType,
+  type Object as ObjectType,
+} from '@gqqql/schema/internal';
 import { type CoercionResult, type ValueMap } from '@gqqql/values';
 import {
   deadlinePassed,
@@ -12,6 +18,7 @@ import {
 import type { Coercion } from './engine';
 import { RecipeScope } from './operation-recipe';
 import {
+  appliesTo,
   collectFields,
   FragmentArgumentError,
   rootFieldSchedule,
@@ -57,6 +64,86 @@ function boundTotals(
     }
   }
   return (index.totals ??= new Map());
+}
+
+function listDepth(field: SchemaField): number {
+  let depth = 0;
+  for (let type = field.type; type.kind !== Kind.NamedType; type = type.type) {
+    if (type.kind === Kind.ListType) depth++;
+  }
+  return depth;
+}
+
+// NOTE(@kitten): Adjacent objects preserve traversal order when a later group reports an input error.
+function policyGroups(
+  operation: OperationPlan,
+  objects: readonly ObjectType[],
+  deadline: DeadlineOptions[typeof operationDeadline],
+) {
+  const fields = new Map<string, readonly number[]>();
+  const conditions = new Map<string, readonly number[]>();
+
+  function boundaries(name: string, condition: boolean): readonly number[] {
+    const index = condition ? conditions : fields;
+    const known = index.get(name);
+    if (known) return known;
+
+    if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+
+    const { schema } = operation;
+    const changes: number[] = [];
+    let previous: string | boolean | undefined;
+    let previousDepth = 0;
+    let previousPolicy: object | undefined;
+    for (let i = 0; i < objects.length; i++) {
+      const object = objects[i];
+      if (condition) {
+        const applies = appliesTo(schema, object, name);
+        if (i && previous !== applies) changes.push(i);
+        previous = applies;
+      } else {
+        const field = getField(schema, object, name);
+        const result = field && unwrapType(field.type);
+        const depth = field ? listDepth(field) : 0;
+        const policy = schema.fieldPolicies?.[object.name + '.' + name];
+        // NOTE(@kitten): Argument defaults belong to each concrete definition.
+        const owner = policy && ('pagination' in policy || 'bulkIds' in policy) ? object : policy;
+        if (i && (previous !== result || previousDepth !== depth || previousPolicy !== owner)) {
+          changes.push(i);
+        }
+        previous = result;
+        previousDepth = depth;
+        previousPolicy = owner;
+      }
+    }
+
+    index.set(name, changes);
+    return changes;
+  }
+
+  function ends(scope: SelectionScope): readonly number[] {
+    const ends = new Set<number>();
+    const sets = new Set<SelectionSet>(scope.sets);
+    for (const set of sets) {
+      for (const node of set.selections) {
+        if (node.kind === Kind.Field) {
+          for (const end of boundaries(node.name, false)) ends.add(end);
+        } else {
+          const fragment =
+            node.kind === Kind.InlineFragment ? node : operation.fragments.get(node.name);
+          if (!fragment) continue;
+          sets.add(fragment.selectionSet);
+          if (fragment.typeCondition) {
+            for (const end of boundaries(fragment.typeCondition, true)) ends.add(end);
+          }
+        }
+      }
+    }
+    if (objects.length) ends.add(objects.length);
+    return Array.from(ends).sort((a, b) => a - b);
+  }
+
+  return { objects, ends };
 }
 
 interface Visit {
@@ -139,6 +226,7 @@ export function prepareFieldPolicies(
   }
 
   let cost = 0;
+  const groups = new Map<NamedType, ReturnType<typeof policyGroups>>();
   const checked = new Map<SelectionScope, Map<NamedType, number>>();
   const bindings = operation.bindings && { next: new Map<object, BindingIndex>() };
   // NOTE(@kitten): A validated set has the same checks in every merged scope. Below a zero multiplicity mark it checked as -1.
@@ -159,12 +247,19 @@ export function prepareFieldPolicies(
       // NOTE(@kitten): Cache the cost per item. Charge each path in full, including shared subtrees.
       const unit = visit.cost ?? totals.get(type);
       if (unit !== undefined && (unit !== -1 || !multiplier)) {
-        if (visit.cost === undefined) {
-          if (multiplier) {
-            cost += multiplier * unit;
-            if (cost > ceiling) return costIssue();
+        // NOTE(@kitten): A nested input error precedes a later sibling's cost failure.
+        const peers = parent && parent.type.kind !== Kind.ObjectType ? size - 1 : 0;
+        if (deadline !== undefined) {
+          for (let i = 0; i < peers; i++) {
+            if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
           }
-        } else totals.set(type, marks && !multiplier ? -1 : unit);
+        }
+        const remaining = visit.cost === undefined ? peers + 1 : peers;
+        if (multiplier && remaining) {
+          cost += multiplier * remaining * unit;
+          if (cost > ceiling) return costIssue();
+        }
+        if (visit.cost !== undefined) totals.set(type, marks && !multiplier ? -1 : unit);
         if (parent && size && unit !== -1) parent.cost! += size * unit;
         pending.pop();
         continue;
@@ -174,8 +269,27 @@ export function prepareFieldPolicies(
       totals.set(type, Infinity);
       // NOTE(@kitten): Memoize the sum over possible types before another parent expands the same abstract scope.
       if (type.kind !== Kind.ObjectType) {
-        for (const concrete of operation.schema.possibleTypes.get(type.name) ?? []) {
-          pending.push({ scope, type: concrete, parent: visit, size: 1, multiplier, totals });
+        let group = groups.get(type);
+        if (!group) {
+          group = policyGroups(
+            operation,
+            operation.schema.possibleTypes.get(type.name) ?? [],
+            deadline,
+          );
+          groups.set(type, group);
+        }
+        let start = 0;
+        for (const end of group.ends(scope)) {
+          const size = end - start;
+          pending.push({
+            scope,
+            type: group.objects[end - 1],
+            parent: visit,
+            size,
+            multiplier,
+            totals,
+          });
+          start = end;
         }
         continue;
       }
@@ -193,10 +307,7 @@ export function prepareFieldPolicies(
 
         let page = 1;
         if (ceiling !== Infinity) {
-          let lists = 0;
-          for (let type = field.definition.type; type.kind !== Kind.NamedType; type = type.type) {
-            if (type.kind === Kind.ListType) lists++;
-          }
+          const lists = listDepth(field.definition);
 
           if (lists) {
             if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
