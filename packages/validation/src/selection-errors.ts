@@ -71,6 +71,10 @@ export function summarize<S, T, R extends Summary<T>>(
   for (const child of changed) child.parents = undefined;
 
   for (const { summary } of work) {
+    if (!summary.reports) {
+      summary.steps.length = 0;
+      continue;
+    }
     let kept = 0;
     for (const step of summary.steps) {
       if (!('error' in step)) {

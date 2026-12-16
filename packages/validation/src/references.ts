@@ -77,6 +77,14 @@ function constraints(usages: readonly Usage[]) {
   return groups.distinct;
 }
 
+function sameRoots(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
 function references(context: RuleContext) {
   let shared: { roots: readonly string[]; runs: readonly UsageRun[] } | undefined;
   function add(definition: ExecutableDefinition): References {
@@ -96,22 +104,17 @@ function references(context: RuleContext) {
       }
     }
   }
-  function usages(operation: Operation, visit: (uses: readonly (Usage | UsageRun)[]) => boolean) {
+  function usages(
+    operation: Operation,
+    visit: (usage: Usage) => boolean,
+  ): readonly UsageRun[] | undefined {
     const entry = graph.facts?.get(operation);
-    if (!entry || (entry.usages.length && !visit(entry.usages))) return;
+    if (!entry) return;
+    for (const usage of entry.usages) if (!visit(usage)) return;
 
     const roots = entry.spreads;
     if (graph.operationOnly || !roots.length) return;
-
-    const previous = shared;
-    if (
-      previous &&
-      roots.length === previous.roots.length &&
-      roots.every((name, i) => name === previous.roots[i])
-    ) {
-      visit(previous.runs);
-      return;
-    }
+    if (shared && sameRoots(roots, shared.roots)) return shared.runs;
 
     const groups =
       graph.shareFragmentClosures &&
@@ -138,10 +141,13 @@ function references(context: RuleContext) {
       const { usages } = item;
       if (!usages.length) continue;
       if (!groups) {
-        if (!visit(usages)) return;
+        for (const usage of usages) if (!visit(usage)) return;
         continue;
       }
-      for (const first of (item.distinct ??= constraints(usages))) {
+      if (usages.length > 1) item.distinct ??= constraints(usages);
+      const count = item.distinct?.length ?? usages.length;
+      for (let i = 0; i < count; i++) {
+        const first = item.distinct?.[i] ?? i;
         groups.add(usages[first], { usages, offset, first });
       }
 
@@ -150,7 +156,7 @@ function references(context: RuleContext) {
 
     if (groups) {
       shared = { roots, runs: groups.distinct };
-      visit(shared.runs);
+      return shared.runs;
     }
   }
   const graph = {
@@ -458,44 +464,43 @@ function checkVariables(
     const defined = new Map<string, VariableDefinition>();
     for (const variable of variables) defined.set(variable.name, variable);
     const used = new Set<string>();
-    graph.usages(definition, usages => {
-      let pending: Partial<Record<Compatibility, Cursor[]>> | undefined;
-      for (const item of usages) {
-        if (leading.length >= limit) break;
-
-        const grouped = 'first' in item;
-        const usage = grouped ? item.usages[item.first] : item;
-        const { name, position, local } = usage;
-        const variable = local ?? defined.get(name);
-        if (!local) {
-          if (!variable && undefinedUses && !used.has(name) && undefinedUses.length < limit) {
-            undefinedUses.push(usage);
-          }
-          used.add(name);
+    let pending: Partial<Record<Compatibility, Cursor[]>> | undefined;
+    function check(usage: Usage, run?: UsageRun) {
+      const { name, position, local } = usage;
+      const variable = local ?? defined.get(name);
+      if (!local) {
+        if (!variable && undefinedUses && !used.has(name) && undefinedUses.length < limit) {
+          undefinedUses.push(usage);
         }
-        if (variable && position) {
-          for (const mode of modes) {
-            const failures = checks[mode]!;
-            if (failures.length >= limit || allowed(variable, position, mode)) continue;
-            if (!grouped) failures.push(usage);
-            else {
-              const heap = ((pending ??= {})[mode] ??= []);
-              if (failures.length + heap.length < limit) {
-                heap.push({ run: item, index: item.first, order: item.offset + item.first });
-              }
+        used.add(name);
+      }
+      if (variable && position) {
+        for (const mode of modes) {
+          const failures = checks[mode]!;
+          if (failures.length >= limit || allowed(variable, position, mode)) continue;
+          if (!run) failures.push(usage);
+          else {
+            const heap = ((pending ??= {})[mode] ??= []);
+            if (failures.length + heap.length < limit) {
+              heap.push({ run, index: run.first, order: run.offset + run.first });
             }
           }
         }
       }
-
-      if (pending) {
-        for (const mode of modes) {
-          const heap = pending[mode];
-          if (heap) appendFailures(heap, checks[mode]!, limit);
-        }
-      }
       return leading.length < limit;
-    });
+    }
+
+    const runs = graph.usages(definition, check);
+    for (const run of runs ?? EMPTY) {
+      if (!check(run.usages[run.first], run)) break;
+    }
+
+    if (pending) {
+      for (const mode of modes) {
+        const heap = pending[mode];
+        if (heap) appendFailures(heap, checks[mode]!, limit);
+      }
+    }
     if (leading.length >= limit) return;
     if (unused) {
       for (const { name } of variables) {
