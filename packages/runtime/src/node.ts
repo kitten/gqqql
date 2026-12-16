@@ -6,7 +6,6 @@ import type {
   ServerResponse,
 } from 'node:http';
 import type { Http2ServerRequest, Http2ServerResponse } from 'node:http2';
-import { setImmediate } from 'node:timers/promises';
 import {
   framesPerTurn,
   legacyContentType,
@@ -14,6 +13,7 @@ import {
   isPayloadTooLarge,
   PayloadTooLarge,
   transportFor,
+  yieldToHost,
   type Reply,
   type RunnerBody,
 } from './transport';
@@ -356,7 +356,7 @@ async function writeStream(
       }
       if (++writes === framesPerTurn) {
         writes = 0;
-        await setImmediate();
+        await yieldToHost();
       }
     }
   } catch (cause) {

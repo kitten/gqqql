@@ -5,10 +5,7 @@ export const legacyContentType = 'application/json; charset=utf-8';
 export const framesPerTurn = 256;
 
 export function yieldToHost(): Promise<void> {
-  return new Promise(resolve => {
-    if (typeof setImmediate === 'function') setImmediate(resolve);
-    else setTimeout(resolve, 0);
-  });
+  return new Promise(resolve => (globalThis.setImmediate ?? setTimeout)(resolve));
 }
 
 export interface RunnerRequest {
