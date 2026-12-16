@@ -86,7 +86,7 @@ function uniqueMembers(
   subject: string,
   members: (node: TypeSystemDefinition) => readonly { readonly name: string }[] | undefined,
 ): Check {
-  return (schema, report, batch) => {
+  return (_schema, report, batch) => {
     for (const node of batch.declarations) {
       if (node.kind === Kind.Schema || node.extension) continue;
       const values = members(node);
@@ -100,7 +100,7 @@ function uniqueMembers(
 }
 
 function requireMembers(message: string, count: (type: NamedType) => number | undefined): Check {
-  return (schema, report, batch) => {
+  return (_schema, report, batch) => {
     for (const type of batch.types.values()) if (count(type) === 0) report(message, type.name);
   };
 }
@@ -270,7 +270,7 @@ const schemaChecks = {
 } satisfies Record<string, Check | Family>;
 
 const typeChecks = {
-  fieldsDefined(schema, report, batch) {
+  fieldsDefined(_schema, report, batch) {
     for (const type of batch.implementers) {
       if (!type.fields.length) {
         report('An object or interface must define at least one field.', type.name);
@@ -557,7 +557,7 @@ const typeChecks = {
   enumValuesUnique: uniqueMembers('enum value', node =>
     node.kind === Kind.EnumType ? node.values : undefined,
   ),
-  enumValueNameReserved(schema, report, batch) {
+  enumValueNameReserved(_schema, report, batch) {
     for (const type of batch.types.values()) {
       if (type.kind !== Kind.EnumType) continue;
       for (const value of type.values) {
@@ -672,7 +672,7 @@ const checks = {
       }
     }
   }),
-  directiveUsesItself(schema, report, batch) {
+  directiveUsesItself(_schema, report, batch) {
     for (const node of batch.declarations) {
       if (node.kind !== Kind.DirectiveDefinition) continue;
       if (visitDirectives(node, uses => uses.some(use => use.name === node.name))) {
@@ -754,7 +754,7 @@ const checks = {
       }
     },
   ),
-  specifiedByNotBuiltin(schema, report, batch) {
+  specifiedByNotBuiltin(_schema, report, batch) {
     for (const node of batch.declarations) {
       if (
         node.kind === Kind.ScalarType &&

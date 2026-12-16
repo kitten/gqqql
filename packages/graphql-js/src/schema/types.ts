@@ -770,7 +770,7 @@ export class GraphQLDirective extends Named<DirectiveDefinitionNode, DirectiveEx
   get args() {
     return (this[members] ??= Object.values(makeMembers(this.config.args ?? {}, makeArgument)));
   }
-  toString(): string {
+  override toString(): string {
     return '@' + this.name;
   }
 

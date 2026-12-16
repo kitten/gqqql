@@ -137,7 +137,12 @@ its separate checked private chunk (LLP 0009).
 The [entrypoint tests](../verification/__tests__/build-entries.test.mjs) check shared
 runtime state, nominal declaration identity, Node isolation and fatal type
 diagnostics with standalone built consumers.
-The shared `tsconfig.base.json` owns compiler defaults. Root and thin package
+The shared `tsconfig.base.json` owns compiler defaults. Reject unreachable
+statements, unused labels and parameters, switch fallthrough and unresolved
+side-effect imports. Require explicit overrides. Prefix deliberately unused
+parameters with an underscore to preserve callback positions. Check dependency
+declarations in the root project and retain separate built-consumer checks.
+Skip duplicate library checking in individual package builds. Root and thin package
 projects enable `gqqql-source`; package projects omit `rootDir` so editors
 resolve live upstream source before a build. Build plugins clear that condition
 and set `rootDir: './src'`, consuming ordered dependency declarations. TypeScript

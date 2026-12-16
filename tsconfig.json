@@ -3,7 +3,8 @@
   "compilerOptions": {
     "customConditions": [
       "gqqql-source"
-    ]
+    ],
+    "skipLibCheck": false
   },
   "include": [
     "packages/*/src",

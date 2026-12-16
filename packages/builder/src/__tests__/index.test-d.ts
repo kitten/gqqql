@@ -797,7 +797,7 @@ test('loadable composite domains require explicit discriminants and guards', () 
   const Ordinary = t.objectRef<Model>()('Ordinary');
   // @ts-expect-error
   t.loadableObject(Ordinary, {
-    isKey: (value: unknown): value is Key => false,
+    isKey: (_value: unknown): _value is Key => false,
     fields: f => ({ id: f.id() }),
   });
 });
