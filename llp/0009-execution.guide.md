@@ -115,6 +115,9 @@ coerced variables to build a fresh readonly argument record. Use a
 schema default only when its variable is absent. Keep the ordinary
 binder for literal or omitted arguments, other input types and missing
 bindings. Check deadlines at the same coercion boundaries (LLP 0018).
+During recipe compilation, scan at most eight supplied arguments per
+definition. For wider lists, use a temporary first-occurrence index and
+emit slots in definition order. Keep the index out of the stored recipe.
 
 Bound the retained recipe by both authored size and an absolute limit.
 Allow 512 accounting bytes per definition or selection up to 128 KiB per

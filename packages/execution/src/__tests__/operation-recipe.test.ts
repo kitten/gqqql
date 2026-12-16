@@ -370,6 +370,43 @@ test('binds the current variables to scalar arguments without changing defaults 
   }
 });
 
+test.each([
+  [1, 0, 1],
+  [4, 0, 1],
+  [128, 0, undefined],
+  [128, 20, 1],
+] as const)(
+  'checks recipe admission for %i arguments and %i extra selections',
+  async (width, extra, compiled) => {
+    const names = Array.from({ length: width }, (_, i) => 'a' + i);
+    const schema = buildTestSchema(
+      'type Query { echo(' + names.map(name => name + ':Int').join(' ') + '):Int }',
+    );
+    const supplied = [...names]
+      .reverse()
+      .map(name => name + ':$v')
+      .join(' ');
+    const document = parse(
+      'query($v:Int){' + '__typename '.repeat(extra) + 'echo(' + supplied + ')}',
+    );
+    const request = {
+      schema,
+      document,
+      variables: { v: 7 },
+      plainResolvers: {
+        'Query.echo': (_parent: unknown, args: Record<string, unknown>) => args.a0,
+      },
+    };
+    const expected = { data: extra ? { __typename: 'Query', echo: 7 } : { echo: 7 } };
+    expect(await execute(request)).toEqual(expected);
+    expect(await execute(request)).toEqual(expected);
+    const recipe = findOperationRecipe(document, schema, null);
+    expect(recipe).toBeDefined();
+    expect(recipe?.fieldInputs?.size).toBe(compiled);
+    expect((await execute({ ...request, variables: { v: 12 } })).data?.echo).toBe(12);
+  },
+);
+
 test.each([100, 192, 250])(
   'admits %i authored columns within the structural budget',
   async width => {

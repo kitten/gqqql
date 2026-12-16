@@ -1,5 +1,11 @@
 import { atInput } from '../result';
-import { coerceVariables, compileFieldInputs, isConstant } from '../internal';
+import {
+  coerceVariables,
+  compileFieldInputs,
+  compileVariableArguments,
+  coerceVariableArguments,
+  isConstant,
+} from '../internal';
 import { Kind } from '@gqqql/ast';
 import { parse, parseType, parseValue } from '@gqqql/query-parser';
 import { rootType, schemaFromSDL } from '@gqqql/schema/internal';
@@ -51,6 +57,64 @@ function value<T>(result: CoercionResult<T>): T {
   if (!result.ok) throw new Error(result.error.message);
   return result.value;
 }
+
+function variableArguments(source: string) {
+  const operation = parse(`{ f(${source}) }`).definitions[0];
+  if (operation.kind !== Kind.Operation) throw new Error('Expected an operation');
+  const field = operation.selectionSet.selections[0];
+  if (field.kind !== Kind.Field) throw new Error('Expected a field');
+  return field.arguments;
+}
+
+it.each([1, 4, 8, 9, 32, 64, 128])(
+  'bounds name reads when compiling %i variable arguments',
+  width => {
+    const names = Array.from({ length: width }, (_, i) => 'a' + i);
+    const local = schemaFromSDL(
+      parseSchema('type Query { f(' + names.map(name => name + ': Int').join(' ') + '): Int }'),
+    );
+    const definitions = rootType(local, 'query')!.fieldMap.get('f')!.arguments;
+    for (const order of [names, [...names].reverse(), ['missing', ...names.slice(1)]]) {
+      let reads = 0;
+      const args = variableArguments(order.map(name => name + ': $v' + name).join(' ')).map(
+        arg => ({
+          ...arg,
+          get name() {
+            reads++;
+            return arg.name;
+          },
+        }),
+      );
+      const slots = compileVariableArguments(local, definitions, args);
+      if (order[0] === 'missing') expect(slots).toBeUndefined();
+      else expect(slots).toEqual(names.map(name => [name, 'v' + name, false, undefined]));
+      expect(reads).toBeLessThanOrEqual(width <= 8 ? width * width : width);
+    }
+  },
+);
+
+it.each([2, 10])('keeps the first matching argument and fallback paths at width %i', width => {
+  const local = schemaFromSDL(parseSchema('type Query { f(a: Int! = 7): Int }'));
+  const definition = rootType(local, 'query')!.fieldMap.get('f')!.arguments[0];
+  const definitions = Array.from({ length: width }, () => definition);
+  const args = variableArguments('a: $v ' + 'a: $other '.repeat(width - 1));
+  const slots = compileVariableArguments(local, definitions, args)!;
+  expect(slots).toEqual(definitions.map(() => ['a', 'v', true, 7]));
+  expect(coerceVariableArguments(slots, { other: 5 })).toEqual({ ok: true, value: { a: 7 } });
+  expect(coerceVariableArguments(slots, { v: 1 })).toEqual({ ok: true, value: { a: 1 } });
+  expect(coerceVariableArguments(slots, { v: null })).toMatchObject({
+    ok: false,
+    error: { extensions: { inputPath: ['a'] } },
+  });
+  expect(compileVariableArguments(local, definitions, args.slice(1))).toBeUndefined();
+  expect(
+    compileVariableArguments(
+      local,
+      definitions,
+      variableArguments('a: 1 ' + 'a: $v '.repeat(width - 1)),
+    ),
+  ).toBeUndefined();
+});
 
 describe('coercion plans', () => {
   it('matches bound arguments when reusing field inputs across aliases', () => {

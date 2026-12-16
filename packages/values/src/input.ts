@@ -118,9 +118,18 @@ export function compileVariableArguments(
   args: readonly Argument[],
 ): readonly VariableArgument[] | undefined {
   if (!definitions.length || definitions.length !== args.length) return;
+
+  let supplied: Map<string, Argument> | undefined;
+  if (args.length > 8) {
+    supplied = new Map();
+    for (let i = args.length - 1; i >= 0; i--) supplied.set(args[i].name, args[i]);
+  }
   const slots: VariableArgument[] = [];
   for (const definition of definitions) {
-    const value = args.find(argument => argument.name === definition.name)?.value;
+    const value =
+      args.length <= 8
+        ? args.find(argument => argument.name === definition.name)?.value
+        : supplied!.get(definition.name)?.value;
     if (value?.kind !== Kind.Variable) return;
 
     const required = definition.type.kind === Kind.NonNullType;
@@ -140,6 +149,7 @@ export function compileVariableArguments(
     }
     slots.push([definition.name, value.name, required, defaultValue]);
   }
+
   return slots;
 }
 
