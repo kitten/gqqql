@@ -1870,16 +1870,15 @@ export class Engine<Context> {
     if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
     Promise.resolve(value).then(
       value => {
-        const finished = this.finishTicket(ticket, () => {
-          try {
-            success(value);
-          } catch (cause) {
-            failure(cause);
-          }
-        });
-        if (!finished) quiet(value, depth);
+        if (!this.takeTicket(ticket)) return quiet(value, depth);
+        this.resume(success, value, failure);
+        this.requestDrain();
       },
-      cause => this.finishTicket(ticket, () => failure(cause)),
+      cause => {
+        if (!this.takeTicket(ticket)) return;
+        this.resume(failure, cause);
+        this.requestDrain();
+      },
     );
   }
 
@@ -1911,14 +1910,14 @@ export class Engine<Context> {
         try {
           this.complete(field.definition.type, position, value, field, args);
         } catch (cause) {
-          this.resume(() => this.fail(position, field, cause));
+          this.resume(error => this.fail(position, field, error), cause);
         }
         this.requestDrain();
       },
       cause => {
         if (!this.takeColumnPosition(column, slot, position)) return;
         if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-        this.resume(() => this.fail(position, field, cause));
+        this.resume(error => this.fail(position, field, error), cause);
         this.requestDrain();
       },
     );
@@ -1944,16 +1943,17 @@ export class Engine<Context> {
     return true;
   }
 
-  private resume(callback: () => void): void {
+  private resume<T>(callback: (value: T) => void, value: T, failure?: (cause: unknown) => void): void {
     try {
-      callback();
+      callback(value);
     } catch (cause) {
+      if (failure) return this.resume(failure, cause);
       this.abort();
       this.completion?.reject(cause);
     }
   }
 
-  private finishTicket(ticket: Pending, finish: () => void): boolean {
+  private takeTicket(ticket: Pending): boolean {
     if (this.finished) return false;
     if (deadlinePassed(this.deadline)) {
       this.missDeadline();
@@ -1962,8 +1962,6 @@ export class Engine<Context> {
     }
     if (!this.active?.delete(ticket)) return false;
     if (this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
-    this.resume(finish);
-    this.requestDrain();
     return true;
   }
 
@@ -2100,23 +2098,28 @@ export class Engine<Context> {
       success(value);
       return;
     }
+    return this.settlePendingLoader(value, positions, success, failure, signals);
+  }
+
+  private settlePendingLoader<T>(
+    value: PromiseLike<T>, positions: Position[], success: (value: T) => void, failure: (cause: unknown) => void,
+    signals: readonly SignalScope[],
+  ): Pending {
     const ticket: Pending = { positions, dynamic: true };
     if (!this.finished && !this.deadlineMisses && positions.some(isAlive)) {
       (this.active ??= new Set()).add(ticket);
       if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
     }
-    const finish = (callback: () => void) => {
+    const finish = <V>(callback: (value: V) => void, value: V, onError?: (cause: unknown) => void) => {
       if (!this.finished && deadlinePassed(this.deadline)) this.missDeadline(positions);
       if (this.active?.delete(ticket) && this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
-      this.resume(callback);
+      this.resume(callback, value, onError);
       this.cancelDeadSignals(signals);
       if (!this.finished) this.requestDrain();
     };
     Promise.resolve(value).then(
-      result => finish(() => {
-        try { success(result); } catch (cause) { failure(cause); }
-      }),
-      cause => finish(() => failure(cause)),
+      result => finish(success, result, failure),
+      cause => finish(failure, cause),
     );
     return ticket;
   }
@@ -2276,8 +2279,15 @@ export class Engine<Context> {
                 continue;
               }
               try {
-                slot.ticket = this.settleLoader(result[index++], slot.positions,
-                  value => finish(key, slot, value), cause => finish(key, slot, fieldFailure(cause)), owned);
+                const entry = result[index++];
+                if (this.rootPosition.dead) quiet(entry);
+                else if (!pending(entry)) {
+                  if (!this.finished && deadlinePassed(this.deadline)) this.missDeadline(slot.positions);
+                  finish(key, slot, entry);
+                } else {
+                  slot.ticket = this.settlePendingLoader(entry, slot.positions,
+                    value => finish(key, slot, value), cause => finish(key, slot, fieldFailure(cause)), owned);
+                }
               } catch (cause) {
                 finish(key, slot, fieldFailure(cause));
               }

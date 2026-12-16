@@ -349,6 +349,26 @@ it('checks deadline expiry before starting each projection', () => {
   }
 });
 
+it('stops reading synchronous rows when an async batch crosses the deadline', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const later = vi.fn(() => 2);
+  const rows = [1, 2];
+  Object.defineProperty(rows, 0, { get() { clock.mockReturnValue(100); return 1; } });
+  Object.defineProperty(rows, 1, { get: later });
+  const loader = createLoader({ batch: async () => rows });
+  try {
+    const result = await execute({
+      schema, document: parse('{ left { value } right { value } }'), ...{ [operationDeadline]: 100 },
+      root: { left: { value: loader.load('a') }, right: { value: loader.load('b') } },
+    });
+    expect(later).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      data: { left: { value: null }, right: { value: null } },
+      errors: ['left', 'right'].map(key => ({ path: [key, 'value'], extensions: { code: 'OPERATION_TIMEOUT' } })),
+    });
+  } finally { clock.mockRestore(); }
+});
+
 it('removes synchronous batch positions in linear work', () => {
   const count = 1_000;
   const loadSchema = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
