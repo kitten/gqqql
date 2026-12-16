@@ -929,6 +929,26 @@ test('normalizes methods and header whitespace supplied by Node middleware', asy
   expect(native).toEqual(await read(base + '/fetch', options, body));
 });
 
+test('yields to the event loop while streaming a ready list over multipart', async () => {
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema),
+    root: { numbers: Array.from({ length: 512 }, (_, i) => i) },
+  });
+  const handler = createNodeHandler(run);
+  const streaming = deferredPromise<boolean>();
+  const base = await listen((incoming, outgoing) => {
+    handler(incoming, outgoing);
+    setImmediate(() => streaming.resolve(outgoing.headersSent && !outgoing.writableEnded));
+  });
+  const url = base + query('{ numbers @stream(initialCount: 0) }');
+  const headers = { accept: multipart, 'GraphQL-Require-Preflight': '1' };
+  const response = await read(url, { headers });
+  expect(await streaming.promise).toBe(true);
+  expect(response.headers['content-type']).toContain(multipart);
+  const expected = await run(new Request(url, { headers }));
+  expect(response.body.toString()).toBe(await expected.text());
+});
+
 test('closes a pending incremental list source when a multipart client disconnects', async () => {
   const pending = deferredPromise<void>();
   const closed = deferredPromise<void>();
