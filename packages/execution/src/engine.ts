@@ -3643,8 +3643,26 @@ export class Engine<Context> {
     const builtin = primitive(leaf);
     let coerce: LeafCoercer | undefined = builtin;
     let index = 0;
+    let resume = -1;
+    let first: unknown;
+    if (builtin === canonicalIntResult && this.deadline === undefined) {
+      for (; index < length; index++) {
+        const entry = entries[index];
+        if (
+          this.deadlineMisses ||
+          this.errors !== undefined ||
+          typeof entry !== 'number' ||
+          (entry | 0) !== entry
+        ) {
+          resume = index;
+          first = entry;
+          break;
+        }
+        result[index] = entry;
+      }
+    }
     for (; index < length; index++) {
-      const entry = entries[index];
+      const entry = index === resume ? first : entries[index];
       if (this.deadlineMisses) {
         quiet(entry);
         this.expireList(position, entries);

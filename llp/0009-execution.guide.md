@@ -291,6 +291,12 @@ Retained resolver views, pending work and cancellation must refer to
 the same position. Use canonical built-in result coercion even when
 custom scalar hooks are present.
 
+For untimed arrays of built-in Int results, copy the leading signed 32-bit
+integers directly, preserving negative zero. Check for cancellation and
+deadline misses after each indexed read. At the first execution error or
+value outside this prefix, resume ordinary completion with the value
+already read so accessors run once.
+
 Group list children within their breadth wave by scope and concrete type.
 Preserve first-seen group order, iterator order, item paths and per-item
 failures. Validate abstract membership before dispatch. Keep grouping
