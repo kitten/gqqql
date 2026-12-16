@@ -1537,17 +1537,44 @@ export class Engine<Context> {
         return;
       }
       const records = flushWorkBatch(work);
-      let inlined:
-        | { readonly selection: (typeof deferred)[number]; readonly records: Target[] }[]
-        | undefined;
+      if (this.delivery.boundedPending) {
+        let inlined:
+          | { readonly selection: (typeof deferred)[number]; readonly records: Target[] }[]
+          | undefined;
+        for (const selection of deferred) {
+          let overflow: Target[] | undefined;
+          for (const record of records) {
+            if (!isAlive(record.position)) continue;
+            if (!this.delivery.reservePending()) {
+              (overflow ??= []).push(record);
+              continue;
+            }
+            this.delivery.defer(
+              selection,
+              work.type,
+              record.source,
+              record.position,
+              this.responsePath(record.position),
+              this.boundaryPath(record.position),
+              this.stage,
+            );
+          }
+          if (overflow) (inlined ??= []).push({ selection, records: overflow });
+        }
+
+        for (const field of fields) this.resolveField(field, records);
+        if (inlined) {
+          for (const { selection, records: overflow } of inlined) {
+            for (const field of this.fieldsFor(selection.scope, work.type)) {
+              this.resolveField(field, overflow);
+            }
+          }
+        }
+        return;
+      }
       for (const selection of deferred) {
-        let overflow: Target[] | undefined;
         for (const record of records) {
           if (!isAlive(record.position)) continue;
-          if (!this.delivery.reservePending()) {
-            (overflow ??= []).push(record);
-            continue;
-          }
           this.delivery.defer(
             selection,
             work.type,
@@ -1558,17 +1585,9 @@ export class Engine<Context> {
             this.stage,
           );
         }
-        if (overflow) (inlined ??= []).push({ selection, records: overflow });
       }
 
       for (const field of fields) this.resolveField(field, records);
-      if (inlined) {
-        for (const { selection, records: overflow } of inlined) {
-          for (const field of this.fieldsFor(selection.scope, work.type)) {
-            this.resolveField(field, overflow);
-          }
-        }
-      }
       return;
     }
     if (work.batch) {

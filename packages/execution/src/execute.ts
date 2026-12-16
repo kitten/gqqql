@@ -38,6 +38,7 @@ import {
   IncrementalDelivery,
   normalizeIncrementalOptions,
   type IncrementalDeliveryOptions,
+  type NormalizedIncrementalOptions,
 } from './incremental';
 import {
   appliesTo,
@@ -388,7 +389,7 @@ export function executeValidated<Context>(
   selected: Operation | undefined,
   cancellation: AbortSource | undefined,
   inline: boolean,
-  incrementalOptions?: IncrementalExecutionOptions,
+  incrementalOptions?: NormalizedIncrementalOptions,
 ): PromiseOrValue<IncrementalExecutionResult>;
 export function executeValidated<Context>(
   request: ExecutionRequest<Context>,
@@ -402,7 +403,7 @@ export function executeValidated<Context>(
   selected?: Operation,
   cancellation: AbortSource | undefined = request.signal,
   inline = true,
-  incrementalOptions?: IncrementalExecutionOptions,
+  incrementalOptions?: NormalizedIncrementalOptions,
 ): PromiseOrValue<IncrementalExecutionResult> {
   const { schema, document } = request;
   const selector = (selected ? selected.name : request.operationName) ?? null;
@@ -556,7 +557,7 @@ export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>,
   options?: IncrementalExecutionOptions,
 ): PromiseOrValue<IncrementalExecutionResult> {
-  const normalized = normalizeIncrementalOptions(options);
+  const normalized = options ? normalizeIncrementalOptions(options) : undefined;
   request = withGraph(request);
   if (!schemaProfile(request.schema)?.incrementalDelivery) {
     return requestError([requestProblem('Incremental delivery is disabled.')]);
@@ -567,7 +568,7 @@ export function executeIncrementally<Context>(
     observeDocument(request.document) === true,
     undefined,
     request.signal,
-    normalized.inline,
+    normalized?.inline ?? false,
     normalized,
   );
 }

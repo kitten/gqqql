@@ -41,9 +41,11 @@ function timeoutWorkload(count: number, mode: typeof timeoutModes[number]) {
     ? { hasNext: false, incremental: pending.map(({ id }, i) => ({ id, data: { b: null }, errors: errors(i) })), completed }
     : { hasNext: false, completed };
   const updates = mode === 'ordinary'
-    ? rows.map(({ id, a }) => ({
-      hasNext: id + 1 < count, incremental: [{ id: String(id), data: { a } }], completed: [{ id: String(id) }],
-    }))
+    ? [{
+      hasNext: false,
+      incremental: rows.map(({ id, a }) => ({ id: String(id), data: { a } })),
+      completed: rows.map(({ id }) => ({ id: String(id) })),
+    }]
     : [terminal];
   return { name: 'defer ' + mode + ' / ' + count, run, expected: [initial, ...updates] };
 }
