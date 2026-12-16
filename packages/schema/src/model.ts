@@ -180,6 +180,7 @@ export function hasPossibleType(types: readonly Object[] | undefined, type: Obje
 
 export function typesOverlap(schema: Schema, first: CompositeType, second: CompositeType): boolean {
   if (first === second) return true;
+
   const left = possibleTypes(schema, first.name);
   const right = possibleTypes(schema, second.name);
   if (right.length >= minimumMembershipSize && right.length >= left.length) {

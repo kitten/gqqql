@@ -97,6 +97,7 @@ export function ownerDefinition(schema: Schema, key: string): TypeSystemDefiniti
   const group = facts?.groups?.get(key);
   if (group) return group.base;
   if (!key) return facts?.schema;
+
   const record = key.startsWith('@') ? schema.directives.get(key.slice(1)) : schema.types.get(key);
   return record && !isImplicit(schema, record) ? record : undefined;
 }
@@ -112,11 +113,13 @@ export function declarations(schema: Schema): TypeSystemDefinition[] {
   for (const type of schema.types.values()) {
     if (!isImplicit(schema, type)) nodes.push(facts?.groups?.get(type.name)?.base ?? type);
   }
+
   for (const directive of schema.directives.values()) {
     if (!isImplicit(schema, directive)) {
       nodes.push(facts?.groups?.get('@' + directive.name)?.base ?? directive);
     }
   }
+
   if (facts?.duplicates) for (const node of facts.duplicates) nodes.push(node);
   return nodes;
 }

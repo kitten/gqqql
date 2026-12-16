@@ -20,6 +20,7 @@
         "packages/*/src/**/*.ts"
       ],
       "rules": {
+        "gqqql/structured-paragraphs": "error",
         "eslint/curly": [
           "error",
           "multi-line"

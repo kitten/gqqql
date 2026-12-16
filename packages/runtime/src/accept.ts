@@ -47,6 +47,7 @@ export function parseAccept(header: string | undefined): string | MediaRange[] {
       const parameter = header.slice(from, end);
       const equals = parameter.indexOf('=');
       if (equals === -1) continue;
+
       const key = parameter.slice(0, equals).trim().toLowerCase();
       let value = parameter.slice(equals + 1).trim();
       if (key === 'q') {
@@ -62,9 +63,11 @@ export function parseAccept(header: string | undefined): string | MediaRange[] {
         firstValue = value;
       } else (parameters ??= new Map()).set(key, value);
     }
+
     if (!validRange(media)) continue;
     ranges.push({ media, key: firstKey, value: firstValue, parameters, quality });
   }
+
   return ranges;
 }
 
@@ -121,6 +124,7 @@ export function selectMediaType<T extends string>(
       const { media: type, key, value, parameters: params, quality } = ranges[i];
       const rank = specificity(type, offer);
       if (rank < 0) continue;
+
       const size = key === undefined ? 0 : 1 + (params?.size ?? 0);
       if (rank < selectedRank || (rank === selectedRank && size <= parameterCount)) continue;
       if (
@@ -157,5 +161,6 @@ export function selectMediaType<T extends string>(
       winningOrder = order;
     }
   }
+
   return winner;
 }

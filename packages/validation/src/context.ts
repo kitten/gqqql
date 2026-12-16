@@ -245,6 +245,7 @@ export function createContext(
       mixed = true;
     }
   }
+
   const fragments = fragmentIndex ?? (noFragments ??= new Map<string, Fragment>());
   const executableDocument: Document = mixed
     ? {

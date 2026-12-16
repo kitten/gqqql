@@ -27,6 +27,7 @@ function result(coercion: CoercionResult): any {
 function scalar(name: string) {
   const type = foundation.types.get(name);
   if (type?.kind !== Kind.ScalarType) throw new Error(`Missing specified scalar ${name}.`);
+
   const input = compileInputCoercion(foundation, typeRef(name));
   const output = compileLeafResultCoercion(type);
   const coerceOutputValue =

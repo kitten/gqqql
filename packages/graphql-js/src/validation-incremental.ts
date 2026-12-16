@@ -42,6 +42,7 @@ export const incrementalDeliveryRule = configured(
             }
             (reported ??= new Set()).add(directive);
           }
+
           if (selection.kind === Kind.Field) {
             if (descend && selection.selectionSet) {
               pending.push({ set: selection.selectionSet, scope: 'nested' });
@@ -71,6 +72,7 @@ export const incrementalDeliveryRule = configured(
         return;
       }
       if (node.name !== 'stream' && node.name !== 'defer') return;
+
       const label = node.arguments.find(arg => arg.name === 'label')?.value;
       if (label?.kind === Kind.Variable) {
         context.report(

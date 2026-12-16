@@ -24,6 +24,7 @@ export function printValuePrefix(literal: Value, limit: number): string {
       }
       if (text.length < limit) write(object ? node.fields[i].value : node.items[i]);
     }
+
     append(object ? '}' : ']');
   }
   write(literal);

@@ -10,6 +10,7 @@ export function foldLists<I, C, O>(
   for (;;) {
     const step = read(input, context, stack.length !== 0);
     if (!step) return;
+
     let result: O;
     if ('value' in step) result = step.value;
     else if (!step.items.length) result = finish([], input);
@@ -30,6 +31,7 @@ export function foldLists<I, C, O>(
       stack.pop();
       result = finish(parent.output, parent.source);
     }
+
     if (!stack.length) return result;
   }
 }

@@ -91,14 +91,17 @@ export function project(
       ) {
         return bail;
       }
+
       const length = value.length;
       if (!Number.isSafeInteger(length) || length < 0) return bail;
+
       const results = new Array<unknown>(Math.min(length, 65536));
       for (let i = 0; i < length; i++) {
         const result = project(output.item, value[i], returnedErrors, asyncLists);
         if (result === bail) return bail;
         results[i] = result;
       }
+
       return results;
     }
     const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
@@ -178,6 +181,7 @@ export function project(
         data[field.key] = field.output.value;
       } else if (!store(data, field, source[field.name], returnedErrors, asyncLists)) return bail;
     }
+
     return data;
   }
   if (typeof value === 'function') return bail;

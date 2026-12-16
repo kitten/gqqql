@@ -84,12 +84,14 @@ export function name(): string {
   do {
     code = codeAt(++cursor);
   } while (code < 128 && nameContinue[code]);
+
   advance(cursor, code);
   return state.source.slice(start, cursor);
 }
 
 export function eatKeyword(keyword: string): boolean {
   if (!state.source.startsWith(keyword, state.offset)) return false;
+
   const end = state.offset + keyword.length;
   const code = codeAt(end);
   if (code < 128 && nameContinue[code]) return false;
@@ -175,6 +177,7 @@ function unicodeEscape(start: number): string {
       char = codeAt(++cursor);
       digit = hexDigit(char);
     } while (digit >= 0);
+
     if (char !== 125) fail('a braced Unicode escape', start);
     if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
       fail('a Unicode scalar value', start);
@@ -267,6 +270,7 @@ function blockStringValue(raw: string): string {
     while (cursor < end && (raw.charCodeAt(cursor) === 32 || raw.charCodeAt(cursor) === 9)) {
       cursor++;
     }
+
     if (cursor < end) {
       contentLines++;
       if (first < 0) first = start;
@@ -275,10 +279,13 @@ function blockStringValue(raw: string): string {
     }
     start = end + 1;
   }
+
   if (first < 0) return '';
   if (contentLines === 1) return raw.slice(first ? first + common : 0, last);
+
   const value = raw.slice(first, last);
   if (!common) return value;
+
   const lines = value.split('\n');
   for (let i = first ? 0 : 1; i < lines.length; i++) lines[i] = lines[i].slice(common);
   return lines.join('\n');

@@ -19,6 +19,7 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
       if (type.kind === Kind.ListType && value.kind === Kind.List) break;
       type = type.type;
     }
+
     if (value.kind === Kind.Null) {
       if (type.kind === Kind.NonNullType) return false;
     } else if (type.kind === Kind.ListType && value.kind === Kind.List) {
@@ -55,6 +56,7 @@ function acceptsNamed(
     ) {
       return false;
     }
+
     const seen = value.fields.length > 1 ? new Set<string>() : undefined;
     for (const entry of value.fields) {
       if (entry === undefined) return false;
@@ -63,6 +65,7 @@ function acceptsNamed(
       pending.push({ type: field.type, value: entry.value });
       seen?.add(entry.name);
     }
+
     for (const field of named.fields) {
       if (
         isRequired(field) &&
@@ -71,6 +74,7 @@ function acceptsNamed(
         return false;
       }
     }
+
     return true;
   }
   switch (named.name) {
@@ -101,6 +105,7 @@ export function uninhabitableInputs(schema: Schema, types = schema.types): reado
   let dependents: Map<InputObject, InputObject[]> | undefined;
   for (const type of types.values()) {
     if (type.kind !== Kind.InputObjectType) continue;
+
     const oneOf = type.isOneOf;
     let dependencies = 0;
     let hasLeaf = false;
@@ -117,10 +122,13 @@ export function uninhabitableInputs(schema: Schema, types = schema.types): reado
         hasLeaf = true;
       }
     }
+
     const remaining = oneOf ? Number(!hasLeaf) : dependencies;
     if (remaining) (pending ??= new Map()).set(type, remaining);
   }
+
   if (!pending || !dependents) return EMPTY;
+
   const ready: InputObject[] = [];
   for (const type of dependents.keys()) if (!pending.has(type)) ready.push(type);
   for (let i = 0; i < ready.length; i++) {
@@ -132,6 +140,7 @@ export function uninhabitableInputs(schema: Schema, types = schema.types): reado
       } else if (remaining) pending.set(type, remaining - 1);
     }
   }
+
   return pending.size ? [...pending.keys()].filter(type => type.fields.length) : EMPTY;
 }
 
@@ -173,8 +182,10 @@ export function* cyclicDefaults(schema: Schema, types = schema.types): Iterable<
   const stack: { field: InputValueDefinition; edges: Iterator<InputValueDefinition> }[] = [];
   function enter(field: InputValueDefinition): boolean {
     if (field.defaultValue === null) return false;
+
     const cached = checked.get(field);
     if (cached !== undefined) return cached;
+
     const target = schema.types.get(unwrapType(field.type));
     if (target?.kind !== Kind.InputObjectType) return false;
     // NOTE(@kitten): An edge to an unfinished ancestor proves the entire active path cyclic.

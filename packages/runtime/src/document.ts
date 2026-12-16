@@ -33,6 +33,7 @@ const maxBytes = 8 * 1024 * 1024;
 function sourceBytes(source: string) {
   let bytes = source.length;
   if (bytes > maxBytes) return bytes;
+
   const first = source.search(/[^\x00-\x7f]/);
   if (first < 0) return bytes;
   for (let i = first; i < source.length && bytes <= maxBytes; i++) {
@@ -40,6 +41,7 @@ function sourceBytes(source: string) {
     if (point > 0xffff) i++;
     bytes += point < 0x80 ? 0 : point < 0x800 ? 1 : 2;
   }
+
   return bytes;
 }
 
@@ -78,15 +80,18 @@ export class CachedDocument extends Parsed {
     return source => {
       const cached = documents.get(source);
       if (cached) return cached;
+
       const document = parse(source);
       const bytes = sourceBytes(source);
       if (bytes > maxBytes) return document;
+
       const entry = new CachedDocument(document, source, policy, bytes);
       while (documents.size === 256 || retained + bytes > maxBytes) {
         const evicted = (oldest ??= documents.values()).next().value!;
         retained -= evicted.#bytes;
         documents.delete(evicted.#source);
       }
+
       documents.set(source, entry);
       retained += bytes;
       return entry;

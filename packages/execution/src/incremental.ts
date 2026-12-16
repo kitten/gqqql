@@ -133,6 +133,7 @@ class DeferWork<Context> implements Work {
     if (fields.some(field => !field.nullable)) {
       return { complete: true, errors, invalidate: this.boundary };
     }
+
     const data: Record<string, unknown> = Object.create(null);
     for (const field of fields) data[field.responseKey] = null;
     return { complete: true, patch: { id, data, errors } };
@@ -293,8 +294,10 @@ export class IncrementalDelivery<Context> {
 
   streamOptions(field: FieldPlan): { initialCount: number; label?: string } | undefined {
     if (!field.node.directives.length) return;
+
     const directive = field.node.directives.find(value => value.name === 'stream');
     if (!directive) return undefined;
+
     const plans = (this.directivePlans ??= new WeakMap());
     let plan = plans.get(directive);
     if (!plan) {
@@ -305,6 +308,7 @@ export class IncrementalDelivery<Context> {
     const result = plan.coerce(scopedVariables(this.plan, field, this.variables));
     if (!result.ok) throw result.error;
     if (result.value.if === false) return undefined;
+
     const initialCount = result.value.initialCount as number;
     if (initialCount < 0) throw new Error('The @stream initialCount must be non-negative.');
     if (!this.partition || streamSuppressed(field)) return undefined;
@@ -548,6 +552,7 @@ export class IncrementalDelivery<Context> {
           if (target) Object.assign(target, patch.data);
         }
       }
+
       this.abort();
       return { data, errors };
     }
@@ -618,6 +623,7 @@ export class IncrementalDelivery<Context> {
 
   private publish(work: Work, outcome: WorkResult): IteratorResult<IncrementalPayload> {
     if (this.cancellation.aborted) return end;
+
     const { id } = work;
     let completed: CompletedResult[] | undefined;
     if (outcome.complete) {
@@ -687,6 +693,7 @@ export class IncrementalDelivery<Context> {
       this.head.resolve(end);
       this.head = this.head.next;
     }
+
     this.tail = undefined;
     this.work.clear();
     this.unannounced.length = 0;

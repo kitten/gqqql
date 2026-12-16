@@ -120,6 +120,7 @@ export function createAdmissionPointer(
 export function pendingAdmissionChecks(document: Document, policy: AdmissionPolicy): number {
   const proof = admissionBoundsOf(document);
   if (!proof) return Check.All;
+
   const tokens = proof >>> 16;
   const nesting = (proof >>> 6) & 0x3ff;
   const { limits } = policy;
@@ -151,6 +152,7 @@ export function pendingAdmissionChecks(document: Document, policy: AdmissionPoli
       break;
     }
   }
+
   return checks;
 }
 
@@ -319,13 +321,16 @@ export class Admission {
   private openRootKeys(selection: SelectionSet['selections'][number]): void {
     const items = this.rootSelections;
     if (!items) return;
+
     const end = items.indexOf(selection);
     if (end < 0) return;
+
     const keys = (this.rootKeys = new Set());
     for (let i = 0; i < end; i++) {
       const item = items[i];
       if (item.kind === Kind.Field) keys.add(item.alias ?? item.name);
     }
+
     this.rootSelections = undefined;
   }
 
@@ -418,12 +423,14 @@ export class Admission {
     reset = false,
   ): PathCounts | undefined {
     if (!path) return;
+
     const depth = reset ? 1 : path.depth + 1;
     const lists = (reset ? 0 : path.lists) + field.listDepth;
     const bounds = introspection ? field.introspection : field.ordinary;
     if (this.checks & Check.Depth && depth > bounds.maxDepth) reject('maxDepth');
     if (this.checks & Check.Lists && lists > bounds.maxListDepth) reject('maxListDepth');
     if (!nested) return;
+
     let repeats: Map<FieldAdmission, number> | undefined;
     if (this.checks & Check.Repeats) {
       const count = path.repeats?.get(field) ?? 0;
@@ -483,11 +490,13 @@ export class Admission {
     const mutation = this.rootBudget('mutation');
     const max = Math.max(query === Infinity ? 0 : query, mutation === Infinity ? 0 : mutation);
     if (!max) return;
+
     const fragments = new Map<Fragment, ReadonlySet<string> | null>();
     for (const definition of order) {
       const budget =
         definition.kind === Kind.Fragment ? max : this.rootBudget(definition.operation);
       if (budget === Infinity) continue;
+
       const keys = new Set<string>();
       const stack = [definition.selectionSet];
       let overflow = false;
@@ -524,6 +533,7 @@ export class Admission {
   finish(): boolean {
     if (this.missingTarget) return false;
     if (!this.summaries) return true;
+
     const finished = new Set<Summary>();
     const active = new Set<Summary>();
     const order: ExecutableDefinition[] = [];
@@ -564,6 +574,7 @@ export class Admission {
         );
       }
     }
+
     for (const [definition, graph] of this.summaries) {
       if (
         definition.kind === Kind.Operation &&
@@ -572,6 +583,7 @@ export class Admission {
         reject('maxAliasesPerOperation');
       }
     }
+
     if (this.checks & (Check.Depth | Check.Lists | Check.Repeats)) this.checkPaths(order);
     if (this.checks & Check.Root) this.checkRootKeys(order);
     return true;

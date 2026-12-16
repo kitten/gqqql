@@ -153,6 +153,7 @@ function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionSc
     if (!next) index.rest.set(set, (next = { rest: new WeakMap() }));
     index = next;
   }
+
   return (index.scope ??= local ? local.make(sets) : { sets, concrete: new WeakMap() });
 }
 
@@ -180,14 +181,17 @@ export function planOperation(
   if (hasFragmentArguments && profile?.fragmentArguments !== true) {
     throw requestProblem('Fragment arguments are disabled.');
   }
+
   const root = rootType(schema, operation.operation);
   if (!root) throw requestProblem('The schema has no ' + operation.operation + ' root.');
+
   let fragments: Map<string, Fragment> | undefined;
   for (const definition of document.definitions) {
     if (definition.kind !== Kind.Fragment) continue;
     fragments ??= new Map();
     if (!fragments.has(definition.name)) fragments.set(definition.name, definition);
   }
+
   const scopes =
     indexed && !hasFragmentArguments && operation.operation === 'query'
       ? new RequestScopeIndex()
@@ -360,6 +364,7 @@ export function collectFields(
       const node = nodes[index++];
       if (node.kind === Kind.Field) {
         if (node.directives.length && !allows(node.directives, currentVariables)) continue;
+
         const definition = getField(operation.schema, type, node.name);
         if (!definition) {
           if (requireKnownFields) {
@@ -400,16 +405,20 @@ export function collectFields(
         continue;
       }
       if (node.directives.length && !allows(node.directives, currentVariables)) continue;
+
       const fragment =
         node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
       if (node.kind === Kind.FragmentSpread && (!fragment || visited?.has(node.name))) continue;
+
       const target = node.kind === Kind.InlineFragment ? node : fragment!;
       if (!appliesTo(operation.schema, type, target.typeCondition)) continue;
+
       const defer = deferred && node.directives.find(directive => directive.name === 'defer');
       const staged =
         defer &&
         literal(defer.arguments.find(arg => arg.name === 'if')?.value, currentVariables) !== false;
       if (staged && visitedDefers?.has(defer)) continue;
+
       const nextVariables =
         bindings && node.kind === Kind.FragmentSpread
           ? fragmentVariables(operation, node, fragment!, currentVariables)
@@ -437,6 +446,7 @@ export function collectFields(
       }
     }
   }
+
   if (duplicates) {
     for (const [slot, group] of duplicates) {
       fields[slot] = mergeFields(operation, group, incremental);
@@ -486,10 +496,12 @@ export function directScopeFields(
   type: ObjectType,
 ): readonly FieldPlan[] | undefined {
   if (operation.bindings || scope.sets.length !== 1) return;
+
   const set = scope.sets[0];
   for (const node of set.selections) {
     if (node.kind !== Kind.Field || node.directives.length) return;
   }
+
   if (scope instanceof RecipeScope) {
     const prepared = scope.fields(type);
     if (prepared) return prepared.length === set.selections.length ? prepared : undefined;
@@ -498,6 +510,7 @@ export function directScopeFields(
     scope instanceof RecipeScope ? recipeCompiledScope(operation, scope) : scope.concrete;
   const scheduled = concrete.get(type);
   if (scheduled instanceof DirectSchedule) return scheduled.fields;
+
   const fields = collectFields(operation, scope, type, EMPTY_VALUES);
   if (fields.length !== set.selections.length) return;
   concrete.set(type, new DirectSchedule(set, fields));
@@ -506,18 +519,23 @@ export function directScopeFields(
 
 export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefined {
   if (operation.bindings) return;
+
   const set = operation.operation.selectionSet;
   const nodes = set.selections;
   const node = nodes[0];
   if (nodes.length !== 1 || node?.kind !== Kind.Field || node.directives.length) return;
+
   const scope = operation.root;
   const type = operation.rootType;
   if (scope instanceof RecipeScope) return scope.fields(type)?.[0];
+
   const concrete = scope.concrete;
   const scheduled = concrete.get(type);
   if (scheduled instanceof DirectSchedule) return scheduled.fields[0];
+
   const definition = getField(operation.schema, type, node.name);
   if (!definition) return;
+
   const field = fieldPlan(operation, type, node, definition);
   concrete.set(type, new DirectSchedule(set, [field]));
   return field;
@@ -532,6 +550,7 @@ export function collectIncrementalFields(
   const deferred: DeferredSelection[] = [];
   const fields = collectFields(operation, scope, type, variables, false, deferred);
   if (deferred.length === 0) return { fields, deferred };
+
   const keys = new Set(fields.map(field => field.responseKey));
   const remaining: DeferredSelection[] = [];
   for (const selection of deferred) {
@@ -548,6 +567,7 @@ export function collectIncrementalFields(
     }
     remaining.push(selection);
   }
+
   return { fields, deferred: remaining };
 }
 
@@ -633,12 +653,15 @@ function fragmentVariables(
 ): ValueMap {
   const bindings = operation.bindings!;
   if (!fragment.variables.length) return bindings.variables;
+
   let prepared = bindings.prepared?.get(spread);
   const reused = prepared?.get(caller);
   if (reused) return reused;
+
   const plan = bindings.inputs.arguments(operation.schema, spread, fragment.variables);
   const result = plan.coerce(caller);
   if (!result.ok) throw new FragmentArgumentError(result.error);
+
   const values = bindings.inputs.fragmentScope(
     fragment.variables,
     bindings.variables,

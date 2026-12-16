@@ -122,6 +122,7 @@ export function directiveArgumentsFit(
     }
     supplied?.add(arg.name);
   }
+
   for (const arg of definition.arguments) {
     if (
       isRequired(arg) &&
@@ -167,6 +168,7 @@ export function directiveCycles(schema: Schema, declarations?: readonly TypeSyst
         declared.set(node.name, node);
       }
     }
+
     for (const [name, node] of standardDirectives) {
       if (schema.directives.has(name) && !definitions.has(name)) declared.set(name, node);
     }
@@ -232,8 +234,10 @@ export function directiveCycles(schema: Schema, declarations?: readonly TypeSyst
   return (name: string, applied?: string): boolean => {
     const node = definitions.get(name);
     if (!node) return false;
+
     const id = component(node);
     if (id === -1 || applied === undefined) return id !== -1;
+
     const target = definitions.get(applied);
     return !!target && vertices.get(target)?.component === id;
   };

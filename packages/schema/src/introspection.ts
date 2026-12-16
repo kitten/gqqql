@@ -110,6 +110,7 @@ const availableTypes = new WeakMap<Schema, ReadonlySet<string>>();
 function mentionedScalars(schema: Schema): ReadonlySet<string> {
   const cached = availableTypes.get(schema);
   if (cached) return cached;
+
   const names = new Set<string>();
   const record = (ref: TypeRef) => {
     const name = unwrapType(ref);
@@ -129,10 +130,12 @@ function mentionedScalars(schema: Schema): ReadonlySet<string> {
       recordInputs(type.fields);
     }
   }
+
   for (const directive of schema.directives.values()) {
     if (names.size === scalarNames.size) break;
     recordInputs(directive.arguments);
   }
+
   availableTypes.set(schema, names);
   return names;
 }
@@ -205,6 +208,7 @@ export function materializeIntrospection(
 
   function reference(ref: TypeRef): IntrospectionTypeRef {
     if (ref.kind === Kind.NamedType) return namedRef(ref.name);
+
     const result: Output<IntrospectionTypeRef> = {
       kind: wrappingKind(ref),
       name: null,
@@ -216,6 +220,7 @@ export function materializeIntrospection(
       tail = tail.ofType = { kind: wrappingKind(ref), name: null, ofType: null };
       ref = ref.type;
     }
+
     tail.ofType = namedRef(ref.name);
     return result;
   }
@@ -225,6 +230,7 @@ export function materializeIntrospection(
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       if (!includeInputs && hasDirective(node, 'deprecated')) continue;
+
       const name = node.name;
       const type = reference(node.type);
       const defaultValue = defaultText(node);
@@ -362,6 +368,7 @@ export function materializeIntrospection(
   const definitions: IntrospectionDirective[] = [];
   for (const node of schema.directives.values()) {
     if (!directives && hasDirective(node, 'deprecated')) continue;
+
     const name = node.name;
     const locations = node.locations;
     const args = inputValues(node.arguments);
@@ -376,6 +383,7 @@ export function materializeIntrospection(
     }
     definitions.push(result);
   }
+
   data.directives = definitions;
   return { __schema: data };
 }

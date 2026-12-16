@@ -66,6 +66,7 @@ export function typeFromAST(schema: GraphQLSchema, node: TypeNode): GraphQLType 
     (wrappers ??= []).push(node.kind);
     node = node.type;
   }
+
   let type: GraphQLType | undefined = schema.getType(node.name.value);
   if (!type) return;
   while (wrappers?.length) {
@@ -73,6 +74,7 @@ export function typeFromAST(schema: GraphQLSchema, node: TypeNode): GraphQLType 
     else if (type instanceof GraphQLNonNull) return;
     else type = new GraphQLNonNull(type);
   }
+
   return type;
 }
 
@@ -83,6 +85,7 @@ export function valueFromAST(
   variables?: ObjMap | null,
 ): unknown {
   if (!node) return undefined;
+
   const required = type instanceof GraphQLNonNull;
   const nullable = required ? type.ofType : type;
   let result: unknown;
@@ -124,6 +127,7 @@ function namedValue(
 ): unknown {
   if (type instanceof GraphQLInputObjectType) {
     if (node.kind !== 'ObjectValue') return undefined;
+
     const supplied = new Map(node.fields.map(field => [field.name.value, field.value]));
     const value = createValueMap();
     for (const field of Object.values(type.getFields())) {
@@ -139,6 +143,7 @@ function namedValue(
         value[field.name] = item;
       }
     }
+
     if (type.isOneOf) {
       const keys = Object.keys(value);
       if (keys.length !== 1 || value[keys[0]] == null) return undefined;
@@ -245,8 +250,10 @@ export function adaptInput(
     let copy: Record<string, unknown> | undefined;
     for (const key in input) {
       if (!Object.hasOwn(input, key)) continue;
+
       const field = fields[key];
       if (!field || getNamedType(field.type) instanceof GraphQLScalarType) continue;
+
       const item = input[key];
       const next = adaptInput(field.type, item, depth + 1, state);
       if (item !== next) copy = project(input, copy, key, next);
@@ -364,6 +371,7 @@ export function variableMetadata(
       (wrappers ??= [])[depth++] = ref.kind;
       ref = ref.type;
     }
+
     if (!stableTypes || ref.name !== lastName) {
       lastName = ref.name;
       lastType = schema.getType(lastName);
@@ -380,6 +388,7 @@ export function variableMetadata(
       if (wrappers![--depth] === NativeKind.ListType) type = new GraphQLList(type);
       else if (!(type instanceof GraphQLNonNull)) type = new GraphQLNonNull(type);
     }
+
     if (required) type = new GraphQLNonNull(type);
     const literal = entry.defaultValue === null ? undefined : nodes[index].defaultValue;
     const signature = { name, type, default: literal && { literal } };
@@ -387,6 +396,7 @@ export function variableMetadata(
       inputs && Object.hasOwn(inputs, name) ? { signature, value: inputs[name] } : { signature };
     if (coerced !== values && values[name] !== undefined) coerced[name] = values[name];
   }
+
   if (projectValues) {
     for (const name in sources) {
       const value = coerced[name];
@@ -498,6 +508,7 @@ export function getArgumentValues(
       args[argument.name] = item;
     }
   }
+
   return args;
 }
 
@@ -514,8 +525,10 @@ export function getDirectiveValues(
 /** Returns a literal node or `null` if the input has no literal representation. */
 export function astFromValue(value: unknown, type: GraphQLInputType): ValueNode | null {
   if (value === undefined) return null;
+
   const required = type instanceof GraphQLNonNull;
   if (value === null) return required ? null : { kind: 'NullValue' };
+
   const nullable = required ? type.ofType : type;
   if (!(nullable instanceof GraphQLList)) return namedAST(value, nullable) ?? null;
   return (
@@ -547,6 +560,7 @@ function namedAST(value: unknown, type: GraphQLNamedInputType): ValueNode | unde
     return { kind: 'ObjectValue', fields };
   }
   if (type instanceof GraphQLEnumType) return { kind: 'EnumValue', value: type.serialize(value) };
+
   const scalar = type.serialize(value);
   if (typeof scalar === 'boolean') return { kind: 'BooleanValue', value: scalar };
   if (typeof scalar === 'string') {

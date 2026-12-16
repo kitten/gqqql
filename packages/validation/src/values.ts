@@ -33,6 +33,7 @@ function acceptsLiteral(
   const position = context.frame.input;
   if (!position) return true;
   if (node.kind === Kind.Null) return position.type.kind !== Kind.NonNullType;
+
   const type = nullable(position.type);
   if (type.kind === Kind.ListType && node.kind === Kind.List) return true;
 

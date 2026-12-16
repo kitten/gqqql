@@ -44,6 +44,7 @@ export function printString(node: StringValue, indent: string, prefix?: number):
     if (code === 34 && value.startsWith(blockDelimiter, i)) tripleQuote = true;
     blank = false;
   }
+
   if (blank || (lineStart && !laterLineSetsIndent && (value[0] === ' ' || value[0] === '\t'))) {
     return quoted(visible);
   }

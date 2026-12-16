@@ -29,6 +29,7 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
               condition?.kind !== Kind.Boolean || condition.value === (directive.name === 'skip');
           }
         }
+
         for (const directive of selection.directives) {
           if (directive.name !== 'defer' && directive.name !== 'stream') continue;
           if (reported.has(directive)) continue;

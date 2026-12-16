@@ -86,15 +86,18 @@ export function syntaxLocation({
     line++;
     start = lf + 1;
   }
+
   for (let cr = prefix.indexOf('\r'); cr !== -1; cr = prefix.indexOf('\r', cr + 1)) {
     if (prefix.charCodeAt(cr + 1) !== 10) line++;
     if (cr >= start) start = cr + 1;
   }
+
   let column = 1;
   for (let index = start; index < prefix.length; index++) {
     if (source.codePointAt(index)! > 0xffff) index++;
     column++;
   }
+
   return { line, column };
 }
 

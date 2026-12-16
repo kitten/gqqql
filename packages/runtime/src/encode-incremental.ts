@@ -83,6 +83,7 @@ function queuedFrames<Payload extends object>(
 
   async function read() {
     if (stopped) return;
+
     const resolve = active!;
     const reject = failure!;
     const started = delimiter !== undefined;

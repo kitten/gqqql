@@ -46,6 +46,7 @@ function prepare(args: GraphQLArgs): ExecutionArgs | ExecutionResult {
     const plan = hooks.size ? new InputPlan(hooks) : undefined;
     const errors = validate(args.schema, document, undefined, plan && { [inputPlan]: plan });
     if (errors.length) return { errors };
+
     const request = { ...args, document };
     if (plan) Object.defineProperty(request, inputPlan, { value: plan });
     return request;

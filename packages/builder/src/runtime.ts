@@ -156,9 +156,11 @@ function compileUse(target: any, type: Use, required: boolean): void {
       span = 0;
     }
   }
+
   if (current[ownerTag] !== current || (current[refTag] !== true && current[nonNullTag] !== true)) {
     throw new TypeError('Expected an original builder type expression');
   }
+
   let nativeType = current.nativeType;
   while (depth--) nativeType = { kind: Kind.ListType, type: nativeType };
   target.nativeType = nativeType;
@@ -215,8 +217,10 @@ function makeInput(typeOverride: Ref | undefined, options: any = emptyOptions): 
   if (ownerTag in options) {
     throw new TypeError('Expected input configuration, not a finished builder value');
   }
+
   const type = typeOverride ?? options.type;
   if (!type) throw new TypeError('Input field requires a type');
+
   const result: any = { [inputTag]: true, type };
   const reason = options.deprecationReason;
   if (reason !== undefined) result.deprecationReason = reason;
@@ -250,8 +254,10 @@ function makeField(
   if (ownerTag in options) {
     throw new TypeError('Expected field configuration, not a finished builder value');
   }
+
   const type = typeOverride ?? options.type;
   if (!type) throw new TypeError('Field requires a type');
+
   const resolve = options.resolve,
     plainResolver = options.plainResolver;
   const result: any = {
@@ -278,6 +284,7 @@ function makeField(
         if (!input || input[inputTag] !== true || input[ownerTag] !== input) {
           throw new TypeError('Expected an original input field for argument ' + name);
         }
+
         const native = bindInput(name, input);
         (nativeArguments ??= []).push(native);
         (argumentMap ??= new Map()).set(name, native);
@@ -348,6 +355,7 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   if (ownerTag in config) {
     throw new TypeError('Expected schema configuration, not a finished builder value');
   }
+
   const groups = new Map<string, Definition>();
   function add(d: Definition) {
     if (!d || d[definitionTag] !== true || d[ownerTag] !== d) {
@@ -391,6 +399,7 @@ function compileSchema(profile: FeatureProfile, config: any): any {
     if (count > 1 && (first.role === 'enum' || first.role === 'union' || first.role === 'scalar')) {
       throw new TypeError('Duplicate ' + first.role + ' definition for ' + d.ref.name);
     }
+
     const native =
       fragments && fragments.length > 1
         ? mergeNativeTypes(fragments.map(fragment => fragment.native))
@@ -424,6 +433,7 @@ function compileSchema(profile: FeatureProfile, config: any): any {
       if (fragment.scalars) (scalars ??= new Map()).set(fragment.scalars[0], fragment.scalars[1]);
       if (fragment.literalDefaults) (literalDefaults ??= []).push(...fragment.literalDefaults);
     }
+
     if (first.role === 'loadable') {
       const isKey = fragments ? fragments.find(fragment => fragment.isKey)?.isKey : first.isKey;
       addRegistry(registries, 'objectLoaders', d.ref.name, {
@@ -441,6 +451,7 @@ function compileSchema(profile: FeatureProfile, config: any): any {
     }
     types.set(native.name, native);
   }
+
   const schema = finishBuilderSchema(
     types,
     rootNames,
@@ -534,6 +545,7 @@ function nativeEnum(typeName: string, entries: unknown, description?: string): N
     if (typeof entry !== 'string' && entry.value !== undefined) {
       throw new TypeError('Mapped enum values are unsupported: ' + typeName + '.' + name);
     }
+
     const description = typeof entry === 'string' ? undefined : entry.description;
     const reason = typeof entry === 'string' ? undefined : entry.deprecationReason;
     const value: EnumValueDefinition = {
@@ -564,6 +576,7 @@ function defineType(
   if (ownerTag in config) {
     throw new TypeError('Expected type configuration, not a finished builder value');
   }
+
   const { profile, scalars } = tools;
   const r = getRef(reference);
   const previous = definitionTag in reference ? reference : undefined;
@@ -578,10 +591,12 @@ function defineType(
       'Cannot recall ' + role + ' ' + r.name + '. Pass the original ref and define it once.',
     );
   }
+
   const interfaces = config.interfaces;
   if (role === 'subscription' && interfaces?.length) {
     throw new TypeError('Subscription types cannot implement interfaces');
   }
+
   let refs: Set<Ref> | undefined;
   let names: readonly string[] = EMPTY;
   if (role === 'union' || interfaces) {
@@ -613,6 +628,7 @@ function defineType(
   if (role === 'input' && oneOf !== undefined && typeof oneOf !== 'boolean') {
     throw new TypeError('Conflicting OneOf definitions');
   }
+
   const fields = config.fields;
   const raw = fields
     ? fields(
@@ -641,6 +657,7 @@ function defineType(
         if (!field || field[inputTag] !== true || field[ownerTag] !== field) {
           throw new TypeError('Expected an original input field for ' + r.name + '.' + name);
         }
+
         const leaf = field[typeLeafTag];
         if (needsDefinition(leaf)) (refs ??= new Set()).add(leaf);
         const native = bindInput(name, field, r.name);
@@ -664,6 +681,7 @@ function defineType(
       if (output.profile !== profile && !sameProfile(output.profile, profile)) {
         throw new TypeError('Cannot combine field feature profiles at ' + r.name + '.' + name);
       }
+
       const leaf = output[typeLeafTag];
       if (needsDefinition(leaf)) (refs ??= new Set()).add(leaf);
       if (output.argumentRefs) for (const ref of output.argumentRefs) (refs ??= new Set()).add(ref);
@@ -739,6 +757,7 @@ function defineType(
       profile,
     });
   }
+
   const fragment: Fragment = {
     role,
     native,
@@ -770,6 +789,7 @@ export function createBuilder(
   const profile = resolveFeatures(options.features);
   const existing = builders.get(profile);
   if (existing) return existing;
+
   const scalars = {
     string: ref('scalar', 'String'),
     id: ref('scalar', 'ID'),

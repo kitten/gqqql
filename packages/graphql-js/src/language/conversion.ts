@@ -436,6 +436,7 @@ function fromNative(
 
   const kind = override ?? viewKind(native);
   if (kind === undefined) throw new TypeError('Unknown native AST kind: ' + native.kind);
+
   const node: Record<string, unknown> = { kind };
   if (lazy && native.kind === NativeKind.Document) {
     defineLazy(node, 'definitions', native.definitions, 'nodes');
@@ -545,6 +546,7 @@ function convertForeignNode(node: ASTNode): Node | string {
 function convertNode(node: ASTNode, convert: Convert): Node | string {
   if (node.kind === Kind.NAME) return node.value;
   if (node.kind === Kind.DOCUMENT) return toNativeDocument(node);
+
   const original = nativeByView.get(node);
   if (original) return original instanceof BranchView ? original.native : (original as Node);
 
@@ -618,6 +620,7 @@ function convertNode(node: ASTNode, convert: Convert): Node | string {
     if (value === undefined && defaults && Object.hasOwn(defaults, nativeKey)) continue;
     result[nativeKey] = toField(value, shape, convert);
   }
+
   return result as unknown as Node;
 }
 
@@ -646,6 +649,7 @@ export function validationPasses(document: DocumentNode, schema: GraphQLSchema, 
   const owner = nativeByView.get(document);
   if (!(owner instanceof DocumentView)) return;
   if (!create) return owner.passes?.get(schema);
+
   const passes = (owner.passes ??= new WeakMap());
   let rules = passes.get(schema);
   if (!rules) passes.set(schema, (rules = new WeakSet()));

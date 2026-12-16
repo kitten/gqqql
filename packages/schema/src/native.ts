@@ -170,6 +170,7 @@ export function createNativeInputTemplate<T extends object>(
   if (value !== undefined && literal !== undefined) {
     throw new TypeError('Choose default or defaultLiteral');
   }
+
   const nativeDefaultValue =
     literal !== undefined
       ? literal
@@ -179,6 +180,7 @@ export function createNativeInputTemplate<T extends object>(
   if (ref.nativeType.kind === Kind.NonNullType && nativeDefaultValue?.kind === Kind.Null) {
     throw new TypeError(unwrapType(ref.nativeType) + ': Non-null default cannot be null');
   }
+
   const owner = seed as T &
     NativeInputTemplate & {
       nativeType: TypeRef;
@@ -253,6 +255,7 @@ export function bindNativeField(name: string, template: NativeFieldTemplate): Fi
 export function mergeNativeTypes(types: readonly NamedType[]): NamedType {
   const first = types[0];
   if (!('fields' in first)) throw new TypeError('Expected field definitions.');
+
   let description = first.description;
   const fieldMap = new Map<string, Field | InputValueDefinition>();
   const interfaces = new Set<string>();
@@ -273,6 +276,7 @@ export function mergeNativeTypes(types: readonly NamedType[]): NamedType {
       fieldMap.set(field.name, field);
     }
   }
+
   const fields = [...fieldMap.values()];
   return first.kind === Kind.InputObjectType
     ? {
@@ -315,6 +319,7 @@ export function createNativeType(
       fieldMap ? (fieldMap as Map<string, Field>) : nameIndex(fields as readonly Field[]),
     );
   }
+
   let native: NamedType;
   if (kind === Kind.InputObjectType) {
     native = {

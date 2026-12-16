@@ -167,6 +167,7 @@ export function orderResults<Key, Result, CacheKey = Key>(
     if (normalized) normalized[index] = key;
     rows.set(key, missingResult);
   }
+
   for (const value of values) {
     const raw = keyOf(value);
     const key = normalize ? normalize(raw) : raw;
@@ -175,6 +176,7 @@ export function orderResults<Key, Result, CacheKey = Key>(
     if (existing !== missingResult) throw new TypeError('Duplicate result key.');
     rows.set(key, value);
   }
+
   const results = new Array<Result | FieldFailure | null>(keys.length);
   const requested = normalized ?? keys;
   for (let index = 0; index < keys.length; index++) {
@@ -187,6 +189,7 @@ export function orderResults<Key, Result, CacheKey = Key>(
           ? options.missing(keys[index])
           : fieldFailure(new TypeError('No result for loader key.'));
   }
+
   return results;
 }
 
@@ -247,6 +250,7 @@ export class MappedList {
         const step = Reflect.apply(next, iterator, []);
         if (Object(step) !== step) throw new TypeError('Invalid iterator result.');
         if (step.done) return { done: true, value: undefined };
+
         const entry = step.value;
         try {
           const value = list.convert(entry);

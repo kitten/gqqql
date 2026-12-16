@@ -234,6 +234,7 @@ function resolveByPredicate(
         (checks ??= new Array(possible.length).fill(false))[i] = result;
       }
     }
+
     if (!checks?.some(pending)) return possible[first]?.name;
     if (first >= 0) checks[first] = true;
     return Promise.all(checks).then(success => possible[success.indexOf(true)]?.name);
@@ -443,6 +444,7 @@ function operationRouting(
   }
   const root = rootType(native, operation.operation);
   if (!root) return { fields: [] };
+
   const fields = new Set<FieldRouting>();
   let abstract: Set<GraphQLAbstractType> | undefined;
   let visited: Map<SelectionSet, Map<NativeObject, PathRecipe | undefined>> | undefined;
@@ -479,6 +481,7 @@ function operationRouting(
         }
         const target = node.kind === Kind.InlineFragment ? node : owner.fragments!.get(node.name);
         if (!target) continue;
+
         const condition = target.typeCondition;
         if (
           !condition ||
@@ -491,6 +494,7 @@ function operationRouting(
       }
       const field = parent.fieldMap.get(node.name);
       if (!field) continue;
+
       const route = fieldRouting(schema, routes, parent.name + '.' + node.name);
       fields.add(route);
       if (!path && route.composite) (dynamic ??= new Set()).add(route);
@@ -517,6 +521,7 @@ function operationRouting(
       }
     }
   }
+
   const plan = { operation, paths, dynamic, fields: [...fields], abstract };
   owner.operations.set(name, plan);
   return plan;
@@ -555,6 +560,7 @@ function bindResolvers(
       fields.push({ route, definition, hook, check, subscribe });
     }
   }
+
   if (!fields) return prior!;
 
   let resolvers: ResolverBindings['resolvers'];
@@ -590,6 +596,7 @@ function bindResolvers(
       (subscribeResolvers ??= Object.create(null))[route.coordinate] = bound;
     }
   }
+
   const bindings = { fields, subscriptionType, resolvers, directResolvers, subscribeResolvers };
   if (reusable) plan.bindings = bindings;
   return bindings;
@@ -655,6 +662,7 @@ class LazyResolverInfo implements GraphQLResolveInfo {
   get path() {
     const extra = (this.#extra ??= {});
     if (extra.path) return extra.path;
+
     const template = this.#template;
     const source = this.#source;
     const index = this.#index;
@@ -754,6 +762,7 @@ class LazyResolverInfo implements GraphQLResolveInfo {
         };
       }
       if (!Object.hasOwn(infoDescriptors, key)) return;
+
       const getter = infoDescriptors[key].get;
       if (!getter) return;
       if (key === 'getAbortSignal') {
@@ -764,6 +773,7 @@ class LazyResolverInfo implements GraphQLResolveInfo {
           value: target.getAbortSignal,
         };
       }
+
       const extra = (target.#extra ??= {});
       const descriptors = (extra.descriptors ??= {});
       return (descriptors[key] ??= {
@@ -905,6 +915,7 @@ class ExecutionAdapter {
       prev = entry.path;
       if (index < end) entries = entry.children ??= new Map();
     }
+
     return terminal === undefined ? prev! : { prev, key: terminal, typename: parentName };
   }
 
@@ -944,6 +955,7 @@ class ExecutionAdapter {
     coerced: Readonly<Record<string, unknown>>,
   ): VariableValues {
     if (this.variables) return this.variables;
+
     const definitions = operation.variableDefinitions;
     if (!definitions?.length) {
       return (this.variables = {
@@ -951,6 +963,7 @@ class ExecutionAdapter {
         coerced: finishInput(createValueMap()),
       });
     }
+
     let values: VariableValues | undefined;
     const read = () =>
       (values ??= variableMetadata(
@@ -1162,11 +1175,13 @@ class ExecutionAdapter {
     }
     if (layout.allScalar) return Object.assign(createValueMap(), coerced);
     if (layout.scalar) return this.writeArguments(publicArgs, coerced, layout.scalar);
+
     const args = Object.assign(createValueMap(), coerced);
     for (const argument of publicArgs) {
       const name = argument.name;
       if (Object.hasOwn(args, name)) args[name] = adaptInput(argument.type, args[name]);
     }
+
     return args;
   }
 
@@ -1233,10 +1248,12 @@ class ExecutionAdapter {
     const notify = () => {
       const operation = this.readOperation();
       if (!operation) return;
+
       const inputs =
         this.preparedInputs ??
         (!operation.variableDefinitions?.length ? emptyCoercedValues : undefined);
       if (!inputs) return;
+
       const { sources, coerced } = this.variableInfo(operation, inputs);
       callback({
         validatedExecutionArgs: validatedArgs(this.args, operation, this.readFragments(), {

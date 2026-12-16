@@ -132,8 +132,10 @@ export function isSubtype(schema: Schema, actual: TypeRef, expected: TypeRef): b
     }
     actual = actual.type;
   }
+
   if (expected.kind !== Kind.NamedType) return false;
   if (actual.name === expected.name) return true;
+
   const child = schema.types.get(actual.name);
   const parent = schema.types.get(expected.name);
   if (
@@ -411,6 +413,7 @@ const typeChecks = {
           parents.push(target);
         }
       }
+
       parents.sort((a, b) => b.interfaces.length - a.interfaces.length);
       const covered = new Set<string>();
       let complete = true;
@@ -433,8 +436,10 @@ const typeChecks = {
           for (const name of parent.interfaces) covered.add(name);
         }
       }
+
       if (complete && type.kind === Kind.InterfaceType) proven.add(type);
     }
+
     if (failures.size) {
       for (const type of batch.implementers) {
         const missing = failures.get(type);
@@ -796,6 +801,7 @@ export function checkSchema(
       implementers.push(type);
     }
   }
+
   const batch: Scope = { types, declarations: nodes, sites, implementers, local: !!changes };
   let previous: Family | undefined;
   for (const code of changes ? typeCheckNames : checkNames) {
@@ -808,5 +814,6 @@ export function checkSchema(
       previous = check;
     }
   }
+
   return errors.length ? errors : EMPTY;
 }

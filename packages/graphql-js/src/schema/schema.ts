@@ -203,6 +203,7 @@ export class GraphQLSchema {
   static native(schema: GraphQLSchema): Schema {
     const current = schema.#state;
     if (current.native) return current.native;
+
     const config = schema.config;
     const roots = Object.fromEntries(
       operations.flatMap(operation => {

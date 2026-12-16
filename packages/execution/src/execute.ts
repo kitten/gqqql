@@ -123,7 +123,9 @@ function checkRequest<Context>(
     if (definition.kind === Kind.Operation || definition.kind === Kind.Fragment) continue;
     throw requestProblem('A request document may contain only executable definitions.');
   }
+
   if (!request.validate) return false;
+
   const options = request.validate === true ? undefined : request.validate;
   const errors = validate(
     schema,
@@ -151,6 +153,7 @@ function prepareOperation<Context>(
     : emptyArguments;
   if (template.operation.variables.length && deadlinePassed(deadline)) throw inputDeadlineExceeded;
   if (!coerced.ok) return requestError([coerced.error]);
+
   const variables = finishInput(coerced.value);
   if (variables !== EMPTY_VALUES) {
     (request as ExecutionIntegrationOptions<Context>)[preparedVariables]?.(variables);
@@ -224,6 +227,7 @@ function prepareEventOperation<Context>(request: ExecutionRequest<Context>) {
   const inputs = inputsFor(request);
   const checked = checkRequest(request, inputs);
   if (typeof checked !== 'boolean') return checked;
+
   const { schema, document, operationName } = request;
   const options = request as ExecutionIntegrationOptions<Context>;
   const budget = options[subscriptionEventDeadline];
@@ -261,10 +265,13 @@ function bindPlainRoot<Context>(
   ) {
     return;
   }
+
   const deadline = (request as DeadlineOptions)[operationDeadline];
   if (asyncLists && deadline !== undefined) return;
+
   const field = rootFieldSchedule(operation);
   if (!field?.coordinate || field.definition.arguments.length !== 0) return;
+
   const type = field.definition.type;
   const leaf = field.namedReturnType;
   if (
@@ -273,6 +280,7 @@ function bindPlainRoot<Context>(
   ) {
     return;
   }
+
   const { coordinate, responseKey } = field;
   if (
     (request.batchResolvers || request.resolvers) &&
@@ -280,8 +288,10 @@ function bindPlainRoot<Context>(
   ) {
     return;
   }
+
   let resolver = lookup(request.plainResolvers, coordinate);
   if (!resolver) return;
+
   const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
   if (cancellation && deadlinePassed(deadline)) {
     data[responseKey] = null;
@@ -345,6 +355,7 @@ function executeTemplate<Context>(
   }
   const prepared = prepareOperation(request, template, inputs, recipe);
   if ('errors' in prepared) return prepared;
+
   const { operation, variables, coercion } = prepared;
   if (operation.operation.operation === 'subscription') {
     throw requestProblem('Subscriptions use subscribe().');
@@ -493,6 +504,7 @@ export function executeValidated<Context>(
     if (prior === undefined) {
       return executeTemplate(request, template, inputs, cancellation, asyncLists);
     }
+
     const valid = checked || !validate(schema, document).length;
     const recipe = rememberOperationRecipe(
       template,
@@ -579,6 +591,7 @@ function prepareSubscription<Context>(
   try {
     prepared = prepareEventOperation(request);
     if ('errors' in prepared) return prepared;
+
     const { operation, variables } = prepared;
     if (operation.operation.operation !== 'subscription') {
       throw requestProblem('Expected a subscription operation.');

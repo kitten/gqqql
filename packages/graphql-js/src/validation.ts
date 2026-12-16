@@ -414,6 +414,7 @@ export class ValidationContext {
   getVariableUsages(node: NodeWithSelectionSet): readonly VariableUsage[] {
     const previous = this.variableUsages.get(node);
     if (previous) return previous;
+
     const usages: VariableUsage[] = [];
     const info = new TypeInfo(this.schema, undefined, this.getFragmentSignatureByName());
     visit(
@@ -647,6 +648,7 @@ export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisito
           for (const child of node.selectionSet.selections) pending.push({ node: child, depth });
         }
       }
+
       for (const [name, depth] of reached) {
         if ((admitted.get(name) ?? -1) < depth) admitted.set(name, depth);
       }
@@ -688,6 +690,7 @@ export function validate(
   if (max !== Infinity && (!Number.isSafeInteger(max) || max < 0)) {
     throw new RangeError('maxErrors must be a non-negative integer.');
   }
+
   const cacheable =
     rules.length > 0 && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets;
   const known: WeakSet<ValidationRule | typeof specifiedRules> | undefined = cacheable
@@ -733,6 +736,7 @@ function runRules(
     }
   }
   if (!native.length && !custom.length) return [];
+
   const parsed = parsedDocument(documentAST);
   const traversal =
     parsed && native.length ? { checkedCustomLiteral: true, schemaIntrospection: true } : undefined;
@@ -805,6 +809,7 @@ function runRules(
     const record = records[index];
     issues.push(record.cause instanceof GraphQLError ? record.cause : fromErrorRecord(record));
   }
+
   if (overflow) {
     issues.push(validationLimitError());
     return issues;

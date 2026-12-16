@@ -38,13 +38,16 @@ function requestBody(incoming: IncomingMessage): ReadableStream<Uint8Array> {
 
 function hasFixedBodyFrame(incoming: IncomingMessage, length: number): boolean {
   if (incoming.httpVersionMajor !== 1 || !Number.isSafeInteger(length)) return false;
+
   const socket = incoming.socket;
   const server: unknown = socket && 'server' in socket ? socket.server : undefined;
   if (!server || typeof server !== 'object' || !('maxHeadersCount' in server)) return false;
+
   const raw = incoming.rawHeaders;
   const maxHeaderEntries =
     (typeof server.maxHeadersCount === 'number' ? server.maxHeadersCount : 1_000) << 1;
   if (maxHeaderEntries > 0 && raw.length >= maxHeaderEntries) return false;
+
   let found = false;
   for (let i = 0; i < raw.length; i += 2) {
     if (raw[i].length !== 'transfer-encoding'.length && raw[i].length !== 'content-length'.length) {
@@ -57,6 +60,7 @@ function hasFixedBodyFrame(incoming: IncomingMessage, length: number): boolean {
       found = true;
     }
   }
+
   return found;
 }
 
@@ -394,6 +398,7 @@ export function createNodeHandler(
           ? origin
           : new URL(origin).origin;
       if (!originForm && !URL.canParse(origin)) throw new TypeError('Invalid Host.');
+
       const bodyBytes = Number(headers['content-length']);
       const declaredBody = bodyBytes > 0 || Boolean(headers['transfer-encoding']);
       const framedBody = http2 ? !http2.stream.endAfterHeaders : declaredBody;

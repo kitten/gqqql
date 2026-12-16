@@ -108,6 +108,7 @@ export function responseStream(
       head = current.next;
       current.next = undefined;
     }
+
     tail = pulling = undefined;
     if (!exhausted) await iterator.return?.();
     return done;
@@ -120,6 +121,7 @@ export function responseStream(
   function publish(): void {
     yielding = false;
     if (!head?.outcome || cancellation.aborted) return;
+
     const current = head;
     const result = head.outcome;
     head = current.next;

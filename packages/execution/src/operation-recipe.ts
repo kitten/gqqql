@@ -31,8 +31,10 @@ function step(field: FieldPlan): DispatchField[typeof dispatchStep] {
   ) {
     return;
   }
+
   const type = field.definition.type;
   if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType) return;
+
   const named = field.namedReturnType;
   if (named?.kind === Kind.ObjectType) return true;
   if (named?.kind === Kind.ScalarType || named?.kind === Kind.EnumType) return named;
@@ -274,6 +276,7 @@ export class RecipeResolverViews {
   children(field: FieldPlan): SelectionScope | undefined {
     const children = field.children;
     if (!children) return;
+
     const scopes = (this.#scopes ??= new WeakMap());
     let scope = scopes.get(children);
     if (!scope) {
@@ -328,6 +331,7 @@ export function buildOperationRecipe(
   collectIncremental?: typeof collectIncrementalFields,
 ): CompiledRecipe | undefined {
   if (operation.hasFragmentArguments) return;
+
   const delivery = collectIncremental !== undefined;
   let units = operation.document.definitions.length;
   const authored = [operation.operation.selectionSet];
@@ -339,12 +343,14 @@ export function buildOperationRecipe(
       if (node.kind !== Kind.FragmentSpread && node.selectionSet) authored.push(node.selectionSet);
     }
   }
+
   let remaining = 512 * Math.min(recipeUnitLimit, units) - 160 - operation.fragments.size * 40;
   const index: RecipeIndex = new WeakMap();
   const scopes = new Map<SelectionScope, RecipeScope>();
   function bake(scope: SelectionScope): RecipeScope {
     let baked = scopes.get(scope);
     if (baked) return baked;
+
     const sets = scope.sets;
     baked = new RecipeScope(sets);
     scopes.set(scope, baked);
@@ -390,6 +396,7 @@ export function buildOperationRecipe(
     const { scope, type } = queue.pop()!;
     remaining -= 96 + scope.sets.length * 8;
     if (remaining < 0) return;
+
     let types = visited.get(scope);
     if (!types) visited.set(scope, (types = new Set()));
     if (types.has(type)) continue;
@@ -420,6 +427,7 @@ export function buildOperationRecipe(
         }
       }
     }
+
     if (!fixed) {
       policyFree = false;
       continue;
@@ -428,6 +436,7 @@ export function buildOperationRecipe(
       const partitioned = collectIncremental(operation, scope, type, EMPTY_VALUES);
       const incFields = bakeFields(partitioned.fields);
       if (!incFields) return;
+
       const bakedDeferred: DeferredSelection[] = [];
       for (const selection of partitioned.deferred) {
         remaining -= 64 + (selection.label?.length ?? 0) * 2 + selection.scope.sets.length * 8;
@@ -435,6 +444,7 @@ export function buildOperationRecipe(
         bakedDeferred.push({ scope: bake(selection.scope), label: selection.label });
         queue.push({ scope: selection.scope, type });
       }
+
       const target = bake(scope);
       (target.incrementalGroups ??= []).push({ type, fields: incFields, deferred: bakedDeferred });
       if (bakedDeferred.length === 0) target.groups.push({ type, fields: incFields });
@@ -444,15 +454,19 @@ export function buildOperationRecipe(
       bake(scope).groups.push({ type, fields });
     }
   }
+
   if (!scopes.size) return;
+
   let fieldInputs: Map<FieldPlan, VariableArguments> | undefined;
   if (operation.operation.variables.length) {
     const compileFields = (fields: readonly FieldPlan[]) => {
       for (const field of fields) {
         if (fieldInputs?.has(field)) continue;
+
         const definitions = field.definition.arguments;
         const bytes = (fieldInputs ? 0 : 96) + 64 + definitions.length * 64;
         if (!definitions.length || remaining < bytes) continue;
+
         const compiled = compileArgumentRecipe(operation.schema, definitions, field.node.arguments);
         if (!compiled) continue;
         (fieldInputs ??= new Map()).set(field, compiled);

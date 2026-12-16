@@ -129,6 +129,7 @@ function readType(): TypeRef {
     type = { kind: Kind.ListType, type };
     if (eat(Punctuator.Bang)) type = { kind: Kind.NonNullType, type };
   }
+
   return type;
 }
 
@@ -235,8 +236,10 @@ function readShorthandOperation(): Operation {
 
 function readDefinition(): ExecutableDefinition {
   if (peek() === Punctuator.LeftBrace) return readShorthandOperation();
+
   const description = readDescription();
   if (peek() === lowerF && eatKeyword('fragment')) return readFragment(description);
+
   const startKeyword = position();
   const keyword = name();
   switch (keyword) {
@@ -283,10 +286,12 @@ function readSelections(): SelectionSet {
   if (eatDelimiter(Punctuator.RightBrace, -1)) {
     return { kind: Kind.SelectionSet, selections: EMPTY };
   }
+
   const first = readSelection();
   if (eatDelimiter(Punctuator.RightBrace, -1)) {
     return { kind: Kind.SelectionSet, selections: [first] };
   }
+
   const selections = [first, readSelection()];
   while (!eatDelimiter(Punctuator.RightBrace, -1)) selections.push(readSelection());
   return { kind: Kind.SelectionSet, selections };
@@ -294,6 +299,7 @@ function readSelections(): SelectionSet {
 
 function readSelection(): Selection {
   if (peek() === Punctuator.Dot) return readSpread();
+
   let field = name();
   let alias = null;
   let code = peek();

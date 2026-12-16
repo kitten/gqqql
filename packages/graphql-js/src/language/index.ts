@@ -207,6 +207,7 @@ function separateNativeOperations(
     }
     separated[operation.name ?? ''] = { kind: Kind.DOCUMENT, definitions };
   }
+
   return separated;
 }
 
@@ -214,6 +215,7 @@ function separateNativeOperations(
 export function separateOperations(document: DocumentNode): Record<string, DocumentNode> {
   const native = parsedDocument(document);
   if (native) return separateNativeOperations(native, document);
+
   const fragmentSpreads = new Map<string, readonly string[]>();
   const operations = new Map<OperationDefinitionNode, readonly string[]>();
   for (const node of document.definitions) {
@@ -238,6 +240,7 @@ export function separateOperations(document: DocumentNode): Record<string, Docum
       ),
     };
   }
+
   return separated;
 }
 export * from './predicates';

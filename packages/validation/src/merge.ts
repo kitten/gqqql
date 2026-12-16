@@ -150,6 +150,7 @@ function sameNamedValues(
       stack.push({ left: a.fields, right: b.fields, index: 0, byName: undefined });
     } else if ('value' in a && 'value' in b && a.value !== b.value) return false;
   }
+
   return true;
 }
 
@@ -243,6 +244,7 @@ function collectFields(
     for (const spread of current.spreads) {
       const target = 'kind' in spread ? fragments.get(spread.name) : spread;
       if (!target) continue;
+
       const word = target.id >>> 5;
       const mask = 1 << (target.id & 31);
       if (visited[word] & mask) continue;
@@ -250,6 +252,7 @@ function collectFields(
       pending.push(target);
     }
   }
+
   for (const member of pending) visited[member.id >>> 5] = 0;
   if (shared) shared.fields = groups;
   return (scope.fields = groups);
@@ -485,6 +488,7 @@ function compareScopes(
   const visited = new Uint32Array(Math.ceil(scopes.length / 32));
   for (const scope of scopes) {
     if (scope.leaves) continue;
+
     const groups = collectFields(scope, fragments, spreadIndex, visited, spend);
     if (scope.shared) {
       if (scope.shared.checked === spreadIndex) continue;
@@ -638,6 +642,7 @@ function checkScopedFieldMerging(
 
   function collect(input: ScopedView): ScopedMembers {
     if (input.collected) return input.collected;
+
     const fields: ResponseGroups<ScopedOccurrence> = new Map();
     const spreads = new Map<string, string>();
     const pending = [input];
@@ -649,10 +654,12 @@ function checkScopedFieldMerging(
           for (const occurrence of group) addGroup(fields, name, { occurrence, binding });
         } else addGroup(fields, name, { occurrence: group, binding });
       }
+
       for (const node of site.spreads) {
         if (!('kind' in node)) pending.push(view(node, binding));
         else {
           if (binding.ancestors.has(node.name)) continue;
+
           const { key, usesLocal } = spreadArguments(node.arguments, binding.locals, spend);
           const prior = spreads.get(node.name);
           if (prior !== undefined) {
@@ -665,6 +672,7 @@ function checkScopedFieldMerging(
           spreads.set(node.name, key);
           const fragment = fragments.get(node.name);
           if (!fragment) continue;
+
           let variants = bindings.get(node.name);
           if (!variants) bindings.set(node.name, (variants = new Map()));
           let target = variants.get(key);
@@ -678,6 +686,7 @@ function checkScopedFieldMerging(
         }
       }
     }
+
     return (input.collected = { fields, spreads, conflicted: false });
   }
 
@@ -690,6 +699,7 @@ function checkScopedFieldMerging(
   function descendants(home: string): ReadonlySet<string> {
     let result = reachable.get(home);
     if (result) return result;
+
     const direct = edges.get(home);
     if (direct) spend(direct.size);
     result = new Set(direct);
@@ -699,6 +709,7 @@ function checkScopedFieldMerging(
       spend(targets.size);
       for (const target of targets) result.add(target);
     }
+
     reachable.set(home, result);
     return result;
   }
@@ -727,6 +738,7 @@ function checkScopedFieldMerging(
           if (target) pending.add(target);
         } else pending.add(spread);
       }
+
       for (const [name, group] of current.direct ?? EMPTY) {
         result.fields.add(name);
         for (const occurrence of Array.isArray(group) ? group : [group]) {
@@ -739,6 +751,7 @@ function checkScopedFieldMerging(
         }
       }
     }
+
     structural.set(site, result);
     return result;
   }
@@ -750,6 +763,7 @@ function checkScopedFieldMerging(
     const root = left.id * sites.length + right.id;
     const saved = paired.get(root);
     if (saved) return saved;
+
     const leftTargets = new Set<string>();
     const rightTargets = new Set<string>();
     const pair = { left, right, parents: [] };
@@ -783,6 +797,7 @@ function checkScopedFieldMerging(
         }
       }
     }
+
     for (const current of observed) {
       for (const parent of current.parents) observed.add(parent);
       const first = structuralMembers(current.left).spreads;
@@ -791,6 +806,7 @@ function checkScopedFieldMerging(
       for (const target of first) leftTargets.add(target);
       for (const target of second) rightTargets.add(target);
     }
+
     const result = [leftTargets, rightTargets] as const;
     paired.set(root, result);
     return result;
@@ -798,16 +814,20 @@ function checkScopedFieldMerging(
 
   function relativeMode(left: ScopedView, right: ScopedView, exclusive: boolean): number {
     if (exclusive) return 1;
+
     const a = left.site.home;
     const b = right.site.home;
     if (!a || !b) return 0;
+
     const fromLeft = descendants(a.name);
     const fromRight = descendants(b.name);
     if (fromLeft.has(a.name) || fromRight.has(b.name)) return 0;
     if (left.binding === right.binding) return 2;
+
     const leftMayMatch = mayReachBinding(right.binding, left.binding, fromLeft);
     const rightMayMatch = mayReachBinding(left.binding, right.binding, fromRight);
     if (!leftMayMatch && !rightMayMatch) return 4;
+
     const [leftTargets, rightTargets] = matchedTargets(left.site, right.site);
     return (leftMayMatch && mayReachBinding(right.binding, left.binding, leftTargets)) ||
       (rightMayMatch && mayReachBinding(left.binding, right.binding, rightTargets))
@@ -852,6 +872,7 @@ function checkScopedFieldMerging(
     if (!binding) roots.set(site.home, (binding = makeBinding(site.home)));
     const { fields, conflicted } = collect(view(site, binding));
     if (conflicted || !compareGroups(fields, undefined, false, compare)) continue;
+
     let pair: (typeof pending)[number] | undefined;
     while ((pair = pending.pop())) {
       const { left, right, exclusive } = pair;
@@ -871,6 +892,7 @@ function checkScopedFieldMerging(
       }
       const leftMembers = collect(left);
       if (leftMembers.conflicted) continue site;
+
       const rightMembers = collect(right);
       if (rightMembers.conflicted) continue site;
       if (!exclusive) {

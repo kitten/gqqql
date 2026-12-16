@@ -109,6 +109,7 @@ function references(context: RuleContext) {
     if (!graph.shareFragmentClosures || entry.spreads.length !== 1 || entry.usages.length) {
       return reachable(operation, visit);
     }
+
     const fragment = context.fragments.get(entry.spreads[0]);
     if (!fragment) return;
     if (shared?.root !== fragment) {
@@ -230,6 +231,7 @@ export const fragmentsMustBeUsed = onDocumentEnd(context => {
     for (const definition of node.definitions) {
       if (definition.kind === Kind.Operation) graph.addSpreads(definition, used);
     }
+
     for (const fragment of used) graph.addSpreads(fragment, used);
     for (const fragment of context.fragments.values()) {
       if (!used.has(fragment)) {
@@ -243,6 +245,7 @@ export const fragmentSpreadsMustNotFormCycles = onDocumentEnd(context => {
   const graph = analysis(context);
   return () => {
     if (context.fragments.size === 0) return;
+
     const visited = new Set<Fragment>();
     const active = new Set<Fragment>();
     const stack: { fragment: Fragment; index: number }[] = [];
@@ -280,11 +283,13 @@ export const fragmentSpreadIsPossible = on(
   context => node => {
     const parent = context.frame.parentType;
     if (!isCompositeType(parent)) return;
+
     const targetName =
       node.kind === Kind.FragmentSpread
         ? context.fragments.get(node.name)?.typeCondition
         : (node.typeCondition ?? parent.name);
     if (targetName === undefined) return;
+
     const target = context.schema.types.get(targetName);
     if (isCompositeType(target)) {
       const overlaps =
@@ -367,20 +372,25 @@ function checkVariables(
   const modes = graph.hasUsages ? compatibilityModes.filter(mode => checks[mode]) : EMPTY;
   for (const definition of context.executableDocument.definitions) {
     if (leading.length >= limit) return;
+
     const variables = definition.variables;
     if (!graph.hasUsages || definition.kind === Kind.Fragment) {
       if (!unused || !variables.length) continue;
+
       const fragment = definition.kind === Kind.Fragment ? definition.name : undefined;
       let used: Set<string> | undefined;
       for (const usage of graph.facts?.get(definition)?.usages ?? EMPTY) {
         if (!usage.onFragmentDefinition) (used ??= new Set()).add(usage.name);
       }
+
       for (const { name } of variables) {
         if (!used?.has(name) && unused.length < limit) unused.push({ name, fragment });
       }
+
       continue;
     }
     if (!variables.length && !undefinedUses && !context.fragmentArguments) continue;
+
     const defined = new Map<string, VariableDefinition>();
     for (const variable of variables) defined.set(variable.name, variable);
     const used = new Set<string>();

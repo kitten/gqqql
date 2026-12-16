@@ -123,6 +123,7 @@ function readType(): TypeRef {
     type = { kind: Kind.ListType, type };
     if (eat(Punctuator.Bang)) type = { kind: Kind.NonNullType, type };
   }
+
   return type;
 }
 
@@ -349,6 +350,7 @@ function readSchemaDefinition(
       do {
         locations.push(readDirectiveLocation());
       } while (eat(Punctuator.Pipe));
+
       return {
         kind: Kind.DirectiveDefinition,
         name: directive,

@@ -1,4 +1,5 @@
 // @ref LLP 0001#tooling-rules
+import paragraphs from './paragraphs.mjs';
 import { acceptsSourceComment } from '../check-documentation.mjs';
 
 const functions = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
@@ -322,6 +323,7 @@ const noLegacyFragmentOption = {
 };
 
 export default { rules: {
+  'structured-paragraphs': paragraphs,
   'no-unlisted-proxy': noUnlistedProxy,
   'no-unlisted-freeze': noUnlistedFreeze,
   'no-unlisted-document-cache': noUnlistedDocumentCache,

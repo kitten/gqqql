@@ -46,6 +46,7 @@ export function assertTypedSchema(
       invalid(type.name + ' must define at least one enum value.');
     }
   }
+
   if (schema.interfaceImplementations.size) checkInterfaces(schema);
   if (inputs) {
     for (const type of uninhabitableInputs(schema)) {
@@ -77,6 +78,7 @@ function checkInterfaces(schema: Schema): void {
       const parent = schema.types.get(name);
       if (parent?.kind === Kind.InterfaceType) visit(parent);
     }
+
     active.delete(type);
     visited.add(type);
   }
@@ -90,6 +92,7 @@ function checkInterfaces(schema: Schema): void {
           invalid(type.name + ' must also implement ' + ancestor + '.');
         }
       }
+
       for (const expected of parent.fields) {
         const field = type.fieldMap.get(expected.name);
         if (!field) {
@@ -120,11 +123,13 @@ function checkInterfaces(schema: Schema): void {
             );
           }
         }
+
         for (const argument of field.arguments) {
           if (!expected.argumentMap.has(argument.name) && isRequired(argument)) {
             invalid(type.name + '.' + field.name + '(' + argument.name + ':) must be optional.');
           }
         }
+
         if (hasDirective(field, 'deprecated') && !hasDirective(expected, 'deprecated')) {
           invalid(type.name + '.' + field.name + ' must preserve interface deprecation.');
         }

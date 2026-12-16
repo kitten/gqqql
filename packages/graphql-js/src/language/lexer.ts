@@ -116,7 +116,9 @@ export class Lexer implements LexerInterface {
         this.lineStart = start;
       }
     }
+
     if (start === body.length) return createToken(this, TokenKind.EOF, start, start);
+
     const character = body[start];
     if (character === '#') {
       const text = match(commentPattern, body, start)!;
@@ -151,6 +153,7 @@ export class Lexer implements LexerInterface {
         const block = body.startsWith('"""', start);
         const text = block ? readBlock(body, start) : match(quotedPattern, body, start);
         if (text === undefined) throw languageSyntaxError(source, start, 'Unterminated string.');
+
         const native = parseValue(text);
         if (native.kind === NativeKind.String) {
           const token = createToken(

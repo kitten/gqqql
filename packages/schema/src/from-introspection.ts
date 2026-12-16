@@ -125,7 +125,9 @@ function ref(node: IntrospectionTypeRef): TypeRef {
     if (!(depth & 1)) slow = slow.ofType!;
     if (node === slow) throw new TypeError('Cyclic ofType reference in introspection result.');
   }
+
   if (!node.name) throw new TypeError('Introspection result is missing a named type.');
+
   let type: TypeRef = { kind: Kind.NamedType, name: checkedName(node.name) };
   while (depth) {
     depth--;
@@ -136,6 +138,7 @@ function ref(node: IntrospectionTypeRef): TypeRef {
       type = { kind: Kind.NonNullType, type };
     } else type = { kind: Kind.ListType, type };
   }
+
   return type;
 }
 
@@ -269,6 +272,7 @@ export function profileSchemaFromIntrospection(
     const name = checkedName(item.name);
     if (!name.startsWith('__') && !scalarNames.has(name)) types.push(type(item, name));
   }
+
   return profileSchemaFromConfig(
     {
       roots,

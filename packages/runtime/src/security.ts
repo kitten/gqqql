@@ -195,6 +195,7 @@ function compileDepthPolicy(
   ) {
     throw new TypeError('Expected a coordinate override record.');
   }
+
   let fields: Map<OutputType, Map<Field, DepthLimits>> | undefined;
   function overrides(type: OutputType): Map<Field, DepthLimits> {
     let values = (fields ??= new Map()).get(type);
@@ -223,6 +224,7 @@ function compileDepthPolicy(
           mapped[key] = numericSetting(limit, key, introspection ? undefined : 'limits');
         }
       }
+
       entries.set(field, mapped);
     }
   }
@@ -277,6 +279,7 @@ function measureSchemaLists(schema: Schema, needInputDepth: boolean) {
       }
     }
   }
+
   if (needInputDepth) {
     for (const directive of schema.directives.values()) measure(directive.arguments);
   }
@@ -332,6 +335,7 @@ function compileFieldAdmission(
   function compile(type: OutputType): AdmissionFields {
     const fields: AdmissionFields = new Map();
     if (!isCompositeType(type)) return fields;
+
     const service = ordinary.fields?.get(type);
     const inspection = introspection.fields?.get(type);
     function add(field: Field, introspectionRoot = false): void {
@@ -357,6 +361,7 @@ function compileFieldAdmission(
     }
     add(getField(schema, type, '__typename')!);
     if (type.name !== schema.roots.query) return fields;
+
     const schemaField = getField(schema, type, '__schema');
     if (schemaField) add(schemaField, true);
     const typeField = getField(schema, type, '__type');
@@ -397,6 +402,7 @@ export function resolveSecurity(
         : 'Open queries require introspection mode bounded or deny.',
     );
   }
+
   const preflightHeader =
     http?.preflightHeader === undefined ? 'GraphQL-Require-Preflight' : http.preflightHeader;
   if (

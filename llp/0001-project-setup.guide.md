@@ -45,7 +45,13 @@ Never commit credentials, tokens or machine-local paths.
   trailing commas and a preferred width of 100 columns. Preserve import order.
   Keep type test directives attached to each intended diagnostic after wrapping.
 - Require braces for multiline control flow in library source. Keep compact
-  single-line guards available.
+  single-line guards available. In blocks of six or more direct statements,
+  separate an early exit guard from a following declaration and a multiline
+  braced loop from its successor. Also separate adjacent loops in shorter
+  blocks when the first loop is multiline and braced. Preserve comments,
+  labels and existing paragraphs. Review semantic grouping independently.
+  Use `pnpm run fix` for formatting and these two layout rules only. Require
+  convergence and a clean layout check before running full type-aware lint.
 - Pin Oxlint and its type-aware engine in the workspace. Scope lint rules
   to the source that owns the contract. Use built-in rules where available
   and exercise custom rules with positive and negative fixtures. Review

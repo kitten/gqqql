@@ -51,6 +51,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
   if (options.scalars !== undefined && !(options.scalars instanceof Map)) {
     throw new TypeError('scalars must be a Map of scalar names to hooks.');
   }
+
   const active = schemaForUse(options.schema);
   const { onPhase, additionalRules, parseCache: suppliedCache } = options;
   const profile = schemaProfile(active);
@@ -158,11 +159,13 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
             if (source.length > security.limits.maxSourceCodeUnits) {
               throw new ParserLimitError('maxSourceCodeUnits', source, 0);
             }
+
             const key = parseCachePrefix + source;
             const candidate = callHost(() => configuredParseCache.get(key));
             if (candidate && CachedDocument.provenDocument(candidate, source, security)) {
               return candidate;
             }
+
             const document = new CachedDocument(parseQuery(source), source, security);
             callHost(() => configuredParseCache.set(key, document));
             return document;

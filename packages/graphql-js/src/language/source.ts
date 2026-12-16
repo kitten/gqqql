@@ -81,6 +81,7 @@ export function sourceLine(source: Source, line: number): string | undefined {
   index.scan(body, body.length, line + 1);
   const start = index.starts[line - 1];
   if (start === undefined) return;
+
   const next = index.starts[line];
   if (next === undefined) return body.slice(start);
   return body.slice(start, next - (next - start >= 2 && body.charCodeAt(next - 2) === 13 ? 2 : 1));

@@ -92,6 +92,7 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
     if (type.kind === Kind.InterfaceType) hasInterfacePolicies = true;
     policies[coordinate] = value;
   }
+
   if (hasInterfacePolicies) inheritPolicies(types, policies);
   Object.defineProperty(policies, declarationsKey, { value: input });
   return policies;

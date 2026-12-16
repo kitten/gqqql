@@ -82,6 +82,7 @@ export function getEnterLeaveForKind(visitor: ASTVisitor, kind: Kind): EnterLeav
   const specific = specificVisitor(visitor, kind);
   if (typeof specific === 'function') return { enter: specific };
   if (specific) return specific;
+
   const { enter, leave } = visitor;
   if (typeof enter !== 'object' && typeof leave !== 'object') {
     return visitor as EnterLeaveVisitor<ASTNode>;

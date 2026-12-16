@@ -321,6 +321,7 @@ function overlay<T extends TypeSystemDefinition>(
         );
       }
     }
+
     if (
       node.kind === Kind.DirectiveDefinition &&
       node.directives.some(use => use.name === node.name)
@@ -332,6 +333,7 @@ function overlay<T extends TypeSystemDefinition>(
       uses.push(use);
     }
   }
+
   if (result && uses) result.directives = uses;
   return result as T | undefined;
 }
@@ -460,10 +462,12 @@ export function finishBuilderSchema(
   if (description !== null && typeof description !== 'string') {
     throw new TypeError('Description must be a string');
   }
+
   const directives = new Map<string, Directive>();
   for (const directive of finalizedBuiltinDirectives.values()) {
     if (enabled(directive.name, profile)) directives.set(directive.name, directive);
   }
+
   const facts: DefinitionFacts = { fixedRoots: true };
   for (const scalar of builtinScalars) types.set(scalar.name, scalar);
   addIntrospection(types, facts, profile);
@@ -612,6 +616,7 @@ export function buildSchemaFromDefinitions(
       report('typeNameNotBuiltin', 'A built-in scalar name is reserved.', scalar.name);
     } else typeDefinitions.set(scalar.name, scalar);
   }
+
   if (!exact) {
     for (const [name, node] of standardDirectives) {
       if (
@@ -688,6 +693,7 @@ export function buildSchemaFromDefinitions(
       );
     } else typeDefinitions.set(name, finalizeType(node));
   }
+
   for (const [name, node] of directiveDefinitions) {
     if (owned?.directives.get(name) === node) continue;
     const builtin = standardDirectives.has(name) && enabled(name, profile);
@@ -696,6 +702,7 @@ export function buildSchemaFromDefinitions(
       finalizedBuiltinDirectives.get(node) ?? finalizeDirective(node, builtin),
     );
   }
+
   const types = typeDefinitions as Map<string, NamedType>;
   const directives = directiveDefinitions as Map<string, Directive>;
   addIntrospection(types, facts, profile);
@@ -750,6 +757,7 @@ function finishSchema(
       possible.set(type.name, members);
     }
   }
+
   for (const [name, children] of implementations) {
     const members = children.filter((type): type is ObjectType => type.kind === Kind.ObjectType);
     indexPossibleTypes(members);
@@ -809,10 +817,13 @@ export function validateSchema(
   rules?: readonly SchemaValidationRule[],
 ): readonly SchemaError[] {
   if (!schemaValidationRequired(schema)) return EMPTY;
+
   const graph = schemaForUse(schema);
   if (rules) return checkSchema(graph, rules);
+
   const cached = results.get(graph);
   if (cached) return cached;
+
   const errors = checkSchema(graph);
   results.set(graph, errors);
   return errors;
@@ -841,11 +852,13 @@ export function selectDirectives(schema: Schema, names: readonly string[]): Sche
   if (names.length === schema.directives.size && names.every(name => name === keys.next().value)) {
     return schema;
   }
+
   const directives = new Map<string, Directive>();
   for (const name of names) {
     const directive = schema.directives.get(name);
     if (directive) directives.set(name, directive);
   }
+
   const variant = directiveSelection(schema, directives, schemaProfile(schema));
   return directives.size === schema.directives.size ? preserveValidation(schema, variant) : variant;
 }
@@ -916,6 +929,7 @@ export function withIncrementalDirectives(schema: Schema): Schema {
   if (!definitionFacts(schema)) {
     return bindSchemaProfile(schema, resolveFeatures({ incrementalDelivery: true }));
   }
+
   let variant = incrementalSchemas.get(schema);
   if (!variant) {
     variant = bindProfile(schema, resolveFeatures({ incrementalDelivery: true }));
@@ -1054,6 +1068,7 @@ function extendTypes(
   ) {
     return;
   }
+
   const types = new Map(schema.types);
   for (const [name, type] of changes) types.set(name, type);
   if (!proven && types.size !== schema.types.size) {

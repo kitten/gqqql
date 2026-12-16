@@ -232,6 +232,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           );
           onPhase?.('plan', selection);
           if (operation.cancelled) return;
+
           const executeStart = onPhase ? performance.now() : 0;
           let phase: 'input' | 'execution' = 'input';
           const work =
@@ -267,6 +268,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
                 );
               }
               if (onPhase) return completeAfter(next(result));
+
               const sent = send(
                 nextPrefix +
                   JSON.stringify(security.maskErrors ? maskResult(result) : result) +
@@ -377,6 +379,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         }
         if (!acknowledgementDispatched) return close(4401, 'Unauthorized');
         if (active.has(id)) return close(4409, 'Operation ID already subscribed');
+
         const operation = { cancellation: new StreamCancellation(), cancelled: false };
         active.set(id, operation);
         executeOp(id, parameters, operation);

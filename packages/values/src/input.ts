@@ -85,6 +85,7 @@ class Coercion {
         value = current.resume(value);
       }
     }
+
     this.stack = undefined;
     return value;
   }
@@ -121,10 +122,12 @@ export function compileVariableArguments(
   for (const definition of definitions) {
     const value = args.find(argument => argument.name === definition.name)?.value;
     if (value?.kind !== Kind.Variable) return;
+
     const required = definition.type.kind === Kind.NonNullType;
     const type = required ? definition.type.type : definition.type;
     if (type.kind !== Kind.NamedType || inputType(schema, type)?.kind !== Kind.ScalarType) return;
     if (!isBuiltin(type.name)) return;
+
     let defaultValue: unknown;
     const literal = definition.defaultValue;
     if (literal?.kind === Kind.Null) {
@@ -249,6 +252,7 @@ function deferList(
       values[index - 1] = value;
     }
     if (index === values.length) return finishInput(values);
+
     const entry = items ? items[index] : raw;
     const child = items ? slot?.children?.[index] : slot;
     index++;
@@ -279,6 +283,7 @@ function compileList(compileItem: () => Step): Step {
       if (value === Fail) return state.fail(atInput(state.error!, index));
       values[index] = value;
     }
+
     return finishInput(values);
   };
 }
@@ -377,8 +382,10 @@ export class InputPlan {
   arguments(schema: Schema, owner: Field | FragmentSpread, definitions: readonly Definition[]) {
     const entry = this.program(owner);
     if (entry.definitions === definitions) return entry.plan!;
+
     const prior = entry.alternatives?.get(definitions);
     if (prior) return prior;
+
     const plan = compileArgumentCoercion(schema, definitions, owner.arguments, this, entry);
     if (!entry.plan) {
       entry.definitions = definitions;
@@ -396,6 +403,7 @@ export function compileArgumentCoercion(
   program?: InputSlot,
 ): ArgumentCoercionPlan {
   if (!definitions.length) return { coerce: () => success(EMPTY_VALUES) };
+
   const supplied = new Map(args.map(argument => [argument.name, argument.value]));
   const compiler = createInputCompiler(schema, options);
   let dynamic = false;
@@ -440,6 +448,7 @@ export function compileFieldInputs(schema: Schema, definitions: readonly Definit
           break;
         }
       }
+
       const value = slots[index](state, 0, literal, variables);
       if (value === Fail) return atInput(state.error!, name);
       if (value !== undefined) values[name] = value;
@@ -600,6 +609,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       if (depth >= maxDepth) {
         return deferObject(state, input, variables, slot, selected, active, entries);
       }
+
       const values = map();
       let count = 0;
       for (let index = 0; index < entries.length; index++) {
@@ -611,6 +621,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
           count++;
         }
       }
+
       active?.delete(input);
       return finishObject(state, selected, values, count);
     };
@@ -685,6 +696,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const coerce = typeStep(definition.type);
     const fallback = definition.defaultValue;
     if (fallback === null) return coerce;
+
     let cached: unknown;
     function finish(active: Set<Definition>, value: unknown) {
       active.delete(definition);
@@ -707,6 +719,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         return coerce(state, depth, raw, variables, slot);
       }
       if (cached !== undefined) return cached;
+
       const active = (state.defaults ??= new Set());
       if (active.has(definition)) return state.fail(failure('Input defaults form a cycle.'));
       active.add(definition);

@@ -43,18 +43,22 @@ export function registerTrustedDocuments(
     const document = parse(source);
     const denied = denySchemaIntrospection && denyIntrospection(document);
     if (denied) throw new TypeError('Invalid trusted document: ' + denied.message);
+
     let firstSchema: Schema | undefined;
     for (const operation of document.definitions) {
       if (operation.kind !== Kind.Operation) continue;
+
       const active =
         incremental && operation.operation !== 'subscription' ? incrementalSchema : schema;
       if (active === firstSchema) continue;
+
       const issues = validate(active, document, { scalars, additionalRules });
       if (issues.length) throw new TypeError('Invalid trusted document: ' + issues[0].message);
       if (firstSchema) break;
       firstSchema = active;
       if (!incremental) break;
     }
+
     if (!firstSchema) throw new TypeError('A trusted document requires at least one operation.');
     admitted.set(id, source);
   }

@@ -269,6 +269,7 @@ export class Parser {
         selectionSet: this.parseSelectionSet(),
       };
     }
+
     const description = this.parseDescription();
     const operation = this.parseOperationType();
     const name = this.peek(TokenKind.NAME) ? this.parseName() : undefined;
@@ -686,6 +687,7 @@ export class Parser {
       this.expectToken(TokenKind.NAME);
       this.skipBody(TokenKind.PAREN_L, TokenKind.PAREN_R);
     }
+
     switch (keyword.value) {
       case 'directive':
         this.expectOptionalKeyword('repeatable');

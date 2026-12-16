@@ -43,6 +43,7 @@ export const singleRootField = on([Kind.Operation], context => node => {
   if (node.operation === 'subscription') {
     const root = rootType(context.schema, 'subscription');
     if (!root) return;
+
     const keys = new Set<string>();
     const visited = new Set<string>();
     const pending = [node.selectionSet];
@@ -82,6 +83,7 @@ export const singleRootField = on([Kind.Operation], context => node => {
         }
       }
     }
+
     if (keys.size !== 1) {
       context.report('A subscription must select exactly one root response field.');
     }

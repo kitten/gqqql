@@ -157,6 +157,7 @@ export class GraphQLError extends Error {
   toString(): string {
     const { source, locations } = this;
     if (!source || !locations?.length) return this.message;
+
     let output = this.message;
     let i = 0;
     if (this[nodeLocations] && this.nodes) {
@@ -265,6 +266,7 @@ function wrapError(
 export function fromErrorRecord(error: ErrorRecord, source?: Source): GraphQLError {
   const syntax = isSyntaxError(error);
   if (syntax && !source) return fromResponseError(formatError(error), error.cause);
+
   const { message, path, coordinate, cause } = error;
   const { extensions: recordExtensions } = error;
   let extensions: GraphQLErrorExtensions | undefined;

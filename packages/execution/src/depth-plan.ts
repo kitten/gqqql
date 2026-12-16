@@ -17,6 +17,7 @@ function fieldsFor(
   builder: ProjectionBuilder,
 ): readonly Instruction[] | undefined {
   if (type.name.startsWith('__')) return;
+
   const fields = directScopeFields(plan, scope, type);
   if (!fields) return;
   builder.targets.push(type);
@@ -29,9 +30,11 @@ function fieldsFor(
     builder.bytes += 96 + field.responseKey.length * 2;
     const output = compile(plan, field, field.definition.type, builder);
     if (!output) return;
+
     const [key] = Object.keys({ [field.responseKey]: 0 });
     program.push({ name: field.name, key, output });
   }
+
   return program;
 }
 
@@ -45,6 +48,7 @@ function compile(
   if (field.name === '__typename') {
     return { kind: OutputKind.Typename, required: true, value: field.parentType.name };
   }
+
   const required = type.kind === Kind.NonNullType;
   const shape = required ? type.type : type;
   if (shape.kind === Kind.ListType) {

@@ -47,6 +47,7 @@ function renderField(node: Field, indent: string): string {
 function renderSelections(node: SelectionSet, indent: string): string {
   const { selections } = node;
   if (!selections.length) return '{}';
+
   const inner = indent + '  ';
   const separator = '\n' + inner;
   let text = '{';
@@ -56,6 +57,7 @@ function renderSelections(node: SelectionSet, indent: string): string {
       separator +
       (selection.kind === Kind.Field ? renderField(selection, inner) : render(selection, inner));
   }
+
   return text + '\n' + indent + '}';
 }
 

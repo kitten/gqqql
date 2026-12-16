@@ -101,16 +101,19 @@ function wrap(list: boolean, type: TypeRef): TypeRef {
 
 export function typeRef(type: GraphQLType): TypeRef {
   if (!isWrappingType(type)) return { kind: Kind.NamedType, name: type.name };
+
   const inner = type.ofType;
   if (!isWrappingType(inner)) {
     return wrap(isListType(type), { kind: Kind.NamedType, name: inner.name });
   }
+
   let item = inner.ofType;
   let wrappers: boolean[] | undefined;
   while (isWrappingType(item)) {
     (wrappers ??= []).push(isListType(item));
     item = item.ofType;
   }
+
   let ref: TypeRef = { kind: Kind.NamedType, name: item.name };
   while (wrappers?.length) ref = wrap(wrappers.pop()!, ref);
   return wrap(isListType(type), wrap(isListType(inner), ref));
@@ -136,6 +139,7 @@ function applications(owner: Owner, name?: string, argument?: string, value?: st
   ) {
     return uses ?? EMPTY;
   }
+
   const literal = description(value);
   const result = uses ?? [];
   result.push({
@@ -209,6 +213,7 @@ function definition(
       fields: extension ? EMPTY : Object.values(type.getFields()).map(input),
     };
   }
+
   const directives = extension ?? applications(type);
   if (isUnionType(type)) {
     return {
@@ -265,6 +270,7 @@ function* definitions(schema: GraphQLSchema): Iterable<TypeSystemDefinition> {
       };
     }
   }
+
   for (const type of Object.values(schema.getTypeMap())) {
     yield definition(type);
     for (const node of type.extensionASTNodes) {

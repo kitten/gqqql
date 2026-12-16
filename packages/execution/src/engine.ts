@@ -148,6 +148,7 @@ const emptyTargets: Target[] = [];
 function batchPosition(batch: ColumnBatch, i: number): Position {
   const existing = batch.positions?.[i];
   if (existing) return existing;
+
   const parent = batch.parent;
   const slot = batch.indices ? batch.indices[i] : i;
   const parentPos = 'sources' in parent ? batchPosition(parent, slot) : parent;
@@ -508,6 +509,7 @@ function batchFieldPath(
     current = current.parent;
     row = slot;
   }
+
   for (let pos = current; pos.parent; pos = pos.parent) keys[--cursor] = pos.key;
   return keys;
 }
@@ -548,6 +550,7 @@ class DirectColumnAccess implements DirectColumnAccessor {
   signal(index: number): AbortSignal {
     let signal = this.#signals?.get(index);
     if (signal) return signal;
+
     const position = createPosition(
       batchPosition(this.batch, index),
       this.field.responseKey,
@@ -675,8 +678,10 @@ class LazyPositionResolverView implements ResolverField {
   signalAt(index: number): AbortSignal {
     const current = viewPosition(this, true)!;
     if (index === 0) return (this.#signal ??= this.#createSignal(current));
+
     const position = index === -1 ? current : [current][index];
     if (!position) throw new RangeError('Invalid resolver batch index.');
+
     const otherSignals = (this.#otherSignals ??= new Map());
     let signal = otherSignals.get(index);
     if (!signal) otherSignals.set(index, (signal = this.#createSignal(position)));
@@ -764,6 +769,7 @@ class AbstractResolverView implements ResolverField {
 
   get signalAt() {
     if (this.#signalAt) return this.#signalAt;
+
     const position = this.#position;
     const state = this.#state;
     let signal: AbortSignal | undefined;
@@ -862,6 +868,7 @@ export class ListCursor {
     scope: Position,
   ): ListCursor | undefined {
     if (typeof value !== 'object') return undefined;
+
     const iterable = value as Partial<AsyncIterable<unknown> & Iterable<unknown>>;
     const asyncIterator = iterable[Symbol.asyncIterator];
     const iterator = synchronous ? iterable[Symbol.iterator] : undefined;
@@ -1223,13 +1230,16 @@ export class Engine<Context> {
         this.resolveField(next, [serial.target]);
       }
     }
+
     if (this.hasPendingWork()) return undefined;
+
     const deadline = this.deadline;
     if (this.deadlineMisses?.size) {
       const errors = (this.errors ??= []);
       for (const position of this.deadlineMisses) {
         errors.push(fieldTimeout(this.responsePath(position)));
       }
+
       for (const position of this.deadlineMisses) {
         if (isAlive(position)) this.nullPosition(position);
       }
@@ -1285,6 +1295,7 @@ export class Engine<Context> {
         }
         afterScope = i + 1;
       }
+
       const entry = { depth, scope, type, records: recordsOf(target) };
       this.lastEnqueued = entry;
       if (wave.length < smallWaveLimit) {
@@ -1299,6 +1310,7 @@ export class Engine<Context> {
         if (!concrete) indexed.set(item.scope, (concrete = new Map()));
         concrete.set(item.type, item);
       }
+
       let concrete = indexed.get(scope);
       if (!concrete) indexed.set(scope, (concrete = new Map()));
       concrete.set(type, entry);
@@ -1409,6 +1421,7 @@ export class Engine<Context> {
       return fields;
     }
     if (concrete.type === type) return concrete.fields;
+
     const others = (concrete.others ??= new Map());
     let fields = others.get(type);
     if (!fields) others.set(type, (fields = collectFields(this.plan, scope, type, this.variables)));
@@ -1455,6 +1468,7 @@ export class Engine<Context> {
           );
         }
       }
+
       for (const field of fields) this.resolveField(field, records);
       return;
     }
@@ -1519,8 +1533,10 @@ export class Engine<Context> {
       },
       index => {
         if (index === -1) return (batch ??= signalFor(positions, owned, state));
+
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
+
         const signals = (perPosition ??= new Map());
         let signal = signals.get(index);
         if (!signal) signals.set(index, (signal = signalFor([position], owned, state, position)));
@@ -1537,6 +1553,7 @@ export class Engine<Context> {
     singleDispatch = false,
   ): void {
     if (this.errors !== undefined && !records.some(record => isAlive(record.position))) return;
+
     const deadline = this.deadline;
     if (this.deadlineMisses || deadlinePassed(deadline)) {
       this.missDeadline(records.map(record => this.fieldPosition(field, record)));
@@ -1634,7 +1651,9 @@ export class Engine<Context> {
       positions.push(this.fieldPosition(field, record));
       parents.push(record.source);
     }
+
     if (!positions.length) return;
+
     const signals: SignalScope[] = [];
     const access = this.batchField(field, args, positions, signals);
     try {
@@ -1684,6 +1703,7 @@ export class Engine<Context> {
     }
     const record = records[0];
     if (this.errors !== undefined && !isAlive(record.position)) return;
+
     const deadline = this.deadline;
     if (this.deadlineMisses || deadlinePassed(deadline)) {
       this.missDeadline([this.fieldPosition(field, record)]);
@@ -2049,6 +2069,7 @@ export class Engine<Context> {
         if (value == null ? required : typeof value === 'object' || typeof value === 'function') {
           return [i, value, undefined];
         }
+
         const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
         if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, undefined];
         data[key] = output;
@@ -2256,6 +2277,7 @@ export class Engine<Context> {
         indices ??= initBatchIndices(count);
       }
     }
+
     this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
   }
 
@@ -2381,6 +2403,7 @@ export class Engine<Context> {
         indices ??= initBatchIndices(count);
       }
     }
+
     this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
   }
 
@@ -2525,6 +2548,7 @@ export class Engine<Context> {
         (first && prefetched[2]) ||
         createPosition(record.position, responseKey, required, record.data);
       if (timed && this.fieldExpired(position, first ? prefetched[1] : undefined)) continue;
+
       const parent = record.source;
       try {
         let value: unknown;
@@ -2653,11 +2677,13 @@ export class Engine<Context> {
         ) {
           return;
         }
+
         const iterator =
           typeof value === 'object' && Symbol.iterator in value && value[Symbol.iterator];
         if (typeof iterator !== 'function') {
           throw new TypeError('A list field must return an iterable.');
         }
+
         const itemType = type.type;
         const required = itemType.kind === Kind.NonNullType;
         const named =
@@ -2738,6 +2764,7 @@ export class Engine<Context> {
             break;
           }
         }
+
         return;
       }
       const schemaType = field.namedReturnType;
@@ -2948,6 +2975,7 @@ export class Engine<Context> {
     ) {
       return false;
     }
+
     const projected = tryDepthCompletion(
       this.plan,
       field,
@@ -2977,6 +3005,7 @@ export class Engine<Context> {
   ): void {
     const scope = field.children;
     if (typeof object !== 'string' && scope && this.projectRoot(position, field, entries)) return;
+
     const isFailedEntry = isFieldFailure;
     const isLazyEntry = isLazy<Context>;
     const isPendingEntry = pending;
@@ -3015,6 +3044,7 @@ export class Engine<Context> {
         const data: Data = { ...emptyResponse, __proto__: null };
         result[i] = data;
       }
+
       if (i === length) {
         result.length = length;
         if (length && (this.errors === undefined || isAlive(position))) {
@@ -3039,6 +3069,7 @@ export class Engine<Context> {
           data,
         };
       }
+
       size = i;
       for (; i < length; i++) {
         const entry = entries[i];
@@ -3079,6 +3110,7 @@ export class Engine<Context> {
           break;
         }
       }
+
       result.length = size;
       if (count && (this.errors === undefined || isAlive(position))) {
         records.length = count;
@@ -3168,6 +3200,7 @@ export class Engine<Context> {
         break;
       }
     }
+
     result.length = size;
     if (resolve || !scope || (this.errors !== undefined && !isAlive(position))) return;
     if (typeof object === 'string') {
@@ -3229,6 +3262,7 @@ export class Engine<Context> {
         return;
       }
     }
+
     result.length = index;
   }
 
@@ -3244,6 +3278,7 @@ export class Engine<Context> {
     const stream = fieldValue ? delivery?.streamOptions(field) : undefined;
     const cursor = ListCursor.open(value, stream !== undefined, position);
     if (!cursor) return false;
+
     const result: unknown[] = [];
     write(position, result);
     const limit = stream?.initialCount ?? Infinity;
@@ -3251,6 +3286,7 @@ export class Engine<Context> {
 
     const add = (item: IteratorResult<unknown>) => {
       if (item.done) return;
+
       const entry = item.value;
       if (!isAlive(position)) {
         quiet(entry);
@@ -3758,6 +3794,7 @@ export class Engine<Context> {
             ? configuration.cacheKey(entry.lazy.key)
             : entry.lazy.key;
           if (this.deadline !== undefined && this.fieldExpired(entry.position)) continue;
+
           let prior = cache?.get(key);
           if (prior && !('value' in prior) && prior.batch?.signal.aborted) {
             cache!.delete(key);
@@ -3789,6 +3826,7 @@ export class Engine<Context> {
           entry.result = fieldFailure(cause);
         }
       }
+
       if (misses.size && !this.rootPosition.dead) {
         if (this.deadlineMisses || deadlinePassed(this.deadline)) {
           for (const [key, slot] of misses) if (cache?.get(key) === slot) cache.delete(key);
@@ -3799,6 +3837,7 @@ export class Engine<Context> {
         for (const slot of misses.values()) {
           for (const position of slot.positions) positions.push(position);
         }
+
         const owned: SignalScope[] = [];
         const batch: LoaderBatch<Context> = {
           requests: fresh,
@@ -3921,6 +3960,7 @@ export class Engine<Context> {
         }
       }
     }
+
     flush.collecting = false;
     this.publishLoaders(ordered);
     if (this.deadlineMisses) {

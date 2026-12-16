@@ -32,6 +32,7 @@ export function printSchemaFiltered(
       definitions.push(node);
     }
   }
+
   if (definitions[0]?.kind !== Kind.Schema && (!implicitRoots || schema.description !== null)) {
     const root = schemaDefinition(schema);
     if (root) definitions.unshift(root);

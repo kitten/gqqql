@@ -198,11 +198,13 @@ export function bindings(
       }
     }
   }
+
   for (const directive of directives) {
     const key = '@' + directive.name;
     retain(key, directive);
     for (const arg of directive[members] ?? EMPTY) argument(key, arg);
   }
+
   return result ?? inherited;
 }
 
@@ -288,6 +290,7 @@ export function createViews(
         enumerable: true,
         get() {
           if (extensions) return extensions;
+
           const originals = supplied?.extensionASTNodes ?? EMPTY;
           // NOTE(@kitten): A supplied annotation on an implicit scalar becomes a native extension.
           let skip =
@@ -301,6 +304,7 @@ export function createViews(
               (nodes ??= [...originals]).push(metadataNode(node));
             }
           }
+
           return (extensions = nodes ?? originals);
         },
       },
@@ -313,8 +317,10 @@ export function createViews(
       (wrappers ??= []).push(node.kind);
       node = node.type;
     }
+
     const named = type(node.name);
     if (!named) throw new TypeError(`Unknown schema type "${node.name}".`);
+
     let result: GraphQLType = named;
     while (wrappers?.length) {
       result =
@@ -322,6 +328,7 @@ export function createViews(
           ? new GraphQLList(result)
           : new GraphQLNonNull(result as GraphQLNullableType);
     }
+
     return result;
   }
 
@@ -407,6 +414,7 @@ export function createViews(
   function type(name: string): GraphQLNamedType | undefined {
     const existing = types.get(name);
     if (existing) return existing;
+
     const node = schema.types.get(name);
     if (!node) return undefined;
     if (shared && name.startsWith('__')) {

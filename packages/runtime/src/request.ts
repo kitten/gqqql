@@ -22,6 +22,7 @@ const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 function acceptsJSON(header: string): boolean {
   if (header === 'application/json') return true;
+
   const contentType = header.trim();
   const parameters = contentType.indexOf(';');
   const type = parameters < 0 ? contentType : contentType.slice(0, parameters).trimEnd();
@@ -40,6 +41,7 @@ function acceptsJSON(header: string): boolean {
       return false;
     }
   }
+
   return true;
 }
 
@@ -49,6 +51,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 export function assertParameters(value: unknown, trusted: boolean): RequestParameters {
   if (!isObject(value)) throw new HTTPRequestError(422, 'Expected a GraphQL request object.');
+
   const documentKey = trusted ? value.documentId : value.query;
   const { operationName, variables, extensions } = value;
   if (
@@ -79,6 +82,7 @@ export function assertParameters(value: unknown, trusted: boolean): RequestParam
 function getObject(search: URLSearchParams, key: string): Record<string, unknown> | undefined {
   const text = search.get(key);
   if (!text) return undefined;
+
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -98,8 +102,10 @@ async function readFetchBody(
 ): Promise<ArrayBuffer | Uint8Array<ArrayBufferLike> | undefined> {
   if (discard && maxBytes === Infinity) return;
   if (maxBytes === Infinity) return request.arrayBuffer();
+
   const reader = request.body?.getReader();
   if (!reader) return;
+
   let first: Uint8Array | undefined;
   let chunks: Uint8Array[] | undefined;
   let bytes = 0;
@@ -119,12 +125,14 @@ async function readFetchBody(
     reader.releaseLock();
   }
   if (!chunks) return first;
+
   const body = new Uint8Array(bytes);
   let offset = 0;
   for (const chunk of chunks) {
     body.set(chunk, offset);
     offset += chunk.byteLength;
   }
+
   return body.buffer;
 }
 
@@ -139,9 +147,11 @@ export function checkRequestBody(
 
 function searchParams(url: string | URL): URLSearchParams {
   if (typeof url !== 'string') return url.searchParams;
+
   const start = url.indexOf('?');
   const end = url.indexOf('#');
   if (start < 0 || (end >= 0 && end < start)) return new URLSearchParams();
+
   const query = url.slice(start, end < 0 ? undefined : end);
   // NOTE(@kitten): Preserve URL normalization of raw whitespace and non-ASCII request targets.
   return /[^!-~]/.test(query) ? new URL(url).searchParams : new URLSearchParams(query);
@@ -157,6 +167,7 @@ export async function readParameters(
     if (trusted && (search.has('query') || search.getAll('documentId').length !== 1)) {
       throw new HTTPRequestError(422, 'Expected one documentId and no query.');
     }
+
     const documentKey = search.get(trusted ? 'documentId' : 'query');
     const operationName = search.get('operationName') || undefined;
     const variables = getObject(search, 'variables');

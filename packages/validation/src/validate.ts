@@ -80,6 +80,7 @@ function inputSlot(
   const { node, item } = frames[index];
   if (node.kind === Kind.VariableDefinition) return inputs.program(node);
   if (node.kind === Kind.Object) return inputSlot(inputs, frames, index - 1);
+
   let parent: InputSlot | undefined;
   if (node.kind === Kind.Argument) {
     const owner = frames[index - 1].node;
@@ -216,6 +217,7 @@ export function validate(
   if (maxErrors !== Infinity && (!Number.isSafeInteger(maxErrors) || maxErrors < 0)) {
     throw new RangeError('maxErrors must be a non-negative integer.');
   }
+
   const customRules = options?.rules;
   if (!maxErrors || customRules?.length === 0) return EMPTY;
 
@@ -224,6 +226,7 @@ export function validate(
   if (fragmentArguments && !profile.fragmentArguments) {
     return [{ message: 'Fragment arguments are disabled.' }];
   }
+
   const extra = options?.additionalRules;
   const proof = options?.[ruleCompletion];
   const standard = !customRules && !proof?.standard;
@@ -283,6 +286,7 @@ export function validate(
         ) {
           return report(result.error, true);
         }
+
         const coordinate = context.frame.input?.coordinate ?? name;
         const message =
           'Expected value of type "' +

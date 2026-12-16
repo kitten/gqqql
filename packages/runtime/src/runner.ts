@@ -187,6 +187,7 @@ function errorResult(message: string): GraphQLResult {
 
 function requestTargetBytes(request: RunnerRequest | Request): number | undefined {
   if ('targetBytes' in request && request.targetBytes !== undefined) return request.targetBytes;
+
   const href = typeof request.url === 'string' ? request.url : request.url.href;
   const start = href.startsWith('https://')
     ? href.indexOf('/', 8)
@@ -414,6 +415,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
       return plain(reply, 405, 'Method not allowed.', signal, allow);
     }
+
     const targetBytes = requestTargetBytes(request);
     if (targetBytes === undefined) {
       const message = 'Invalid request URL.';
@@ -435,6 +437,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         signal,
       );
     }
+
     const accept = parseAccept(request.headers.get('Accept') ?? undefined);
     const choice = selectMediaType(accept, offers);
     if (!choice) {
@@ -653,6 +656,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         throw error;
       }
       if (first.done) return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
+
       const response = reply(
         httpStatus(payload),
         stream === multipart

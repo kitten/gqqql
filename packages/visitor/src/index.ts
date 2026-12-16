@@ -121,8 +121,10 @@ export function visitAll(
       while (key < keys.length) {
         const child = childAt(node, keys[key++]);
         if (child === null) continue;
+
         const list = isList(child) ? child : undefined;
         if (list && !list.length) continue;
+
         const frame = stack[depth++];
         if (frame) {
           frame.node = node;
@@ -133,8 +135,10 @@ export function visitAll(
         node = list ? list[0] : (child as Node);
         continue descend;
       }
+
       visitor.leave?.(node);
       if (!depth) return;
+
       const frame = stack[depth - 1];
       if (frame.list && ++frame.index < frame.list.length) {
         node = frame.list[frame.index];
@@ -177,6 +181,7 @@ export function visit(root: Node, visitor: Visitor): void {
   for (let i = visitors.length - 1; i >= 0; i--) {
     active.next = { visitor: visitors[i], index: i, next: active.next };
   }
+
   const path: (string | number)[] = [];
   const info: VisitInfo = { path };
 
@@ -266,6 +271,7 @@ export function visit(root: Node, visitor: Visitor): void {
       previous = skipped;
       skipped = next;
     }
+
     depth--;
     if (depth && !stack[depth - 1].list) path.pop();
   }
@@ -321,6 +327,7 @@ export function fold(root: Node, folder: Folder): Node {
     const hook = folder[result.kind] as ((node: Node) => Node | undefined) | undefined;
     const replacement = hook ? hook(result) : result;
     if (!--depth) return replacement ?? result;
+
     const parent = stack[depth - 1];
     const key = children[parent.node.kind][parent.key - 1];
     if (parent.list) {

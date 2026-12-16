@@ -89,6 +89,7 @@ export function prepareFieldPolicies(
     if (!bindings) definitions.set(field.definition, (bindings = new WeakMap()));
     const existing = bindings.get(bound);
     if (existing) return existing;
+
     const result = apply(field);
     bindings.set(bound, result);
     return result;
@@ -97,6 +98,7 @@ export function prepareFieldPolicies(
   function apply(field: FieldPlan): AppliedField {
     const result = coercion.arguments(field);
     if (!result.ok) return { result };
+
     const policy = field.coordinate && policies?.[field.coordinate];
     if (!policy) return { result };
     if (policy.bulkIds) {
@@ -180,12 +182,14 @@ export function prepareFieldPolicies(
         const policy = field.coordinate && policies?.[field.coordinate];
         const applied = policy && (policy.pagination || policy.bulkIds) ? check(field) : undefined;
         if (applied && !applied.result.ok) return applied.result.error;
+
         let page = 1;
         if (ceiling !== Infinity) {
           let lists = 0;
           for (let type = field.definition.type; type.kind !== Kind.NamedType; type = type.type) {
             if (type.kind === Kind.ListType) lists++;
           }
+
           if (lists) {
             if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
             page = applied.pageSize;
@@ -197,6 +201,7 @@ export function prepareFieldPolicies(
         }
         const { children, namedReturnType } = field;
         if (!children || !namedReturnType) continue;
+
         const types =
           namedReturnType.kind === Kind.ObjectType
             ? [namedReturnType]

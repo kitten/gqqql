@@ -77,6 +77,7 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       return schema;
     }
     if (!ownsSchema(schema)) return bindSchemaProfile(schema, features);
+
     let bound = imports.get(schema);
     if (!bound) {
       bound = bindSchemaProfile(schema, features);

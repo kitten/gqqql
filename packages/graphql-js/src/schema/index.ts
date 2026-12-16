@@ -199,16 +199,19 @@ export function extendSchema(
 ): GraphQLSchema {
   const extension = schemaDocument(document);
   if (!extension.definitions.length) return schema;
+
   const before = toNativeSchema(schema);
   const native = extendNativeSchema(before, extension);
   assertBuild(native, options);
   if (native.directives === before.directives) return wrapExtendedSchema(native, schema);
+
   const names = new Set(before.directives.keys());
   for (const definition of extension.definitions) {
     if (definition.kind === Kind.DirectiveDefinition && !definition.extension) {
       names.add(definition.name);
     }
   }
+
   return wrapExtendedSchema(selectDirectives(native, [...names]), schema);
 }
 

@@ -12,6 +12,7 @@ export function maskResult<Result extends GraphQLResult>(
 ): Result {
   const errors = result.errors;
   if (!errors?.length) return result;
+
   const prior = original?.errors;
   let identities: Set<ResponseError> | undefined;
   let replaced: ResponseError[] | undefined;
@@ -50,6 +51,7 @@ export function maskResult<Result extends GraphQLResult>(
       });
     }
   }
+
   return replaced ? { ...result, errors: replaced } : result;
 }
 
