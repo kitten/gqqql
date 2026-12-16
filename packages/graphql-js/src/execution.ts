@@ -1,4 +1,4 @@
-import { defaultMethod, directResolver, MappedList, pending, preparedVariables, returnedErrors, type DirectColumnBinder } from '@gqqql/execution/internal';
+import { defaultMethod, directResolver, MappedList, pending, preparedVariables, returnedErrors, type DirectColumnAccessor, type DirectColumnBinder } from '@gqqql/execution/internal';
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { Kind, type Fragment, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
 import { rootType, unwrapType, type ObjectType as NativeObject, type Schema } from '@gqqql/schema';
@@ -433,8 +433,8 @@ function bindResolvers(
         : (source, args, resolve, field) => resolve.resolve(source, args, field, binding);
       (resolvers ??= Object.create(null))[route.coordinate] = bound;
       if (isDirect && definition.args.length === 0) {
-        const boundDirect: DirectColumnBinder<ExecutionAdapter> = (resolve, materialize) =>
-          resolve.bindDirectBatch(materialize, route, definition, hook);
+        const boundDirect: DirectColumnBinder<ExecutionAdapter> = (resolve, accessor) =>
+          resolve.bindDirectBatch(accessor, route, definition, hook);
         (directResolvers ??= Object.create(null))[route.coordinate] = boundDirect;
       }
     }
@@ -469,24 +469,18 @@ interface LazyInfoExtra {
 // @ref LLP 0011#lazy-resolver-info
 class LazyResolverInfo implements GraphQLResolveInfo {
   readonly #template: InfoTemplate;
-  #source: ResolverField | ((index: number) => ResolverField);
+  readonly #source: ResolverField | DirectColumnAccessor;
   readonly #index: number;
   #extra?: LazyInfoExtra;
 
   constructor(
-    template: InfoTemplate, source: ResolverField | ((index: number) => ResolverField), index = -1, path?: ResponsePath,
+    template: InfoTemplate, source: ResolverField | DirectColumnAccessor, index = -1, path?: ResponsePath,
   ) {
     this.#template = template;
     this.#source = source;
     this.#index = index;
     if (path) this.#extra = { path };
     return new Proxy(this, LazyResolverInfo.#handler);
-  }
-
-  #resolveSource(): ResolverField {
-    const source = this.#source;
-    if (typeof source === 'function') return this.#source = source(this.#index);
-    return source;
   }
 
   get fieldName() { return this.#template.fieldName; }
@@ -497,25 +491,32 @@ class LazyResolverInfo implements GraphQLResolveInfo {
 
   get fieldNodes() {
     const extra = this.#extra ??= {};
-    return extra.nodes ??= publicFieldNodes(this.#resolveSource());
+    return extra.nodes ??= publicFieldNodes(this.#source);
   }
   get path() {
     const extra = this.#extra ??= {};
     if (extra.path) return extra.path;
     const template = this.#template;
-    return extra.path = template.adapter.recordPath(this.#resolveSource(), template.parentType, template.pathScope);
+    const source = this.#source;
+    const index = this.#index;
+    return extra.path = index >= 0
+      ? template.adapter.recordDirectPath(source as DirectColumnAccessor, index, template.parentType, template.pathScope)
+      : template.adapter.recordPath(source as ResolverField, template.parentType, template.pathScope);
   }
   get fragments() { return this.#template.adapter.readFragments(); }
   get operation() { return this.#template.adapter.readOperation(); }
   get variableValues() {
     const template = this.#template;
-    return template.adapter.variableInfo(this.operation, this.#resolveSource().variables);
+    return template.adapter.variableInfo(this.operation, this.#source.variables);
   }
   get getAbortSignal() {
     const extra = this.#extra ??= {};
     if (extra.signal) return extra.signal;
-    const source = this.#resolveSource();
-    return extra.signal = () => source.signal;
+    const source = this.#source;
+    const index = this.#index;
+    return extra.signal = index >= 0
+      ? () => (source as DirectColumnAccessor).signal(index)
+      : () => (source as ResolverField).signal;
   }
   get getAsyncHelpers() { return this.#template.adapter.readAsyncHelpers(); }
 
@@ -577,7 +578,7 @@ const infoKeys = [
 
 const infoDescriptors: Record<PropertyKey, PropertyDescriptor> = Object.getOwnPropertyDescriptors(LazyResolverInfo.prototype);
 
-function publicFieldNodes(field: ResolverField): readonly FieldNode[] {
+function publicFieldNodes(field: Pick<ResolverField, 'node' | 'mergedNodes'>): readonly FieldNode[] {
   return field.mergedNodes
     ? field.mergedNodes.map(node => viewNativeNode(node) as FieldNode)
     : [viewNativeNode(field.node) as FieldNode];
@@ -639,10 +640,11 @@ class ExecutionAdapter {
 
   private readPathScope(): PathScope { return this.subscriptionPaths ?? (this.paths ??= new PathScope()); }
 
-  recordPath(field: ResolverField, parent: GraphQLObjectType, scope = this.readPathScope()): ResponsePath {
-    const keys = field.path();
+  private recordPathKeys(
+    keys: readonly (string | number)[], leaf: boolean, parentName: string, scope = this.readPathScope(),
+  ): ResponsePath {
     const last = keys.length - 1;
-    const terminal = this.compactPaths && field.children === undefined ? keys[last] : undefined;
+    const terminal = this.compactPaths && leaf ? keys[last] : undefined;
     const end = terminal === undefined ? last : last - 1;
     let prev: ResponsePath | undefined;
     let entries = scope.index ??= new Map();
@@ -654,14 +656,24 @@ class ExecutionAdapter {
       if (isField) recipe = recipe?.children?.get(key);
       let entry = entries.get(key);
       if (!entry) {
-        const typename = !isField ? undefined : index === last ? parent.name : recipeType;
+        const typename = !isField ? undefined : index === last ? parentName : recipeType;
         entry = { path: { prev, key, typename }, children: undefined };
         entries.set(key, entry);
       }
       prev = entry.path;
       if (index < end) entries = entry.children ??= new Map();
     }
-    return terminal === undefined ? prev! : { prev, key: terminal, typename: field.parentType.name };
+    return terminal === undefined ? prev! : { prev, key: terminal, typename: parentName };
+  }
+
+  recordPath(field: ResolverField, parent: GraphQLObjectType, scope = this.readPathScope()): ResponsePath {
+    return this.recordPathKeys(field.path(), field.children === undefined, parent.name, scope);
+  }
+
+  recordDirectPath(
+    accessor: DirectColumnAccessor, index: number, parent: GraphQLObjectType, scope = this.readPathScope(),
+  ): ResponsePath {
+    return this.recordPathKeys(accessor.path(index), !accessor.hasChildren, parent.name, scope);
   }
 
   readAsyncHelpers(): GraphQLResolveInfo['getAsyncHelpers'] {
@@ -724,12 +736,12 @@ class ExecutionAdapter {
   }
 
   bindDirectBatch(
-    materialize: (index: number) => ResolverField,
+    accessor: DirectColumnAccessor,
     route: FieldRouting, definition: GraphQLField, hook: GraphQLFieldResolver<unknown, unknown>,
   ): (source: unknown, index: number) => unknown {
     const template = this.templateFor(route, definition.type);
     const contextValue = this.contextValue;
-    return (source, index) => hook(source, createValueMap(), contextValue, new LazyResolverInfo(template, materialize, index));
+    return (source, index) => hook(source, createValueMap(), contextValue, new LazyResolverInfo(template, accessor, index));
   }
 
   resolveDirect(

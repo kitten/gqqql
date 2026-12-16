@@ -1,4 +1,4 @@
-import { defaultMethod, directResolver, returnedErrors, type DirectColumnBinder, type ExecutionIntegrationOptions } from './integration';
+import { defaultMethod, directResolver, returnedErrors, type DirectColumnAccessor, type DirectColumnBinder, type ExecutionIntegrationOptions } from './integration';
 // @ref LLP 0009#executor
 import { Kind, type SelectionSet, type TypeRef } from '@gqqql/ast';
 import { formatError, markSafeError, type ErrorRecord } from '@gqqql/errors';
@@ -392,6 +392,60 @@ interface ResolverState {
   readonly deliverySignal?: StreamCancellation;
   readonly recipe?: RecipeResolverViews;
   signals?: SignalScopes;
+}
+
+function batchFieldPath(batch: ColumnBatch, i: number, fieldKey: Key, basePath: ResponsePath | undefined): Key[] {
+  const baseLength = basePath ? basePath.length : 0;
+  const keys = new Array<Key>(baseLength + batch.depth + 1);
+  if (basePath) for (let k = 0; k < baseLength; k++) keys[k] = basePath[k];
+  let cursor = baseLength + batch.depth;
+  keys[cursor] = fieldKey;
+  let current: Position | ColumnBatch = batch;
+  let row = i;
+  while ('sources' in current) {
+    const slot = current.indices ? current.indices[row] : row;
+    keys[--cursor] = current.key !== undefined ? current.key : slot;
+    current = current.parent;
+    row = slot;
+  }
+  for (let pos = current; pos.parent; pos = pos.parent) keys[--cursor] = pos.key;
+  return keys;
+}
+
+class DirectColumnAccess implements DirectColumnAccessor {
+  activeIndex = -1;
+  activePosition: Position | undefined;
+  #signals?: Map<number, AbortSignal>;
+
+  constructor(
+    private readonly field: FieldPlan,
+    private readonly batch: ColumnBatch,
+    private readonly state: ResolverState,
+  ) {}
+
+  get node() { return this.field.node; }
+  get mergedNodes() { return this.field.mergedNodes; }
+  get hasChildren() { return this.field.children !== undefined; }
+  get variables() { return this.state.variables; }
+
+  begin(index: number): void {
+    this.activeIndex = index;
+    this.activePosition = undefined;
+  }
+
+  path(index: number): ResponsePath {
+    return batchFieldPath(this.batch, index, this.field.responseKey, this.state.basePath);
+  }
+
+  signal(index: number): AbortSignal {
+    let signal = this.#signals?.get(index);
+    if (signal) return signal;
+    const position = createPosition(batchPosition(this.batch, index), this.field.responseKey, !this.field.nullable, this.batch.datas[index]);
+    if (index === this.activeIndex) this.activePosition = position;
+    signal = signalFor([position], position.ownedSignals ??= [], this.state, position);
+    (this.#signals ??= new Map()).set(index, signal);
+    return signal;
+  }
 }
 
 let viewPosition: (view: LazyPositionResolverView, materialize: boolean) => Position | undefined;
@@ -1456,7 +1510,7 @@ export class Engine<Context> {
 
     if (leaf && (plain || (useProperty ? !resolve || length > 1 : !resolve && deadline === undefined))) {
       const prefetched = direct
-        ? this.completeDirectScalarBatch(field, batch, leaf, args.value, direct)
+        ? this.completeDirectScalarBatch(field, batch, leaf, direct)
         : resolve
           ? this.completeRichScalarBatch(field, batch, leaf, args.value, resolve)
           : this.completePlainScalarBatch(field, batch, leaf, plain, args.value, useProperty);
@@ -1468,7 +1522,7 @@ export class Engine<Context> {
     if (isNamed && namedType?.kind === Kind.ObjectType && field.children && useProperty &&
         !hasObjectLoader(this.options.objectLoaders, namedType)) {
       const prefetched = direct
-        ? this.completeDirectObjectBatch(field, batch, namedType, args.value, direct)
+        ? this.completeDirectObjectBatch(field, batch, namedType, direct)
         : this.completeObjectPrefixBatch(field, batch, namedType, plain, args.value, resolve);
       if (!prefetched) return;
       this.resolveRows(field, materializeBatch(batch), args.value, plain, resolve, undefined, prefetched, true);
@@ -1479,7 +1533,7 @@ export class Engine<Context> {
   }
 
   private completeDirectScalarBatch(
-    field: FieldPlan, batch: ColumnBatch, leaf: Leaf, args: Arguments, binder: DirectColumnBinder<Context>,
+    field: FieldPlan, batch: ColumnBatch, leaf: Leaf, binder: DirectColumnBinder<Context>,
   ): ScalarResume | undefined {
     const builtin = primitive(leaf);
     const coerce: LeafCoercer = builtin ?? this.coercion.leafCoercer(leaf);
@@ -1490,34 +1544,30 @@ export class Engine<Context> {
     const sources = batch.sources;
     const datas = batch.datas;
     const length = sources.length;
-    const slot = { index: -1, view: undefined as LazyPositionResolverView | undefined };
-    const invoke = binder(this.context, rowIndex => {
-      const view = new LazyPositionResolverView(field, args, state, batch, rowIndex);
-      if (rowIndex === slot.index) slot.view = view;
-      return view;
-    });
+    const access = new DirectColumnAccess(field, batch, state);
+    const invoke = binder(this.context, access);
     for (let i = 0; i < length; i++) {
       if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
       if (deadline !== undefined && deadlinePassed(deadline)) return [i, undefined];
       const data = datas[i];
-      slot.index = i;
-      slot.view = undefined;
+      access.begin(i);
       try {
         const value = invoke(sources[i], i);
+        access.activeIndex = -1;
         if (this.rootPosition.dead) { quiet(value); return; }
-        const view = slot.view;
-        const owned = view && viewPosition(view, false)?.ownedSignals;
+        const pos = access.activePosition;
+        const owned = pos?.ownedSignals;
         if ((value == null ? required : typeof value === 'object' || typeof value === 'function') ||
             deadline !== undefined && (!builtin || builtin === canonicalFloatResult || owned) && deadlinePassed(deadline)) {
-          return [i, value, view && viewPosition(view, true)];
+          return [i, value, pos];
         }
         if (owned) this.releaseSignals(owned);
         const output = value == null ? null : coerce(value);
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, view && viewPosition(view, true)];
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, pos];
         data[key] = output;
       } catch (cause) {
-        const view = slot.view;
-        const failed = view ? viewPosition(view, true)! : createPosition(batchPosition(batch, i), key, required, data);
+        access.activeIndex = -1;
+        const failed = access.activePosition ?? createPosition(batchPosition(batch, i), key, required, data);
         if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause), failed];
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
         this.fail(failed, field, cause);
@@ -1613,7 +1663,7 @@ export class Engine<Context> {
   }
 
   private completeDirectObjectBatch(
-    field: FieldPlan, batch: ColumnBatch, objectType: ObjectType, args: Arguments, binder: DirectColumnBinder<Context>,
+    field: FieldPlan, batch: ColumnBatch, objectType: ObjectType, binder: DirectColumnBinder<Context>,
   ): ScalarResume | undefined {
     const key = field.responseKey;
     const required = !field.nullable;
@@ -1627,12 +1677,8 @@ export class Engine<Context> {
     const childDatas = new Array<Data>(length);
     let indices: number[] | undefined;
     let count = 0;
-    const slot = { index: -1, view: undefined as LazyPositionResolverView | undefined };
-    const invoke = binder(this.context, rowIndex => {
-      const view = new LazyPositionResolverView(field, args, state, batch, rowIndex);
-      if (rowIndex === slot.index) slot.view = view;
-      return view;
-    });
+    const access = new DirectColumnAccess(field, batch, state);
+    const invoke = binder(this.context, access);
     for (let i = 0; i < length; i++) {
       if (this.errors !== undefined && !isBatchAlive(batch, i)) {
         indices ??= initBatchIndices(count);
@@ -1643,21 +1689,21 @@ export class Engine<Context> {
         return [i, undefined];
       }
       const data = datas[i];
-      slot.index = i;
-      slot.view = undefined;
+      access.begin(i);
       try {
         const value = invoke(sources[i], i);
+        access.activeIndex = -1;
         if (this.rootPosition.dead) { quiet(value); return; }
-        const view = slot.view;
-        const owned = view && viewPosition(view, false)?.ownedSignals;
+        const pos = access.activePosition;
+        const owned = pos?.ownedSignals;
         if (deadline !== undefined && deadlinePassed(deadline)) {
           this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
-          return [i, value, view && viewPosition(view, true)];
+          return [i, value, pos];
         }
         if (value == null) {
           if (required) {
             this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
-            return [i, value, view && viewPosition(view, true)];
+            return [i, value, pos];
           }
           if (owned) this.releaseSignals(owned);
           data[key] = null;
@@ -1667,7 +1713,7 @@ export class Engine<Context> {
         if (typeof value !== 'object' || isFieldFailure(value) || isLazy(value) || pending(value) ||
             (returnedErrors && value instanceof Error)) {
           this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
-          return [i, value, view && viewPosition(view, true)];
+          return [i, value, pos];
         }
         if (owned) this.releaseSignals(owned);
         const childData: Data = { ...emptyResponse, __proto__: null };
@@ -1677,8 +1723,8 @@ export class Engine<Context> {
         if (indices) indices.push(i);
         count++;
       } catch (cause) {
-        const view = slot.view;
-        const failed = view ? viewPosition(view, true)! : createPosition(batchPosition(batch, i), key, required, data);
+        access.activeIndex = -1;
+        const failed = access.activePosition ?? createPosition(batchPosition(batch, i), key, required, data);
         if (deadline !== undefined && deadlinePassed(deadline)) {
           this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
           return [i, fieldFailure(cause), failed];
