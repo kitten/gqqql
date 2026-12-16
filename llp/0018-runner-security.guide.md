@@ -299,6 +299,11 @@ operation ceiling. Sum weights for selected work with list multiplicity
 from declared effective sizes. Where a safe finite multiplier cannot be
 inferred, require a declared bound or reject the costed operation.
 Conservatively bound unresolved type branches and conditional delivery.
+For each selection scope and binding, sum the costs of all possible
+objects once per abstract return type. Reuse that sum before enumerating
+objects again. Keep separate totals when an implementation narrows a
+field's return type. Check the deadline on each newly opened concrete
+scope and charge the sum at every use with its own list multiplicity.
 When the schema declares field policies, omit traversal only with an
 unlimited cost ceiling and proof that every reachable selection is fixed
 and no selected concrete field has a pagination or bulk ID policy. Preserve every scope and final input deadline check.
@@ -313,8 +318,8 @@ Validation merges only fields with equal names and effective arguments,
 so a validated selection set has the same input checks in every merged
 scope that reaches it. Where a validated walk charges no cost, without a
 finite ceiling or below a zero multiplicity, walk each merged set alone.
-Open each set, fragment binding and concrete type combination once. This
-keeps that walk linear in the selection sets and fragment bindings.
+Open each set, fragment binding and concrete type combination once.
+Apply the same reuse rule to abstract return types when no cost is charged.
 Fragment bindings can grow with expanded spread paths even within
 admission limits. Share operation variables across bindings (LLP 0017)
 and check the deadline throughout traversal, including for trusted

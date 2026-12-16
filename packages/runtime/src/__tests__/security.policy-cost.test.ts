@@ -188,6 +188,22 @@ const abstractCases: readonly CostCase[] = [
     62,
   ),
   shop('nested abstract fields', '{ entry { next { next { value } } } }', 49),
+  {
+    name: 'implementations with different abstract return types for the same selection',
+    sdl: `
+      interface Node { value: Int }
+      interface Special implements Node { value: Int }
+      type A implements Node & Special { value: Int }
+      type B implements Node { value: Int }
+      interface Parent { child: Node }
+      type Wide implements Parent { child: Node }
+      type Narrow implements Parent { child: Special }
+      type Query { parent: Parent }
+    `,
+    policies: { 'B.value': { costWeight: 3 } },
+    query: '{ parent { child { value } } }',
+    total: 1 + (1 + 1 + 3) + (1 + 1),
+  },
   shop(
     'paginated union list',
     '{ picks(n: 3) { ... on A { next { id } } ... on B { value } } }',

@@ -1,7 +1,7 @@
 // @ref LLP 0018#before-execution
 import { Kind, type Field } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import type { Field as SchemaField, Object as ObjectType } from '@gqqql/schema/internal';
+import type { Field as SchemaField, NamedType } from '@gqqql/schema/internal';
 import { type CoercionResult, type ValueMap } from '@gqqql/values';
 import {
   deadlinePassed,
@@ -40,14 +40,14 @@ interface AppliedField {
 
 interface BindingIndex {
   readonly next: Map<object, BindingIndex>;
-  totals?: Map<ObjectType, number>;
+  totals?: Map<NamedType, number>;
 }
 
 function boundTotals(
   index: BindingIndex,
   operation: OperationPlan,
   scope: SelectionScope,
-): Map<ObjectType, number> {
+): Map<NamedType, number> {
   // NOTE(@kitten): Bound scopes are fresh views. Match ordered sets and binding identities, which follow spreads, not values.
   for (const { set, variables } of operation.bindings!.scopes.get(scope)!) {
     for (const key of [set, variables]) {
@@ -61,11 +61,11 @@ function boundTotals(
 
 interface Visit {
   readonly scope: SelectionScope;
-  readonly concrete: ObjectType;
+  readonly type: NamedType;
   readonly parent?: Visit;
   readonly size: number;
   readonly multiplier: number;
-  readonly totals: Map<ObjectType, number>;
+  readonly totals: Map<NamedType, number>;
   cost?: number;
 }
 
@@ -139,14 +139,14 @@ export function prepareFieldPolicies(
   }
 
   let cost = 0;
-  const checked = new Map<SelectionScope, Map<ObjectType, number>>();
+  const checked = new Map<SelectionScope, Map<NamedType, number>>();
   const bindings = operation.bindings && { next: new Map<object, BindingIndex>() };
   // NOTE(@kitten): A validated set has the same checks in every merged scope. Below a zero multiplicity mark it checked as -1.
   const marks = validated && ceiling !== Infinity;
   const pending: Visit[] = [
     {
       scope: operation.root,
-      concrete: operation.rootType,
+      type: operation.rootType,
       size: 1,
       multiplier: 1,
       totals: new Map(),
@@ -155,28 +155,36 @@ export function prepareFieldPolicies(
   try {
     while (pending.length) {
       const visit = pending[pending.length - 1];
-      const { scope, concrete, multiplier, parent, size, totals } = visit;
+      const { scope, type, multiplier, parent, size, totals } = visit;
       // NOTE(@kitten): Cache the cost per item. Charge each path in full, including shared subtrees.
-      const unit = visit.cost ?? totals.get(concrete);
+      const unit = visit.cost ?? totals.get(type);
       if (unit !== undefined && (unit !== -1 || !multiplier)) {
         if (visit.cost === undefined) {
           if (multiplier) {
             cost += multiplier * unit;
             if (cost > ceiling) return costIssue();
           }
-        } else totals.set(concrete, marks && !multiplier ? -1 : unit);
+        } else totals.set(type, marks && !multiplier ? -1 : unit);
         if (parent && size && unit !== -1) parent.cost! += size * unit;
         pending.pop();
         continue;
       }
-      if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
       visit.cost = 0;
       // NOTE(@kitten): An unvalidated cyclic scope reaches itself while open and costs without bound.
-      totals.set(concrete, Infinity);
-      const root = scope === operation.root && concrete === operation.rootType;
+      totals.set(type, Infinity);
+      // NOTE(@kitten): Memoize the sum over possible types before another parent expands the same abstract scope.
+      if (type.kind !== Kind.ObjectType) {
+        for (const concrete of operation.schema.possibleTypes.get(type.name) ?? []) {
+          pending.push({ scope, type: concrete, parent: visit, size: 1, multiplier, totals });
+        }
+        continue;
+      }
+      if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+
+      const root = scope === operation.root && type === operation.rootType;
       const single =
         root && operation.operation.operation === 'query' && rootFieldSchedule(operation);
-      const fields = single ? [single] : collectFields(operation, scope, concrete, variables);
+      const fields = single ? [single] : collectFields(operation, scope, type, variables);
       if (root && !(scope instanceof RecipeScope)) coercion.rootFields = fields;
       for (const field of fields) {
         const policy = field.coordinate && policies?.[field.coordinate];
@@ -202,10 +210,6 @@ export function prepareFieldPolicies(
         const { children, namedReturnType } = field;
         if (!children || !namedReturnType) continue;
 
-        const types =
-          namedReturnType.kind === Kind.ObjectType
-            ? [namedReturnType]
-            : (operation.schema.possibleTypes.get(namedReturnType.name) ?? []);
         // NOTE(@kitten): Walk each merged set alone where no cost is charged. Each set, binding and type then opens once.
         const split =
           validated && children.sets.length > 1 && (ceiling === Infinity || !(multiplier * page));
@@ -213,16 +217,14 @@ export function prepareFieldPolicies(
           const next = split ? setScope(operation, children, index) : children;
           let costs = bindings ? boundTotals(bindings, operation, next) : checked.get(next);
           if (!costs) checked.set(next, (costs = new Map()));
-          for (const type of types) {
-            pending.push({
-              scope: next,
-              concrete: type,
-              parent: visit,
-              size: page,
-              multiplier: multiplier * page,
-              totals: costs,
-            });
-          }
+          pending.push({
+            scope: next,
+            type: namedReturnType,
+            parent: visit,
+            size: page,
+            multiplier: multiplier * page,
+            totals: costs,
+          });
         }
       }
     }
