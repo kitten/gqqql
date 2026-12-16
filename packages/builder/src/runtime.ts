@@ -471,6 +471,7 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
   return seal({ [definitionTag]: true as const, ref: r, profile, fragments });
 }
 const builders = new WeakMap<FeatureProfile, any>();
+/** Creates a typed schema builder for a context and feature profile. */
 export function createBuilder<C = unknown>(options: {
   readonly features: FeatureSettings & {
     readonly incrementalDelivery: true;

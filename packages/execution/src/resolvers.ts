@@ -5,9 +5,12 @@ import type { FieldPlan, OperationPlan } from './plan';
 import type { FieldFailure, ObjectLoader, PromiseOrValue } from './resolver-values';
 
 export type { PromiseOrValue } from './resolver-values';
+/** Read-only field arguments after coercion. */
 export type Arguments<T extends object = Record<string, unknown>> = ValueMap<T>;
+/** Response keys and list indices leading to a field or list item. */
 export type ResponsePath = readonly (string | number)[];
 
+/** A field plan with request values, response paths and cancellation signals. */
 export interface ResolverField<TArgs extends object = Record<string, unknown>> extends FieldPlan {
   readonly schema: OperationPlan['schema'];
   readonly fragments: OperationPlan['fragments'];
@@ -18,16 +21,22 @@ export interface ResolverField<TArgs extends object = Record<string, unknown>> e
   signalAt(index: number): AbortSignal;
 }
 
+/** Resolves a field using its parent, arguments, context and field metadata. */
 export type FieldResolver<Parent = unknown, TArgs extends object = Record<string, unknown>, Context = unknown, Result = unknown> =
   (parent: Parent, args: Arguments<TArgs>, context: Context, field: ResolverField<TArgs>) => Result;
+/** Resolves a field from its parent, arguments and context. */
 export type PlainFieldResolver<Parent = unknown, TArgs extends object = Record<string, unknown>, Context = unknown, Result = unknown> =
   (parent: Parent, args: Arguments<TArgs>, context: Context) => Result;
+/** Resolves a field for multiple parents and returns results in parent order. */
 export type BatchResolver<Context = unknown, TArgs extends object = Record<string, unknown>, Parent = unknown, Result = unknown> =
   (field: ResolverField<TArgs>, parents: readonly Parent[], context: Context) => PromiseOrValue<readonly (Result | FieldFailure)[]>;
+/** Maps field coordinates or type names to resolvers. */
 export type ResolverRegistry<T> = Readonly<Record<string, T | undefined>>;
+/** Determines the concrete object type name for an interface or union value. */
 export type AbstractResolver<Context = unknown, TArgs extends object = Record<string, unknown>> =
   (value: unknown, context: Context, field: ResolverField<TArgs>) => PromiseOrValue<string | null | undefined>;
 
+/** Configures resolvers, object loaders, the request context and cancellation signal. */
 export interface ResolverOptions<Context = unknown> {
   readonly context?: Context;
   readonly resolvers?: ResolverRegistry<FieldResolver<any, any, Context>>;

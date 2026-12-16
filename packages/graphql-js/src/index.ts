@@ -15,9 +15,12 @@ export * from './schema/index';
 export * from './validation';
 export { astFromValue, getArgumentValues, getDirectiveValues, getVariableValues, typeFromAST, valueFromAST, valueFromASTUntyped, type VariableValues } from './value';
 
+/** The GraphQL.js version this shim targets. */
 export const version = '17.1.0';
+/** The major, minor, patch and prerelease parts of `version`. */
 export const versionInfo = { major: 17, minor: 1, patch: 0, preReleaseTag: null } as const;
 
+/** The schema, source text and options for `graphql` and `graphqlSync`. */
 export interface GraphQLArgs extends Omit<ExecutionArgs, 'document'> {
   source: string | Source;
 }
@@ -42,11 +45,13 @@ function prepare(args: GraphQLArgs): ExecutionArgs | ExecutionResult {
   }
 }
 
+/** Parses, validates and executes a GraphQL request. */
 export async function graphql(args: GraphQLArgs): Promise<ExecutionResult> {
   const result = prepare(args);
   return 'document' in result ? execute(result) : result;
 }
 
+/** Parses, validates and executes a GraphQL request synchronously. */
 export function graphqlSync(args: GraphQLArgs): ExecutionResult {
   const result = prepare(args);
   return 'document' in result ? executeSync(result) : result;

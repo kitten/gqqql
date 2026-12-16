@@ -1,3 +1,4 @@
+/** Numeric tags for AST node kinds. */
 export const Kind = {
   Document: 0,
   Operation: 1,

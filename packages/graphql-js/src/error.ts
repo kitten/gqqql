@@ -3,9 +3,12 @@ import { formatError, isSyntaxError, responseErrorCause, type ErrorRecord, type 
 import type { ASTNode, Source, SourceLocation } from './language/index';
 import { getLocation, sourceLine } from './language/source';
 
+/** Application metadata attached to a GraphQL error. */
 export interface GraphQLErrorExtensions { [attributeName: string]: unknown }
+/** Application metadata included in a formatted error response. */
 export interface GraphQLFormattedErrorExtensions { [attributeName: string]: unknown }
 
+/** The message, locations, path and extensions in a serialized GraphQL error. */
 export interface GraphQLFormattedError {
   readonly message: string;
   readonly locations?: readonly SourceLocation[];
@@ -13,6 +16,7 @@ export interface GraphQLFormattedError {
   readonly extensions?: GraphQLFormattedErrorExtensions;
 }
 
+/** Source details, response path, cause and extensions for a GraphQL error. */
 export interface GraphQLErrorOptions {
   readonly nodes?: ASTNode | readonly ASTNode[] | null;
   readonly source?: Source | null;
@@ -48,6 +52,7 @@ const unlocatedProperties: PropertyDescriptorMap = {
   locations: { enumerable: true, configurable: true, set: replaceLocations, get() { return undefined; } },
 };
 
+/** A GraphQL error with optional source and response details. */
 export class GraphQLError extends Error {
   declare readonly [nodeLocations]?: boolean;
   declare readonly locations: readonly SourceLocation[] | undefined;
@@ -139,6 +144,7 @@ export class GraphQLError extends Error {
   }
 }
 
+/** Formats a source position with the surrounding lines and a caret. */
 export function printSourceLocation(source: Source, location: SourceLocation): string {
   const first = location.line === 1;
   const row = location.line + source.locationOffset.line - 1;
@@ -155,6 +161,7 @@ export function printSourceLocation(source: Source, location: SourceLocation): s
     '\n' + ' '.repeat(width) + ' | ' + ' '.repeat(Math.max(0, column - 1)) + '^' + after;
 }
 
+/** Formats a source excerpt at the start of an AST node. */
 export function printLocation(loc: NonNullable<ASTNode['loc']>): string {
   return printSourceLocation(loc.source, getLocation(loc.source, loc.start));
 }
@@ -163,10 +170,12 @@ function syntaxMessage(description: string): string {
   return description.startsWith('Syntax Error:') ? description : 'Syntax Error: ' + description;
 }
 
+/** Creates a GraphQL syntax error at a source offset. */
 export function syntaxError(source: Source, position: number, description: string): GraphQLError {
   return new GraphQLError(syntaxMessage(description), { source, positions: [position] });
 }
 
+/** Associates a failure with the affected nodes and response path. */
 export function locatedError(
   cause: unknown, nodes?: ASTNode | readonly ASTNode[] | null, path?: readonly (string | number)[] | null,
 ): GraphQLError {
@@ -195,6 +204,7 @@ function wrapError(message: string, options: GraphQLErrorOptions, locations?: re
   return result;
 }
 
+/** Converts a native error record to a GraphQL error. */
 export function fromErrorRecord(error: ErrorRecord, source?: Source): GraphQLError {
   const syntax = isSyntaxError(error);
   if (syntax && !source) return fromResponseError(formatError(error), error.cause);
@@ -218,6 +228,7 @@ export function fromErrorRecord(error: ErrorRecord, source?: Source): GraphQLErr
   return wrapError(message, { path, extensions, cause, originalError }, error.locations);
 }
 
+/** Converts a native response error and its cause to a GraphQL error. */
 export function fromResponseError(error: ResponseError, cause = responseErrorCause(error)): GraphQLError {
   const extensions = error.extensions ? Object.assign(Object.create(null), error.extensions)
     : cause instanceof Error ? undefined : Object.create(null);

@@ -1,8 +1,7 @@
 # @gqqql/validation
 
-Validate executable GraphQL documents against a native schema. Use standalone
-validation for embedding individual phases; the native runner integrates it
-with request admission and caching.
+Check a GraphQL document against a native schema before execution.
+Call `validate` directly or let the native runner validate incoming requests.
 
 ```sh
 pnpm add @gqqql/validation @gqqql/query-parser @gqqql/schema @gqqql/schema-parser
@@ -21,38 +20,38 @@ console.log(validate(schema, document)); // []
 
 ## Implementation
 
-Default validation schedules rule hooks by node kind. Configured rule arrays
-replace that schedule and run through composed visitors with independent
-traversal control. Each invocation has fresh context and rule state. Errors
-are native records, with coordinates where available, rather than thrown
-`GraphQLError` objects. Schema validation belongs to `@gqqql/schema`.
+Each call creates a fresh context for the rules. The validator runs checks
+for each kind of node as it walks the document. A custom visitor can skip a
+subtree or stop early without interrupting the other visitors.
+
+`validate` returns error records with schema coordinates where available.
+To check the schema itself, use `validateSchema` from `@gqqql/schema`.
 
 See [LLP 0008](https://github.com/kitten/gqqql/blob/main/llp/0008-validation.guide.md) for validation and
 [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md) for feature-aware rules.
 
 ## API Reference
 
-Declarations and supporting aliases are available through the
-[source entrypoint](https://github.com/kitten/gqqql/blob/main/packages/validation/src/index.ts).
-
-The signatures below omit internal integration hooks. All exports come from `@gqqql/validation`. `ErrorRecord` is defined by
-[`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md), AST types by
-[`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md), and visitor hooks by
-[`@gqqql/visitor`](https://github.com/kitten/gqqql/blob/main/packages/visitor/README.md). `Schema`, `OutputType`, `Field` and
-`Directive` are schema metadata; `ScalarHooks` comes from [`@gqqql/values`](https://github.com/kitten/gqqql/blob/main/packages/values/README.md).
+The [package entry point](https://github.com/kitten/gqqql/blob/main/packages/validation/src/index.ts)
+exports the functions and types below. The signatures refer to error records
+from [`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md),
+syntax nodes from [`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md),
+schema types from [`@gqqql/schema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md),
+visitor hooks from [`@gqqql/visitor`](https://github.com/kitten/gqqql/blob/main/packages/visitor/README.md)
+and scalar hooks from [`@gqqql/values`](https://github.com/kitten/gqqql/blob/main/packages/values/README.md).
 
 ### `validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[]`
 
-Returns validation errors in traversal/rule order. With no options it runs the standard schema-profile-aware rules. An explicit `rules` list replaces the defaults; `[]` or `maxErrors: 0` returns no errors.
+Returns errors in the order the rules report them. By default, the checks
+reflect the features enabled on the schema. Passing `rules: []` or
+`maxErrors: 0` returns an empty array without running any checks.
 
-Standalone field merging bounds expansion and comparison work across the
-document. Exhausting this budget returns a single `Validation aborted.` error.
-Validation shortens long document names in generated messages. Messages and coordinates,
-including scalar rejections, share a [text budget](https://github.com/kitten/gqqql/blob/main/packages/validation/src/validate.ts)
-independent of `maxErrors`. Even distinct errors can exhaust it. Validation
-then retains the earlier errors and ends with `Validation aborted.`.
-
-- `document`: parsed native executable/combined document.
+Two limits can end validation early. If field merging exceeds the document's
+work limit, the only error is `Validation aborted.` If messages and coordinates
+exceed the [text limit](https://github.com/kitten/gqqql/blob/main/packages/validation/src/validate.ts),
+the earlier errors remain and `Validation aborted.` appears last. Both limits
+apply independently of `maxErrors`. Generated messages shorten long names
+from the document.
 
 ### `InputPosition`
 
@@ -65,12 +64,10 @@ export interface InputPosition {
 }
 ```
 
-Expected type/default and optional coordinate/OneOf context for a value in the document.
-
-- `type`: the expected or exposed type reference.
-- `defaultValue`: default literal/source, or null when absent.
-- `coordinate`: schema coordinate associated with a diagnostic or expected input.
-- `oneOf`: whether this input position belongs to a OneOf field.
+Describes the type expected at a particular input position. `defaultValue`
+holds the default literal or `null` if there is none. A diagnostic can use
+`coordinate` to identify the input in the schema. `oneOf` marks fields of
+OneOf input objects.
 
 ### `RuleContext`
 
@@ -105,18 +102,15 @@ export interface RuleContext {
 }
 ```
 
-Per-validation schema position, definition/fragment indexes and diagnostic sink passed to a rule factory. `frame` and `parent` expose the active traversal frames.
+Each rule receives the schema and the original `document`. The
+`executableDocument` contains only operations and fragments, and
+`fragments` indexes the fragments by name. `fragmentArguments` indicates
+whether the document uses fragment arguments.
 
-- `schema`: native schema for this validation.
-- `document`: input document, including any type-system definitions.
-- `executableDocument`: executable definitions selected from the input.
-- `fragments`: fragment definitions indexed by name.
-- `definition`: current operation/fragment definition, when entered.
-- `definitionChild`: current child immediately beneath that definition.
-- `fragmentArguments`: whether this document uses enabled fragment arguments.
-- `frame`: current schema-position frame.
-- `parent`: preceding frame, when present.
-- `report`: append a diagnostic with optional coordinate.
+During traversal, `frame` describes the current node and `parent` the
+enclosing node. `definition` tracks the current operation or fragment,
+and `definitionChild` tracks its immediate child on the current path.
+Call `report(message, coordinate)` to add an error. The coordinate is optional.
 
 ### `ValidationRule`
 
@@ -124,7 +118,7 @@ Per-validation schema position, definition/fragment indexes and diagnostic sink 
 export type ValidationRule = (context: RuleContext) => Visitor;
 ```
 
-A rule factory receiving fresh validation context and returning enter/leave visitor hooks.
+A rule takes a context and returns a visitor with `enter` or `leave` hooks, or both.
 
 ### `singletonListVariableUsages`
 
@@ -132,7 +126,8 @@ A rule factory receiving fresh validation context and returning enter/leave visi
 export declare const singletonListVariableUsages: ValidationRule;
 ```
 
-Alternative variable-usage rule allowing singleton-to-list compatibility in addition to standard default-value handling. It is not installed by default.
+This opt-in check allows a variable of type `Int` where `[Int]` is expected.
+It also applies to nested lists and handles defaults like the standard check.
 
 ### `strictVariableUsages`
 
@@ -140,7 +135,8 @@ Alternative variable-usage rule allowing singleton-to-list compatibility in addi
 export declare const strictVariableUsages: ValidationRule;
 ```
 
-Alternative variable-usage rule that disallows the nullable-variable/default-value exception at non-null or OneOf positions. It is not installed by default.
+With this option, a nullable variable fails validation in a non-null position
+or a OneOf field even when the variable or input position has a default.
 
 ### `ValidationDocument`
 
@@ -148,7 +144,8 @@ Alternative variable-usage rule that disallows the nullable-variable/default-val
 export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 ```
 
-Combined native document shape accepted by executable validation; type-system definitions can be reported as non-executable.
+A document can include type system definitions alongside operations and
+fragments. The standard checks report those definitions as non-executable.
 
 ### `ValidationOptions`
 
@@ -162,12 +159,16 @@ export type ValidationOptions = {
 );
 ```
 
-Optional rule selection, error cap and custom-scalar hooks.
+`rules` replaces the standard checks. `additionalRules` runs extra checks
+after the standard ones on each node. The two options are mutually exclusive.
 
-- `rules` replaces the default schedule.
-- `additionalRules` appends to the default schedule. Choose one of these options.
-- `maxErrors`: non-negative safe integer or Infinity; default Infinity. Other numbers throw RangeError.
-- `scalars`: scalar hooks keyed by scalar name. A rejection diagnostic bounds the rendered literal and hook message separately, marking shortened text with `... (truncated)`.
+`maxErrors` defaults to `Infinity`. The validator accepts a non-negative
+safe integer or `Infinity` and throws `RangeError` for other numbers.
+
+`scalars` maps scalar names to coercion hooks. If a hook rejects a literal,
+the error message limits the literal and the hook's message separately.
+Each shortened part ends in `... (truncated)`.
+
 ### `specifiedRules`
 
 ```ts
@@ -206,4 +207,7 @@ export declare const specifiedRules: Readonly<Record<
 >>;
 ```
 
-Readonly name-to-rule map. Passing `Object.values(specifiedRules)` explicitly configures those rule factories; it replaces the optimized default schedule.
+A read-only map of built-in checks by name. For example, passing
+`rules: [specifiedRules.fieldSelections]` checks field selections alone.
+Unlike the default checks, `rules: Object.values(specifiedRules)` omits
+the extra checks for incremental delivery.

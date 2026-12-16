@@ -20,6 +20,7 @@ export function getField(schema: Schema, type: OutputType | undefined, name: str
   return undefined;
 }
 
+/** A cursor that tracks the current output type through field selections and type conditions. */
 export interface SchemaPointer {
   readonly current: OutputType | undefined;
   selectField(name: string): Field | undefined;
@@ -77,6 +78,7 @@ type Resolution<K extends string, T> = {
 };
 type Input = import('@gqqql/ast').InputValueDefinition;
 type EnumValue = import('@gqqql/ast').EnumValueDefinition;
+/** A schema element identified by a coordinate, with its kind and path. */
 export type ResolvedCoordinate =
   | Resolution<'type', NamedType>
   | Resolution<'field', Field>

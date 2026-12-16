@@ -1,3 +1,4 @@
+/** The tags for lexical tokens and source boundaries. */
 export const TokenKind = {
   SOF: '<SOF>',
   EOF: '<EOF>',

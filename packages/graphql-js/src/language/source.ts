@@ -1,5 +1,6 @@
 import type { TokenKind } from './tokenKind';
 
+/** A one-based line and column in GraphQL source. */
 export interface SourceLocation {
   line: number;
   column: number;
@@ -22,6 +23,7 @@ class LineIndex {
   }
 }
 
+/** GraphQL text with a source name and starting location. */
 export class Source {
   declare readonly [lineIndex]?: LineIndex;
 
@@ -39,6 +41,7 @@ export class Source {
   get [Symbol.toStringTag](): string { return 'Source'; }
 }
 
+/** Tests whether a value is a GraphQL source instance. */
 export function isSource(value: unknown): value is Source {
   return value instanceof Source;
 }
@@ -50,6 +53,7 @@ function indexFor(source: Source): LineIndex {
   return index;
 }
 
+/** Converts a source offset to a line and column. */
 export function getLocation(source: Source, position: number): SourceLocation {
   const index = indexFor(source);
   const { starts } = index;
@@ -80,6 +84,7 @@ export function sourceLine(source: Source, line: number): string | undefined {
   return body.slice(start, next - (next - start >= 2 && body.charCodeAt(next - 2) === 13 ? 2 : 1));
 }
 
+/** A lexical unit with its source range and links to adjacent tokens. */
 export class Token {
   prev: Token | null = null;
   next: Token | null = null;
@@ -104,6 +109,7 @@ export class Token {
   }
 }
 
+/** The source span and boundary tokens of a syntax node. */
 export class Location {
   readonly start: number;
   readonly end: number;

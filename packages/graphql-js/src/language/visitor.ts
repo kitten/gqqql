@@ -5,6 +5,7 @@ import type { Kind } from './kinds';
 type Key = string | number;
 type Parent = ASTNode | readonly ASTNode[];
 
+/** A visitor callback that receives a node and its position in the tree. */
 export type ASTVisitFn<N extends ASTNode> = (
   node: N, key: Key | undefined, parent: Parent | undefined,
   path: readonly Key[], ancestors: readonly Parent[],
@@ -23,6 +24,7 @@ type VisitPhase = ASTVisitFn<ASTNode> | {
   readonly [N in ASTNode as N['kind']]?: ASTVisitFn<N>;
 };
 
+/** Callbacks for entering and leaving nodes, optionally grouped by kind. */
 export type ASTVisitor = KindVisitor & {
   readonly enter?: VisitPhase | undefined;
   readonly leave?: VisitPhase | undefined;
@@ -31,6 +33,7 @@ export type ASTVisitor = KindVisitor & {
 };
 
 type ReducedField<T, R> = T extends ASTNode ? R : T extends readonly ASTNode[] ? readonly R[] : T;
+/** Visitor callbacks that compute each node’s value from its children. */
 export type ASTReducer<R> = {
   readonly [N in ASTNode as N['kind']]?: {
     readonly enter?: ASTVisitFn<N>;
@@ -41,12 +44,15 @@ export type ASTReducer<R> = {
   };
 };
 
+/** The child properties to traverse for each node kind. */
 export type ASTVisitorKeyMap = {
   [N in ASTNode as N['kind']]?: ReadonlyArray<keyof N>;
 };
 
+/** A visitor return value that stops traversal. */
 export const BREAK = {};
 
+/** Resolves the visitor callbacks for a particular node kind. */
 export function getEnterLeaveForKind(visitor: ASTVisitor, kind: Kind): EnterLeaveVisitor<ASTNode> {
   const specific = (visitor as Record<string, ASTVisitFn<ASTNode> | EnterLeaveVisitor<ASTNode>>)[kind];
   if (typeof specific === 'function') return { enter: specific };
@@ -59,6 +65,7 @@ export function getEnterLeaveForKind(visitor: ASTVisitor, kind: Kind): EnterLeav
   };
 }
 
+/** Traverses a syntax tree depth-first, returning the edited tree or reduced value. */
 export function visit<N extends ASTNode>(root: N, visitor: ASTVisitor, visitorKeys?: ASTVisitorKeyMap): N;
 export function visit<R>(root: ASTNode, visitor: ASTReducer<R>, visitorKeys?: ASTVisitorKeyMap): R;
 export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisitorKeyMap = QueryDocumentKeys): unknown {
@@ -159,6 +166,7 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
 
 export const composite = Symbol();
 
+/** Combines several visitors into a single traversal. */
 export function visitInParallel(visitors: readonly ASTVisitor[]): ASTVisitor {
   return parallel(visitors);
 }

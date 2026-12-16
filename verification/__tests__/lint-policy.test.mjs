@@ -120,8 +120,20 @@ const cases = [
   },
   {
     rule: 'no-policy-comments', file: 'packages/execution/src/index.ts',
-    allowed: ['// @ref LLP 0009#field-plans', 'const empty = [];'].join('\n'),
-    forbidden: ['// NOTE(@kitten): A historical workaround because callers should do this.', 'const empty = [];'].join('\n'),
+    allowed: [
+      '// @ref LLP 0009#field-plans',
+      '/** Collects fields for a selection. */',
+      '/** @internal */',
+      'export function collect() {}',
+    ].join('\n'),
+    forbidden: [
+      '// NOTE(@kitten): A historical workaround because callers should do this.',
+      '/** @ref LLP 0009#field-plans */',
+      'export const empty = [];',
+      '/** Callers must validate the document. */',
+      'export type Request = string;',
+    ].join('\n'),
+    count: 3,
   },
   {
     rule: 'no-legacy-fragment-option', file: 'packages/ast/src/features.ts',

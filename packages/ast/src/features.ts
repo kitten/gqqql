@@ -46,6 +46,7 @@ export const observeDocument = ExecutableRoot.observe;
 
 export const fragmentArgumentsOption = 'fragmentArguments';
 
+/** Feature switches for fragment arguments, OneOf inputs and incremental delivery. */
 export interface FeatureSettings {
   readonly [fragmentArgumentsOption]?: boolean;
   readonly oneOf?: boolean;

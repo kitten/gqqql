@@ -21,6 +21,7 @@ declare const objectRefData: unique symbol;
 declare const fieldData: unique symbol;
 declare const inputData: unique symbol;
 type RefKind = 'object' | 'interface' | 'union' | 'enum' | 'input' | 'scalar';
+/** A named GraphQL type with its model, input, result and serialized value types. */
 export interface NamedRef<K extends RefKind, N extends string, M, I, R, O> {
   readonly kind: K;
   readonly name: N;
@@ -31,14 +32,21 @@ export interface NamedRef<K extends RefKind, N extends string, M, I, R, O> {
     readonly serialized: O;
   };
 }
+/** A reference to an object type and its backing model. */
 export type ObjectRef<N extends string, M> = NamedRef<'object', N, M, never, M, never> & {
   readonly [objectRefData]: { readonly role: 'object' };
 };
+/** An interface reference whose model covers all implementing types. */
 export type InterfaceRef<N extends string, M extends object> = NamedRef<'interface', N, M, never, M, never>;
+/** A union reference with the models of its member types. */
 export type UnionRef<N extends string, M extends object> = NamedRef<'union', N, M, never, M, never>;
+/** An enum reference with its allowed string values. */
 export type EnumRef<N extends string, V extends string> = NamedRef<'enum', N, never, V, V, V>;
+/** A reference to an input object and its coerced value type. */
 export type InputRef<N extends string, I> = NamedRef<'input', N, never, I, never, never>;
+/** A scalar reference with separate input, resolver result and serialized types. */
 export type ScalarRef<N extends string, I, R = I, O = R> = NamedRef<'scalar', N, never, I, R, O>;
+/** An object reference that accepts either a model or a key for its loader. */
 export type LoadableObjectRef<N extends string, M extends object, K, C, V> = NamedRef<
   'object',
   N,
@@ -58,10 +66,12 @@ type NullableTypeUse = AnyRef | readonly [TypeUse];
 type ReadonlyUse<T extends TypeUse> = T extends readonly [infer U extends TypeUse]
   ? readonly [ReadonlyUse<U>]
   : T;
+/** A builder reference that makes a named type or list non-null. */
 export interface NonNullRef<T extends NullableTypeUse = NullableTypeUse> {
   readonly type: T;
   readonly [nonNullTag]: true;
 }
+/** A named reference, list or non-null type in a builder declaration. */
 export type TypeUse = NullableTypeUse | NonNullRef;
 type OutputNamed = NamedRef<Exclude<RefKind, 'input'>, string, any, any, any, any>;
 type InputNamed = NamedRef<'scalar' | 'enum' | 'input', string, any, any, any, any>;
@@ -82,6 +92,7 @@ type OutputBase<T, P extends boolean, C> = T extends readonly [infer I]
       ? ResultOf<T> & object
       : ResultOf<T>
     : never;
+/** A field's TypeScript result type, including lists and nullability. */
 export type Output<T, P extends boolean = false, C = unknown> =
   T extends NonNullRef<infer I> ? NonNullable<OutputBase<I, P, C>> : Maybe<OutputBase<T, P, C>>;
 type Completion<V, C> =
@@ -89,6 +100,7 @@ type Completion<V, C> =
   | FieldFailure
   | PromiseLike<Completion<V, C>>
   | LazyValue<any, C, Completion<V, C>>;
+/** The values a resolver can return, including promises, lazy lookups and field failures. */
 export type ResolveOutput<T, P extends boolean = false, C = unknown> = Completion<
   Output<T, P, C>,
   C
@@ -98,6 +110,7 @@ type InputBase<T> = T extends readonly [infer I]
   : T extends AnyRef
     ? InputOf<T>
     : never;
+/** The coerced value type of a builder input, including lists and nullability. */
 export type Input<T> =
   T extends NonNullRef<infer I> ? NonNullable<InputBase<I>> : Maybe<InputBase<T>>;
 type StringRef = ScalarRef<'String', string>;
@@ -125,6 +138,7 @@ type CheckOuter<T, N extends boolean> = boolean extends N
 interface DefinitionView<R, Uses = unknown, Signatures = unknown, Metadata = unknown> {
   readonly [definitionInvariant]: (...args: never[]) => readonly [R, Uses, Signatures, Metadata];
 }
+/** A schema definition tied to its type reference, dependencies and field signatures. */
 export interface Definition<R, Uses, Signatures, Metadata = {}> {
   readonly ref: R;
   readonly [definitionData]: {
@@ -178,6 +192,7 @@ type IDKeys<A> = {
       : never
     : never;
 }[keyof A];
+/** Pagination, bulk ID and cost settings for a field's declared arguments. */
 export type FieldPolicy<A> = {
   readonly pagination?: {
     readonly sizeArgument: IntKeys<A>;
@@ -272,6 +287,7 @@ interface ScalarField<M, C, P extends boolean, R> {
     } & CheckOuter<R, N>,
   ): FieldDefinition<Apply<R, N>, A, 'resolve', never, M, C, P>;
 }
+/** Defines object fields backed by properties, resolvers or batch resolvers. */
 export interface FieldBuilder<M, C, P extends boolean = false> {
   field<
     const T extends OutputTypeUse,
@@ -340,6 +356,7 @@ interface ScalarDeclaration<R, P extends boolean> {
     options?: Omit<Base<R, A, N>, 'type'> & InterfaceOnly & CheckOuter<R, N>,
   ): FieldDefinition<Apply<R, N>, A, 'declaration', never, any, any, P>;
 }
+/** Defines the fields and arguments of an interface. */
 export interface InterfaceFieldBuilder<P extends boolean = false> {
   field<
     const T extends OutputTypeUse,
@@ -424,6 +441,7 @@ interface ScalarInput<R> {
     } & CheckOuter<R, N>,
   ): InputDefinition<Apply<R, N>, true>;
 }
+/** Defines input fields and their optional defaults. */
 export interface InputBuilder {
   readonly field: InputField;
   readonly string: ScalarInput<StringRef>;
@@ -438,6 +456,7 @@ type SubscriptionSource<M, C, A extends ArgMap, E> = (
   ctx: C,
   field: ResolverField<Args<A>>,
 ) => PromiseOrValue<AsyncIterable<E>>;
+/** Defines subscription fields from event sources and optional event resolvers. */
 export interface SubscriptionFieldBuilder<M, C, P extends boolean = false> {
   subscription<
     const T extends OutputTypeUse,
@@ -867,6 +886,7 @@ type InputError<R, F> = R extends unknown ? F extends unknown
   : never : never;
 type CheckInput<R, F> = 0 extends 1 & F ? unknown
   : [InputError<R, F>] extends [never] ? unknown : InputError<R, F>;
+/** An input with exactly one field whose value is non-null. */
 export type OneOf<T> = {
   [K in keyof T]-?: {
     readonly [J in K]-?: NonNullable<T[J]>;
@@ -1029,6 +1049,7 @@ type KeyOverlap<R> =
         : [Discriminants<Key<R>, Model<RefOf<R>>>] extends [never]
           ? Error<'Composite keys and models require incompatible discriminants'>
           : unknown;
+/** A native schema with its root value, resolvers, scalar hooks and object loaders. */
 export type BuilderBundle<C> = Readonly<{
   schema: Schema;
   root: unknown;
@@ -1040,6 +1061,7 @@ export type BuilderBundle<C> = Readonly<{
   scalars?: ReadonlyMap<string, ScalarHooks>;
   objectLoaders?: Readonly<Record<string, ObjectLoader<C>>>;
 }>;
+/** Factories for types and fields that share a context type and feature settings. */
 export interface Builder<C, P extends boolean = false> {
   readonly string: StringRef;
   readonly id: IDRef;
@@ -1288,6 +1310,7 @@ export interface Builder<C, P extends boolean = false> {
       (number extends T['length'] ? Error<'schema types must be a literal tuple'> : unknown),
   ): BuilderBundle<C>;
 }
+/** Feature settings for schemas produced by a builder. */
 export interface BuilderOptions {
   readonly features?: FeatureSettings;
 }

@@ -24,9 +24,12 @@ export {
 } from './runner';
 export { graphqlTransportWs, type WebSocketOptions, type GraphQLWebSocket, type WebSocketConnection } from './websocket';
 
+/** The runtime returned by `createGraphQL`. */
 export type GraphQLRuntime = ReturnType<typeof createGraphQL>;
+/** Pagination, bulk ID and cost settings for one schema field. */
 export type FieldPolicy = NonNullable<Schema['fieldPolicies']>[string];
 
+/** Creates a runtime that uses the same feature settings from parsing through execution. */
 export function createGraphQL(options?: { readonly features?: FeatureSettings }) {
   const features = resolveFeatures(options?.features);
   const imports = new WeakMap<Schema, Schema>();

@@ -1,3 +1,4 @@
+/** The string tags that identify GraphQL syntax nodes. */
 export const Kind = {
   ARGUMENT: 'Argument',
   ARGUMENT_COORDINATE: 'ArgumentCoordinate',

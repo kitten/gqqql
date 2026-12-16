@@ -1,8 +1,8 @@
 # @gqqql/execution
 
-Execute GraphQL queries, mutations and subscriptions against a native gqqql
-schema and parsed document. Use this package when your host owns transport,
-validation policy and response serialization; use `@gqqql/runtime/runner` for HTTP.
+Run queries, mutations and subscriptions against a native gqqql schema and a
+parsed document. For an HTTP handler that also validates requests and encodes
+responses, see [`@gqqql/runtime/runner`](https://github.com/kitten/gqqql/blob/main/packages/runtime/README.md#runner-and-transport-apis).
 
 ## Installation and usage
 
@@ -11,63 +11,71 @@ pnpm add @gqqql/execution @gqqql/query-parser @gqqql/schema @gqqql/schema-parser
 ```
 
 ```ts
-import { execute } from '@gqqql/execution';
+import { createLoader, execute, orderResults, type PlainFieldResolver } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 
-const schema = schemaFromSDL(parseSchema('type Query { hello: String! }'));
+const schema = schemaFromSDL(parseSchema(`
+  type Query { user(id: ID!): User }
+  type User { name: String! }
+`));
+const rows = [{ id: '1', name: 'Ada' }, { id: '2', name: 'Grace' }];
+const users = createLoader({
+  batch: (ids: readonly string[]) => orderResults(ids, rows, row => row.id),
+});
+const user: PlainFieldResolver<unknown, { id: string }> = (_, { id }) => users.load(id);
 const result = await execute({
   schema,
-  document: parse('{ hello }'),
-  root: { hello: 'Hello' },
+  document: parse('{ first: user(id: "2") { name } second: user(id: "1") { name } }'),
+  plainResolvers: { 'Query.user': user },
   validate: true,
 });
-console.log(result); // { data: { hello: 'Hello' } }
+console.log(result);
+// { data: { first: { name: 'Grace' }, second: { name: 'Ada' } } }
 ```
+
+The query asks for Grace first, but the rows start with Ada. The executor
+batches both IDs in one call. `orderResults` puts the rows in the order the
+loader requested, so `first` gets Grace and `second` gets Ada.
 
 ## Implementation
 
-The executor schedules sibling fields breadth-first and mutation roots serially.
-Plain resolvers receive parent, coerced arguments and context; rich resolvers also
-receive a native field view. Response paths and rich metadata are derived lazily.
-Treat parsed and caller-supplied documents as readonly. Supply a new document
-when definitions change. Eligible parser-owned documents share structural plans by identity.
-Keep structural copies request-local.
-Request values, dynamic plans and completion state remain request-local.
-The default profile accepts synchronous list iterables. An incremental
-profile also accepts async lists, including in subscription events.
-`execute` completes these inline even when the operation has no delivery directives.
+The executor works breadth-first and runs top-level mutation fields one at a
+time. Two calls with the same parsed document can share a plan after standard
+validation. Reuse depends on the document's identity, so a changed query needs
+a new document. Copies supplied by the caller, variable values and results
+stay local to each request.
 
-Set `request.validate` to validate before `execute`. The executor also checks
-standard validation before sharing a structural plan. `executeIncrementally`
-requires the incremental profile and validates by default.
-`subscribe` streams ordinary results. Native runner security
-limits and error masking belong to `@gqqql/runtime/runner`. Use the runner
-to enforce pagination and bulk-ID policies. Standalone `execute` does
-not apply schema field policies.
+By default, list fields accept synchronous iterables. With incremental delivery
+enabled, they also accept async iterables, including in subscription events.
+`execute` returns one result even for queries with `@defer` or `@stream`.
 
-The contracts are recorded in [LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md),
-[LLP 0010](https://github.com/kitten/gqqql/blob/main/llp/0010-incremental-delivery.guide.md) and
-[LLP 0018](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md).
+The HTTP runner enforces configured pagination and bulk-ID limits and masks errors.
+Standalone execution leaves those tasks to the caller.
+
+See [execution and coercion (LLP 0009)](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md),
+[incremental delivery (LLP 0010)](https://github.com/kitten/gqqql/blob/main/llp/0010-incremental-delivery.guide.md) and
+[runner security (LLP 0018)](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md).
 
 ## API Reference
 
-Phase functions and request/result types come from `@gqqql/execution`.
-Deadline helpers below, `executeValidated`, and `ExecutionIntegrationOptions`
-come from `@gqqql/execution/internal`; integration symbol keys and option types
-have one owner there.
-
-Declarations and supporting aliases are available through the
-[source entrypoint](https://github.com/kitten/gqqql/blob/main/packages/execution/src/index.ts).
+The [public exports](https://github.com/kitten/gqqql/blob/main/packages/execution/src/index.ts)
+include the execution functions and their request and result types. The
+deadline helpers below come from `@gqqql/execution/internal`.
 
 ### `execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult>`
 
-Runs the selected query or mutation. Returns a result immediately for synchronous work or a promise-like result for asynchronous work. Request failures omit `data`; field failures retain the GraphQL response path. Set `request.validate` to validate before execution.
+Runs a query or mutation and returns the result directly for synchronous work
+or a promise-like object for asynchronous work. Set `validate: true` to
+check the document before execution. Request errors omit `data`. Field errors
+include the path to the affected field.
 
 ### `executeIncrementally`
 
-Runs an incrementally enabled query or mutation. The `inline: true` overload combines delivery into one ordinary result; otherwise successful staged delivery can return an async iterator of payloads. The default validation mode is enabled. Subscription operations are rejected here.
+Runs a query or mutation on a schema with incremental delivery enabled.
+Validation runs by default. The result can be an async iterator of payloads.
+Pass `{ inline: true }` to receive all the data in one result.
 
 ```ts
 export declare function executeIncrementally<Context>(request: ExecutionRequest<Context>, options: {
@@ -80,27 +88,26 @@ export declare function executeIncrementally<Context>(request: ExecutionRequest<
 
 ### `subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult>`
 
-Creates the subscription source and maps each source event to an execution result. Returns an async iterator on success or a request-error result when source preparation fails.
+Opens the subscription source and returns an async iterator with one result
+per event. If setup fails, the caller gets a `RequestError`.
 
 ### `getOperation(document: ValidationDocument, operationName?: string | null): Operation`
 
-Selects the named operation, or the sole operation when no name is supplied. Throws a request problem for an invalid selection.
-
-- `operationName`: Optional operation name; null/undefined selects the sole operation.
+Selects an operation by name. If `operationName` is absent or `null`, the
+document needs exactly one operation. A failed selection throws a
+`RequestProblem`.
 
 ### `isRequestProblem(error: unknown): error is RequestProblem`
 
-Checks the native request-problem marker without converting or throwing the supplied value.
+Checks for the `kind: 'execution-request'` marker on a thrown value.
 
 ### `plan(schema: Schema, document: ValidationDocument, operationName?: string | null): OperationPlan`
 
-Selects an operation and constructs its native field-selection plan. This does not execute resolvers.
-
-- `operationName`: Optional operation name; null/undefined selects the sole operation.
+Uses `getOperation` to select the operation and builds a plan without calling resolvers.
 
 ### `interface FieldPlan`
 
-Metadata for one selected field: response key, schema definition and parent type, nullability, native field nodes and optional child scope.
+Describes one selected field on a concrete object type.
 
 ```ts
 export interface FieldPlan {
@@ -117,20 +124,14 @@ export interface FieldPlan {
 }
 ```
 
-- `name`: GraphQL name or field name.
-- `responseKey`: Alias when present, otherwise the selected field name.
-- `parentType`: Concrete object type containing the field.
-- `definition`: Schema or AST definition associated with the value.
-- `namedReturnType`: Unwrapped named return type.
-- `coordinate`: Schema coordinate for the selected field when available.
-- `nullable`: Whether this selected field is nullable.
-- `node`: Original native field node.
-- `mergedNodes`: Native field nodes merged into this response key.
-- `children`: Compiled child selection scope when the field has a selection set.
+For `first: user(id: "2")`, `name` is `user` and `responseKey` is `first`.
+Without an alias the two match. `node` is the original field selection and
+`mergedNodes` lists selections that share the response key. `children` holds
+the selection scope for nested fields.
 
 ### `interface OperationPlan`
 
-Selected operation and its schema/document, root scope/type, named fragments and compiled scope/binding state.
+Pairs the operation with its schema, root selection and named fragments.
 
 ```ts
 export interface OperationPlan {
@@ -146,16 +147,12 @@ export interface OperationPlan {
 }
 ```
 
-- `operation`: Selected query, mutation or subscription operation.
-- `rootType`: Schema object type for the selected operation.
-- `fragments`: Named fragment definitions or prepared fragment records.
-- `scopes`: Compiled selection-scope index.
-- `hasFragmentArguments`: Whether the operation contains fragment arguments.
-- `bindings`: Fragment argument binding state.
+`scopes` indexes groups of selection sets. For operations with fragment
+arguments, `bindings` records the inputs visible in each fragment scope.
 
 ### `interface RequestProblem`
 
-Native execution request failure marker and diagnostic message.
+Describes a failure to select or prepare an operation.
 
 ```ts
 export interface RequestProblem {
@@ -164,12 +161,10 @@ export interface RequestProblem {
 }
 ```
 
-- `kind`: Discriminant identifying the node, type or request-problem kind.
-- `message`: Human-readable error message.
-
 ### `class ExecutionDeadline`
 
-Deadline scope used by the native runner/executor integration. It composes parent cancellation lazily, watches an absolute monotonic-clock deadline, and can race pending work against expiry. `stop()` clears its timer.
+The runner uses this deadline to cancel work when the parent signal aborts
+or the operation runs out of time.
 
 ```ts
 export declare class ExecutionDeadline {
@@ -190,19 +185,19 @@ export declare class ExecutionDeadline {
 }
 ```
 
-- Constructor `parent`: Parent cancellation signal.
-- Constructor `end`: Absolute deadline on the `performance.now()` clock.
-- `signal`: Cancellation signal for active work.
-- `activeSignal`: Returns the composed signal if already created.
-- `expired`: Checks elapsed monotonic time or the timeout signal reason.
-- `expire`: Aborts the active deadline signal with the timeout marker.
-- `watch`: Arms deadline monitoring and returns the composed abort signal.
-- `stop`: Clears the armed deadline timer.
-- `wait`: Returns immediate work or observes pending work with deadline/cancellation checks. Supply `discard` to release a value that arrives too late.
+`end` is an absolute time on the `performance.now()` clock. Reading
+`signal` creates the combined cancellation signal on demand. `activeSignal`
+returns it only if it already exists.
+
+`watch()` starts the timer and `stop()` clears it. `expired()` checks the
+deadline, and `expire()` signals a timeout. `wait()` returns immediate
+values directly and watches pending work for cancellation or expiry.
+Its optional `discard` callback receives values that arrive too late.
 
 ### `deadlineError`
 
-Readonly response error template for operation timeout, with message `The GraphQL operation deadline was exceeded.` and extension code `OPERATION_TIMEOUT`.
+The timeout error has code `OPERATION_TIMEOUT` and message
+`The GraphQL operation deadline was exceeded.`
 
 ```ts
 export declare const deadlineError: ResponseError;
@@ -210,7 +205,7 @@ export declare const deadlineError: ResponseError;
 
 ### `deadlineExceeded`
 
-Unique cancellation reason used when an operation deadline expires.
+The cancellation reason for an expired operation.
 
 ```ts
 export declare const deadlineExceeded: unique symbol;
@@ -218,7 +213,7 @@ export declare const deadlineExceeded: unique symbol;
 
 ### `inputDeadlineExceeded`
 
-Unique marker for deadline expiry while preparing operation inputs.
+Marks a timeout during input preparation.
 
 ```ts
 export declare const inputDeadlineExceeded: unique symbol;
@@ -226,7 +221,7 @@ export declare const inputDeadlineExceeded: unique symbol;
 
 ### `operationDeadline`
 
-Global symbol key used by native runner/executor integration to pass an absolute deadline or deadline scope.
+The runner passes an absolute deadline or an `ExecutionDeadline` under this key.
 
 ```ts
 export declare const operationDeadline: unique symbol;
@@ -234,39 +229,43 @@ export declare const operationDeadline: unique symbol;
 
 ### `fieldFailure(cause: unknown): FieldFailure`
 
-Wraps a cause as a field-failure value, including failures returned in a batch result. The executor formats the cause at the affected response path.
-
-- `cause`: Original thrown value or field failure cause.
+Wraps an error for one field or one entry in a batch. The executor reports it
+at the corresponding response path and applies the field’s nullability.
 
 ### `lazy(loader, key, select?)`
 
-Return a lazy value from a resolver. Pass a batch function or a handle from
-`createLoader({ batch, cacheKey?, cache? })`. A handle also exposes
-`load(key, select?)`. The optional selector receives the resolved value.
+Creates a lazy value. When a resolver returns it, the executor queues the
+lookup. The loader can be a batch function or a handle from `createLoader`. Calling
+`handle.load(key, select)` is equivalent to `lazy(handle, key, select)`.
+The optional `select` callback receives the loaded row.
 
 ### Resolver types
 
-Use the [resolver declarations](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolvers.ts) for the generic signatures.
-`FieldResolver` and `PlainFieldResolver` take type parameters in the order
-`Parent, TArgs, Context, Result`. The order for `BatchResolver` is
-`Context, TArgs, Parent, Result`. A `ResolverRegistry<T>` maps coordinates to callbacks.
-A `PlainFieldResolver` receives the parent, coerced arguments and context.
-A `FieldResolver` also receives the field view. A `BatchResolver` receives the
-field view, ordered parents and context. Return one result or `FieldFailure`
-per parent. An `AbstractResolver` selects the concrete object type name.
+`PlainFieldResolver` receives the parent, coerced arguments and context.
+`FieldResolver` also receives a `ResolverField`. Both take type parameters in
+the order `Parent, TArgs, Context, Result`.
+
+`BatchResolver` receives the field, an ordered list of parents and context.
+It returns one value or `FieldFailure` per parent. Its type parameters are
+`Context, TArgs, Parent, Result`.
+
+A `ResolverRegistry<T>` maps field coordinates or type names to callbacks.
+For interfaces and unions, an `AbstractResolver` returns the concrete object
+type name. See the [resolver signatures](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolvers.ts).
 
 ### Loader types
 
-A `Loader` receives ordered keys, context and an abort signal. Return one value
-or `FieldFailure` per key. Use `orderResults` to align unordered results.
-Pass `LoaderOptions` to `createLoader` to obtain a `LoaderHandle`. A
-`LoaderSource` accepts either a batch function or a handle. Create `LazyValue`
-records through `lazy` or the handle's `load` method.
-See the [loader declarations](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolver-values.ts) for signatures.
+A `Loader` receives keys in request order, the context and an abort signal.
+It returns one value or `FieldFailure` per key. If the rows arrive out of
+order, `orderResults` matches them by key as in the example above.
+
+`createLoader({ batch, cacheKey?, cache? })` returns a `LoaderHandle`.
+A `LoaderSource` can be the handle or a batch function. See the
+[loader signatures](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolver-values.ts).
 
 ### `type PromiseOrValue`
 
-A synchronous value or promise-like value of the same type.
+A value of type `T` or a promise-like object that resolves to `T`.
 
 ```ts
 export type PromiseOrValue<T> = T | PromiseLike<T>;
@@ -274,7 +273,8 @@ export type PromiseOrValue<T> = T | PromiseLike<T>;
 
 ### `interface ResolverField`
 
-Rich native field view containing argument, schema and response metadata, lazily exposed path and cancellation access.
+Extends `FieldPlan` with the active schema, fragments, coerced arguments and
+request variables.
 
 ```ts
 export interface ResolverField<TArgs extends object = Record<string, unknown>> extends FieldPlan {
@@ -288,14 +288,12 @@ export interface ResolverField<TArgs extends object = Record<string, unknown>> e
 }
 ```
 
-- `args`: Coerced argument values or argument definitions as indicated by the declared type.
-- `signal`: Cancellation signal for active work.
-- `path`: Materializes this field’s response path, optionally at a batch index.
-- `signalAt`: Returns the cancellation signal for the requested batch position.
+`path()` builds the response path on demand. In a batch, `path(index)` and
+`signalAt(index)` give the path and cancellation signal for one parent.
 
 ### `interface ResolverOptions`
 
-Resolver registries and fallback hooks, plus execution context and cancellation signal. Plain, rich, batched and abstract-type resolvers are separate registries.
+Configures the request context, cancellation signal, resolvers and object loaders.
 
 ```ts
 export interface ResolverOptions<Context = unknown> {
@@ -310,18 +308,16 @@ export interface ResolverOptions<Context = unknown> {
 }
 ```
 
-- `context`: Opaque context passed to native resolvers.
-- `resolvers`: Rich field resolvers indexed by schema coordinate.
-- `plainResolvers`: Plain three-argument field resolvers indexed by coordinate.
-- `fallbackResolver`: Fallback rich field resolver for fields without a coordinate-specific hook.
-- `batchResolvers`: Batch field resolvers indexed by coordinate.
-- `objectLoaders`: Loaders and key predicates indexed by object type name.
-- `abstractResolvers`: Resolvers indexed by interface or union type name.
-- `signal`: Cancellation signal for active work.
+Field resolvers use schema coordinates such as `Query.user`. The executor
+checks `batchResolvers` first, then `resolvers`, then `plainResolvers`.
+If none matches, it uses `fallbackResolver` or the default property lookup.
+
+`objectLoaders` maps concrete object type names to loaders and key predicates.
+`abstractResolvers` uses interface or union names.
 
 ### `type ResponsePath`
 
-Response path as a readonly sequence of response names and list indices.
+A path through the response, with field names or aliases and zero-based list indices.
 
 ```ts
 export type ResponsePath = readonly (string | number)[];
@@ -329,7 +325,8 @@ export type ResponsePath = readonly (string | number)[];
 
 ### `type CompletedResult`
 
-completed result shape used by native execution and response delivery. The declared fields distinguish the supported result variants.
+Identifies a deferred selection or stream that has finished and reports any
+errors that ended it.
 
 ```ts
 export type CompletedResult = {
@@ -340,7 +337,8 @@ export type CompletedResult = {
 
 ### `type DeferredResult`
 
-deferred result shape used by native execution and response delivery. The declared fields distinguish the supported result variants.
+A patch containing the fields of a deferred selection. Its `id` matches a
+previously announced `PendingResult`.
 
 ```ts
 export type DeferredResult = PatchFields & {
@@ -351,7 +349,7 @@ export type DeferredResult = PatchFields & {
 
 ### `type ExecutionResult`
 
-Execution-phase result containing data and optional response errors.
+The data returned by an operation and any field errors. A field error can make the entire `data` value `null`.
 
 ```ts
 export type ExecutionResult = {
@@ -363,7 +361,7 @@ export type ExecutionResult = {
 
 ### `type GraphQLResult`
 
-Union of a request-error result and an execution result.
+An execution result includes `data`, even when its value is `null`. A request error omits it.
 
 ```ts
 export type GraphQLResult = ExecutionResult | RequestError;
@@ -371,7 +369,7 @@ export type GraphQLResult = ExecutionResult | RequestError;
 
 ### `type IncrementalPatch`
 
-incremental patch shape used by native execution and response delivery. The declared fields distinguish the supported result variants.
+A patch adds `data` for a deferred selection or `items` for a streamed list.
 
 ```ts
 export type IncrementalPatch = DeferredResult | StreamedResult;
@@ -379,7 +377,7 @@ export type IncrementalPatch = DeferredResult | StreamedResult;
 
 ### `type IncrementalPath`
 
-incremental path shape used by native execution and response delivery. The declared fields distinguish the supported result variants.
+Field names, aliases and list indices that locate a pending result or a patch.
 
 ```ts
 export type IncrementalPath = readonly (string | number)[];
@@ -387,7 +385,7 @@ export type IncrementalPath = readonly (string | number)[];
 
 ### `type IncrementalPayload`
 
-incremental payload shape used by native execution and response delivery. The declared fields distinguish the supported result variants.
+An incremental response starts with one initial payload, followed by updates.
 
 ```ts
 export type IncrementalPayload = InitialIncrementalPayload | SubsequentIncrementalPayload;
@@ -395,7 +393,8 @@ export type IncrementalPayload = InitialIncrementalPayload | SubsequentIncrement
 
 ### `type InitialIncrementalPayload`
 
-initial incremental payload shape used by native execution and response delivery. The declared fields distinguish the supported result variants.
+The first payload contains the initial data and announces pending work.
+`hasNext` is `true`.
 
 ```ts
 export type InitialIncrementalPayload = ExecutionResult & {
@@ -408,7 +407,8 @@ export type InitialIncrementalPayload = ExecutionResult & {
 
 ### `type PendingResult`
 
-pending result shape used by native execution and response delivery. The declared fields distinguish the supported result variants.
+Announces the ID and path of a deferred selection or streamed list, along
+with its optional directive label.
 
 ```ts
 export type PendingResult = {
@@ -420,7 +420,7 @@ export type PendingResult = {
 
 ### `type RequestError`
 
-Request-phase result: errors are present and `data` is absent.
+Errors that prevented execution. The response has no `data` field.
 
 ```ts
 export type RequestError = {
@@ -432,7 +432,7 @@ export type RequestError = {
 
 ### `type ResponseData`
 
-Readonly GraphQL response data record; result types separately permit null for the complete data value.
+A read-only record keyed by field name or alias.
 
 ```ts
 export type ResponseData = Readonly<Record<string, unknown>>;
@@ -440,7 +440,8 @@ export type ResponseData = Readonly<Record<string, unknown>>;
 
 ### `type StreamedResult`
 
-streamed result shape used by native execution and response delivery. The declared fields distinguish the supported result variants.
+A patch containing more items for a streamed list. The index in `subPath`
+locates the items in the list.
 
 ```ts
 export type StreamedResult = PatchFields & {
@@ -451,7 +452,8 @@ export type StreamedResult = PatchFields & {
 
 ### `type SubsequentIncrementalPayload`
 
-subsequent incremental payload shape used by native execution and response delivery. The declared fields distinguish the supported result variants.
+An update can announce new IDs, deliver patches or mark IDs complete.
+The last update sets `hasNext` to `false`.
 
 ```ts
 export type SubsequentIncrementalPayload = {
@@ -467,7 +469,8 @@ export type SubsequentIncrementalPayload = {
 
 ### `interface ExecutionRequest`
 
-Execution input: native schema and document, optional operation selection and variables, root value, scalar hooks, validation settings and inherited resolver configuration.
+The schema and parsed document for a request, with optional variables,
+validation settings and resolver configuration.
 
 ```ts
 export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
@@ -483,11 +486,12 @@ export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Con
 }
 ```
 
-- `operationName`: Optional named-operation selector.
-- `scalars`: Custom scalar coercion hooks indexed by scalar name.
-- `validate`: Standalone execution validation mode or options.
-- `subscribeResolvers`: Subscription source resolvers indexed by coordinate.
-- `fallbackSubscribeResolver`: Fallback subscription source resolver.
+`operationName` selects an operation in a document with several operations.
+`validate` accepts a boolean or validation options, and `scalars` maps scalar
+names to coercion hooks.
+
+For subscriptions, `subscribeResolvers` maps field coordinates to source
+resolvers. `fallbackSubscribeResolver` handles fields without a matching entry.
 
 ### `type IncrementalExecutionResult`
 
@@ -499,7 +503,7 @@ export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<I
 
 ### `type SubscriptionResult`
 
-An async iterator of execution results, or a request-error result.
+An async iterator of event results or a `RequestError` if setup fails.
 
 ```ts
 export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | RequestError;

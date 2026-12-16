@@ -1,6 +1,7 @@
 # @gqqql/visitor
 
-Traverse and transform native GraphQL AST nodes. Use visitors for inspection with independent traversal control, and folders for immutable structural edits.
+Use `visit` to inspect a native GraphQL syntax tree and `fold` to transform it.
+This visitor collects the field names in a query.
 
 ```sh
 pnpm add @gqqql/visitor @gqqql/query-parser @gqqql/ast
@@ -23,15 +24,19 @@ console.log(names); // ['hello']
 
 ## Implementation
 
-Traversal follows AST child properties and array indices in order. `compose` shares a walk while preserving each visitor’s independent skip/break state. Folders run after children and copy only changed branches. See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes) and [LLP 0008](https://github.com/kitten/gqqql/blob/main/llp/0008-validation.guide.md#design-notes).
+Visitors follow child properties and list indices in order. Several visitors
+can share one traversal. A folder visits children before their parent and
+copies only the branches that change.
+
+See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes) and [LLP 0008](https://github.com/kitten/gqqql/blob/main/llp/0008-validation.guide.md#design-notes).
 
 ## API Reference
 
-Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/visitor/src/index.ts).
+[Package entry point](https://github.com/kitten/gqqql/blob/main/packages/visitor/src/index.ts)
 
 ### `Break`
 
-End the current visitor’s walk without visiting further nodes.
+Stop the current visitor for the rest of the walk.
 
 ```ts
 declare const Break: 2;
@@ -55,7 +60,7 @@ declare const Skip: 1;
 
 ### `VisitFlow`
 
-Traversal-control constants and their value union.
+The `VisitFlow` object holds the three control values. The type of the same name is their union.
 
 ```ts
 declare const VisitFlow: {
@@ -66,47 +71,36 @@ declare const VisitFlow: {
 type VisitFlow = (typeof VisitFlow)[keyof typeof VisitFlow];
 ```
 
-- `Next`: Continue traversal (`0`).
-- `Skip`: Skip children and the current leave hook (`1`).
-- `Break`: Stop the current visitor (`2`).
-
 ### `compose(...visitors: Visitor[]): Visitor`
 
-- `visitors`: Visitors in callback order.
-
-Returns a visitor recognized by `visit`. Nested compositions flatten, and each input visitor retains independent Skip/Break control.
+Combines visitors in callback order, flattening nested compositions.
+A visitor can skip a subtree or stop without affecting the others.
 
 ### `visitorsOf(visitor: Visitor): readonly Visitor[]`
 
-Read the flattened callbacks in composition order. An ordinary visitor is its only member.
-Treat the returned list as readonly.
+Returns the visitors in callback order. For a single visitor, the result is
+a readonly list containing just that visitor.
 
 ### `fold<K extends Kind>(root: Node & { readonly kind: K; }, folder: Folder): NodeByKind[K]`
 
-```ts
-export type NodeByKind = { readonly [K in Kind]: Extract<Node, { kind: K }> };
-```
-
-- `folder`: Optional postorder callback for each numeric node kind.
-
-Returns the postorder-transformed root, retaining unchanged nodes and lists by identity. Replacement kinds match the input kind in the type signature.
+Runs the matching callback after visiting each node’s children. The returned
+tree shares unchanged nodes and lists with the original.
 
 ### `visit(root: Node, visitor: Visitor): void`
 
-- `visitor`: Ordinary or composed traversal callbacks.
-
-Walks depth-first with enter/leave hooks and path information. `Skip` suppresses that visitor’s children and leave hook; `Break` ends only that visitor in a composition. Copy `info.path` if retaining it after a callback.
+Walks the tree depth first. Each callback receives the node and its path.
 
 ### `visitAll(node: Node, visitor: { enter?(node: Node): void; leave?(node: Node): void; }): void`
 
-- `node`: Native root node.
-- `visitor`: Optional `enter` and `leave` callbacks. Missing callbacks do nothing.
-
-Visits every node depth-first, calling enter before children and leave afterward. Callbacks return no traversal control and receive no path.
+Visits every node depth first. The optional `enter` and `leave` callbacks
+receive only the node. Their return values have no effect on traversal.
 
 ### `type Folder`
 
-Optional per-kind postorder transforms. A callback returns the same-kind replacement or `undefined` to delete a list element. At the root or a singular child, `undefined` retains the transformed node. An omitted callback always retains it.
+Each callback can return a replacement of the same kind. Returning `undefined`
+removes a list element. At the root or a child outside a list, it keeps the
+node with any changes to its children. Nodes without a callback also keep
+those changes.
 
 ```ts
 export type NodeByKind = { readonly [K in Kind]: Extract<Node, { kind: K }> };
@@ -117,7 +111,7 @@ type Folder = {
 
 ### `interface VisitInfo`
 
-A callback-local view of the path from the traversal root.
+The path from the root to the current node, in AST property names and array indices.
 
 ```ts
 interface VisitInfo {
@@ -125,13 +119,11 @@ interface VisitInfo {
 }
 ```
 
-- `path`: Response or traversal path of property names and indices.
-
-`info.path` is reused and stable only during the callback. Copy it to retain the path.
+`visit` reuses the path array. To save a path for later, copy it during the callback with `info.path.slice()`.
 
 ### `interface Visitor`
 
-Optional enter and leave callbacks returning traversal control.
+Both callbacks are optional. `enter` runs before the children and `leave` runs afterward.
 
 ```ts
 interface Visitor {
@@ -140,7 +132,5 @@ interface Visitor {
 }
 ```
 
-- `enter(node, info)`: Invoked before children.
-- `leave(node, info)`: Invoked after children unless skipped or broken.
-
-Returning void continues like `Next`. An enter hook can also return `Skip` or `Break`. Only `Break` affects traversal from a leave hook.
+Returning nothing continues the walk like `Next`. In `leave`, only `Break`
+affects traversal.

@@ -1,11 +1,14 @@
+/** A value available immediately or through a promise-like object. */
 export type PromiseOrValue<T> = T | PromiseLike<T>;
 
 const failureTag = Symbol.for('@gqqql/execution/v1/field-failure');
+/** A failure at a single field or list item. */
 export interface FieldFailure {
   readonly [failureTag]: true;
   readonly cause: unknown;
 }
 
+/** Wraps a cause as a failure for one field or batch entry. */
 export function fieldFailure(cause: unknown): FieldFailure {
   return { [failureTag]: true, cause };
 }
@@ -22,24 +25,30 @@ const lazyTag = Symbol.for('@gqqql/execution/v1/lazy-value');
 const loaderTag = Symbol.for('@gqqql/execution/v1/loader');
 const lazySelect = Symbol.for('@gqqql/execution/v1/lazy-select');
 declare const lazyResult: unique symbol;
+/** Fetches a batch of values or failures in key order. */
 export type Loader<Key, Context = unknown, Result = unknown> =
   (keys: readonly Key[], context: Context, signal: AbortSignal) => PromiseOrValue<readonly (Result | FieldFailure)[]>;
 
+/** A batch loader with a `load` method for looking up individual keys. */
 export interface LoaderHandle<Key, Context = unknown, Result = unknown> {
   readonly batch: Loader<Key, Context, Result>;
   load(key: Key): LazyValue<Key, Context, Awaited<Result>>;
   load<Selected>(key: Key, select: (value: Awaited<Result>) => Selected): LazyValue<Key, Context, Awaited<Selected>>;
 }
+/** A batch function or loader handle used for lazy lookups. */
 export type LoaderSource<Key, Context = unknown, Result = unknown> = Loader<Key, Context, Result> | LoaderHandle<Key, Context, Result>;
+/** Batch function and cache settings for a loader. */
 export interface LoaderOptions<Key, Context, Result, CacheKey = Key> {
   readonly batch: Loader<Key, Context, Result>;
   readonly cacheKey?: (key: Key) => CacheKey;
   readonly cache?: boolean;
 }
+/** Identifies object keys and fetches their corresponding objects in batches. */
 export interface ObjectLoader<Context = unknown> {
   readonly loader: LoaderSource<any, Context, unknown>;
   readonly isKey: (value: unknown) => boolean;
 }
+/** A keyed lookup that the executor can batch with other lookups. */
 export interface LazyValue<Key, Context = unknown, Result = unknown> {
   readonly [lazyTag]: true;
   readonly [lazyResult]?: Result;
@@ -48,6 +57,7 @@ export interface LazyValue<Key, Context = unknown, Result = unknown> {
   readonly [lazySelect]?: (value: unknown) => unknown;
 }
 
+/** Creates a lazy lookup that can select part of the loaded value. */
 export function lazy<Key, Context = unknown, Result = unknown>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>): LazyValue<Key, Context, Awaited<Result>>;
 export function lazy<Key, Context = unknown, Result = unknown, Selected = unknown>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>, select: (value: Awaited<Result>) => Selected): LazyValue<Key, Context, Awaited<Selected>>;
 export function lazy<Key, Context = unknown, Result = unknown>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>, select?: (value: Awaited<Result>) => unknown): LazyValue<Key, Context> {
@@ -58,6 +68,7 @@ export function getLazySelect<Key, Context>(value: LazyValue<Key, Context>): ((v
   return value[lazySelect];
 }
 
+/** Creates a batch loader with optional caching and custom cache keys. */
 export function createLoader<Key, Context, Result, CacheKey = Key>(options: LoaderOptions<Key, Context, Result, CacheKey>): LoaderHandle<Key, Context, Result> {
   const configuration = { cache: options.cache !== false, cacheKey: options.cacheKey };
   function load(key: Key): LazyValue<Key, Context, Awaited<Result>>;
@@ -74,6 +85,7 @@ export function loaderConfiguration<Key, Context>(source: LoaderSource<Key, Cont
     ? source[loaderTag] as { readonly cache: boolean; readonly cacheKey?: (key: Key) => unknown } : undefined;
 }
 
+/** Orders rows by the requested keys and returns a field failure for each missing row by default. */
 export function orderResults<Key, Result, CacheKey = Key, Missing extends Result | FieldFailure | null = Result | FieldFailure | null>(
   keys: readonly Key[], values: Iterable<Result>, keyOf: (value: Result) => Key,
   options: { readonly cacheKey?: (key: Key) => CacheKey; readonly missing: (key: Key) => Missing },

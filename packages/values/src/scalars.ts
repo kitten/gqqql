@@ -1,6 +1,7 @@
 import { Kind, type ConstValue, type ObjectField, type Value } from '@gqqql/ast';
 import { EMPTY_VALUES, failure, success, type CoercionResult, type ValueMap } from './result';
 
+/** Custom conversions for scalar inputs, literals and results. */
 export interface ScalarHooks {
   readonly coerceInput?: (value: unknown) => unknown;
   readonly coerceLiteral?: (literal: Value, variables: ValueMap) => unknown;
@@ -11,6 +12,7 @@ export interface InternalScalarHooks extends ScalarHooks {
   readonly coerceConstant?: (literal: ConstValue) => unknown;
 }
 
+/** Custom scalar hooks indexed by schema type name. */
 export interface CoercionOptions {
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
 }

@@ -309,14 +309,17 @@ function parseOne<T>(source: string, read: () => T): T {
   } finally { finish(); }
 }
 
+/** Parses an SDL document containing definitions only. */
 export function parseSchema(source: string): SchemaDocument {
   return parseOne(source, () => readSchema(false));
 }
 
+/** Parses an SDL document that can mix extensions with new definitions. */
 export function parseSchemaExtension(source: string): SchemaDocument {
   return parseOne(source, () => readSchema(true));
 }
 
+/** Parses a standalone SDL constant such as an argument default. */
 export function parseConstValue(source: string): ConstValue {
   return parseOne(source, readConstValue);
 }

@@ -5,41 +5,54 @@ import {
 } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 
+/** An AST definition of a named type for schema construction. */
 export type TypeDefinition = ScalarType | ObjectType | InterfaceType | UnionType | EnumType | InputObjectType;
 
+/** A schema field with its arguments indexed by name. */
 export interface Field extends FieldDefinition {
   readonly argumentMap: ReadonlyMap<string, InputValueDefinition>;
 }
 
+/** An object type with ordered fields and a name index. */
 export type Object = Omit<ObjectType, 'fields'> & {
   readonly fields: readonly Field[];
   readonly fieldMap: ReadonlyMap<string, Field>;
 };
+/** An interface with ordered fields and a name index. */
 export type Interface = Omit<InterfaceType, 'fields'> & {
   readonly fields: readonly Field[];
   readonly fieldMap: ReadonlyMap<string, Field>;
 };
+/** An input object with a field index and its OneOf status. */
 export type InputObject = InputObjectType & {
   readonly fieldMap: ReadonlyMap<string, InputValueDefinition>;
   readonly isOneOf: boolean;
 };
+/** An enum with its values indexed by name. */
 export type Enum = EnumType & {
   readonly valueMap: ReadonlyMap<string, EnumType['values'][number]>;
 };
+/** A directive with arguments indexed by name and a `builtin` flag. */
 export type Directive = DirectiveDefinition & {
   readonly argumentMap: ReadonlyMap<string, InputValueDefinition>;
   readonly builtin: boolean;
 };
 
+/** A named type for arguments, variables and input fields. */
 export type InputType = ScalarType | Enum | InputObject;
+/** A named type that a field can return. */
 export type OutputType = ScalarType | Enum | Object | Interface | UnionType;
+/** A schema type without list or non-null wrappers. */
 export type NamedType = InputType | OutputType;
+/** An object, interface or union that supports nested field selections. */
 export type CompositeType = Object | Interface | UnionType;
 
+/** A schema construction or validation error with a diagnostic code. */
 export interface SchemaError extends ErrorRecord {
   readonly code: string;
 }
 
+/** Pagination, bulk ID and operation cost settings for a field. */
 export interface FieldPolicy {
   readonly pagination?: {
     readonly sizeArgument: string;
@@ -53,6 +66,7 @@ export interface FieldPolicy {
   readonly costWeight?: number;
 }
 
+/** A schema with operation roots, type and directive indexes, and build errors. */
 export interface Schema {
   readonly description: string | null;
   readonly roots: Readonly<Partial<Record<OperationKind, string>>>;
@@ -66,11 +80,13 @@ export interface Schema {
   readonly fieldPolicies?: Readonly<Record<string, FieldPolicy>>;
 }
 
+/** A schema with separate views of its declarations and merged definitions. */
 export interface SourceSchema extends Schema {
   readonly source: SchemaDocument;
   readonly document: SchemaDocument;
 }
 
+/** Programmatic schema declarations, optional operation roots and field settings. */
 export interface SchemaConfig {
   readonly types: readonly TypeDefinition[];
   readonly directives?: readonly DirectiveDefinition[];
@@ -79,19 +95,23 @@ export interface SchemaConfig {
   readonly fieldPolicies?: Schema['fieldPolicies'];
 }
 
+/** Returns the type name beneath list and non-null wrappers. */
 export function unwrapType(type: TypeRef): string {
   while (type.kind !== Kind.NamedType) type = type.type;
   return type.name;
 }
 
+/** Checks whether a type is a scalar, enum or input object. */
 export function isInputType(type: NamedType | undefined): type is InputType {
   return type?.kind === Kind.ScalarType || type?.kind === Kind.EnumType || type?.kind === Kind.InputObjectType;
 }
 
+/** Checks whether a type can appear as a field result. */
 export function isOutputType(type: NamedType | undefined): type is OutputType {
   return type !== undefined && type.kind !== Kind.InputObjectType;
 }
 
+/** Checks whether a type is an object, interface or union. */
 export function isCompositeType(type: NamedType | undefined): type is CompositeType {
   return type?.kind === Kind.ObjectType || type?.kind === Kind.InterfaceType || type?.kind === Kind.UnionType;
 }

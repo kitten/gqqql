@@ -2,6 +2,7 @@ import { printString } from './strings';
 import { Kind } from '@gqqql/ast';
 import type { Directive, Document, ExecutableDefinition, Field, Node, Operation, SelectionSet, StringValue, TypeSystemDefinition } from '@gqqql/ast';
 
+/** Renders a native AST node as GraphQL source text. */
 export function print(node: Node): string {
   return render(node, '');
 }

@@ -23,24 +23,30 @@ import {
 } from './schema/index';
 import { adaptInput, getVariableValues, variableMetadata, type VariableValues } from './value';
 
+/** A response key or list index linked to its parent path. */
 export interface ResponsePath {
   readonly prev: ResponsePath | undefined;
   readonly key: string | number;
   readonly typename: string | undefined;
 }
 
+/** Computes a field value from its parent, arguments, context and execution details. */
 export type GraphQLFieldResolver<TSource, TContext, TArgs = any, TResult = unknown> =
   (source: TSource, args: ValueMap<TArgs>, context: TContext, info: GraphQLResolveInfo) => TResult;
+/** Identifies the concrete object type of an interface or union value. */
 export type GraphQLTypeResolver<TSource, TContext> =
   (value: TSource, context: TContext, info: GraphQLResolveInfo, abstractType: GraphQLAbstractType) => PromiseOrValue<string | undefined>;
+/** Tests whether a runtime value belongs to an object type. */
 export type GraphQLIsTypeOfFn<TValue, TContext> =
   (value: TValue, context: TContext, info: GraphQLResolveInfo) => PromiseOrValue<boolean>;
 
+/** Helpers for tracking and awaiting asynchronous resolver work. */
 export interface GraphQLResolveInfoHelpers {
   readonly promiseAll: <T>(values: readonly (T | PromiseLike<T>)[]) => Promise<Awaited<T>[]>;
   readonly track: (promises: readonly unknown[]) => void;
 }
 
+/** The field, operation, schema and response path visible to a resolver. */
 export interface GraphQLResolveInfo {
   readonly fieldName: string;
   readonly fieldNodes: readonly FieldNode[];
@@ -56,6 +62,7 @@ export interface GraphQLResolveInfo {
   readonly getAsyncHelpers: () => GraphQLResolveInfoHelpers;
 }
 
+/** A parsed request with its schema, variables and execution options. */
 export interface ExecutionArgs {
   /** @internal */
   readonly [inputPlan]?: InputPlan;
@@ -75,23 +82,28 @@ export interface ExecutionArgs {
   options?: { readonly maxCoercionErrors?: number };
 }
 
+/** A callback that runs when tracked asynchronous work finishes. */
 export interface ExecutionHooks {
   readonly asyncWorkFinished?: (info: AsyncWorkFinishedInfo) => void;
 }
+/** The validated execution arguments passed to `asyncWorkFinished`. */
 export interface AsyncWorkFinishedInfo { readonly validatedExecutionArgs: ValidatedExecutionArgs }
 
+/** The data, errors and extensions returned by an operation. */
 export interface ExecutionResult<TData = Record<string, unknown>, TExtensions = Record<string, unknown>> {
   data?: TData | null;
   errors?: readonly GraphQLError[];
   extensions?: TExtensions;
 }
 
+/** An operation result with errors in their serialized form. */
 export interface FormattedExecutionResult<TData = Record<string, unknown>, TExtensions = Record<string, unknown>> {
   data?: TData | null;
   errors?: readonly GraphQLFormattedError[];
   extensions?: TExtensions;
 }
 
+/** Execution inputs with the selected operation, fragments and coerced variables. */
 export interface ValidatedExecutionArgs extends Omit<ExecutionArgs, 'variableValues'> {
   readonly operation: OperationDefinitionNode;
   readonly fragmentDefinitions: Record<string, FragmentDefinitionNode>;
@@ -101,6 +113,7 @@ export interface ValidatedExecutionArgs extends Omit<ExecutionArgs, 'variableVal
   readonly externalAbortSignal?: AbortSignal;
 }
 
+/** Lists response keys and indices from the root to the current field. */
 export function responsePathAsArray(path: ResponsePath | undefined): (string | number)[] {
   const keys: (string | number)[] = [];
   for (let part = path; part; part = part.prev) keys.push(part.key);
@@ -117,6 +130,7 @@ function fragmentsOf(document: DocumentNode): Record<string, FragmentDefinitionN
   return fragments;
 }
 
+/** Reads the matching property or calls it as a method on the parent value. */
 export function defaultFieldResolver(
   source: unknown, args: Record<string, unknown>, context: unknown, info: GraphQLResolveInfo,
 ): unknown {
@@ -143,6 +157,7 @@ function resolveByPredicate(types?: readonly GraphQLObjectType[]): GraphQLTypeRe
 }
 
 const checkPossibleTypes = resolveByPredicate();
+/** Resolves an interface or union using `__typename` or `isTypeOf`. */
 export const defaultTypeResolver: GraphQLTypeResolver<unknown, unknown> = (value, context, info, abstract) =>
   typeName(value) ?? checkPossibleTypes(value, context, info, abstract);
 
@@ -778,6 +793,7 @@ function resultView(result: GraphQLResult): ExecutionResult {
   };
 }
 
+/** Executes a parsed operation and returns its result directly or as a promise. */
 export function execute(args: ExecutionArgs): PromiseOrValue<ExecutionResult> {
   const adapted = adapt(args);
   return map(executeNative(adapted.request), result => {
@@ -786,6 +802,7 @@ export function execute(args: ExecutionArgs): PromiseOrValue<ExecutionResult> {
   });
 }
 
+/** Executes a parsed operation and throws if completion is asynchronous. */
 export function executeSync(args: ExecutionArgs): ExecutionResult {
   const result = execute(args);
   if (pending(result)) throw new Error('GraphQL execution did not complete synchronously.');
@@ -840,6 +857,7 @@ class MappedStream implements AsyncGenerator<ExecutionResult, void, void> {
   async [Symbol.asyncDispose](): Promise<void> { await this.return(); }
 }
 
+/** Starts a stream of subscription results or returns setup errors. */
 export function subscribe(args: ExecutionArgs): PromiseOrValue<AsyncGenerator<ExecutionResult, void, void> | ExecutionResult> {
   const adapted = adapt(args, 'subscribe');
   return map(subscribeNative(adapted.request), result => 'next' in result
@@ -847,6 +865,7 @@ export function subscribe(args: ExecutionArgs): PromiseOrValue<AsyncGenerator<Ex
     : resultView(result));
 }
 
+/** Selects the operation and coerces its variables, returning arguments or errors. */
 export function validateExecutionArgs(args: ExecutionArgs): readonly GraphQLError[] | ValidatedExecutionArgs {
   const operation = getOperationAST(args.document, args.operationName);
   if (!operation) return [new GraphQLError('The operation could not be determined.')];
@@ -867,8 +886,11 @@ function validatedArgs(
 }
 
 type IncrementalWithErrors<T extends object> = Omit<T, 'errors'> & { readonly errors?: readonly GraphQLError[] };
+/** The initial data and pending work for an incremental response. */
 export type InitialIncrementalExecutionResult = IncrementalWithErrors<InitialIncrementalPayload>;
+/** A follow-up response with patches or completion updates. */
 export type SubsequentIncrementalExecutionResult = IncrementalWithErrors<SubsequentIncrementalPayload>;
+/** An initial result paired with an asynchronous stream of updates. */
 export interface ExperimentalIncrementalExecutionResults {
   readonly initialResult: InitialIncrementalExecutionResult;
   readonly subsequentResults: AsyncGenerator<SubsequentIncrementalExecutionResult, void, void>;
@@ -937,6 +959,7 @@ class SubsequentResults implements AsyncGenerator<SubsequentIncrementalExecution
   async [Symbol.asyncDispose](): Promise<void> { await this.return(); }
 }
 
+/** Executes an operation and returns one result or an initial payload with a stream of updates. */
 export function experimentalExecuteIncrementally(args: ExecutionArgs): PromiseOrValue<ExecutionResult | ExperimentalIncrementalExecutionResults> {
   const adapted = adapt(args, 'incremental');
   const { request } = adapted;

@@ -1,14 +1,15 @@
 # gqqql
 
-gqqql is a TypeScript GraphQL engine with no runtime code generation.
-Use its native packages to parse, validate and execute GraphQL, serve requests
-with Fetch or Node HTTP, or adapt an existing GraphQL.js integration through
-`@gqqql/graphql-js`.
+gqqql is a GraphQL engine written in TypeScript. It parses, validates and
+executes queries without generating code at runtime. Serve requests with
+Fetch or Node HTTP, or use `@gqqql/graphql-js` with an existing GraphQL.js
+integration.
 
-This is a first prerelease. Full GraphQL specification compliance and the
-ability to replace GraphQL.js are the goals; the shim currently covers a
-[documented compatibility surface](packages/graphql-js/README.md), with
-intentional differences.
+The packages are still unpublished. The TypeScript examples use workspace
+packages. The `pnpm add` commands show how to install them after publication.
+
+The [compatibility guide](packages/graphql-js/README.md)
+lists the GraphQL.js APIs the shim supports and where its behaviour differs.
 
 ## Quickstart
 
@@ -22,22 +23,31 @@ pnpm add @gqqql/runtime
 import { createGraphQL } from '@gqqql/runtime';
 
 const graphql = createGraphQL();
-const schema = graphql.schemaFromSDL('type Query { greeting: String! }');
-const handle = graphql.createRunner({ schema, root: { greeting: 'Hello, GraphQL!' } });
+const schema = graphql.schemaFromSDL('type Query { greeting(name: String!): String! }');
+const handle = graphql.createRunner({
+  schema,
+  plainResolvers: {
+    'Query.greeting': (_, { name }: { name: string }) => `Hello, ${name}!`,
+  },
+});
 
 const response = await handle(new Request('https://example.test/graphql', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ query: '{ greeting }' }),
+  body: JSON.stringify({
+    query: 'query Greet($name: String!) { greeting(name: $name) }',
+    variables: { name: 'Ada' },
+  }),
 }));
 console.log(await response.json());
-// { data: { greeting: 'Hello, GraphQL!' } }
+// { data: { greeting: 'Hello, Ada!' } }
 ```
 
-Mount `handle` in a Fetch-compatible host. The
-[runner reference](packages/runtime/README.md) also covers its Node adapter,
-decoded operations, WebSocket subscriptions, trusted documents and response
-encoders. GET and HEAD requests require `GraphQL-Require-Preflight: 1` by default.
+The handler reads `name` from the request variables and passes it to
+`Query.greeting`. The same handler works in a Fetch host or with the
+[Node adapter](packages/runtime/README.md#createnodehandlerhandle).
+For GET and HEAD requests, the default runner checks for a nonempty
+`GraphQL-Require-Preflight` header, such as `GraphQL-Require-Preflight: 1`.
 
 ### GraphQL.js-compatible integration
 
@@ -58,30 +68,26 @@ console.log(result);
 // { data: { greeting: 'Hello, GraphQL!' } }
 ```
 
-For a dependency that imports `graphql`, pnpm supports installing the shim
-under that name:
+If a dependency imports `graphql`, pnpm can install the shim under that name.
 
 ```sh
 pnpm add graphql@npm:@gqqql/graphql-js
 ```
 
-Transitive dependencies can require a pnpm override as well. Check the
-[shim's supported imports and differences](packages/graphql-js/README.md#differences-from-graphqljs-171)
-before replacing GraphQL.js. It targets the 17.1 API rather than every historic
-export or internal module.
+Transitive dependencies may also need a pnpm override. The shim targets
+[GraphQL.js 17.1](packages/graphql-js/README.md#differences-from-graphqljs-171).
+Some older exports and internal modules are unavailable.
 
 ## Packages
-
-See each package README for usage examples and its public API.
 
 | Package | Role |
 |---|---|
 | [@gqqql/builder](packages/builder/README.md) | Typed code-first schemas, loaders and resolver bundles |
-| [@gqqql/runtime](packages/runtime/README.md) | Feature-bound GraphQL runtime with Fetch, Node HTTP, WebSocket, security policy and response subpaths |
+| [@gqqql/runtime](packages/runtime/README.md) | Fetch, Node HTTP and WebSocket handlers, request limits and response encoders |
 | [@gqqql/graphql-js](packages/graphql-js/README.md) | GraphQL.js-compatible AST, schema, error and execution adapters |
 | [@gqqql/ast](packages/ast/README.md) | Native AST types and numeric kind tags |
 | [@gqqql/errors](packages/errors/README.md) | Native error records and response formatting |
-| [@gqqql/query-parser](packages/query-parser/README.md) | Executable-document, value, type and coordinate parsing |
+| [@gqqql/query-parser](packages/query-parser/README.md) | Parsing for queries, values, types and schema coordinates |
 | [@gqqql/schema-parser](packages/schema-parser/README.md) | Schema and extension document parsing |
 | [@gqqql/printer](packages/printer/README.md) | GraphQL AST printing |
 | [@gqqql/visitor](packages/visitor/README.md) | Visitors, composed traversal and AST folding |
@@ -92,47 +98,47 @@ See each package README for usage examples and its public API.
 
 ## Performance
 
-The native implementation uses compact AST records, shared validation
-traversal and breadth-first execution. Eligible repeated documents reuse
-bounded structural plans; request values and dynamic work remain local.
-There is no runtime compilation or generated-function warmup. The
-[benchmark guide](llp/0013-benchmark-harness.guide.md) defines cache states,
-measurement boundaries and the broader workspace-built shim parity gate.
+The native packages store syntax trees as compact records. Validation rules
+share one walk of the tree, and the executor visits sibling fields together.
+Repeated queries can reuse a cached plan. Variables and resolver results
+stay local to each request.
+
+The [benchmark guide](llp/0013-benchmark-harness.guide.md) describes the cache
+settings, what each benchmark measures and how to compare the shim with GraphQL.js.
 
 ## Conformance and security
 
-gqqql tracks the GraphQL working draft, with September 2026 as its
-published-edition reference. The [conformance guide](llp/0004-conformance-and-verification.explainer.md)
-maps checks to specification sections. Verification combines the pinned
-`graphql-tla` oracle, published specification examples, unit/type tests,
-and local TLA+ models with negative controls.
+gqqql tracks the GraphQL working draft and uses the September 2026 edition
+as its published reference. The [conformance guide](llp/0004-conformance-and-verification.explainer.md)
+connects specification sections to tests, published examples, comparisons
+with `graphql-tla` and local TLA+ models.
 
-The [committed oracle reports](verification/reports/) record the tested
-profile and findings. Ordinary native validation/execution errors omit source
-locations, an explicit SHOULD-level departure; parser and source-backed
-custom-scalar literal diagnostics can include them. The
-[verification contract](llp/0012-tla-verification.guide.md) documents the narrow
-execution-location waiver and other oracle gaps.
+The [conformance reports](verification/reports/) list the features tested
+and the differences found. Native validation and execution errors generally
+omit source locations, which the specification recommends including. Parse
+errors and custom scalar errors for literals can include locations when the
+source is available. The [verification guide](llp/0012-tla-verification.guide.md)
+covers how the comparisons handle missing locations.
 
-Native runners enable [security defaults](llp/0018-runner-security.guide.md):
-bounded input and document work, bounded introspection, execution deadlines,
-and error masking. Host-specific field policies and trusted-document registries
-are available. Hosts still own CORS, authentication and WebSocket upgrade
-checks. Standalone phase APIs and the GraphQL.js shim do not inherit the
-native runner's security policy. See [SECURITY.md](SECURITY.md) for vulnerability
-reporting.
+Native runners [limit request size, query complexity and introspection](llp/0018-runner-security.guide.md),
+set execution deadlines and mask unexpected errors. You can configure limits
+per field or register trusted documents. The host handles CORS, authentication
+and WebSocket upgrades. Standalone APIs and the GraphQL.js shim don't inherit
+the runner's defaults. [SECURITY.md](SECURITY.md) covers vulnerability reporting.
 
-## Prerelease scope
+## Feature support
 
-Queries, mutations, subscriptions, schema construction and introspection are
-implemented. OneOf input objects are enabled by default. Fragment arguments
-and incremental delivery (`@defer`/`@stream`) are opt-in through
-[`createGraphQL({ features })`](packages/runtime/README.md). Their profile and
-proposal boundaries are described in [LLP 0017](llp/0017-feature-profiles.guide.md).
-The shim has a narrower compatibility surface than GraphQL.js and does not
-support `graphql-jit` or Mercurius JIT mode.
+gqqql supports queries, mutations, subscriptions, schema construction and
+introspection. OneOf input objects are on by default. To enable fragment
+arguments or incremental delivery (`@defer` and `@stream`), pass
+[`features` to `createGraphQL`](packages/runtime/README.md#creategraphql).
+[LLP 0017](llp/0017-feature-profiles.guide.md) describes the supported parts
+of each proposal. The shim doesn't support `graphql-jit` or Mercurius JIT mode.
 
-For development, use Node.js 22 or newer and the pinned pnpm version:
+## Development
+
+The workspace uses Node.js 22 or newer and the pnpm version pinned in
+`package.json`.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -140,13 +146,14 @@ pnpm run check
 pnpm run test
 ```
 
-Use `pnpm run build` for distributable artifacts. After generating the
-[published-example fixture](verification/spec-examples/README.md),
-`pnpm run verify` runs the ordinary CI-equivalent completion gate.
+`pnpm run build` generates JavaScript and type declarations for each package.
+After you generate the
+[published examples](verification/spec-examples/README.md), `pnpm run verify`
+runs the [full verification suite](verification/README.md).
 
-See the [contributing guide](CONTRIBUTING.md), [verification commands](verification/README.md),
-[design-document map](packages/README.md) and [LLPs](llp/) for implementation
-contracts and supported boundaries.
+The [contributing guide](CONTRIBUTING.md) covers local development.
+The [architecture map](packages/README.md) links to each package's design
+documents.
 
 ## License
 

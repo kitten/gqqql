@@ -22,6 +22,7 @@ import { TokenKind } from './tokenKind';
 // @ref LLP 0011#scope-decided
 const fragmentArgumentsAlias = 'experimentalFragmentArguments';
 
+/** Parser limits, syntax features and an optional custom lexer. */
 export interface ParseOptions {
   noLocation?: boolean | undefined;
   maxLexicalTokens?: number | undefined;
@@ -96,6 +97,7 @@ function withinNestingBound(body: string): boolean {
   return true;
 }
 
+/** Parses GraphQL source into a document node. */
 export function parse(source: string | Source, options?: ParseOptions): DocumentNode {
   const input = asSource(source);
   if (options?.lexer) return new Parser(input, options).parseDocument();
@@ -144,22 +146,27 @@ function parseStandalone<T extends ValueNode | TypeNode>(
   }
 }
 
+/** Parses a standalone input expression that can reference variables. */
 export function parseValue(source: string | Source, options?: ParseOptions): ValueNode {
   return parseStandalone(source, options, 'value', parser => parser.parseValueLiteral(false));
 }
 
+/** Parses a standalone constant input literal. */
 export function parseConstValue(source: string | Source, options?: ParseOptions): ConstValueNode {
   return parseStandalone(source, options, 'const', parser => parser.parseValueLiteral(true));
 }
 
+/** Parses a standalone type reference, including list and non-null wrappers. */
 export function parseType(source: string | Source, options?: ParseOptions): TypeNode {
   return parseStandalone(source, options, 'type', parser => parser.parseTypeReference());
 }
 
+/** Parses a schema coordinate into its component names. */
 export function parseSchemaCoordinate(source: string | Source): SchemaCoordinateNode {
   return viewNativeNode(readNative(asSource(source), nativeCoordinate)) as SchemaCoordinateNode;
 }
 
+/** A token-based parser for GraphQL documents and individual syntax nodes. */
 export class Parser {
   protected _options: Omit<ParseOptions, 'lexer'>;
   protected _lexer: LexerInterface;

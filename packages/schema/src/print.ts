@@ -5,6 +5,7 @@ import { schemaForUse } from './build';
 import { effectiveDefinitions, forEachExtension, hasDefaultRoots, isImplicit, schemaDefinition } from './definitions';
 import type { Schema } from './model';
 
+/** Renders the effective schema definitions as SDL. */
 export const printSchema: (schema: Schema) => string = printSchemaFiltered;
 
 export function printSchemaFiltered(schema: Schema, include?: (definition: TypeSystemDefinition) => boolean): string {

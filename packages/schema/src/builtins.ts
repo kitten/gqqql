@@ -105,6 +105,7 @@ export const metaFields = [
   field('__type', '__Type', [argument('name', 'String!')]),
 ] as const;
 
+/** Parses a GraphQL type expression such as `[ID!]!` into a type reference. */
 export function typeRef(source: string): TypeRef {
   return parseType(source);
 }

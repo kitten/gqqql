@@ -4,6 +4,7 @@ import { Kind, type StringValue } from '@gqqql/ast';
 import { maxParserNesting } from '@gqqql/ast/internal';
 import { syntaxError, syntaxLocation, type SourceLocation } from '@gqqql/errors';
 
+/** Bounds on source length, token count, name length and syntax nesting. */
 export interface ParserLimits {
   readonly maxSourceCodeUnits: number;
   readonly maxTokens: number;
@@ -11,11 +12,13 @@ export interface ParserLimits {
   readonly maxSyntaxNesting: number;
 }
 
+/** Scanner limits with optional bounds on comment count and nesting. */
 export type ScannerLimits = Omit<ParserLimits, 'maxSyntaxNesting'> & {
   readonly maxSyntaxNesting?: number;
   readonly maxComments?: number;
 };
 
+/** An error that identifies which limit the source exceeded and where parsing stopped. */
 export class ParserLimitError extends Error {
   readonly extensions = { code: 'OPERATION_LIMIT_EXCEEDED' };
   readonly #source: string;

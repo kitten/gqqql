@@ -11,6 +11,7 @@ import { Next, type Visitor } from '@gqqql/visitor';
 import { Admission, admitVariableType, createAdmissionPointer, pendingAdmissionChecks, type AdmissionFrame, type AdmissionPointer } from './admission';
 import type { ValidationOptions } from './validate';
 
+/** The expected type, default value and location of an input in the schema. */
 export interface InputPosition {
   readonly type: TypeRef;
   readonly defaultValue: ConstValue | null;
@@ -18,6 +19,7 @@ export interface InputPosition {
   readonly oneOf?: boolean;
 }
 
+/** A visited AST node and its resolved schema position. */
 export interface Frame extends AdmissionFrame {
   node: Node;
   directive?: Directive;
@@ -35,6 +37,7 @@ export interface Frame extends AdmissionFrame {
   missing?: readonly string[];
 }
 
+/** Schema, document, traversal state and error reporting for a validation rule. */
 export interface RuleContext {
   readonly schema: Schema;
   readonly document: Document<ExecutableDefinition | TypeSystemDefinition>;
@@ -62,6 +65,7 @@ export interface RuleContext {
   report(message: string, coordinate?: string): void;
 }
 
+/** Creates a visitor for one validation check. */
 export type ValidationRule = (context: RuleContext) => Visitor;
 
 export { configured, on, onDocumentEnd, type BuiltInRule } from './rules';

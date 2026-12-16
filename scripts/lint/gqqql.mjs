@@ -277,8 +277,11 @@ const noPolicyComments = {
   create(context) {
     return {
       Program() {
-        for (const comment of context.sourceCode.getAllComments()) {
-          if (!acceptsSourceComment(comment.value)) {
+        const source = context.sourceCode;
+        for (const comment of source.getAllComments()) {
+          const raw = source.getText(comment);
+          const exportDoc = raw.startsWith('/**') && source.getTokenAfter(comment)?.value === 'export';
+          if (!acceptsSourceComment(raw, exportDoc)) {
             context.report({ node: comment, message: 'Record policy in an LLP and use a source reference.' });
           }
         }

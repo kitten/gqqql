@@ -10,6 +10,7 @@ import type { ValidationRule } from '../validation';
 import { Kind } from './kinds';
 import { foldLists } from './lists';
 
+/** A native document containing executable or type system definitions. */
 export type NativeDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
 type Shape = 'scalar' | 'node' | 'nodes' | 'name' | 'namedType' | 'names' | 'namedTypes' | 'variable' | 'fragmentArguments';
@@ -100,10 +101,12 @@ for (const key of Object.keys(layouts) as ViewKind[]) {
   visitorKeys[key] = fields.filter(([, shape]) => shape !== 'scalar').map(([key]) => key);
 }
 
+/** Child properties visited for each syntax node kind. */
 export const QueryDocumentKeys = visitorKeys as {
   readonly [N in ASTNode as N['kind']]: ReadonlyArray<keyof N>;
 };
 
+/** Tests whether an object has a recognized GraphQL syntax kind. */
 export function isNode(value: unknown): value is ASTNode {
   return value !== null && typeof value === 'object' && 'kind' in value &&
     typeof value.kind === 'string' && Object.hasOwn(QueryDocumentKeys, value.kind);
@@ -299,6 +302,7 @@ function toField(value: unknown, shape: Shape, convert: Convert): unknown {
   }
 }
 
+/** Converts a native node or name to a GraphQL.js AST node. */
 export function fromNativeNode(native: ConstValue): ConstValueNode;
 export function fromNativeNode(native: Value): ValueNode;
 export function fromNativeNode(native: TypeRef): TypeNode;
@@ -310,6 +314,7 @@ export function fromNativeNode(native: Node | string): ASTNode {
   return typeof native === 'string' ? publicName(native) : fromNative(native, false);
 }
 
+/** Converts a GraphQL.js AST node to a native node or name string. */
 export function toNativeNode(node: NameNode): string;
 export function toNativeNode(node: ConstValueNode): ConstValue;
 export function toNativeNode(node: ValueNode): Value;
@@ -398,6 +403,7 @@ function convertNode(node: ASTNode, convert: Convert): Node | string {
   return result as unknown as Node;
 }
 
+/** Converts a native document to a GraphQL.js document node. */
 export function fromNativeDocument(native: NativeDocument | SchemaDocument): DocumentNode {
   return fromNative(native, false) as DocumentNode;
 }
@@ -427,6 +433,7 @@ export function validationPasses(document: DocumentNode, schema: GraphQLSchema) 
   return rules;
 }
 
+/** Returns the native representation of a GraphQL.js document. */
 export function toNativeDocument(document: DocumentNode): NativeDocument {
   return parsedDocument(document) ?? convertDocument(document, convertForeignNode);
 }

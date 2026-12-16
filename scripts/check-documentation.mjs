@@ -38,10 +38,14 @@ export function markdownIssues(text, support = false) {
 function sourceComments(path, text) {
   const comments = new Map();
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false);
+  const exportDocs = new Set();
   function add(ranges) {
     for (const range of ranges ?? []) comments.set(range.pos, range);
   }
   function visit(node) {
+    if (node.jsDoc && node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
+      for (const doc of node.jsDoc) exportDocs.add(doc.pos);
+    }
     add(ts.getLeadingCommentRanges(text, node.pos));
     add(ts.getTrailingCommentRanges(text, node.pos));
     add(ts.getTrailingCommentRanges(text, node.end));
@@ -50,16 +54,23 @@ function sourceComments(path, text) {
   visit(file);
   return [...comments.values()].sort((left, right) => left.pos - right.pos).map(range => {
     const raw = text.slice(range.pos, range.end);
-    const body = raw.startsWith('//') ? raw.slice(2) : raw.slice(2, -2);
-    return { ...range, raw, body, line: file.getLineAndCharacterOfPosition(range.pos).line + 1 };
+    return { ...range, raw, exportDoc: exportDocs.has(range.pos), line: file.getLineAndCharacterOfPosition(range.pos).line + 1 };
   });
 }
 
-export function acceptsSourceComment(text) {
+export function acceptsSourceComment(raw, exportDoc) {
+  const line = raw.startsWith('//');
+  const text = line ? raw.slice(2) : raw.slice(2, -2);
   const body = text.replace(/^\s*\*+\s?/gm, '').trim();
-  return reference.test(body) || annotation.test(body) || (note.test(body) && !notePolicy.test(body));
+  if (reference.test(body)) return line;
+  if (annotation.test(body)) return true;
+  if (note.test(body)) return !notePolicy.test(body);
+  if (!exportDoc || !raw.startsWith('/**') || !body || body.includes('@ref')) return false;
+  const summary = body.replace(/\s+/g, ' ');
+  return !notePolicy.test(summary) && !projectRule.test(summary) &&
+    summary.split(/(?<=[.!?]) /).every(sentence => !instruction.test(sentence));
 }
 
 export function commentIssues(path, text) {
-  return sourceComments(path, text).filter(({ body }) => !acceptsSourceComment(body));
+  return sourceComments(path, text).filter(({ raw, exportDoc }) => !acceptsSourceComment(raw, exportDoc));
 }

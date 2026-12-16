@@ -1,6 +1,6 @@
 # @gqqql/printer
 
-Print executable documents, SDL, values, type references, and schema coordinates from native AST nodes. Use it for readable GraphQL source rather than preserving original whitespace or comments.
+Print a native AST as GraphQL source, from a single value or type reference to a complete query or schema.
 
 ```sh
 pnpm add @gqqql/printer @gqqql/query-parser
@@ -18,14 +18,18 @@ console.log(print(parse('{ hello }')));
 
 ## Implementation
 
-The printer renders native numeric-kind records with deterministic indentation. String escaping and block-string printing preserve represented values. Original comments and formatting are not stored in the AST. Combined SDL/executable documents keep explicit operation syntax where shorthand would be ambiguous. See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes) and [LLP 0007](https://github.com/kitten/gqqql/blob/main/llp/0007-schema.guide.md#sdl-parsing).
+The printer applies consistent indentation and preserves string values
+when escaping characters or formatting block strings. In documents that mix
+schema definitions and operations, it prints the `query` keyword wherever
+a bare selection set could look like part of a schema definition.
+
+See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes) and [LLP 0007](https://github.com/kitten/gqqql/blob/main/llp/0007-schema.guide.md#sdl-parsing).
 
 ## API Reference
 
-Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/printer/src/index.ts); internal helpers are marked below.
+[Package entry point](https://github.com/kitten/gqqql/blob/main/packages/printer/src/index.ts)
 
 ### `print(node: Node): string`
 
-- `node`: Any native AST node.
-
-Returns readable GraphQL source. It does not reproduce discarded whitespace or comments.
+Returns GraphQL source for any native node, including a schema coordinate.
+The AST omits the original whitespace and comments.

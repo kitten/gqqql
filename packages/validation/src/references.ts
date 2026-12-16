@@ -342,5 +342,7 @@ function variableRule(check: VariableCheck) {
 export const allVariableUsesDefined = variableRule('defined');
 export const allVariablesUsed = variableRule('used');
 export const allVariableUsagesAreAllowed = variableRule('standard');
+/** Rejects nullable variables in non-null positions and OneOf fields even with defaults. */
 export const strictVariableUsages = configured(variableRule('strict'));
+/** Accepts a single value where a list is expected when checking variable types. */
 export const singletonListVariableUsages = configured(variableRule('singleton'));

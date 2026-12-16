@@ -296,6 +296,7 @@ async function writeStream(
 }
 
 // @ref LLP 0016#shape
+/** Turns a Fetch handler into a Node request listener for HTTP/1.1 and HTTP/2. */
 export function createNodeHandler(
   handle: (request: Request) => Response | Promise<Response>,
 ): RequestListener & ((incoming: Http2ServerRequest, outgoing: Http2ServerResponse) => void);

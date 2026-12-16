@@ -1,6 +1,8 @@
 # @gqqql/ast
 
-Native GraphQL AST records and numeric kind tags. Use these types when consuming parser results or building transforms without graphql-js node wrappers.
+The native GraphQL abstract syntax tree (AST) uses plain records. You can
+inspect the nodes a parser returns or build them directly, as in this field
+selection.
 
 ```sh
 pnpm add @gqqql/ast
@@ -18,9 +20,13 @@ console.log(isSelection(field)); // true
 
 ## Implementation
 
-[LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md#ast-shape) defines native AST shapes. Names are strings, kinds are numeric, absent subtrees are `null`, and lists are always present. Numeric values retain their source spelling; nodes carry no source positions. Treat every node as readonly, including shared lists. Feature helpers are internal profile plumbing governed by [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md).
+Each node has a numeric `kind`. Names are strings, missing subtrees are
+`null`, and child arrays follow source order. Nodes and arrays are readonly.
+The tree preserves the spelling of numbers and omits source positions.
+See [LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md#ast-shape).
 
-The SDL interfaces below inherit these non-exported structural bases:
+The schema definition language (SDL) interfaces below share these private
+base types.
 
 ```ts
 interface Described { readonly description: StringValue | null }
@@ -31,17 +37,13 @@ interface TypeDefinition extends Described, WithConstDirectives {
 }
 ```
 
-Common record fields use numeric `kind` tags, plain `name` strings and child
-arrays in source order. SDL records inherit the description, extension marker
-and constant directives shown by their structural bases above.
-
 ## API Reference
 
-Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/ast/src/index.ts).
+[Package entry point](https://github.com/kitten/gqqql/blob/main/packages/ast/src/index.ts)
 
 ### `EMPTY`
 
-Shared readonly empty list. Its `never` element type makes it assignable to readonly AST lists.
+A shared empty array that fits any readonly AST list.
 
 ```ts
 declare const EMPTY: readonly never[];
@@ -49,7 +51,7 @@ declare const EMPTY: readonly never[];
 
 ### `Kind`
 
-Both the numeric tag object and the union of its numeric values. The fixed members below discriminate every native node variant.
+The `Kind` object maps node names to numeric tags. The `Kind` type is the union of those tags.
 
 ```ts
 declare const Kind: {
@@ -98,15 +100,13 @@ declare const Kind: {
 type Kind = (typeof Kind)[keyof typeof Kind];
 ```
 
-- Each named constant is the numeric `kind` discriminant of its corresponding node.
-
 ### `isExecutableDefinition(node: Node): node is ExecutableDefinition`
 
-Returns a type predicate for an operation or named fragment.
+Checks whether the node is an operation or a named fragment.
 
 ### `isSelection(node: Node): node is Selection`
 
-Returns a type predicate for field, fragment-spread, or inline-fragment selections.
+Checks whether the node is a field, fragment spread or inline fragment.
 
 ### `interface Argument`
 
@@ -122,7 +122,7 @@ interface Argument<T extends Value = Value> {
 
 ### `type ConstValue`
 
-A recursively variable-free value node.
+A value with no variable references, even in nested lists and objects.
 
 ```ts
 type ConstValue = LeafValue | ListValue<ConstValue> | ObjectValue<ConstValue>;
@@ -142,7 +142,7 @@ interface Directive<T extends Value = Value> {
 
 ### `interface DirectiveDefinition`
 
-An SDL directive definition or extension with arguments, locations and repeatability.
+An SDL directive definition or extension. The `locations` array lists uppercase names such as `FIELD` and `QUERY`.
 
 ```ts
 interface DirectiveDefinition extends TypeDefinition {
@@ -153,12 +153,9 @@ interface DirectiveDefinition extends TypeDefinition {
 }
 ```
 
-- `repeatable`: Whether a directive is repeatable.
-- `locations`: Allowed uppercase directive-location names.
-
 ### `interface Document`
 
-Root of an executable or mixed document. Its generic definition parameter defaults to executable definitions.
+A document contains operations and fragments by default. Its type parameter can also include SDL definitions.
 
 ```ts
 interface Document<Definition extends ExecutableDefinition | TypeSystemDefinition = ExecutableDefinition> {
@@ -169,7 +166,7 @@ interface Document<Definition extends ExecutableDefinition | TypeSystemDefinitio
 
 ### `interface EnumType`
 
-An enum definition or extension and value definitions.
+An enum definition or extension with its values in declaration order.
 
 ```ts
 interface EnumType extends TypeDefinition {
@@ -178,11 +175,9 @@ interface EnumType extends TypeDefinition {
 }
 ```
 
-- `values`: Enum value definitions.
-
 ### `interface EnumValueDefinition`
 
-An enum value definition.
+A named enum member with an optional description and directives.
 
 ```ts
 interface EnumValueDefinition extends Described, WithConstDirectives {
@@ -201,7 +196,9 @@ type ExecutableDefinition = Operation | Fragment;
 
 ### `interface FeatureSettings`
 
-Optional feature switches. Resolution enables OneOf unless explicitly false; fragment arguments and incremental delivery require true.
+Settings for `createGraphQL` and `createBuilder`. By default, OneOf inputs
+are enabled and fragment arguments and incremental delivery are disabled.
+See [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md).
 
 ```ts
 interface FeatureSettings {
@@ -210,8 +207,6 @@ interface FeatureSettings {
     readonly incrementalDelivery?: boolean;
 }
 ```
-
-- `fragmentArguments`: Whether fragment-argument syntax is enabled.
 
 ### `interface Field`
 
@@ -228,8 +223,6 @@ interface Field {
 }
 ```
 
-- `alias`: Response alias, or `null`.
-
 ### `interface FieldDefinition`
 
 An SDL output field, its argument definitions and output type.
@@ -245,7 +238,7 @@ interface FieldDefinition extends Described, WithConstDirectives {
 
 ### `interface Fragment`
 
-A named fragment definition, including proposal variable definitions when parsed with fragment arguments.
+A named fragment. With fragment arguments enabled, `variables` holds its parameter declarations.
 
 ```ts
 interface Fragment {
@@ -261,7 +254,7 @@ interface Fragment {
 
 ### `interface FragmentSpread`
 
-A named fragment reference. `arguments` holds proposal fragment arguments when present.
+A spread such as `...UserDetails`. Its `arguments` array holds any values passed to the fragment.
 
 ```ts
 interface FragmentSpread {
@@ -274,7 +267,7 @@ interface FragmentSpread {
 
 ### `interface InlineFragment`
 
-An inline fragment; `typeCondition` is `null` when omitted.
+An inline fragment with an optional type condition. An omitted condition appears as `null`.
 
 ```ts
 interface InlineFragment {
@@ -287,7 +280,7 @@ interface InlineFragment {
 
 ### `interface InputObjectType`
 
-An input-object definition or extension.
+An input object definition or extension.
 
 ```ts
 interface InputObjectType extends TypeDefinition {
@@ -309,8 +302,6 @@ interface InputValueDefinition extends Described, WithConstDirectives {
 }
 ```
 
-- `defaultValue`: Constant default value, or `null`.
-
 ### `interface InterfaceType`
 
 An interface definition or extension with parent interfaces and fields.
@@ -325,7 +316,7 @@ interface InterfaceType extends TypeDefinition {
 
 ### `type LeafValue`
 
-Scalar literal variants. Integer and float values retain source text; null has no value payload.
+A scalar, enum or null literal. Integers and floats retain their source text. The null literal has no `value` field.
 
 ```ts
 type LeafValue = StringValue | {
@@ -367,8 +358,6 @@ interface ListValue<T = Value> {
 }
 ```
 
-- `items`: Ordered list items.
-
 ### `interface NamedType`
 
 A named type reference.
@@ -401,7 +390,7 @@ interface NonNullType {
 
 ### `interface ObjectField`
 
-A named object-literal field.
+A named field in an input object literal.
 
 ```ts
 interface ObjectField<T = Value> {
@@ -460,7 +449,7 @@ type OperationKind = 'query' | 'mutation' | 'subscription';
 
 ### `interface RootOperation`
 
-A root operation category and its type name.
+The object type assigned to a root operation, such as `query: Query`.
 
 ```ts
 interface RootOperation {
@@ -482,7 +471,7 @@ interface ScalarType extends TypeDefinition {
 
 ### `type SchemaCoordinate`
 
-Discriminated records for type, member, argument, directive, and directive-argument coordinates.
+A parsed reference to a schema element, such as `Query.hello` or `@skip(if:)`.
 
 ```ts
 type SchemaCoordinate = {
@@ -522,12 +511,9 @@ interface SchemaDefinition extends Described, WithConstDirectives {
 }
 ```
 
-- `extension`: Whether this node is an SDL extension.
-- `operations`: Explicit root operation mappings.
-
 ### `interface SchemaDocument`
 
-An SDL document containing type-system definitions in source order.
+An SDL document with definitions and extensions in source order.
 
 ```ts
 interface SchemaDocument {
@@ -555,8 +541,6 @@ interface SelectionSet {
 }
 ```
 
-- `selections`: Field, fragment-spread and inline-fragment nodes in source order.
-
 ### `interface StringValue`
 
 Decoded string contents and whether the source used block-string syntax.
@@ -569,8 +553,6 @@ interface StringValue {
 }
 ```
 
-- `block`: Whether the source string used block syntax.
-
 ### `type TypeRef`
 
 A named, list, or non-null type reference.
@@ -581,7 +563,7 @@ type TypeRef = NamedType | ListType | NonNullType;
 
 ### `type TypeSystemDefinition`
 
-Any supported SDL definition or extension variant.
+A schema, type or directive definition or extension.
 
 ```ts
 type TypeSystemDefinition = SchemaDefinition | ScalarType | ObjectType | InterfaceType | UnionType | EnumType | InputObjectType | DirectiveDefinition;
@@ -589,7 +571,7 @@ type TypeSystemDefinition = SchemaDefinition | ScalarType | ObjectType | Interfa
 
 ### `interface UnionType`
 
-A union definition or extension and member type names.
+A union definition or extension with the names of its member types.
 
 ```ts
 interface UnionType extends TypeDefinition {
@@ -598,11 +580,9 @@ interface UnionType extends TypeDefinition {
 }
 ```
 
-- `members`: Union member type names.
-
 ### `type Value`
 
-Any literal or variable value node.
+A literal or variable reference.
 
 ```ts
 type Value = LeafValue | Variable | ListValue | ObjectValue;
@@ -610,7 +590,7 @@ type Value = LeafValue | Variable | ListValue | ObjectValue;
 
 ### `interface Variable`
 
-A variable reference, with the name stored without `$`.
+The reference `$id` has the name `id`.
 
 ```ts
 interface Variable {
@@ -633,5 +613,3 @@ interface VariableDefinition {
     readonly directives: readonly Directive<ConstValue>[];
 }
 ```
-
-- `defaultValue`: Constant default value, or `null`.

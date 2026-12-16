@@ -29,6 +29,7 @@ import { inputObjectFieldNames, inputObjectFieldUniqueness, inputObjectRequiredF
 
 export type { Frame, InputPosition, RuleContext, ValidationRule } from './context';
 export { singletonListVariableUsages, strictVariableUsages };
+/** A document that can contain both executable and type system definitions. */
 export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
 
@@ -99,6 +100,7 @@ const registrations = {
   allVariableUsesDefined, allVariablesUsed, allVariableUsagesAreAllowed,
 };
 
+/** Built-in checks for executable documents, indexed by name. */
 export const specifiedRules = Object.fromEntries(
   Object.entries(registrations).map(([name, rule]) => [name, configured(rule)]),
 ) as Readonly<Record<keyof typeof registrations, ValidationRule>>;

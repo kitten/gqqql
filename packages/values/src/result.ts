@@ -6,8 +6,11 @@ type ReadonlyInput<T> = T extends (...args: never[]) => unknown ? T
   : T extends object ? { readonly [Key in keyof T]: ReadonlyInput<T[Key]> }
   : T;
 
+/** An input map with read-only properties at every level. */
 export type ValueMap<T = Record<string, unknown>> = ReadonlyInput<T>;
+/** An error encountered while coercing a GraphQL value. */
 export type CoercionFailure = { readonly ok: false; readonly error: ErrorRecord };
+/** A coerced value or the first error encountered. */
 export type CoercionResult<T = unknown> =
   | { readonly ok: true; readonly value: T }
   | CoercionFailure;
@@ -65,6 +68,7 @@ export function finishInput<T extends object>(value: T): T {
   return value;
 }
 
+/** The shared empty map of input values. */
 export const EMPTY_VALUES: ValueMap = finishInput(map());
 
 export function own(record: ValueMap, key: string): unknown {

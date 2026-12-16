@@ -1,8 +1,8 @@
 # @gqqql/schema
 
-Immutable native GraphQL schemas, schema validation, introspection and schema
-coordinates. Use it to build a schema for the native validator or executor;
-SDL parsing is supplied separately by `@gqqql/schema-parser`.
+Build and validate a native GraphQL schema from a parsed document, a set
+of type definitions or an introspection result. For schema definition
+language (SDL) text, start with `parseSchema` from `@gqqql/schema-parser`.
 
 ```sh
 pnpm add @gqqql/schema @gqqql/schema-parser
@@ -19,16 +19,16 @@ console.log(printSchema(schema));
 
 ## Implementation
 
-Treat schemas and their borrowed inputs as readonly. Schemas use name-keyed
-indexes and ordered metadata arrays. SDL and config construction collect errors.
-`validateSchema` reports them alongside semantic checks. Reuse default validation on owned schemas only.
-Run filtered checks independently. Extension returns a new schema. The
-stateful schema pointer belongs to one traversal. Keep the original schema
-when extending its authored declarations. A structural copy supplies only
-the visible graph. Each import treats effective records as definitions, rebuilds
-indexes and built-in applications, and discards the original feature profile,
-extension boundaries and validation proof. The receiving runtime checks
-its own feature profile after structural admission.
+A schema preserves field order and indexes types and directives by name. Construction
+can share objects and arrays with the input. Both the input and the resulting
+schema are readonly.
+
+`extendSchema` returns a new schema. Passing the original preserves its
+feature profile and the boundaries between definitions and extensions.
+If you pass a copy, gqqql treats the visible types and directives as new
+definitions. It rebuilds the indexes and built-in directive applications
+without carrying over validation results. The receiving runtime applies its
+own feature settings.
 
 See [LLP 0007](https://github.com/kitten/gqqql/blob/main/llp/0007-schema.guide.md) for the schema contract,
 [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md) for feature profiles and
@@ -36,15 +36,13 @@ See [LLP 0007](https://github.com/kitten/gqqql/blob/main/llp/0007-schema.guide.m
 
 ## API Reference
 
-Declarations and supporting aliases are available through the
-[source entrypoint](https://github.com/kitten/gqqql/blob/main/packages/schema/src/index.ts).
+[Package entry point](https://github.com/kitten/gqqql/blob/main/packages/schema/src/index.ts)
 
-All exports below come from `@gqqql/schema`. AST types such as `TypeRef`,
-`OperationKind` and `SchemaDocument` are defined by
-[`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md). Inherited AST fields retain those definitions.
-`ErrorRecord` is defined by [`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md).
-The
-[`@gqqql/runtime`](https://github.com/kitten/gqqql/blob/main/packages/runtime/README.md) facade binds features for applications.
+The signatures below use `TypeRef`, `OperationKind` and `SchemaDocument` from
+[`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md)
+and `ErrorRecord` from [`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md).
+To select features when building a schema, use
+[`@gqqql/runtime`](https://github.com/kitten/gqqql/blob/main/packages/runtime/README.md).
 
 ### `CompositeType`
 
@@ -52,7 +50,7 @@ The
 export type CompositeType = ObjectType | Interface | UnionType;
 ```
 
-Object, interface or union metadata: types with selectable fields or possible object types.
+An object, interface or union on which a query can make selections.
 
 ### `Directive`
 
@@ -63,9 +61,7 @@ export type Directive = DirectiveDefinition & {
 };
 ```
 
-Directive-definition AST metadata plus an argument-name index and a `builtin` flag.
-
-- `builtin`: whether the directive is supplied by the schema implementation.
+A directive definition with arguments indexed by name. The `builtin` flag identifies built-in directives.
 
 ### `Enum`
 
@@ -75,9 +71,7 @@ export type Enum = EnumType & {
 };
 ```
 
-Enum-definition AST metadata plus a value-name index.
-
-- `valueMap`: enum value definitions indexed by name.
+An enum with a `valueMap` for looking up values by name.
 
 ### `Field`
 
@@ -87,7 +81,7 @@ export interface Field extends FieldDefinition {
 }
 ```
 
-Field-definition AST metadata plus an argument-name index.
+A field definition with arguments indexed by name.
 
 ### `InputObject`
 
@@ -98,7 +92,7 @@ export type InputObject = InputObjectType & {
 };
 ```
 
-Input-object AST metadata plus a field-name index and the OneOf marker.
+An input object with fields indexed by name. `isOneOf` identifies OneOf inputs.
 
 ### `InputType`
 
@@ -106,7 +100,7 @@ Input-object AST metadata plus a field-name index and the OneOf marker.
 export type InputType = ScalarType | Enum | InputObject;
 ```
 
-Named scalar, enum or input-object metadata accepted in input positions.
+A scalar, enum or input object that can appear in an argument, variable or input field.
 
 ### `Interface`
 
@@ -117,7 +111,7 @@ export type Interface = Omit<InterfaceType, 'fields'> & {
 };
 ```
 
-Interface AST metadata with indexed native fields.
+An interface with fields in declaration order and a `fieldMap` for lookup by name.
 
 ### `NamedType`
 
@@ -125,7 +119,7 @@ Interface AST metadata with indexed native fields.
 export type NamedType = InputType | OutputType;
 ```
 
-The union of all named native input and output types.
+Any input or output type without list or non-null wrappers.
 
 ### `ObjectType`
 
@@ -136,7 +130,7 @@ export type ObjectType = Omit<import('@gqqql/ast').ObjectType, 'fields'> & {
 };
 ```
 
-Object AST metadata with indexed native fields; this is a type alias, not a JavaScript constructor.
+An object type. Its `fields` array preserves declaration order and `fieldMap` supports lookup by name.
 
 ### `OutputType`
 
@@ -144,7 +138,7 @@ Object AST metadata with indexed native fields; this is a type alias, not a Java
 export type OutputType = ScalarType | Enum | ObjectType | Interface | UnionType;
 ```
 
-Named scalar, enum, object, interface or union metadata accepted in output positions.
+A named type that a field can return.
 
 ### `Schema`
 
@@ -175,21 +169,15 @@ export interface Schema {
 }
 ```
 
-Treat the schema, its inputs, nested values and indexes as readonly. Construction
-borrows them without defensive copying or freezing. Code-first schemas omit
-both document properties. SDL, config and introspection builders return
-`SourceSchema` with both views available on demand.
+The `types` and `directives` maps support lookup by name. For a composite type,
+`possibleTypes` lists the concrete objects it can represent. For an interface,
+`interfaceImplementations` lists the objects and interfaces that implement
+it directly.
 
-- `types`: named type metadata indexed by name.
-- `directives`: directive metadata indexed by name.
-- `possibleTypes`: concrete objects indexed by composite type name.
-- `interfaceImplementations`: direct implementing object/interface metadata indexed by interface name.
-- `source`: lazy representative declarations and extensions on `SourceSchema` results.
-- `document`: lazy merged definitions on `SourceSchema` results.
-- `buildErrors`: schema-construction diagnostics.
-  `pagination` names a size argument and optional default/maximum size; `bulkIds`
-  names an ID-list argument and optional count ceiling; `costWeight` supplies
-  a field weight for opt-in cost policy.
+`buildErrors` holds errors found during construction. The optional
+`fieldPolicies` map uses schema coordinates as keys. Each entry can specify
+a page size argument and its default and maximum sizes, a limit on the
+number of IDs in a list, and a weight for operation cost estimates.
 
 ### `SourceSchema`
 
@@ -200,10 +188,12 @@ export interface SourceSchema extends Schema {
 }
 ```
 
-Read either view independently. Both are non-enumerable. The representative
-source preserves member order and extension order per owner. Keep the original
-input if you need the exact order of unrelated top-level declarations.
-Code-first native schemas use `Schema` without either reference.
+Schemas built from SDL, configuration or introspection expose two
+non-enumerable views. Each loads on first access. `source` shows declarations
+and extensions, preserving member order and the order of extensions for each
+type or directive. Unrelated top-level declarations can change order.
+`document` shows merged definitions. Code-first schemas from `@gqqql/builder`
+omit both views.
 
 ### `SchemaConfig`
 
@@ -217,10 +207,7 @@ export interface SchemaConfig {
 }
 ```
 
-Programmatic schema input. Definitions use native AST records.
-
-- `types`: ordered native type definitions.
-- `directives`: optional ordered directive definitions.
+Programmatic input for `schemaFromConfig`. The `types` and `directives` arrays contain native AST definitions in declaration order.
 
 ### `SchemaError`
 
@@ -230,9 +217,7 @@ export interface SchemaError extends ErrorRecord {
 }
 ```
 
-Native error record with a schema-validation code.
-
-- `code`: schema-validation rule identifier.
+A construction or validation error. Its `code` identifies the check that failed.
 
 ### `TypeDefinition`
 
@@ -240,7 +225,7 @@ Native error record with a schema-validation code.
 export type TypeDefinition = ScalarType | ObjectType | InterfaceType | UnionType | EnumType | InputObjectType;
 ```
 
-Native AST definition union accepted by programmatic schema construction.
+A named type definition accepted in `SchemaConfig.types`.
 
 ### `inputType(schema: Schema, type: TypeRef): InputType | undefined`
 
@@ -248,21 +233,15 @@ Resolves a wrapped type reference to its named input type, or returns `undefined
 
 ### `isCompositeType(type: NamedType | undefined): type is CompositeType`
 
-Narrows existing named metadata to an object, interface or union.
-
-- `type`: named schema metadata, or `undefined` when lookup failed.
+Checks for an object, interface or union.
 
 ### `isInputType(type: NamedType | undefined): type is InputType`
 
-Narrows existing named metadata to an input type.
-
-- `type`: named schema metadata, or `undefined` when lookup failed.
+Checks for a scalar, enum or input object.
 
 ### `isOutputType(type: NamedType | undefined): type is OutputType`
 
-Narrows existing named metadata to an output type.
-
-- `type`: named schema metadata, or `undefined` when lookup failed.
+Checks whether the type can appear as a field result.
 
 ### `outputType(schema: Schema, type: TypeRef): OutputType | undefined`
 
@@ -270,7 +249,7 @@ Resolves a wrapped type reference to its named output type, or returns `undefine
 
 ### `possibleTypes(schema: Schema, name: string): readonly ObjectType[]`
 
-Returns the indexed possible concrete objects for `name`, or a shared empty array when there are none.
+Lists the concrete object types that `name` can represent. The result is empty for an unknown name.
 
 ### `rootType(schema: Schema, operation: OperationKind): ObjectType | undefined`
 
@@ -280,60 +259,54 @@ Returns the object type configured for the operation, or `undefined` when absent
 
 ### `typesOverlap(schema: Schema, first: CompositeType, second: CompositeType): boolean`
 
-Reports whether two composite types can represent the same concrete object.
-
-- `first`: first composite type.
-- `second`: second composite type.
+Returns `true` for identical composite types or types that share a possible object type.
 
 ### `unwrapType(type: TypeRef): string`
 
-Returns the named type at the end of list/non-null wrappers.
+Returns the name inside any list and non-null wrappers. For `[Int!]!`, the result is `Int`.
 
 ### `typeRef(source: string): TypeRef`
 
-Parses a GraphQL type-reference string such as `[Int!]!`; malformed input throws a parser syntax record.
-
-- `source`: GraphQL type-reference source.
+Parses a type reference such as `[Int!]!`. Malformed input raises a syntax error record.
 
 ### `extendSchema(schema: Schema, extension: SchemaDocument, fieldPolicies?: Schema["fieldPolicies"]): Schema`
 
-The overload for a `SourceSchema` returns a `SourceSchema`. Apply a parsed extension to
-the original schema to preserve its feature profile and explicit policies. For a proven schema,
-extension checks the affected invariants or falls back to full validation.
-An invalid result loses its proof. A later extension can supply a missing
-definition and restore proof after a full check. Inspect errors with `validateSchema`.
+Applies a parsed extension to a schema and returns a new one. A `SourceSchema`
+input produces a `SourceSchema` result. Supplying `fieldPolicies` replaces the
+original declarations. Omitting it preserves them.
 
-- `extension` is a parsed schema-extension document.
-- `fieldPolicies` replaces the explicit declarations on the extended graph. Omit it to retain the base policies.
+For a type-checked builder schema, the extension checks the affected types
+or runs a full validation. If the result is invalid, `validateSchema` reports
+the errors. A later extension can supply missing definitions and trigger a
+full check.
 
 ### `schemaFromConfig(config: SchemaConfig): SourceSchema`
 
-Builds immutable schema metadata from programmatic AST definitions, roots, directives and optional field policies.
+Builds a schema from type definitions, roots, directives and optional field policies.
 
 ### `schemaFromSDL(input: SchemaDocument, options?: { readonly fieldPolicies?: Schema["fieldPolicies"]; }): SourceSchema`
 
-Builds immutable schema metadata from a parsed SDL document. It accepts an AST, not an SDL string; semantic issues are returned by `validateSchema`.
-
-- `options.fieldPolicies`: optional coordinate-keyed pagination, bulk-ID and cost declarations.
+Builds a schema from the document returned by `parseSchema`.
+`options.fieldPolicies` supplies pagination, bulk ID and cost settings by
+schema coordinate. Call `validateSchema` to inspect any errors.
 
 ### `createSchemaPointer(schema: Schema, root: OperationKind | string | { readonly typeCondition: string; }): SchemaPointer`
 
-Creates a traversal-local cursor starting at an operation root or a composite type condition.
-
-- `root`: operation kind, composite type name, or explicit `{ typeCondition }`.
+Starts a cursor at an operation root or a composite type. Pass an operation
+kind such as `query`, a type name, or an explicit `{ typeCondition }` object
+for a type whose name matches an operation kind.
 
 ### `getField(schema: Schema, type: OutputType | undefined, name: string): Field | undefined`
 
-Looks up a selectable field, including `__typename` and query-root `__schema`/`__type`; returns `undefined` when unavailable.
-
-- `type`: current named output metadata, or undefined.
-- `name`: field name, including supported meta-fields.
+Looks up a field on the current output type and returns `undefined` if the
+field is unavailable. The lookup includes `__typename` on composite types and
+`__schema` and `__type` on the query root.
 
 ### `resolveCoordinate(schema: Schema, coordinate: SchemaCoordinate): ResolvedCoordinate | null`
 
-Resolves a parsed schema coordinate. A missing leaf returns `null`; a missing or wrong-kind container throws a schema error record.
-
-- `coordinate`: parsed coordinate from `parseSchemaCoordinate` in `@gqqql/query-parser`.
+Looks up a coordinate parsed by `parseSchemaCoordinate` from `@gqqql/query-parser`.
+For example, `Query.hello` returns `null` if the field is missing. If `Query`
+is missing or cannot contain fields, the lookup throws a schema error record.
 
 ### `ResolvedCoordinate`
 
@@ -353,7 +326,8 @@ export type ResolvedCoordinate =
   | Resolution<'directive', Directive>;
 ```
 
-Successful coordinate resolution, discriminated by `kind`; `path` identifies the schema elements and `value` contains native metadata.
+For `Query.hello`, `kind` is `field`, `path` is `['Query', 'hello']` and
+`value` holds the field definition.
 
 ### `SchemaPointer`
 
@@ -366,26 +340,27 @@ export interface SchemaPointer {
 }
 ```
 
-A stateful output-type cursor. Field and condition selection push a frame even on an unsuccessful lookup; `leave` balances that selection.
-
-- `current`: currently selected output type, or undefined.
-- `selectField`: push the current type and select the named field output type.
-- `selectCondition`: push the current type and select a composite type condition; null retains the current type.
-- `leave`: restore the preceding type and return it.
+The cursor tracks the current output type as you walk a selection set.
+`selectField` returns the named field and moves to its output type.
+`selectCondition` moves to a composite type by name, or stays on the current
+type for `null`. Both save the previous type even when a lookup fails and
+`current` becomes `undefined`. Calling `leave()` restores and returns the
+previous type.
 
 ### `printSchema(schema: Schema): string`
 
-Returns SDL for the schema metadata.
+Prints the schema’s merged definitions as SDL.
 
 ### `materializeIntrospection(schema: Schema, options?: IntrospectionOptions): IntrospectionResult`
 
-Returns a complete introspection result for the admitted schema.
-The readonly boolean options control descriptions, schema description,
-specified-by URLs, repeatability, input and directive deprecation and OneOf metadata.
+Builds an introspection result from a schema. The options control type and
+schema descriptions, scalar specification URLs, directive repeatability,
+deprecation details for inputs and directives, and OneOf metadata.
 
 ### `schemaFromIntrospection(result: IntrospectionResult): SourceSchema`
 
-Reconstructs a native schema from an introspection response payload. Incomplete wrapped references or missing named-type names throw `TypeError`.
+Rebuilds a schema from introspection data. The function throws `TypeError`
+if a named type lacks a name or a wrapper lacks its inner type.
 
 ### `IntrospectionDirective`
 
@@ -403,10 +378,7 @@ export interface IntrospectionDirective extends Name, Description, Deprecation {
 }
 ```
 
-Introspection directive input with arguments, locations, repeatability and optional metadata.
-
-- `locations`: directive location names from introspection.
-- `isRepeatable`: whether multiple directive applications are permitted at one location.
+A directive with its arguments and locations. `isRepeatable` indicates whether it can appear more than once at a location.
 
 ### `IntrospectionField`
 
@@ -417,7 +389,7 @@ export interface IntrospectionField extends Name, Description, Deprecation {
 }
 ```
 
-Introspection output-field input with arguments, type and optional metadata.
+An output field with its arguments and return type.
 
 ### `IntrospectionInput`
 
@@ -428,9 +400,7 @@ export interface IntrospectionInput extends Name, Description, Deprecation {
 }
 ```
 
-Introspection argument/input-field input with a wrapped type and optional GraphQL default-value source.
-
-- `defaultValue`: default literal/source, or null when absent.
+An argument or input field. `defaultValue` contains the GraphQL literal as text, or `null` if there is no default.
 
 ### `IntrospectionNamedType`
 
@@ -447,10 +417,10 @@ export interface IntrospectionNamedType extends Name, Description {
 }
 ```
 
-Named introspection type input. Optional collections depend on the type kind.
+The available details depend on the type’s `kind`.
 
 - `interfaces`: implemented interface names.
-- `possibleTypes`: possible concrete object names for interfaces/unions.
+- `possibleTypes`: names of the objects an interface or union can represent.
 - `enumValues`: enum names and optional metadata.
 - `inputFields`: input-object fields.
 - `specifiedByURL`: custom scalar specification URL.
@@ -470,14 +440,8 @@ export interface IntrospectionResult {
 }
 ```
 
-The `__schema` payload accepted by introspection reconstruction; outer response `data` is not included.
-
-- `__schema`: schema description, operation roots, types and directives.
-- `queryType`: query root name.
-- `mutationType`: optional mutation root name, or null.
-- `subscriptionType`: optional subscription root name, or null.
-- `types`: introspection named-type records.
-- `directives`: introspection directive records.
+The object containing `__schema`. For a GraphQL response, pass `response.data`
+to `schemaFromIntrospection`.
 
 ### `IntrospectionTypeRef`
 
@@ -489,10 +453,7 @@ export interface IntrospectionTypeRef {
 }
 ```
 
-Recursive introspection reference: wrappers use `ofType`, named references use `name`.
-
-- `name`: schema name.
-- `ofType`: wrapped type reference.
+Named types use `name`. For lists and non-null types, `ofType` points to the enclosed type.
 
 ### `schemaValidationRules`
 
@@ -500,15 +461,18 @@ Recursive introspection reference: wrappers use `ofType`, named references use `
 export declare const schemaValidationRules: readonly SchemaValidationRule[];
 ```
 
-Readonly list of accepted schema-validation rule names, including schema-build diagnostics.
+Names of the checks available to `validateSchema`, including checks performed during construction.
 
 ### `validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[]`
 
-Returns readonly native schema errors. Importing a structural schema rebuilds its indexes without running full validation. Call `validateSchema` to check the graph. HTTP and WebSocket runners check it by default at startup. Malformed records can throw during these checks.
+Returns construction and validation errors in a readonly array. The HTTP and
+WebSocket runners validate schemas by default at startup. Validation can throw if a record
+is malformed.
 
-Omit `rules` to reuse the default result for an owned schema. Structural inputs are rebuilt on each call. An explicit selection runs separately without replacing the default result.
-
-- `rules`: optional subset of names from `schemaValidationRules`.
+With no `rules` argument, gqqql caches the result for schemas it built.
+A structural copy gets fresh indexes on each call. Passing a subset of names
+from `schemaValidationRules` runs just those checks without replacing the
+cached result.
 
 ### `SchemaValidationRule`
 
@@ -582,4 +546,4 @@ export type SchemaValidationRule =
   | 'specifiedByNotBuiltin';
 ```
 
-Accepted schema-validation rule name. The union above expands the names in `schemaValidationRules`.
+A check name from `schemaValidationRules`.

@@ -1,5 +1,6 @@
 import { printSDL } from './print';
 import type { BuilderBundle } from './types';
+/** Passes the target path and the bundle's SDL to the supplied writer. */
 export function saveSDL(
   bundle: Pick<BuilderBundle<unknown>, 'schema'>,
   options: {

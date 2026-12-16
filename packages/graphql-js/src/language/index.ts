@@ -25,6 +25,7 @@ export {
   BREAK, getEnterLeaveForKind, visit, visitInParallel, type ASTVisitFn, type ASTVisitor, type ASTReducer, type ASTVisitorKeyMap,
 } from './visitor';
 
+/** Renders a syntax node as GraphQL text. */
 export function print(node: ASTNode): string {
   const native = toNativeNode(node);
   return typeof native === 'string' ? native : printNative(native);
@@ -34,6 +35,7 @@ function nameStart(code: number): boolean {
   return code === 95 || ((code | 32) >= 97 && (code | 32) <= 122);
 }
 
+/** Compacts GraphQL source by removing comments and redundant separators. */
 export function stripIgnoredCharacters(source: string | Source): string {
   const input = typeof source === 'string' ? new Source(source) : source;
   const { body } = input;
@@ -99,6 +101,7 @@ export function stripIgnoredCharacters(source: string | Source): string {
   return compact;
 }
 
+/** Returns the selected operation or `null` if the name is unknown or the choice is ambiguous. */
 export function getOperationAST(
   document: DocumentNode, operationName?: string | null,
 ): OperationDefinitionNode | null {
@@ -162,6 +165,7 @@ function separateNativeOperations(document: NativeDocument, owner: DocumentNode)
   return separated;
 }
 
+/** Groups each operation with the fragments it uses, keyed by operation name. */
 export function separateOperations(document: DocumentNode): Record<string, DocumentNode> {
   const native = parsedDocument(document);
   if (native) return separateNativeOperations(native, document);

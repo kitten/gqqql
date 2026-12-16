@@ -8,6 +8,7 @@ function variable(values: Readonly<Record<string, unknown>> | null | undefined, 
   return values && Object.hasOwn(values, name) ? values[name] : undefined;
 }
 
+/** Converts an input expression to a JavaScript value without schema coercion. */
 export function valueFromASTUntyped(node: ValueNode, variables?: Readonly<Record<string, unknown>> | null): unknown {
   switch (node.kind) {
     case 'NullValue': return null;

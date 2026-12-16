@@ -1,6 +1,8 @@
 # @gqqql/query-parser
 
-Parse executable GraphQL documents, standalone values, type references, and schema coordinates into the native AST. SDL parsing lives in `@gqqql/schema-parser`.
+Parse GraphQL operations and fragments into a native syntax tree. You can
+also parse a single value, type reference or schema coordinate. For schema
+definitions, use `@gqqql/schema-parser`.
 
 ```sh
 pnpm add @gqqql/query-parser
@@ -16,11 +18,19 @@ console.log(document.definitions.length, coordinate);
 
 ## Implementation
 
-The synchronous recursive-descent parser shares a module-local lexical cursor and invokes no application callbacks. Nodes carry no positions; syntax failures throw native syntax-error records, whose source offset can be formatted through `@gqqql/errors`. All entries throw `ParserLimitError` above 256 active grammar constructs. Standalone calls have no default source or token budget. The runner may set tighter limits. See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md), [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md), and [LLP 0018](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md#parser).
+The parser reads the entire input synchronously. Invalid syntax or trailing
+tokens raise a native syntax error record. Nodes carry no source positions,
+but the error includes an offset. `formatError` from `@gqqql/errors` converts
+it to a line and column.
+
+Nesting more than 256 constructs raises `ParserLimitError`. Standalone calls
+impose no source length or token limit. The runner can set tighter limits.
+
+See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md), [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md), and [LLP 0018](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md#parser).
 
 ## API Reference
 
-Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/query-parser/src/index.ts); integration helpers are imported from `@gqqql/query-parser/internal`, separately from public phase functions.
+[Package entry point](https://github.com/kitten/gqqql/blob/main/packages/query-parser/src/index.ts)
 
 ### `class ParserLimitError extends Error`
 
@@ -36,74 +46,39 @@ declare class ParserLimitError extends Error {
 }
 ```
 
-- `limit`: The exceeded `ParserLimits` key or the shim comment limit.
-- `offset`: Zero-based UTF-16 code-unit diagnostic position.
-- `extensions.code`: `OPERATION_LIMIT_EXCEEDED`.
-- `locations`: One source location derived on first read.
-
-Constructs an `Error` whose message names the exceeded limit.
-
-### Shim scanner integration
-
-Use `parseCounted` for a shim document with token or comment limits.
-Use `parseStandalone` for a shim value, constant or type. Both internal
-helpers enforce configured limits during parsing. A counted document
-returns the significant token count alongside the native root. Use
-`scanNumber(source, start)` for a single numeric token at an absolute offset.
+The error message names the limit. The `limit` property holds the matching
+`ScannerLimits` key and `extensions.code` is `OPERATION_LIMIT_EXCEEDED`.
+The offset counts UTF-16 code units from zero. Reading `locations` for the
+first time computes the corresponding source location.
 
 ### `parse(source: string): Document`
 
-- `source`: A nonempty executable GraphQL document.
-
-Returns a native executable `Document`; consumes the complete input and throws a native syntax-error record on invalid syntax.
-
-### `parseBounded(source: string, limits: ParserLimits, fragmentArguments: boolean, trackBounds?: boolean): Document`
-
-- `source`: Executable GraphQL source.
-- `limits`: Source-length, token-count, name-length and syntax-nesting ceilings.
-- `fragmentArguments`: Whether the parser accepts fragment variables and spread arguments.
-- `trackBounds`: Whether to attach conservative admission bounds when eligible; defaults to `false`.
-
-Internal bounded entry returning a document. Throws `ParserLimitError` when a ceiling is crossed.
+Parses a nonempty document of operations and fragments.
 
 ### `parseConstValue(source: string): ConstValue`
 
-- `source`: A complete GraphQL constant value.
-
-Returns a variable-free `ConstValue`; invalid, variable-containing, or trailing input throws a syntax-error record.
+Parses one constant. A variable reference anywhere in the value raises a syntax error.
 
 ### `parseSchemaCoordinate(source: string): SchemaCoordinate`
 
-- `source`: A complete schema coordinate such as `Query.hello`.
-
-Returns a discriminated coordinate record. Coordinate names are parsed without ignored-token skipping; invalid input throws a syntax-error record.
+Parses a coordinate such as `Query.hello` or `Query.user(id:)`. A coordinate
+contains no whitespace or comments, even around punctuation.
 
 ### `parseType(source: string): TypeRef`
 
-- `source`: A complete named, list, or non-null type reference.
-
-Returns a native `TypeRef`; invalid or trailing input throws a syntax-error record.
+Parses a type reference such as `String` or `[ID!]!`.
 
 ### `parseValue(source: string): Value`
 
-- `source`: A complete GraphQL value, including variable references.
-
-Returns a native `Value`; invalid or trailing input throws a syntax-error record.
-
-### `parseWithFragmentArguments(source: string): Document`
-
-- `source`: Executable source that may use fragment arguments.
-
-Internal entry returning a native document. It accepts ordinary syntax, fragment variables and spread arguments in one pass.
+Parses one input value, which can include variable references.
 
 ### `type ScannerLimits`
 
-The limit keys accepted by `ParserLimitError` include the parser limits and
-`maxComments`. The scanner makes `maxSyntaxNesting` optional.
+Extends `ParserLimits` with an optional `maxComments` and makes `maxSyntaxNesting` optional.
 
 ### `interface ParserLimits`
 
-Ceilings for the bounded parser. `Infinity` disables an individual ceiling.
+Limits for bounded parsing in the runner.
 
 ```ts
 interface ParserLimits {
@@ -117,4 +92,6 @@ interface ParserLimits {
 - `maxSourceCodeUnits`: Maximum source length in UTF-16 code units.
 - `maxTokens`: Maximum significant token count.
 - `maxNameCodeUnits`: Maximum length of one Name token in UTF-16 code units. Omit for no limit.
-- `maxSyntaxNesting`: Maximum simultaneously active syntax nesting. The bounded parser enforces a ceiling of 256 even for `Infinity`.
+- `maxSyntaxNesting`: Maximum number of nested constructs.
+
+`Infinity` disables a configured limit. The parser still caps nesting at 256.

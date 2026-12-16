@@ -3,35 +3,44 @@ import { Kind, type TypeRef, type InputValueDefinition } from '@gqqql/ast';
 import { getField, isCompositeType, isOutputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation/internal';
 
+/** Limits on selection depth, list nesting and repeated fields along a path. */
 export interface DepthLimits {
   readonly maxDepth: number;
   readonly maxListDepth: number;
   readonly maxSelfReferences: number;
 }
 
+/** Depth limit overrides indexed by schema coordinate. */
 export type CoordinateOverrides = Readonly<Record<string, Partial<DepthLimits>>>;
+/** Selection depth limits with overrides for specific schema coordinates. */
 export type DepthPolicy = DepthLimits & { readonly coordinateOverrides: CoordinateOverrides };
 
+/** Resource limits for parsing, validating and running operations. */
 export type Limits = Readonly<typeof defaultLimits> & {
   readonly coordinateOverrides: CoordinateOverrides;
   readonly maxVariableListDepth: number;
 };
 
+/** Time limits in milliseconds for queries, mutations and individual subscription events. */
 export interface Deadlines {
   readonly queryMs: number;
   readonly mutationMs: number;
   readonly subscriptionEventMs: number;
 }
 
+/** HTTP request size limits and the name of the preflight header. */
 export interface HTTPPolicy {
   readonly maxBodyBytes: number;
   readonly maxRequestTargetBytes: number;
   readonly preflightHeader: string;
 }
 
+/** The introspection mode for open queries, trusted documents or disabled access. */
 export type IntrospectionMode = 'bounded' | 'manifest' | 'deny';
+/** Introspection access mode and selection depth limits. */
 export type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
 
+/** Runner settings for resource limits, deadlines, introspection, HTTP and error masking. */
 export interface RunnerSecurityPolicy {
   readonly limits?: Partial<Limits>;
   readonly introspection?: Partial<IntrospectionPolicy>;

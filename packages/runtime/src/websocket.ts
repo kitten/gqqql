@@ -12,19 +12,23 @@ import { assertParameters, HTTPRequestError } from './request';
 export type { RunnerSecurityPolicy } from './security';
 export { markSafeError } from './masking';
 
+/** The WebSocket subprotocol name for GraphQL transport. */
 export const graphqlTransportWs = 'graphql-transport-ws';
 
+/** A host socket with a negotiated protocol and methods for sending text and closing the connection. */
 export interface GraphQLWebSocket {
   readonly protocol: string;
   send(text: string): void | Promise<void>;
   close(code: number, reason: string): void;
 }
 
+/** Execution, timeout and connection initialization settings for the WebSocket runner. */
 export type WebSocketOptions<Context = unknown> = Omit<RunnerOptions<Context>, 'context' | 'formatResult'> & {
   readonly connectionInitWaitTimeout?: number;
   readonly onConnectionInit?: (payload: Readonly<Record<string, unknown>> | null | undefined) => PromiseOrValue<Context>;
 };
 
+/** Handles text frames and disconnects for an attached socket. */
 export interface WebSocketConnection {
   receive(message: string): Promise<void>;
   closed(): void;
@@ -42,6 +46,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Creates a function that attaches a GraphQL session to a WebSocket. */
 export function createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>) {
   const { active: schema, schema: standardSchema, incremental, trusted, security, measured, readDocument, checkDocument, canReuse, deadlineAt, executionRequest, streaming } =
     prepareRunner<Context>(options);

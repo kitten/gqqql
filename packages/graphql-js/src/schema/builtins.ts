@@ -29,13 +29,20 @@ function scalar(name: string) {
   });
 }
 
+/** The built-in scalar for signed 32-bit integers. */
 export const GraphQLInt = scalar('Int');
+/** The built-in scalar for finite floating-point numbers. */
 export const GraphQLFloat = scalar('Float');
+/** The built-in scalar for Unicode text. */
 export const GraphQLString = scalar('String');
+/** The built-in scalar for true and false. */
 export const GraphQLBoolean = scalar('Boolean');
+/** The built-in identifier scalar, serialized as a string. */
 export const GraphQLID = scalar('ID');
+/** The five scalar types defined by GraphQL. */
 export const specifiedScalarTypes = [GraphQLString, GraphQLInt, GraphQLFloat, GraphQLBoolean, GraphQLID] as const;
 export const specifiedScalars = new Map<string, GraphQLScalarType>(specifiedScalarTypes.map(type => [type.name, type]));
+/** Tests whether a scalar has a built-in GraphQL name. */
 export function isSpecifiedScalarType(type: unknown): type is GraphQLScalarType {
   return isScalarType(type) && specifiedScalars.has(type.name);
 }
@@ -47,9 +54,13 @@ function conditionalDirective(name: string) {
   });
 }
 
+/** The default reason for a `@deprecated` directive. */
 export const DEFAULT_DEPRECATION_REASON = 'No longer supported';
+/** Includes a selection when its condition is true. */
 export const GraphQLIncludeDirective = conditionalDirective('include');
+/** Skips a selection when its condition is true. */
 export const GraphQLSkipDirective = conditionalDirective('skip');
+/** Marks a schema element as deprecated with an optional reason. */
 export const GraphQLDeprecatedDirective = new GraphQLDirective({
   name: 'deprecated',
   locations: [
@@ -58,14 +69,18 @@ export const GraphQLDeprecatedDirective = new GraphQLDirective({
   ],
   args: { reason: { type: GraphQLString, defaultValue: DEFAULT_DEPRECATION_REASON } },
 });
+/** Associates a scalar with the URL of its specification. */
 export const GraphQLSpecifiedByDirective = new GraphQLDirective({
   name: 'specifiedBy', locations: [DirectiveLocation.SCALAR],
   args: { url: { type: new GraphQLNonNull(GraphQLString) } },
 });
+/** Marks an input object as a choice of exactly one non-null field. */
 export const GraphQLOneOfDirective = new GraphQLDirective({ name: 'oneOf', locations: [DirectiveLocation.INPUT_OBJECT] });
+/** The built-in directives available on a standard schema. */
 export const specifiedDirectives = [
   GraphQLIncludeDirective, GraphQLSkipDirective, GraphQLDeprecatedDirective, GraphQLSpecifiedByDirective, GraphQLOneOfDirective,
 ] as const;
+/** Tests whether a directive has a built-in GraphQL name. */
 export function isSpecifiedDirective(directive: GraphQLDirective): boolean {
   return specifiedDirectives.some(item => item.name === directive.name);
 }

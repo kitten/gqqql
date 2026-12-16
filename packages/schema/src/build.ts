@@ -279,6 +279,7 @@ export function importSchemaConfig(root: Pick<Schema, 'description' | 'roots' | 
     fixed ? root : undefined, mode);
 }
 
+/** Builds a schema from programmatic type and directive definitions. */
 export function schemaFromConfig(config: SchemaConfig): SourceSchema {
   return profileSchemaFromConfig(config);
 }
@@ -316,6 +317,7 @@ export function finishBuilderSchema(
   return markTypedSchema(schema);
 }
 
+/** Builds a schema from a parsed SDL document. */
 export function schemaFromSDL(input: SchemaDocument, options?: { readonly fieldPolicies?: Schema['fieldPolicies'] }): SourceSchema {
   return profileSchemaFromSDL(input, undefined, options?.fieldPolicies);
 }
@@ -546,6 +548,7 @@ export function schemaForUse(schema: Schema): Schema {
     projected(), schemaSurface(schema), 'flat');
 }
 
+/** Returns schema errors from all checks or just the named checks. */
 export function validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
   if (!schemaValidationRequired(schema)) return EMPTY;
   const graph = schemaForUse(schema);
@@ -740,6 +743,7 @@ function proveExtension(result: Schema, errors: readonly SchemaError[]): Schema 
   return result;
 }
 
+/** Builds a new schema by applying SDL definitions and extensions to a base schema. */
 export function extendSchema(schema: SourceSchema, extension: SchemaDocument, fieldPolicies?: Schema['fieldPolicies']): SourceSchema;
 export function extendSchema(schema: Schema, extension: SchemaDocument, fieldPolicies?: Schema['fieldPolicies']): Schema;
 export function extendSchema(schema: Schema, extension: SchemaDocument, fieldPolicies?: Schema['fieldPolicies']): Schema {

@@ -12,6 +12,7 @@ const invalidBoundary = /[^a-zA-Z0-9'()+_,.\/:? -]/;
 const encoder = new TextEncoder();
 const headers = '\r\nContent-Type: application/json; charset=utf-8\r\n\r\n';
 
+/** Encodes GraphQL results or incremental payloads as multipart response bytes. */
 export function encodeMultipart(
   payloads: AsyncIterable<GraphQLResult | IncrementalPayload>,
   boundary = '-',
@@ -19,12 +20,14 @@ export function encodeMultipart(
   return encodeFrames(payloads, false, boundary);
 }
 
+/** Encodes incremental payloads as a stream of server-sent events. */
 export function encodeIncrementalEventStream(
   payloads: AsyncIterable<IncrementalPayload>,
 ): AsyncIterableIterator<Chunk> {
   return encodeFrames(payloads, false);
 }
 
+/** Streams subscription results as server-sent events named `next` and `complete`. */
 export function encodeSubscriptionEventStream(
   results: AsyncIterable<GraphQLResult>,
 ): AsyncIterableIterator<Chunk> {

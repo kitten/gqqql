@@ -5,6 +5,7 @@ import { Source, Token } from './source';
 import { languageSyntaxError, rethrowSyntaxError } from './syntax';
 import { TokenKind } from './tokenKind';
 
+/** The parser’s view of the current token, source position and lookahead. */
 export interface LexerInterface {
   source: Source;
   lastToken: Token;
@@ -18,14 +19,17 @@ export interface LexerInterface {
 }
 
 const punctuators = new Set<string>('!$&().:=@[]{|}');
+/** Tests whether a token kind represents GraphQL punctuation. */
 export function isPunctuatorTokenKind(kind: TokenKind): boolean {
   return kind === TokenKind.SPREAD || punctuators.has(kind);
 }
 
+/** Creates a token using source offsets and the lexer's current line. */
 export function createToken(lexer: LexerInterface, kind: TokenKind, start: number, end: number, value?: string): Token {
   return new Token(kind, start, end, lexer.line, start - lexer.lineStart + 1, value);
 }
 
+/** Formats the character at a source offset or the end-of-file marker. */
 export function printCodePointAt(lexer: LexerInterface, location: number): string {
   const code = lexer.source.body.codePointAt(location);
   return code === undefined ? TokenKind.EOF : JSON.stringify(String.fromCodePoint(code));
@@ -48,12 +52,14 @@ function readBlock(body: string, start: number): string | undefined {
   return end === -1 ? undefined : body.slice(start, end + 3);
 }
 
+/** Reads a GraphQL name token starting at the given source offset. */
 export function readName(lexer: LexerInterface, start: number): Token {
   const name = match(namePattern, lexer.source.body, start);
   if (name === undefined) throw languageSyntaxError(lexer.source, start, 'Expected a name.');
   return createToken(lexer, TokenKind.NAME, start, start + name.length, name);
 }
 
+/** Scans GraphQL source into linked tokens with lookahead. */
 export class Lexer implements LexerInterface {
   readonly source: Source;
   lastToken = new Token(TokenKind.SOF, 0, 0, 0, 0);
@@ -143,6 +149,7 @@ export class Lexer implements LexerInterface {
 }
 
 // NOTE(@kitten): The native cursor budgets lookahead before validating it.
+/** Checks for a lexical error starting at the given source offset. */
 export function checkTokenStart(source: Source, offset: number): void {
   const character = source.body[offset];
   if (punctuators.has(character) || /[_A-Za-z]/.test(character)) return;

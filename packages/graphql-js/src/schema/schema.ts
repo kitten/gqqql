@@ -11,6 +11,7 @@ import {
 import { collectTypes, programmaticSchema } from './programmatic';
 import { bindings, createViews } from './views';
 
+/** Root types, directives and metadata for constructing a schema. */
 export interface GraphQLSchemaConfig {
   description?: string | null;
   query?: GraphQLObjectType | null;
@@ -35,8 +36,10 @@ const states = new WeakMap<GraphQLSchema, SchemaState>();
 function state(schema: GraphQLSchema) { return states.get(schema)!; }
 
 const operations = ['query', 'mutation', 'subscription'] as const;
+/** A lookup table from type names to schema types. */
 export type TypeMap = Record<string, GraphQLNamedType>;
 
+/** A GraphQL schema with operation roots, types and directives. */
 export class GraphQLSchema {
   get [Symbol.toStringTag]() { return 'GraphQLSchema'; }
   extensions: Extensions;
@@ -169,11 +172,13 @@ function metaFields(schema: GraphQLSchema) {
 
 const wrappers = new WeakMap<Schema, GraphQLSchema>();
 
+/** Returns the native schema behind a GraphQL.js schema. */
 export function toNativeSchema(schema: GraphQLSchema): Schema {
   return GraphQLSchema.native(schema);
 }
 
 // @ref LLP 0011#shapes-at-the-boundary-decided
+/** Returns a GraphQL.js view of a native schema. */
 export function wrapSchema(native: Schema): GraphQLSchema {
   native = schemaForUse(native);
   let schema = wrappers.get(native);
@@ -207,8 +212,10 @@ function programmaticIntrospection() {
   return introspection;
 }
 
+/** Tests whether a value is a GraphQL schema instance. */
 export const isSchema = (value: unknown): value is GraphQLSchema => value instanceof GraphQLSchema;
 
+/** Checks whether two composite types share a possible runtime object type. */
 export function doTypesOverlap(schema: GraphQLSchema, first: GraphQLObjectType | GraphQLAbstractType, second: GraphQLObjectType | GraphQLAbstractType): boolean {
   if (first === second) return true;
   if (isObjectType(first)) return !isObjectType(second) && schema.isSubType(second, first);
@@ -222,17 +229,20 @@ function introspectionType(name: string) {
 
 let schemaType: GraphQLField['type'] | undefined;
 
+/** The `__schema` field for introspecting the schema. */
 export const SchemaMetaFieldDef: GraphQLField = {
   name: '__schema', get type() { return schemaType ??= new GraphQLNonNull(introspectionType('__Schema')); }, args: [],
   extensions: Object.create(null), resolve: (_source, _args, _context, info) =>
     introspectSchema(toNativeSchema(info.schema)),
 };
+/** The `__type` field for looking up a type by name. */
 export const TypeMetaFieldDef: GraphQLField = {
   name: '__type', get type() { return introspectionType('__Type'); },
   args: [{ name: 'name', type: new GraphQLNonNull(GraphQLString), defaultValue: undefined, extensions: Object.create(null) }],
   extensions: Object.create(null), resolve: (_source, args, _context, info) =>
     introspectType(toNativeSchema(info.schema), args.name),
 };
+/** The `__typename` field for the current object’s concrete type name. */
 export const TypeNameMetaFieldDef: GraphQLField = {
   name: '__typename', type: new GraphQLNonNull(GraphQLString), args: [],
   extensions: Object.create(null), resolve: (_source, _args, _context, info) => info.parentType.name,

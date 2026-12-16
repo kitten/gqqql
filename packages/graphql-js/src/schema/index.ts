@@ -42,6 +42,7 @@ export {
   isSpecifiedScalarType, specifiedDirectives, specifiedScalarTypes,
 } from './builtins';
 
+/** Parsing and validation options for schema construction. */
 export interface BuildSchemaOptions {
   assumeValid?: boolean;
   assumeValidSDL?: boolean;
@@ -63,6 +64,7 @@ function assertBuild(schema: ReturnType<typeof toNativeSchema>, options?: BuildS
   }
 }
 
+/** Builds a schema from SDL source. */
 export function buildSchema(source: string | Source | { readonly body: string }, options?: BuildSchemaOptions): GraphQLSchema {
   const input = typeof source === 'string' ? new Source(source) :
     source instanceof Source ? source : new Source(source.body);
@@ -77,12 +79,14 @@ export function buildSchema(source: string | Source | { readonly body: string },
   return wrapSchema(schema);
 }
 
+/** Builds a schema from a parsed SDL document. */
 export function buildASTSchema(document: DocumentNode, options?: BuildSchemaOptions): GraphQLSchema {
   const schema = schemaFromSDL(schemaDocument(document));
   assertBuild(schema, options);
   return wrapSchema(schema);
 }
 
+/** Returns a schema with definitions and extensions from an SDL document. */
 export function extendSchema(schema: GraphQLSchema, document: DocumentNode, options?: BuildSchemaOptions): GraphQLSchema {
   const extension = schemaDocument(document);
   if (!extension.definitions.length) return schema;
@@ -97,6 +101,7 @@ export function extendSchema(schema: GraphQLSchema, document: DocumentNode, opti
   return wrapExtendedSchema(selectDirectives(native, [...names]), schema);
 }
 
+/** Renders a schema as GraphQL SDL. */
 export function printSchema(schema: GraphQLSchema): string {
   const native = toNativeSchema(schema);
   const isPrintable = (node: TypeSystemDefinition): boolean => node.kind !== Kind.DirectiveDefinition ||
@@ -104,9 +109,11 @@ export function printSchema(schema: GraphQLSchema): string {
   return printSchemaFiltered(native, isPrintable);
 }
 
+/** The schema data returned by an introspection query. */
 export type IntrospectionQuery = IntrospectionResult;
 export type { IntrospectionDirective, IntrospectionNamedType as IntrospectionType, IntrospectionInput as IntrospectionInputValue, IntrospectionTypeRef } from '@gqqql/schema';
 
+/** Reconstructs a client schema from introspection data. */
 export function buildClientSchema(introspection: IntrospectionQuery, options?: BuildSchemaOptions): GraphQLSchema {
   if (!introspection?.__schema) throw new TypeError('Expected an introspection result containing __schema.');
   const native = schemaFromIntrospection(introspection);
@@ -116,30 +123,36 @@ export function buildClientSchema(introspection: IntrospectionQuery, options?: B
 
 export type { IntrospectionOptions };
 
+/** Produces introspection data directly from a schema. */
 export function introspectionFromSchema(schema: GraphQLSchema, options?: IntrospectionOptions): IntrospectionQuery {
   return materializeIntrospection(toNativeSchema(schema), options);
 }
 
+/** Returns the errors found in a schema. */
 export function validateSchema(schema: GraphQLSchema) {
   return validateNativeSchema(toNativeSchema(schema)).map(error => fromErrorRecord(error));
 }
 
+/** Returns build errors for an SDL document or schema extension. */
 export function validateSDL(document: DocumentNode, schema?: GraphQLSchema | null): readonly GraphQLError[] {
   const source = schemaDocument(document);
   const native = schema ? extendNativeSchema(toNativeSchema(schema), source) : schemaFromSDL(source);
   return native.buildErrors.map(error => fromErrorRecord(error));
 }
 
+/** Throws a GraphQL error if an SDL document has build errors. */
 export function assertValidSDL(document: DocumentNode): void {
   const errors = validateSDL(document);
   if (errors.length) throw new GraphQLError(errors.map(error => error.message).join('\n\n'));
 }
 
+/** Throws a GraphQL error if an SDL document fails to extend the schema. */
 export function assertValidSDLExtension(document: DocumentNode, schema: GraphQLSchema): void {
   const errors = validateSDL(document, schema);
   if (errors.length) throw new GraphQLError(errors.map(error => error.message).join('\n\n'));
 }
 
+/** Throws a GraphQL error if schema validation fails. */
 export function assertValidSchema(schema: GraphQLSchema): void {
   const errors = validateNativeSchema(toNativeSchema(schema));
   if (errors.length) throw new GraphQLError(errors.map(error => error.message).join('\n\n'));

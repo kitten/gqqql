@@ -8,6 +8,7 @@ import { replaceVariables } from './untyped';
 
 const hooksBySchema = new WeakMap<GraphQLSchema, ReadonlyMap<string, ScalarHooks>>();
 
+/** Adapts the schema's custom scalars to native coercion hooks keyed by name. */
 export function scalarHooks(schema: GraphQLSchema): ReadonlyMap<string, ScalarHooks> {
   const existing = hooksBySchema.get(schema);
   if (existing) return existing;

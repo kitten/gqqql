@@ -8,21 +8,25 @@ export type { CoercionFailure, CoercionResult, ErrorRecord, ValueMap } from './r
 export { EMPTY_VALUES } from './result';
 export type { CoercionOptions, ScalarHooks } from './scalars';
 
+/** Converts runtime values and GraphQL literals to a given input type. */
 export interface InputCoercionPlan {
   coerceInput(value: unknown): CoercionResult;
   coerceLiteral(value: Value, variables?: ValueMap): CoercionResult;
 }
 
+/** Coerces supplied variables and applies defaults from their definitions. */
 export interface VariableCoercionPlan {
   coerce(variables?: ValueMap): CoercionResult<ValueMap>;
 }
 
 export type { ArgumentCoercionPlan } from './input';
 
+/** Converts a resolver result to a scalar or enum output value. */
 export interface LeafResultCoercionPlan {
   coerce(value: unknown): CoercionResult;
 }
 
+/** Builds a plan for converting runtime values and literals to a schema input type. */
 export function compileInputCoercion(
   schema: Schema, type: TypeRef, options: CoercionOptions = {},
 ): InputCoercionPlan {
@@ -34,6 +38,7 @@ export function compileInputCoercion(
 }
 
 // @ref LLP 0009#field-plans
+/** Compiles variable definitions and defaults into a plan for request variables. */
 export function compileVariableCoercion(
   schema: Schema, definitions: readonly VariableDefinition[], options: CoercionOptions = {},
 ): VariableCoercionPlan {
@@ -56,6 +61,7 @@ export function compileVariableCoercion(
   };
 }
 
+/** Matches argument nodes to their definitions and builds a plan for binding variables. */
 export function compileArgumentCoercion(
   schema: Schema, definitions: readonly (InputValueDefinition | VariableDefinition)[], args: readonly Argument[],
   options: CoercionOptions = {},
@@ -63,6 +69,7 @@ export function compileArgumentCoercion(
   return compileArguments(schemaForUse(schema), definitions, args, options);
 }
 
+/** Builds a plan for converting resolver results to scalar or enum values. */
 export function compileLeafResultCoercion(
   type: Enum | ScalarType,
   options: CoercionOptions = {},

@@ -1,24 +1,25 @@
 # @gqqql/builder
 
-Typed code-first GraphQL schema and resolver bundles for native gqqql execution.
-Refs keep recursive models independent of field inference. Fields are nullable by
-default; singleton tuples describe lists and `t.nonNull(type)` adds a wrapper.
+Define a GraphQL schema and its resolvers in TypeScript. Each user record
+stores friends as IDs. When a query asks for friends' names, a loader
+fetches the corresponding user records.
 
 ```sh
 pnpm add @gqqql/builder @gqqql/runtime
 ```
 
 ```ts
-import { createBuilder } from '@gqqql/builder';
+import { createBuilder, orderResults } from '@gqqql/builder';
 import { createRunner } from '@gqqql/runtime/runner';
 
 type UserModel = { id: string; name: string; friends: readonly string[] };
-type Context = {
-  users(ids: readonly string[], signal: AbortSignal): readonly UserModel[];
-};
-const t = createBuilder<Context>();
+const rows: UserModel[] = [
+  { id: '1', name: 'Ada', friends: ['2'] },
+  { id: '2', name: 'Grace', friends: [] },
+];
+const t = createBuilder();
 const users = t.loader({
-  batch: (ids: readonly string[], ctx, signal) => ctx.users(ids, signal),
+  batch: (ids: readonly string[]) => orderResults(ids, rows, row => row.id),
 });
 const User = t.objectRef('User', users);
 const user = t.loadableObject(User, { fields: f => ({
@@ -35,59 +36,86 @@ const query = t.queryType(Query, { fields: f => ({
   }),
 }) });
 const bundle = t.schema({ query, types: [user] });
-export function app(context: Context) {
-  return createRunner({ ...bundle, context: () => context, validateSchema: true });
-}
+const handle = createRunner(bundle);
+const { result } = await handle.runOperation({
+  query: '{ user(id: "1") { name friends { name } } }',
+}, {});
+console.log(result);
+// { data: { user: { name: 'Ada', friends: [{ name: 'Grace' }] } } }
 ```
 
-A loadable field accepts a key or a full object. Key misses batch at the executor's
-breadth frontier, duplicate keys share a fetch, and successful raw rows cache for
-the current Engine scope. `users.load(id, user => user.name)` projects the same
-row into a scalar field without splitting batching identity. These calls return
-lazy tokens. Return them directly from resolvers. The builder also re-exports
-`orderResults`, `fieldFailure` and `lazy` from execution.
+The `User` reference exists before its fields do, so `friends` can refer back
+to `User`. The tuple `[User]` describes a list. Fields are nullable by default,
+and `t.nonNull(type)` makes a type non-null.
 
-Ordinary object refs use `t.objectRef<Model>()('Name')` and `t.objectType(ref, ...)`.
-Resolverless ID properties can hold strings or numbers. ID arguments arrive as
-strings. Explicit callbacks retain their identity. Callbacks with fewer than four
-declared parameters enter `plainResolvers`. A default parameter shortens the
-function's reported arity. Set `plainResolver: false` to receive field metadata
-even when using default or rest parameters. Property fields emit no wrapper.
+## Loading users
 
-Interfaces describe the full union of implementing models. A union can omit
-`resolveType` when every model has a literal `__typename` naming a member.
-Use `OneOf<{ id: string; name: string }>` for a choice of input fields.
-Built-in scalar and enum defaults, including lists, use `default`. Custom scalars
-and named inputs use `defaultLiteral` with an AST constant built using `Kind`.
+The `user` resolver returns Ada's ID. The executor loads her row, then reads
+`friends` and loads Grace's row. A resolver can also return a complete object.
+At each depth, the executor batches missing keys, fetches duplicate keys once
+and caches successful rows for that execution.
 
-Enum tuples can mix names and metadata, for example
+For a field that returns only the name, a resolver can return
+`users.load(id, user => user.name)` directly. This lookup shares the batch
+and cached row with other lookups for the same ID. The builder re-exports
+`orderResults`, `fieldFailure` and `lazy` from `@gqqql/execution`.
+
+## Fields and resolvers
+
+For objects without a loader, pair `t.objectRef<Model>()('Name')` with
+`t.objectType(ref, ...)`. A field without a resolver reads the matching
+property directly. An ID property can contain a string or number. Resolvers
+receive ID arguments as strings.
+
+By default, the builder registers resolvers with a `length` below four in
+`plainResolvers`. JavaScript counts parameters up to the first default or
+rest parameter. With `plainResolver: false`, the resolver receives
+field metadata as its fourth argument regardless of that count.
+
+An interface's model is the union of its implementing models. A union can
+omit `resolveType` when each model has a literal `__typename` naming a member.
+
+## Inputs and metadata
+
+`OneOf<{ id: string; name: string }>` accepts either an ID or a name.
+Built-in scalars, enums and lists of these types take a `default` value.
+Custom scalars and named input objects take a `defaultLiteral` expressed
+as a constant AST node with a `Kind` tag.
+
+An enum can mix names and entries with metadata, as in
 `values: ['RED', { name: 'BLUE', description: 'Cool', deprecationReason: 'Use RED' }]`.
-Arguments and input fields accept `deprecationReason` when nullable or defaulted. Custom
-scalars accept `specifiedByURL`. Omit unused coercion hooks for a one-way scalar
-and return `undefined` from a hook to signal failure.
+Nullable arguments and input fields accept `deprecationReason`, as do those
+with defaults. Custom scalars support `specifiedByURL` and separate input
+and output hooks. A hook signals failure by returning `undefined`.
 
-Inside `t.subscriptionType`, pass the source callback first in
-`f.subscription(subscribe, { type, args, resolve })`. TypeScript infers the
-event passed to `resolve` from the source, and `args` types both callbacks.
-Omit `resolve` when the event already carries the field by name. For example,
-an event `{ changed: item }` supplies the `changed` field directly.
+## Subscriptions and async lists
 
-Enable asynchronous list results with `createBuilder<Context>({ features: { incrementalDelivery: true } })`.
+Inside `t.subscriptionType`, the first argument to
+`f.subscription(subscribe, { type, args, resolve })` supplies the event
+source. TypeScript infers the event type for `resolve` from that source.
+`args` sets the argument types for both callbacks. An event such as
+`{ changed: item }` supplies the `changed` field without a separate resolver.
 
-Call `printSDL(bundle)` from `@gqqql/builder` for the SDL string.
-For development, import `saveSDL` from `@gqqql/builder/dev` and supply
-`{ path, write }`; the writer receives canonical SDL. Construction performs no
-filesystem writes and loads no SDL parser. The bundle also spreads directly into
-native `execute` options. Builder types and construction establish schema validity;
-runners bypass the full schema validator for these bundles, even with
-`validateSchema: true`. Request-document validation and security still run.
+`createBuilder<Context>({ features: { incrementalDelivery: true } })`
+enables async iterables as list results.
 
-Declarations construct runnable native records directly. Literals, options and
-config are readonly caller contracts: the builder borrows them without copying or
-freezing, and callers must not mutate them. Authentication rejects copied opaque
-products. Printing reads native declarations; native schemas expose no source/document
-references. Extensions recheck affected facts or fall back to full validation.
-Shim directive metadata views are lazy; structural AST rewriting is unsupported.
+## Using the bundle
+
+The same bundle works with `createRunner(bundle)` and
+`execute({ ...bundle, document })`. The builder checks the schema during
+construction. Runners skip a second schema check for that bundle, even with
+`validateSchema: true`. They still validate requests and apply security limits.
+Schema extensions trigger checks on the affected definitions or a full
+validation pass.
+
+The builder uses readonly options and literals without copying or freezing
+them. It checks the identity of type references, so a spread copy of a
+reference such as `{ ...User }` fails that check.
+
+`printSDL(bundle)` returns the schema as a string. To save it during
+development, import `saveSDL` from `@gqqql/builder/dev` and call
+`saveSDL(bundle, { path, write })`. The supplied writer receives the path
+and SDL. Building the schema itself uses no SDL parser or filesystem access.
 
 ## Public types
 
@@ -99,8 +127,8 @@ Shim directive metadata views are lazy; structural AST rewriting is unsupported.
 - `Input`, `Output` and `ResolveOutput` derive TypeScript value types for
   inputs, outputs and resolver returns.
 - `FieldBuilder`, `InterfaceFieldBuilder`, `InputBuilder` and
-  `SubscriptionFieldBuilder` describe field callbacks. `FieldPolicy` types
-  field limits against the field's arguments.
+  `SubscriptionFieldBuilder` describe field callbacks. `FieldPolicy` ties
+  field limits to the names and types of the arguments.
 
-The governing API and guarantees are in [LLP 0019](https://github.com/kitten/gqqql/blob/main/llp/0019-code-first-builder.guide.md);
-package boundaries follow [LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md).
+See [code-first schemas and loading](https://github.com/kitten/gqqql/blob/main/llp/0019-code-first-builder.guide.md)
+and the [package architecture](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md).

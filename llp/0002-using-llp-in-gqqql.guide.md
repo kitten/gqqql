@@ -56,7 +56,8 @@ READMEs hold usage and API documentation; `llp/references.md` routes normative
 sources and maintained checks. Attribute summaries of external normative
 text. Historical experiment logs stay outside the public tree.
 
-In production, tests and scripts, comments are sparse `@ref` references,
+Bundled declarations retain public TSDoc. Other comments in production,
+tests and scripts are sparse `// @ref` references,
 required tool annotations or `NOTE(@kitten):` for non-obvious local intent;
 no rationale, policy or exceptions. Model sources may state assumptions.
 

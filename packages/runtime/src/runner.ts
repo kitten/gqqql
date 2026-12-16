@@ -16,7 +16,9 @@ import { encodeMultipart, httpStatus, serialize, type GraphQLMediaType } from '.
 import { prepend, streamBody, subscriptionEvents } from './stream';
 import { attachTransport, legacyContentType, modernContentType, isPayloadTooLarge, type Reply, type RunnerRequest } from './transport';
 
+/** A stage timed by the runner's `onPhase` callback. */
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialize';
+/** Handles a Fetch request and returns a promise for its response. */
 export type FetchHandler = (request: Request) => Promise<Response>;
 export type {
   CoordinateOverrides, Deadlines, DepthLimits, DepthPolicy, HTTPPolicy, IntrospectionMode, IntrospectionPolicy,
@@ -24,12 +26,14 @@ export type {
 } from './security';
 export { markSafeError } from './masking';
 
+/** The processing stage that produced a decoded operation's result. */
 export type OperationPhase = 'request' | 'parse' | 'operation' | 'validation' | 'input' | 'execution';
 
 type ContextOption<Context, Value> = undefined extends Context
   ? { readonly context?: Value }
   : { readonly context: Value };
 
+/** Host context and optional cancellation signal for a decoded operation. */
 export type OperationContext<Context = unknown> = ContextOption<Context, Context> & {
   readonly signal?: AbortSignal;
 };
@@ -41,11 +45,13 @@ type ParsedBody = ({ readonly query: string; readonly documentId?: never } |
   readonly extensions?: Readonly<Record<string, unknown>> | null;
 };
 
+/** A Fetch handler with `ready` for startup checks and `runOperation` for decoded requests. */
 export type Runner<Context = unknown> = FetchHandler & {
   readonly ready: Promise<void>;
   readonly runOperation: (parsedBody: ParsedBody, host: OperationContext<Context>) => Promise<OperationResult>;
 };
 
+/** The GraphQL result, processing stage and selected operation when available. */
 export interface OperationResult {
   readonly phase: OperationPhase;
   readonly operation?: Operation;
@@ -56,6 +62,7 @@ interface HTTPSettings<Context> extends RunnerSettings<Context> {
   readonly formatResult?: (outcome: OperationResult, host: OperationContext<Context | undefined>) => GraphQLResult;
 }
 
+/** Schema, execution settings and request handling options for a runner. */
 export type RunnerOptions<Context = unknown> = HTTPSettings<Context> &
   ContextOption<Context, (request: Request) => PromiseOrValue<Context>>;
 
@@ -126,6 +133,7 @@ function requestProblem(phase: OperationPhase, cause: unknown): cause is ErrorRe
     (phase === 'operation' && isRequestProblem(cause));
 }
 
+/** Creates a runner for Fetch requests and decoded GraphQL operations. */
 export function createRunner<Context = unknown>(options: RunnerOptions<Context>): Runner<Context> {
   const { context, onPhase, formatResult } = options;
   const { active, schema, incremental, trusted, security, measured, deadlineAt, executionRequest, checkDocument, readDocument, canReuse, inline, streaming } =

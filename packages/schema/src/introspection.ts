@@ -99,6 +99,7 @@ export function introspectType(schema: Schema, name: string): IntrospectionObjec
   return visibleType(schema, type) ? context(schema).type(type) : null;
 }
 
+/** Options for including descriptions, deprecations and other introspection details. */
 export interface IntrospectionOptions {
   readonly descriptions?: boolean;
   readonly specifiedByUrl?: boolean;

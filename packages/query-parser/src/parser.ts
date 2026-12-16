@@ -335,6 +335,7 @@ function readExecutableRoot(): Document {
   return new ExecutableRoot(readDefinitions(), features);
 }
 
+/** Parses a GraphQL document of operations and fragments. */
 export function parse(source: string): Document {
   return parseOne(source, readExecutableRoot);
 }
@@ -376,18 +377,22 @@ export function parseStandalone(source: string, mode: 'value' | 'const' | 'type'
   return parseOne<Value | TypeRef>(source, read, true, limits);
 }
 
+/** Parses a standalone input value, including variable references. */
 export function parseValue(source: string): Value {
   return parseOne(source, readInputValue);
 }
 
+/** Parses a standalone constant value without variable references. */
 export function parseConstValue(source: string): ConstValue {
   return parseOne(source, readConstValue);
 }
 
+/** Parses a type reference such as `[String!]!`. */
 export function parseType(source: string): TypeRef {
   return parseOne(source, readType);
 }
 
+/** Parses a schema coordinate such as `Query.user(id:)`. */
 export function parseSchemaCoordinate(source: string): SchemaCoordinate {
   return parseOne(source, readCoordinate, false);
 }

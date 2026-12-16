@@ -452,7 +452,9 @@ type CheckName = keyof typeof checks;
 const typeCheckNames = Object.keys(typeChecks) as CheckName[];
 const checkNames = Object.keys(checks) as CheckName[];
 
+/** The name of an individual schema validation check. */
 export type SchemaValidationRule = CheckName | (typeof buildCodes)[number];
+/** The rule names accepted by `validateSchema`. */
 export const schemaValidationRules: readonly SchemaValidationRule[] = [
   ...buildCodes,
   ...checkNames,

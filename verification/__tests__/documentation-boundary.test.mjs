@@ -35,6 +35,28 @@ test('rejects inline comment rationale without confusing it with literal text', 
   expect(commentIssues('fixture.ts', code).map(issue => issue.line)).toEqual([4, 5]);
 });
 
+test('distinguishes export descriptions and line references from policy and block references', () => {
+  const code = [
+    '// @ref LLP 0009#field-plans',
+    '/** Collects fields for a selection. */',
+    'export function collect() {}',
+    '/** Callers must validate the document. */',
+    'export type Request = string;',
+    '/** Reuses the plan because it saves work. */',
+    'export const plan = {};',
+    '/** @ref LLP 0009#field-plans */',
+    'export interface Field {}',
+    '/** A private binding. */',
+    'const local = 1;',
+    '/** Collects fields. Do not call this directly. */',
+    'export function fields() {}',
+    '/** A list of fields. */',
+    '/** @internal */',
+    'export type Fields = string[];',
+  ].join('\n');
+  expect(commentIssues('fixture.ts', code).map(issue => issue.line)).toEqual([4, 6, 8, 10, 12]);
+});
+
 test('reports an imperative design disposition in a support document', () => {
   const evidence = 'The candidate ran at 100 ops/s.\nKeep the current shape.';
   expect(markdownIssues(evidence, true)).toEqual([2]);

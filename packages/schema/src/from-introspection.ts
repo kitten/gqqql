@@ -18,19 +18,23 @@ interface Deprecation {
   readonly isDeprecated?: boolean;
   readonly deprecationReason?: string | null;
 }
+/** A type reference whose `ofType` links describe list and non-null wrappers. */
 export interface IntrospectionTypeRef {
   readonly kind: string;
   readonly name?: string | null;
   readonly ofType?: IntrospectionTypeRef | null;
 }
+/** An argument or input field with its type and optional default as GraphQL source. */
 export interface IntrospectionInput extends Name, Description, Deprecation {
   readonly type: IntrospectionTypeRef;
   readonly defaultValue?: string | null;
 }
+/** A field’s arguments and return type in an introspection result. */
 export interface IntrospectionField extends Name, Description, Deprecation {
   readonly args?: readonly IntrospectionInput[];
   readonly type: IntrospectionTypeRef;
 }
+/** A named type in an introspection result, with details specific to its kind. */
 export interface IntrospectionNamedType extends Name, Description {
   readonly kind: 'SCALAR' | 'OBJECT' | 'INTERFACE' | 'UNION' | 'ENUM' | 'INPUT_OBJECT';
   readonly fields?: readonly IntrospectionField[] | null;
@@ -41,11 +45,13 @@ export interface IntrospectionNamedType extends Name, Description {
   readonly isOneOf?: boolean | null;
   readonly specifiedByURL?: string | null;
 }
+/** A directive’s arguments, locations and repeatability in an introspection result. */
 export interface IntrospectionDirective extends Name, Description, Deprecation {
   readonly args?: readonly IntrospectionInput[];
   readonly locations: readonly string[];
   readonly isRepeatable?: boolean;
 }
+/** The `__schema` data returned by a schema introspection query. */
 export interface IntrospectionResult {
   readonly __schema: {
     readonly description?: string | null;
@@ -189,6 +195,7 @@ function directive(node: IntrospectionDirective): DirectiveDefinition {
   };
 }
 
+/** Rebuilds a schema from an introspection result. */
 export function schemaFromIntrospection(result: IntrospectionResult): SourceSchema {
   return profileSchemaFromIntrospection(result);
 }

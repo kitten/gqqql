@@ -25,6 +25,7 @@ import { scalarHooks } from './schema/scalar-hooks';
 import { toNativeSchema, type GraphQLSchema } from './schema/schema';
 import { typeFromAST } from './value';
 
+/** A fragment definition with its variable declarations indexed by name. */
 export interface FragmentSignature {
   readonly definition: FragmentDefinitionNode;
   readonly variableDefinitions: Map<string, VariableDefinitionNode>;
@@ -44,6 +45,7 @@ interface Frame {
   readonly fragmentArgument?: VariableDefinitionNode;
 }
 
+/** Tracks the types and schema elements in scope during document traversal. */
 export class TypeInfo {
   private readonly frames: Frame[];
   constructor(
@@ -142,6 +144,7 @@ export class TypeInfo {
   leave(_node: ASTNode): void { if (this.frames.length > 1) this.frames.pop(); }
 }
 
+/** Wraps a visitor to update type information as it enters and leaves nodes. */
 export function visitWithTypeInfo(typeInfo: TypeInfo, visitor: ASTVisitor): ASTVisitor {
   return {
     [composite]: visitor[composite],
@@ -162,6 +165,7 @@ export function visitWithTypeInfo(typeInfo: TypeInfo, visitor: ASTVisitor): ASTV
   };
 }
 
+/** The error limit and compatibility options for document validation. */
 export interface ValidationOptions {
   readonly maxErrors?: number;
   readonly hideSuggestions?: boolean | null;
@@ -180,6 +184,7 @@ interface VariableUsage {
 
 type NodeWithSelectionSet = OperationDefinitionNode | FragmentDefinitionNode;
 
+/** Schema, document, type information and error reporting shared by validation visitors. */
 export class ValidationContext {
   private readonly signatures = new Map<string, FragmentSignature>();
   private readonly variableUsages = new WeakMap<NodeWithSelectionSet, readonly VariableUsage[]>();
@@ -267,6 +272,7 @@ export class ValidationContext {
   }
 }
 
+/** A function that creates a document visitor from a validation context. */
 export type ValidationRule = (context: ValidationContext) => ASTVisitor;
 
 const aborted = Symbol('validation aborted');
@@ -298,46 +304,74 @@ function rule(name: string, implementation: NativeRule): ValidationRule {
   return wrapper;
 }
 
+/** Reports non-executable definitions in a request document. */
 export const ExecutableDefinitionsRule = rule('ExecutableDefinitionsRule', nativeRules.executableDefinitions);
+/** Checks that the schema has a root type for each operation kind used. */
 export const KnownOperationTypesRule = rule('KnownOperationTypesRule', nativeRules.operationTypeExistence);
+/** Reports duplicate operation names in a document. */
 export const UniqueOperationNamesRule = rule('UniqueOperationNamesRule', nativeRules.operationNameUniqueness);
+/** Reports anonymous operations that share a document with other operations. */
 export const LoneAnonymousOperationRule = rule('LoneAnonymousOperationRule', nativeRules.loneAnonymousOperation);
+/** Checks that a subscription selects one non-introspection root field. */
 export const SingleFieldSubscriptionsRule = rule('SingleFieldSubscriptionsRule', nativeRules.singleRootField);
+/** Checks field selections against the enclosing type. */
 export const FieldsOnCorrectTypeRule = rule('FieldsOnCorrectTypeRule', configured(on([NativeKind.Field], context => node => {
   const { field, parentType } = context.frame;
   if (!field && isNativeCompositeType(parentType)) {
     reportUnknownField(node.name, parentType, context.report);
   }
 })));
+/** Checks that fields sharing a response name can be merged. */
 export const OverlappingFieldsCanBeMergedRule = rule('OverlappingFieldsCanBeMergedRule', nativeRules.fieldSelectionMerging);
+/** Checks for missing selections on composite fields and extra selections on leaf fields. */
 export const ScalarLeafsRule = rule('ScalarLeafsRule', nativeRules.leafFieldSelections);
+/** Checks argument names against the field or directive definition. */
 export const KnownArgumentNamesRule = rule('KnownArgumentNamesRule', nativeRules.argumentNames);
+/** Reports duplicate arguments on a field or directive. */
 export const UniqueArgumentNamesRule = rule('UniqueArgumentNamesRule', nativeRules.argumentUniqueness);
+/** Reports missing required arguments on fields and directives. */
 export const ProvidedRequiredArgumentsRule = rule('ProvidedRequiredArgumentsRule', nativeRules.requiredArguments);
+/** Reports duplicate fragment names. */
 export const UniqueFragmentNamesRule = rule('UniqueFragmentNamesRule', nativeRules.fragmentNameUniqueness);
+/** Reports unknown types in fragment type conditions. */
 export const KnownTypeNamesRule = rule('KnownTypeNamesRule', nativeRules.fragmentSpreadTypeExistence);
+/** Checks that fragment type conditions refer to composite types. */
 export const FragmentsOnCompositeTypesRule = rule('FragmentsOnCompositeTypesRule', nativeRules.fragmentsOnCompositeTypes);
+/** Finds fragments unreachable from any operation. */
 export const NoUnusedFragmentsRule = rule('NoUnusedFragmentsRule', nativeRules.fragmentsMustBeUsed);
+/** Reports fragment spreads with no matching definition. */
 export const KnownFragmentNamesRule = rule('KnownFragmentNamesRule', nativeRules.fragmentSpreadTargetDefined);
+/** Detects cycles among fragment spreads. */
 export const NoFragmentCyclesRule = rule('NoFragmentCyclesRule', nativeRules.fragmentSpreadsMustNotFormCycles);
+/** Checks whether the fragment and its parent selection can match the same object. */
 export const PossibleFragmentSpreadsRule = rule('PossibleFragmentSpreadsRule', nativeRules.fragmentSpreadIsPossible);
+/** Reports duplicate fields in input object literals. */
 export const UniqueInputFieldNamesRule = rule('UniqueInputFieldNamesRule', nativeRules.inputObjectFieldUniqueness);
 const valueChecks = groupBuiltInRules([
   nativeRules.valuesOfCorrectType, nativeRules.inputObjectFieldNames, nativeRules.inputObjectRequiredFields,
 ]);
+/** Checks input literals against their expected types, including input object fields. */
 export const ValuesOfCorrectTypeRule = rule('ValuesOfCorrectTypeRule', valueChecks);
+/** Checks directive names and the locations where they appear. */
 export const KnownDirectivesRule = rule('KnownDirectivesRule', groupBuiltInRules([
   nativeRules.directivesAreDefined, nativeRules.directivesAreInValidLocations,
 ]));
+/** Reports repeated uses of a non-repeatable directive at one location. */
 export const UniqueDirectivesPerLocationRule = rule('UniqueDirectivesPerLocationRule', nativeRules.directivesAreUniquePerLocation);
+/** Reports duplicate variable declarations in the same scope. */
 export const UniqueVariableNamesRule = rule('UniqueVariableNamesRule', nativeRules.variableUniqueness);
+/** Checks that variable declarations use input types. */
 export const VariablesAreInputTypesRule = rule('VariablesAreInputTypesRule', nativeRules.variablesAreInputTypes);
+/** Reports variable references without a matching declaration. */
 export const NoUndefinedVariablesRule = rule('NoUndefinedVariablesRule', nativeRules.allVariableUsesDefined);
+/** Reports variables declared but unused. */
 export const NoUnusedVariablesRule = rule('NoUnusedVariablesRule', nativeRules.allVariablesUsed);
+/** Checks that variable types are compatible with their input positions. */
 export const VariablesInAllowedPositionRule = rule('VariablesInAllowedPositionRule', nativeRules.allVariableUsagesAreAllowed);
 
 rule('IncrementalDeliveryRule', incrementalDeliveryRule);
 
+/** Detects excessive nesting of list fields in introspection queries. */
 export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisitor {
   const admitted = new Map<string, number>();
   return {
@@ -380,6 +414,7 @@ export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisito
   };
 }
 
+/** The default set of executable document validation rules. */
 export const specifiedRules: readonly ValidationRule[] = Object.freeze([
   ...adapters.keys(), MaxIntrospectionDepthRule,
 ]);
@@ -388,6 +423,7 @@ export const specifiedRules: readonly ValidationRule[] = Object.freeze([
 const specifiedAdapters = Array.from(adapters.values());
 const groupedSpecifiedRules = [groupBuiltInRules(specifiedAdapters)];
 
+/** Reports selections of the `__schema` and `__type` introspection fields. */
 export const NoSchemaIntrospectionCustomRule: ValidationRule = context => ({
   Field(node) {
     if (node.name.value === '__schema' || node.name.value === '__type') {
@@ -400,6 +436,7 @@ function validationLimitError(): GraphQLError {
   return new GraphQLError('Too many validation errors, error limit reached. Validation aborted.');
 }
 
+/** Checks a document against a schema and returns the validation errors. */
 export function validate(
   schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[] = specifiedRules,
   options?: ValidationOptions,

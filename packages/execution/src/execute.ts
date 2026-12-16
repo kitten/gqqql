@@ -21,6 +21,7 @@ import { isSourceStream, responseStream, type AbortSource, type StreamCancellati
 import { IndexedResolverView } from './indexed-resolver-view';
 import { deadlineError, deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 
+/** Schema, document, input values and resolver settings for an operation. */
 export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
   readonly schema: Schema;
   readonly document: ValidationDocument;
@@ -186,6 +187,7 @@ function executeTemplate<Context>(
     new Scheduler(operation, request, variables, coercion, deadline, cancellation, asyncLists).run(request.root);
 }
 
+/** A single GraphQL result or an asynchronous sequence of incremental payloads. */
 export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
 
 export function executeValidated<Context>(
@@ -240,11 +242,13 @@ function withGraph<Context>(request: ExecutionRequest<Context>): ExecutionReques
   return schema === request.schema ? request : { ...request, schema };
 }
 
+/** Runs a query or mutation and includes deferred fields and streamed items in one result. */
 export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult> {
   request = withGraph(request);
   return executeValidated(request, observeDocument(request.document) === true);
 }
 
+/** Runs a query or mutation with incremental delivery or returns one combined result. */
 export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>, options: { readonly inline: true },
 ): PromiseOrValue<GraphQLResult>;
@@ -261,6 +265,7 @@ export function executeIncrementally<Context>(
   return executeValidated(request, observeDocument(request.document) === true, undefined, request.signal, options?.inline === true);
 }
 
+/** An async iterator of subscription results or an error from setup. */
 export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | RequestError;
 
 function prepareSubscription<Context>(
@@ -327,6 +332,7 @@ function prepareSubscription<Context>(
   }
 }
 
+/** Opens a subscription and executes its selection set for each source event. */
 export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult> {
   request = withGraph(request);
   return subscribeWithEventSchema(request, request.schema);

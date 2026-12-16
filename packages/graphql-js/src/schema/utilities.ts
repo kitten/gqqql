@@ -29,6 +29,7 @@ function sortDefinition(node: TypeSystemDefinition): TypeSystemDefinition {
   }
 }
 
+/** Returns a schema with types and their members sorted by name. */
 export function lexicographicSortSchema(schema: GraphQLSchema): GraphQLSchema {
   const native = toNativeSchema(schema);
   const facts = schemaDocumentDefinitions(native);
@@ -40,6 +41,7 @@ export function lexicographicSortSchema(schema: GraphQLSchema): GraphQLSchema {
   return wrapExtendedSchema(selectDirectives(sorted, [...native.directives.keys()].sort(compare)), schema);
 }
 
+/** Builds an introspection query with the requested optional fields. */
 export function getIntrospectionQuery(options: IntrospectionOptions = {}): string {
   const description = options.descriptions === false ? '' : 'description';
   const inputDeprecated = options.inputValueDeprecation ? '(includeDeprecated: true)' : '';

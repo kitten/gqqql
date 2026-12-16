@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -13,6 +14,7 @@ const directory = mkdtempSync(join(tmpdir(), 'gqqql-export-consumers-'));
 try {
   mkdirSync(join(directory, 'node_modules/@gqqql'), { recursive: true });
   const entries = [];
+  const declarations = new Set();
   const roots = [];
   const readmes = [root];
   let packages = 0;
@@ -23,9 +25,13 @@ try {
     const manifest = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'));
     roots.push(manifest.name);
     symlinkSync(path, join(directory, 'node_modules', manifest.name));
-    for (const entry of Object.keys(manifest.exports)) {
+    for (const [entry, target] of Object.entries(manifest.exports)) {
       assert(!entry.includes('*'), 'Enumerate concrete consumer imports for wildcard exports');
       entries.push(manifest.name + (entry === '.' ? '' : entry.slice(1)));
+      if (!entry.startsWith('./internal')) {
+        declarations.add(join(path, target.import.types));
+        declarations.add(join(path, target.require.types));
+      }
     }
     packages++;
   }
@@ -47,6 +53,15 @@ try {
     types: ['node'], typeRoots: [join(root, 'node_modules/@types')],
   }, include: ['*.mts', '*.cts'] }));
   execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', join(directory, 'tsconfig.json')], { stdio: 'pipe' });
+  const program = ts.createProgram([...declarations], { module: ts.ModuleKind.NodeNext, types: [] });
+  const checker = program.getTypeChecker();
+  for (const path of declarations) {
+    const module = checker.getSymbolAtLocation(program.getSourceFile(path));
+    for (const symbol of checker.getExportsOfModule(module)) {
+      const owner = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+      assert(owner.getDocumentationComment(checker).length, `Missing description for ${symbol.name} in ${path}`);
+    }
+  }
   const rootImports = roots.map((entry, i) =>
     `import * as entry${i} from ${JSON.stringify(entry)}; void entry${i};`).join('\n');
   writeFileSync(join(directory, 'node10.ts'), rootImports + `

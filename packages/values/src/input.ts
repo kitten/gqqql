@@ -226,6 +226,7 @@ function once<T>(evaluate: () => CoercionResult<T>): () => CoercionResult<T> {
   };
 }
 
+/** Resolves argument literals and variable references into named input values. */
 export interface ArgumentCoercionPlan {
   coerce(variables?: ValueMap): CoercionResult<ValueMap>;
 }

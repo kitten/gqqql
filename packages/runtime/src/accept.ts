@@ -73,12 +73,14 @@ export const jsonOffers = [
   { mediaType: legacy, parameters: { charset: 'utf-8' } },
 ] as const;
 
+/** A candidate response media type with optional parameters and matching constraints. */
 export interface MediaOffer<T extends string> {
   readonly mediaType: T;
   readonly parameters?: Readonly<Record<string, string>>;
   readonly explicit?: boolean;
 }
 
+/** Matches an `Accept` header to the best available offer, or returns `null`. */
 export function negotiateMediaType<T extends string>(
   accept: string | undefined, offers: readonly MediaOffer<T>[],
 ): T | null {

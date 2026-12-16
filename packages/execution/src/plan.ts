@@ -15,6 +15,7 @@ import { fieldRecord, recipeCompiledScope, RecipeScope, recipeKey, type RecipeSc
 import { RequestScope, RequestScopeIndex } from './request-scope';
 import { fieldShape, fieldShapes } from './request-field';
 
+/** A problem selecting or preparing an operation for execution. */
 export interface RequestProblem {
   readonly kind: 'execution-request';
   readonly message: string;
@@ -24,10 +25,12 @@ export function requestProblem(message: string): RequestProblem {
   return { kind: 'execution-request', message };
 }
 
+/** Checks for the `execution-request` marker on a thrown value. */
 export function isRequestProblem(error: unknown): error is RequestProblem {
   return typeof error === 'object' && error !== null && 'kind' in error && error.kind === 'execution-request';
 }
 
+/** Selects the named operation or the only operation in a document. */
 export function getOperation(document: ValidationDocument, operationName?: string | null): Operation {
   let operation: Operation | undefined;
   for (const definition of document.definitions) {
@@ -43,6 +46,7 @@ export function getOperation(document: ValidationDocument, operationName?: strin
   throw requestProblem(operationName == null ? 'The document has no operation.' : 'Unknown operation.');
 }
 
+/** A selected field with its schema definition, response key and child selections. */
 export interface FieldPlan {
   readonly name: string;
   readonly responseKey: string;
@@ -71,17 +75,20 @@ type CompiledSelection =
   | { readonly unknownField: true; readonly directives: readonly Directive[] }
   | { readonly branch: ScopeBranch; readonly directives: readonly Directive[] };
 
+/** Maps an ordered sequence of selection sets to its scope. */
 export interface ScopeIndex {
   readonly rest: WeakMap<SelectionSet, ScopeIndex>;
   scope?: SelectionScope;
 }
 
+/** Selection sets grouped for evaluation against concrete object types. */
 export interface SelectionScope {
   readonly sets: readonly SelectionSet[];
   readonly coordinate?: string;
   readonly concrete: WeakMap<ObjectType, WeakMap<SelectionSet, readonly CompiledSelection[]>>;
 }
 
+/** An operation with its schema, root selections and fragment definitions. */
 export interface OperationPlan {
   readonly schema: Schema;
   readonly document: ValidationDocument;
@@ -115,6 +122,7 @@ function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionSc
   return index.scope ??= local ? local.make(sets) : { sets, concrete: new WeakMap() };
 }
 
+/** Builds a field selection plan for an operation without running resolvers. */
 export function plan(schema: Schema, document: ValidationDocument, operationName?: string | null): OperationPlan {
   return planOperation(schemaForUse(schema), document, getOperation(document, operationName));
 }
@@ -390,6 +398,7 @@ interface ScopedSet {
   readonly variables: ValueMap;
 }
 
+/** Request variables and input bindings for fragment scopes and their fields. */
 export interface FragmentBindings {
   readonly variables: ValueMap;
   readonly inputs: InputPlan;

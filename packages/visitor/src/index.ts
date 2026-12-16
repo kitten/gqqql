@@ -1,20 +1,29 @@
 import { Kind } from '@gqqql/ast';
 import type { Node } from '@gqqql/ast';
 
+/** Control values for continuing, skipping a subtree or stopping a visitor. */
 export const VisitFlow = { Next: 0, Skip: 1, Break: 2 } as const;
 export type VisitFlow = (typeof VisitFlow)[keyof typeof VisitFlow];
-export const { Next, Skip, Break } = VisitFlow;
+/** Continues traversal with the current visitor. */
+export const Next = VisitFlow.Next;
+/** Skips the current node's descendants and leave callback for this visitor. */
+export const Skip = VisitFlow.Skip;
+/** Stops this visitor for the rest of the traversal. */
+export const Break = VisitFlow.Break;
 
+/** The path of AST property names and array indices to the current node. */
 export interface VisitInfo {
   // @ref LLP 0006#design-notes
   readonly path: readonly (string | number)[];
 }
 
+/** Optional enter and leave callbacks that control traversal of an AST. */
 export interface Visitor {
   enter?(node: Node, info: VisitInfo): VisitFlow | void;
   leave?(node: Node, info: VisitInfo): VisitFlow | void;
 }
 
+/** Maps each numeric node kind to its corresponding AST node type. */
 export type NodeByKind = { readonly [K in Kind]: Extract<Node, { kind: K }> };
 type ChildKey<N> = {
   [K in keyof N]-?: N[K] extends Node | readonly Node[] | null ? K : never;
@@ -86,6 +95,7 @@ function isList(child: Node | readonly Node[]): child is readonly Node[] {
   return Array.isArray(child);
 }
 
+/** Walks every node depth first with optional enter and leave callbacks. */
 export function visitAll(
   node: Node,
   visitor: { enter?(node: Node): void; leave?(node: Node): void },
@@ -128,10 +138,12 @@ export function visitAll(
 
 const compositions = new WeakMap<Visitor, readonly Visitor[]>();
 
+/** Returns a flat list of visitors in callback order. */
 export function visitorsOf(visitor: Visitor): readonly Visitor[] {
   return compositions.get(visitor) ?? [visitor];
 }
 
+/** Combines visitors in one traversal. Each can skip a subtree or stop independently. */
 export function compose(...visitors: Visitor[]): Visitor {
   const composed: Visitor = {};
   compositions.set(composed, visitors.flatMap(visitorsOf));
@@ -147,6 +159,7 @@ interface ActiveVisitor extends VisitorLink {
   readonly index: number;
 }
 
+/** Walks an AST depth first, passing the current path to the visitor. */
 export function visit(root: Node, visitor: Visitor): void {
   const visitors = visitorsOf(visitor);
   const active: VisitorLink = { next: null };
@@ -241,10 +254,12 @@ export function visit(root: Node, visitor: Visitor): void {
   }
 }
 
+/** Callbacks by node kind that replace nodes or remove list entries. */
 export type Folder = {
   [K in Kind]?: (node: NodeByKind[K]) => NodeByKind[K] | undefined;
 };
 
+/** Transforms an AST from the leaves up, sharing unchanged subtrees. */
 export function fold<K extends Kind>(root: Node & { readonly kind: K }, folder: Folder): NodeByKind[K];
 export function fold(root: Node, folder: Folder): Node {
   type Frame = {

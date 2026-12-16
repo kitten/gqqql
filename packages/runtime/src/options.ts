@@ -14,7 +14,7 @@ export interface RunnerSettings<Context> extends Omit<ExecutionRequest<Context>,
   };
   readonly onPhase?: (phase: RunnerPhase, durationMs: number) => void;
   readonly additionalRules?: readonly ValidationRule[];
-  /** @ref LLP 0016#startup-schema-validation */
+  // @ref LLP 0016#startup-schema-validation
   readonly validateSchema?: boolean;
   readonly security?: RunnerSecurityPolicy;
 }

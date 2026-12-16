@@ -19,6 +19,7 @@ interface VariableSignature {
   readonly default: { readonly literal: ConstValueNode } | undefined;
 }
 
+/** Variable definitions, original inputs and coerced values. */
 export interface VariableValues {
   readonly sources: Readonly<Record<string, { readonly signature: VariableSignature; readonly value?: unknown }>>;
   readonly coerced: ObjMap;
@@ -30,6 +31,7 @@ function own(values: ObjMap | null | undefined, name: string): unknown {
 
 export { valueFromASTUntyped } from './schema/untyped';
 
+/** Resolves a type reference against a schema, including list and non-null wrappers. */
 export function typeFromAST(schema: GraphQLSchema, node: TypeNode): GraphQLType | undefined {
   let wrappers: TypeNode['kind'][] | undefined;
   while (node.kind !== 'NamedType') {
@@ -46,6 +48,7 @@ export function typeFromAST(schema: GraphQLSchema, node: TypeNode): GraphQLType 
   return type;
 }
 
+/** Coerces a value node to an input type using the supplied variables. */
 export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLInputType, variables?: ObjMap | null): unknown {
   if (!node) return undefined;
   const required = type instanceof GraphQLNonNull;
@@ -302,6 +305,7 @@ type VariableResult =
   { readonly variableValues: VariableValues; readonly errors?: never } |
   { readonly variableValues?: never; readonly errors: readonly GraphQLError[] };
 
+/** Coerces request variables against their definitions and returns values or errors. */
 export function getVariableValues(
   schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap | null | undefined,
   options?: { maxErrors?: number; hideSuggestions?: boolean },
@@ -337,6 +341,7 @@ export function getVariableValues(
   return { variableValues: variableMetadata(schema, nodes, inputs, definitions, result.value) };
 }
 
+/** Resolves field or directive arguments using variables and schema defaults. */
 export function getArgumentValues(
   definition: GraphQLField<any, any> | GraphQLDirective, node: FieldNode | DirectiveNode,
   variableValues?: VariableValues | ObjMap | null, _fragmentVariables?: unknown, _hideSuggestions?: boolean,
@@ -366,6 +371,7 @@ export function getArgumentValues(
   return args;
 }
 
+/** Returns coerced arguments for the first matching directive, if present. */
 export function getDirectiveValues(
   definition: GraphQLDirective, node: { readonly directives?: readonly DirectiveNode[] },
   variableValues?: VariableValues | ObjMap | null,
@@ -374,6 +380,7 @@ export function getDirectiveValues(
   return directive ? getArgumentValues(definition, directive, variableValues) : undefined;
 }
 
+/** Returns a literal node or `null` if the input has no literal representation. */
 export function astFromValue(value: unknown, type: GraphQLInputType): ValueNode | null {
   if (value === undefined) return null;
   const required = type instanceof GraphQLNonNull;
