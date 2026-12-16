@@ -1,12 +1,10 @@
 // @ref LLP 0016#shape
+export { yieldToHost } from '@gqqql/execution/internal';
+
 export const modernContentType = 'application/graphql-response+json; charset=utf-8';
 export const legacyContentType = 'application/json; charset=utf-8';
 
 export const framesPerTurn = 256;
-
-export function yieldToHost(): Promise<void> {
-  return new Promise(resolve => (globalThis.setImmediate ?? setTimeout)(resolve));
-}
 
 export interface AbortWatcher {
   readonly aborted: boolean;

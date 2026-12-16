@@ -22,3 +22,4 @@ export {
 } from './integration';
 export { MappedList, pending } from './resolver-values';
 export { StreamCancellation } from './stream';
+export { yieldToHost } from './turn';
