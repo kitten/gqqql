@@ -2763,8 +2763,11 @@ export class Engine<Context> {
         return;
       }
       if (value == null) {
-        if (position.required || type.kind === Kind.NonNullType) this.failNull(position, field);
-        else write(position, null);
+        if (position.required || (this.itemBoundary && position.parent === this.rootPosition)) {
+          this.failNull(position, field);
+        } else {
+          write(position, null);
+        }
         return;
       }
       if (type.kind === Kind.NonNullType) type = type.type;

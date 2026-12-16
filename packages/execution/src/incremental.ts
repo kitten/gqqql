@@ -1781,21 +1781,6 @@ export class IncrementalDelivery<Context> implements StageCollector {
               invalidations = invalidatePath(invalidations, drained.invalidate);
               this.pruneInvalidated(invalidations, completed);
             }
-            if (drained.timedOut) {
-              if (patchIndex >= 0 && drained.stages) {
-                (stagedOwners ??= []).push({
-                  kind: 'stream',
-                  work,
-                  stages: drained.stages,
-                  start: drained.start,
-                  items: drained.items,
-                  patchIndex,
-                  completedIndex,
-                });
-              }
-              timedOut = true;
-              break;
-            }
           } else if (this.work.size > 1) {
             this.work.delete(id);
             this.work.set(id, work);
@@ -1810,6 +1795,10 @@ export class IncrementalDelivery<Context> implements StageCollector {
               patchIndex,
               completedIndex,
             });
+          }
+          if (drained.complete && drained.timedOut) {
+            timedOut = true;
+            break;
           }
         }
       }

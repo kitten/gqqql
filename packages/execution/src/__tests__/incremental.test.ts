@@ -2050,3 +2050,49 @@ it('clears stored between-pulls fatal errors on iterator return()', async () => 
     spy.mockRestore();
   }
 });
+
+it('fails non-null when an objectLoader resolves to null in a bounded [Item!] stream batch', async () => {
+  const loaderSchema = withIncrementalDirectives(
+    buildTestSchema(`
+      type Query { items: [Item!] }
+      type Item { id: ID! name: String! }
+    `),
+  );
+  const loader = createLoader({
+    batch: (keys: readonly string[]) =>
+      Promise.resolve(keys.map(key => (key === 'k0' ? { id: '0', name: 'Ada' } : null))),
+  });
+  const out = await payloads(
+    await executeIncrementally({
+      schema: loaderSchema,
+      document: parse('{ items @stream(initialCount: 0) { id name } }'),
+      root: { items: ['k0', 'k1', 'k2'] },
+      objectLoaders: {
+        Item: { loader, isKey: (value): value is string => typeof value === 'string' },
+      },
+    }),
+  );
+  expect(out).toMatchObject([
+    {
+      data: { items: [] },
+      pending: [{ id: '0', path: ['items'] }],
+      hasNext: true,
+    },
+    {
+      incremental: [{ id: '0', subPath: [0], items: [{ id: '0', name: 'Ada' }] }],
+      completed: [
+        {
+          id: '0',
+          errors: [
+            {
+              message: 'Cannot return null for non-nullable field Query.items.',
+              path: ['items', 1],
+            },
+          ],
+        },
+      ],
+      hasNext: false,
+    },
+  ]);
+  expect(out).toHaveLength(2);
+});
