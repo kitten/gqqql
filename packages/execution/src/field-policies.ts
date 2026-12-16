@@ -160,7 +160,7 @@ function groupEnds(
   let fragments: Set<SelectionSet> | undefined;
   let pending: SelectionSet[] | undefined;
   let i = 0;
-  while (ends.length < groups.objects.length && (i < scope.sets.length || pending?.length)) {
+  scan: while (ends.length < groups.objects.length && (i < scope.sets.length || pending?.length)) {
     const set = i < scope.sets.length ? scope.sets[i++] : pending!.pop()!;
     for (const node of set.selections) {
       let next: readonly number[];
@@ -183,6 +183,7 @@ function groupEnds(
       else {
         merged ??= new Set(ends);
         for (const end of next) merged.add(end);
+        if (merged.size === groups.objects.length) break scan;
       }
     }
   }

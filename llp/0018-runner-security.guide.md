@@ -305,6 +305,7 @@ objects again. Index where adjacent possible objects differ for each
 selected field or fragment condition. Tie these facts weakly to the schema
 and retain only schema types, schema names and positions in its possible
 type lists. Combine boundaries for the current selection within the request.
+Stop indexing the scope as soon as every object has its own group.
 Collect fields together for adjacent objects that agree on field presence,
 named return types, list nesting, policy identity and fragment applicability.
 Keep concrete argument checks separate for pagination and bulk IDs.

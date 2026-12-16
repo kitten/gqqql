@@ -6,7 +6,7 @@ import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { EMPTY_VALUES } from '@gqqql/values';
 import { InputPlan } from '@gqqql/values/internal';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createCoercion } from '../engine';
 import { prepareFieldPolicies } from '../field-policies';
 import { bindFragmentArguments, plan } from '../plan';
@@ -133,6 +133,20 @@ test('checks concrete policy arguments in order before charging equivalent sibli
     },
   );
   expect(calls).toEqual(['T3', 'T2']);
+});
+
+test('stops indexing once combined conditions separate all objects', () => {
+  const operation = plan(
+    nodeSchema(3),
+    parse('{ node { ... on T0 { a: leaf } ... on T2 { b: leaf } leaf } }'),
+  );
+  const middle = operation.schema.possibleTypes.get('Node')![1];
+  const lookup = vi.spyOn(middle.fieldMap, 'get');
+  const coercion = createCoercion(undefined, () => ({ ok: true, value: EMPTY_VALUES }));
+  expect(prepareFieldPolicies(operation, EMPTY_VALUES, coercion, 6, undefined, true)).toBe(
+    coercion,
+  );
+  expect(lookup.mock.calls).toEqual([['leaf']]);
 });
 
 test('separates fragment conditions and concrete cost overrides', () => {
