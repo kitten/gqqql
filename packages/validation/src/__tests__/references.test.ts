@@ -42,6 +42,8 @@ test('merges interleaved failures with independent prefixes for each compatibili
   ];
   const fragment = `fragment F on Query {
     f(l: [$a $b $c $a $c $b $a], n: $d)
+    ...G
+  } fragment G on Query {
     other: f(l: $d, n: $d)
     last: f(l: [$b $c $a $b $c])
   }`;
@@ -60,4 +62,25 @@ test('merges interleaved failures with independent prefixes for each compatibili
   for (let maxErrors = 1; maxErrors <= expected.length; maxErrors++) {
     expect(validate(schema, document, { rules, maxErrors })).toEqual(expected.slice(0, maxErrors));
   }
+});
+
+test('groups equivalent variable positions across a shared fragment closure', () => {
+  const operations = Array.from({ length: 48 }, (_, i) => 'query Q' + i + '($v:Int){...G}');
+  const fragments = operations.map((_, i) => 'F' + i);
+  const document = parse(
+    operations.join(' ') +
+      ' fragment G on Query {...' +
+      fragments.join(' ...') +
+      '} ' +
+      fragments.map(name => 'fragment ' + name + ' on Query {' + name + ':f(n:$v)}').join(' '),
+  );
+  let reads = 0;
+  for (const definition of document.definitions) {
+    for (const variable of definition.variables) {
+      const type = variable.type;
+      Object.defineProperty(variable, 'type', { get: () => (reads++, type) });
+    }
+  }
+  expect(validate(schema, document)).toEqual([]);
+  expect(reads).toBeLessThan(operations.length * 10);
 });

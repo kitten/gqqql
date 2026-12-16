@@ -78,13 +78,16 @@ then report unused fragments in definition order. Compute per-operation
 closures only when variable checks need them. With no variable uses, report
 unused definitions directly and skip reachability. Resolve each operation's
 variable definitions and reachable usages once for the selected checks.
-Group repeated uses within each fragment by variable name, input type,
+For operations entering a shared fragment, check operation uses first.
+Group the entire ordered fragment closure by variable binding, input type,
 default presence and OneOf requirement. Preserve first-use order for
-undefined names. Link each occurrence to the next use in its group.
+undefined names. Link repeated occurrences within each fragment. Merge
+those groups for the same ordered spread roots, keeping links between
+fragments local to the closure so overlapping closures can differ in order.
 For each compatibility rule, merge only the failing groups by authored
 position. Keep duplicate failures and their original coordinates. Stop
 at the rule's remaining error cap without scanning compatible repeats.
-Retain only the latest shared root’s ordered fragment groups
+Retain only the latest closure’s ordered fragment groups
 so forwarding fragments do not duplicate a shared tail.
 Keep fragment-local bindings separate. Bound pending diagnostics by the
 error cap and format them only at their reporting hook.

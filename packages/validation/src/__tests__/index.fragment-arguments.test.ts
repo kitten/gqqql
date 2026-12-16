@@ -280,3 +280,21 @@ it('indexes fragment variables for spread arguments, required inputs and local u
   expect(validate(schema, document, { rules })).toEqual([]);
   expect(reads).toBeLessThan(names.length * 20);
 });
+
+it('keeps same-name local and operation variables separate across shared fragments', () => {
+  const document = parseWithFragmentArguments(`
+    query A($v: Int) { box { ...G } }
+    query B($v: Boolean) { box { ...G } }
+    fragment G on Box { ...Local ...Outer }
+    fragment Local($v: Boolean) on Box { value(n: $v) }
+    fragment Outer on Box { value(n: $v) }
+  `);
+  const errors = validate(schema, document, {
+    rules: [specifiedRules.allVariableUsagesAreAllowed],
+  });
+  expect(errors.map(error => error.coordinate)).toEqual([
+    'Box.value(n:)',
+    'Box.value(n:)',
+    'Box.value(n:)',
+  ]);
+});

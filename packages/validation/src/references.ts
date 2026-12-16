@@ -32,7 +32,7 @@ type AdmittedSpreads = ReadonlyMap<ExecutableDefinition, { readonly spreads: str
 interface References {
   readonly spreads: string[];
   readonly usages: Usage[];
-  constraints?: readonly number[];
+  distinct?: readonly number[];
 }
 interface Usage {
   next?: number;
@@ -44,26 +44,41 @@ interface Usage {
 
 type Analyzed = RuleContext & { references?: ReturnType<typeof references> };
 
-function constraints(usages: readonly Usage[]): readonly number[] {
-  const last = new Map<TypeRef | undefined, Map<string, number>>();
-  const distinct: number[] = [];
-  for (let i = 0; i < usages.length; i++) {
-    const { name, position } = usages[i];
+interface UsageRun {
+  readonly usages: readonly Usage[];
+  readonly offset: number;
+  readonly first: number;
+  next?: UsageRun;
+}
+
+function groupUses<T>(link: (previous: T, current: T) => void) {
+  const last = new Map<TypeRef | undefined, Map<string | VariableDefinition, T>[]>();
+  const distinct: T[] = [];
+  function add({ name, position, local }: Usage, current: T) {
     const type = position?.type;
-    let names = last.get(type);
-    if (!names) last.set(type, (names = new Map()));
+    let states = last.get(type);
+    if (!states) last.set(type, (states = []));
     const state = Number(!!position?.oneOf) * 2 + Number(position?.defaultValue != null);
-    const key = state + name;
+    const names = (states[state] ??= new Map());
+    const key = local ?? name;
     const previous = names.get(key);
-    if (previous === undefined) distinct.push(i);
-    else usages[previous].next = i;
-    names.set(key, i);
+    if (previous === undefined) distinct.push(current);
+    else link(previous, current);
+    names.set(key, current);
   }
-  return distinct;
+  return { add, distinct };
+}
+
+function constraints(usages: readonly Usage[]) {
+  const groups = groupUses<number>((previous, current) => {
+    usages[previous].next = current;
+  });
+  for (let i = 0; i < usages.length; i++) groups.add(usages[i], i);
+  return groups.distinct;
 }
 
 function references(context: RuleContext) {
-  let shared: { root: Fragment; uses: readonly References[] } | undefined;
+  let shared: { roots: readonly string[]; runs: readonly UsageRun[] } | undefined;
   function add(definition: ExecutableDefinition): References {
     let found = graph.facts?.get(definition);
     if (!found) {
@@ -81,16 +96,7 @@ function references(context: RuleContext) {
       seen.add(definition);
       const entry = graph.facts?.get(definition);
       if (!entry) continue;
-      if (entry.usages.length) {
-        if (
-          graph.shareFragmentClosures &&
-          definition.kind === Kind.Fragment &&
-          entry.usages.length > 1
-        ) {
-          entry.constraints ??= constraints(entry.usages);
-        }
-        if (!visit(entry)) return;
-      }
+      if (entry.usages.length && !visit(entry)) return;
       for (let i = entry.spreads.length - 1; i >= 0; i--) {
         const fragment = context.fragments.get(entry.spreads[i]);
         if (fragment) pending.push(fragment);
@@ -106,24 +112,39 @@ function references(context: RuleContext) {
       }
     }
   }
-  function usages(operation: Operation, visit: (entry: References) => boolean) {
+  function usages(
+    operation: Operation,
+    visit: (uses: readonly Usage[], runs?: readonly UsageRun[]) => boolean,
+  ) {
     const entry = graph.facts?.get(operation);
-    if (!entry || graph.operationOnly || !entry.spreads.length) return entry && visit(entry);
-    if (!graph.shareFragmentClosures || entry.spreads.length !== 1 || entry.usages.length) {
-      return reachable(operation, visit);
-    }
+    if (!entry || graph.operationOnly || !entry.spreads.length) return entry && visit(entry.usages);
+    if (!graph.shareFragmentClosures) return reachable(operation, item => visit(item.usages));
+    if (entry.usages.length && !visit(entry.usages)) return;
 
-    const fragment = context.fragments.get(entry.spreads[0]);
-    if (!fragment) return;
-    if (shared?.root !== fragment) {
-      const uses: References[] = [];
-      reachable(fragment, entry => {
-        uses.push(entry);
+    const roots = entry.spreads;
+    const previousRoots = shared?.roots;
+    if (
+      !shared ||
+      roots.length !== previousRoots?.length ||
+      roots.some((name, i) => name !== previousRoots[i])
+    ) {
+      const groups = groupUses<UsageRun>((previous, current) => {
+        previous.next = current;
+      });
+      let offset = 0;
+      reachable(operation, item => {
+        if (item !== entry) {
+          const { usages } = item;
+          for (const first of (item.distinct ??= constraints(usages))) {
+            groups.add(usages[first], { usages, offset, first });
+          }
+          offset += usages.length;
+        }
         return true;
       });
-      shared = { root: fragment, uses };
+      shared = { roots, runs: groups.distinct };
     }
-    shared.uses.every(visit);
+    visit(EMPTY, shared.runs);
   }
   const graph = {
     add,
@@ -363,24 +384,31 @@ interface Failure {
   fragment?: string;
 }
 
+interface Cursor {
+  run: UsageRun;
+  index: number;
+  order: number;
+}
+
 // NOTE(@kitten): Sorted first occurrences already form a min-heap.
-function appendFailures(
-  usages: readonly Usage[],
-  heap: number[],
-  failures: Failure[],
-  limit: number,
-) {
+function appendFailures(heap: Cursor[], failures: Failure[], limit: number) {
   while (heap.length && failures.length < limit) {
-    const usage = usages[heap[0]];
+    let next = heap[0];
+    const usage = next.run.usages[next.index];
     failures.push(usage);
-    const next = usage.next ?? heap.pop()!;
+    if (usage.next !== undefined) next.index = usage.next;
+    else if (next.run.next) {
+      next.run = next.run.next;
+      next.index = next.run.first;
+    } else next = heap.pop()!;
+    next.order = next.run.offset + next.index;
     if (!heap.length) break;
 
     let i = 0;
     while (2 * i + 1 < heap.length) {
       let child = 2 * i + 1;
-      if (child + 1 < heap.length && heap[child + 1] < heap[child]) child++;
-      if (next <= heap[child]) break;
+      if (child + 1 < heap.length && heap[child + 1].order < heap[child].order) child++;
+      if (next.order <= heap[child].order) break;
       heap[i] = heap[child];
       i = child;
     }
@@ -423,13 +451,12 @@ function checkVariables(
     const defined = new Map<string, VariableDefinition>();
     for (const variable of variables) defined.set(variable.name, variable);
     const used = new Set<string>();
-    graph.usages(definition, entry => {
-      const { usages, constraints } = entry;
-      const count = constraints?.length ?? usages.length;
-      let pending: Partial<Record<Compatibility, number[]>> | undefined;
+    graph.usages(definition, (usages, runs) => {
+      const count = runs?.length ?? usages.length;
+      let pending: Partial<Record<Compatibility, Cursor[]>> | undefined;
       for (let i = 0; i < count && leading.length < limit; i++) {
-        const index = constraints ? constraints[i] : i;
-        const usage = usages[index];
+        const run = runs?.[i];
+        const usage = run ? run.usages[run.first] : usages[i];
         const { name, position, local } = usage;
         const variable = local ?? defined.get(name);
         if (!local) {
@@ -442,10 +469,12 @@ function checkVariables(
           for (const mode of modes) {
             const failures = checks[mode]!;
             if (failures.length >= limit || allowed(variable, position, mode)) continue;
-            if (count === usages.length) failures.push(usage);
+            if (!run) failures.push(usage);
             else {
               const heap = ((pending ??= {})[mode] ??= []);
-              if (failures.length + heap.length < limit) heap.push(index);
+              if (failures.length + heap.length < limit) {
+                heap.push({ run, index: run.first, order: run.offset + run.first });
+              }
             }
           }
         }
@@ -454,7 +483,7 @@ function checkVariables(
       if (pending) {
         for (const mode of modes) {
           const heap = pending[mode];
-          if (heap) appendFailures(usages, heap, checks[mode]!, limit);
+          if (heap) appendFailures(heap, checks[mode]!, limit);
         }
       }
       return leading.length < limit;
