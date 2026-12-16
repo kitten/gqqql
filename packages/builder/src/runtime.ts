@@ -362,8 +362,8 @@ function compileSchema(profile: FeatureProfile, config: any): any {
     throw new TypeError('Expected schema configuration, not a finished builder value');
   }
 
-  const groups = new Map<string, Definition>();
-  let merged: Map<Definition, Set<Fragment>> | undefined;
+  type Group = { ref: Ref; role?: never; fragments: Fragment[]; seen?: Set<Fragment> };
+  const groups = new Map<string, Definition | Group>();
   function add(d: Definition) {
     if (!d || d[definitionTag] !== true || d[ownerTag] !== d) {
       throw new TypeError('Expected an original builder definition');
@@ -380,14 +380,25 @@ function compileSchema(profile: FeatureProfile, config: any): any {
     if (prior === d) return;
     if (prior.ref !== d.ref) throw new TypeError('Conflicting refs for type ' + d.ref.name);
 
-    let fragments = merged?.get(prior);
-    if (!fragments) {
-      fragments = new Set(prior.fragments ?? [prior as Fragment]);
-      (merged ??= new Map()).set(prior, fragments);
+    let group: Group;
+    if (definitionTag in prior) {
+      if (!prior.fragments && !d.fragments) {
+        groups.set(d.ref.name, { ref: prior.ref, fragments: [prior as Fragment, d as Fragment] });
+        return;
+      }
+      group = {
+        ref: prior.ref,
+        fragments: prior.fragments ? [...prior.fragments] : [prior as Fragment],
+      };
+      groups.set(d.ref.name, group);
+    } else group = prior;
+
+    const seen = (group.seen ??= new Set(group.fragments));
+    for (const fragment of d.fragments ?? [d as Fragment]) {
+      if (seen.has(fragment)) continue;
+      seen.add(fragment);
+      group.fragments.push(fragment);
     }
-    if (d.fragments) {
-      for (const fragment of d.fragments) fragments.add(fragment);
-    } else fragments.add(d as Fragment);
   }
   const { query, mutation, subscription } = config;
   add(query);
@@ -412,8 +423,7 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   let policies: Record<string, any> | undefined, scalars: Map<string, unknown> | undefined;
   let literalDefaults: InputValueDefinition[] | undefined;
   for (const d of groups.values()) {
-    const combined = merged?.get(d);
-    const fragments = combined ? [...combined] : d.fragments;
+    const fragments = d.fragments;
     const first = (fragments ? fragments[0] : d) as Fragment;
     const count = fragments?.length ?? 1;
     if (count > 1 && (first.role === 'enum' || first.role === 'union' || first.role === 'scalar')) {
@@ -422,7 +432,11 @@ function compileSchema(profile: FeatureProfile, config: any): any {
 
     const native =
       fragments && fragments.length > 1
-        ? mergeNativeTypes(fragments.map(fragment => fragment.native))
+        ? mergeNativeTypes(
+            fragments.length === 2
+              ? [first.native, fragments[1].native]
+              : fragments.map(fragment => fragment.native),
+          )
         : first.native;
     if (count > 1 && first.role === 'input') {
       throw new TypeError('Duplicate input definition for ' + d.ref.name);

@@ -142,7 +142,9 @@ Treat a standalone definition as one fragment. Apply the same identity
 and role checks to standalone and merged definitions.
 Group definitions by name and require the exact same ref before combining.
 For repeated declarations, collect fragments once per assembly in first-seen
-identity order. Preserve a shared recall prefix once and leave the original
+identity order. Combine two distinct standalone fragments directly and index
+identities only when another declaration or a recall requires deduplication.
+Preserve a shared recall prefix once and leave the original
 definitions unchanged. Distinct fragments with the same field still conflict.
 
 For objects, loadable objects, interfaces and subscriptions, reuse the same ref
