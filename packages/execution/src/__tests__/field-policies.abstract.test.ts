@@ -641,3 +641,63 @@ test('charges the abstract subtree at every parent and bounds unvalidated cycles
   expect(walk(cyclic, Infinity)).toBe(coercion);
   expect(walk(cyclic, 1000)).toMatchObject(limit);
 });
+
+test('keeps fragment-argument scope binding and policy coercion work invariant with abstract implementer count', () => {
+  function measure(count: number, ceiling: number) {
+    const schema = profileSchemaFromSDL(
+      parseSchema(
+        [
+          'type Query { node: Node }',
+          'interface Node { a: Node b: Node list(n: Int): [Node] echo(tag: Int): Int leaf: Int }',
+          ...Array.from(
+            { length: count },
+            (_, i) =>
+              `type T${i} implements Node { a: Node b: Node list(n: Int): [Node] echo(tag: Int): Int leaf: Int }`,
+          ),
+        ].join('\n'),
+      ),
+      resolveFeatures({ fragmentArguments: true }),
+      { 'Node.list': { pagination: { sizeArgument: 'n', defaultSize: 2, maxSize: 10 } } },
+    );
+    const document = parseWithFragmentArguments(`
+      { node { ... on T2 { extra: leaf } ...A(n: 3, tag: 0) } }
+      fragment A($n: Int, $tag: Int) on Node {
+        a { ...B(n: $n, tag: 1) }
+        b { ...B(n: $n, tag: 2) }
+      }
+      fragment B($n: Int, $tag: Int) on Node {
+        list(n: $n) { echo(tag: $tag) }
+      }
+    `);
+    const inputs = new InputPlan();
+    const scopeSpy = vi.spyOn(inputs, 'fragmentScope');
+    const operation = bindFragmentArguments(plan(schema, document), EMPTY_VALUES, inputs);
+    let coercions = 0;
+    const coercion = createCoercion(undefined, field => {
+      coercions++;
+      return inputs
+        .arguments(schema, field.node, field.definition.arguments)
+        .coerce(operation.bindings!.fields.get(field) ?? EMPTY_VALUES);
+    });
+    const result = prepareFieldPolicies(
+      operation,
+      EMPTY_VALUES,
+      coercion,
+      ceiling,
+      undefined,
+      true,
+    );
+    expect(result).toHaveProperty('arguments');
+    return { scopes: scopeSpy.mock.calls.length, coercions };
+  }
+
+  const smallUnbounded = measure(4, Infinity);
+  const largeUnbounded = measure(32, Infinity);
+  expect(smallUnbounded).toEqual({ scopes: 2, coercions: 1 });
+  expect(largeUnbounded).toEqual(smallUnbounded);
+
+  const smallCosted = measure(4, 1_000_000);
+  const largeCosted = measure(32, 1_000_000);
+  expect(smallCosted).toEqual({ scopes: 2, coercions: 1 });
+  expect(largeCosted).toEqual(smallCosted);
+});

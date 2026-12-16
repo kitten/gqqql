@@ -628,6 +628,40 @@ it('bounds lazy introspection views by schema members across recursive paths', (
   expect(views.has(root)).toBe(true);
 });
 
+it('reuses lazy introspection views across wide interface possibleTypes and interfaces cycles', () => {
+  const implementerCount = 16;
+  const schema = schemaFromSDL(
+    parseSchema(
+      [
+        'interface Node { id: ID! }',
+        'interface Tagged { tag: String! }',
+        'type Query { node: Node }',
+        ...Array.from(
+          { length: implementerCount },
+          (_, i) => `type Item${i} implements Node & Tagged { id: ID! tag: String! }`,
+        ),
+      ].join('\n'),
+    ),
+  );
+  const node = introspectType(schema, 'Node')!;
+  const views = new Set<IntrospectionObject>([node]);
+  const possible = items(node.read('possibleTypes'));
+  expect(possible).toHaveLength(implementerCount);
+  for (const impl of possible) {
+    views.add(impl);
+    const ifaces = items(impl.read('interfaces'));
+    expect(ifaces).toHaveLength(2);
+    for (const iface of ifaces) {
+      views.add(iface);
+      const back = items(iface.read('possibleTypes'));
+      expect(back).toHaveLength(implementerCount);
+      for (const roundTrip of back) views.add(roundTrip);
+    }
+  }
+  expect(views.size).toBe(implementerCount + 2);
+  expect(items(possible[0].read('interfaces'))[0]).toBe(node);
+});
+
 it('reads each introspection list once and rejects malformed lists', () => {
   let reads = 0;
   const query = {

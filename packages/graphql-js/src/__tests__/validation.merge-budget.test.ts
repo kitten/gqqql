@@ -191,6 +191,13 @@ test('matches introspection depth errors for each root field', () => {
       2,
       '{ a: __schema { types { ...F } } b: __schema { types { ...F } } } fragment F on __Type { fields { type { ...F } } }',
     ],
+    [0, '{ __type(name: "Query") { possibleTypes { interfaces { name } } } }'],
+    [1, '{ __type(name: "Query") { possibleTypes { interfaces { possibleTypes { name } } } } }'],
+    [
+      1,
+      '{ __type(name: "Query") { inputFields { type { inputFields { type { inputFields { name } } } } } } }',
+    ],
+    [1, '{ __type(name: "Query") { fields { type { possibleTypes { interfaces { name } } } } } }'],
   ] as const) {
     const rules = [stock.MaxIntrospectionDepthRule];
     const errors = stock.validate(reference, stock.parse(source), rules);
