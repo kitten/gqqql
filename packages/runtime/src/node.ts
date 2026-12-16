@@ -77,6 +77,18 @@ function hasFixedBodyFrame(incoming: IncomingMessage, length: number): boolean {
   return found;
 }
 
+function detachBody(
+  incoming: IncomingMessage,
+  onData: (chunk: Buffer) => void,
+  onEnd: () => void,
+  onFail: (cause?: Error) => void,
+): void {
+  incoming.off('data', onData);
+  incoming.off('end', onEnd);
+  incoming.off('error', onFail);
+  incoming.off('close', onFail);
+}
+
 function readBody(incoming: IncomingMessage, maxBytes: number, framed: boolean): Promise<string> {
   if (incoming.readableFlowing !== null || incoming.readableEnded || incoming.destroyed) {
     return readBodyIterator(incoming, maxBytes, framed);
@@ -85,13 +97,10 @@ function readBody(incoming: IncomingMessage, maxBytes: number, framed: boolean):
     let first: Buffer | undefined;
     let chunks: Buffer[] | undefined;
     let bytes = 0;
-    let settled = false;
     const onData = (chunk: Buffer) => {
-      if (settled) return;
       if (!framed && (bytes += chunk.byteLength) > maxBytes) {
-        settled = true;
+        detachBody(incoming, onData, onEnd, onFail);
         first = chunks = undefined;
-        incoming.off('data', onData);
         incoming.resume();
         reject(new PayloadTooLarge());
         return;
@@ -100,8 +109,7 @@ function readBody(incoming: IncomingMessage, maxBytes: number, framed: boolean):
       else (chunks ??= [first]).push(chunk);
     };
     const onEnd = () => {
-      if (settled) return;
-      settled = true;
+      detachBody(incoming, onData, onEnd, onFail);
       const single = first;
       const list = chunks;
       first = chunks = undefined;
@@ -118,8 +126,7 @@ function readBody(incoming: IncomingMessage, maxBytes: number, framed: boolean):
       }
     };
     const onFail = (cause?: Error) => {
-      if (settled) return;
-      settled = true;
+      detachBody(incoming, onData, onEnd, onFail);
       first = chunks = undefined;
       reject(cause ?? new Error('The request closed before the body was read.'));
     };
@@ -181,12 +188,12 @@ class NodeRunnerRequest implements RunnerRequest, AbortWatcher {
   constructor(
     private readonly incoming: IncomingMessage,
     private readonly outgoing: ServerResponse,
+    private readonly stream: Http2ServerRequest['stream'] | undefined,
     readonly method: string,
     readonly bodyBytes: number,
     private readonly framedBody: boolean,
     private readonly target: string | URL,
     private readonly origin: string | undefined,
-    private readonly host: string | undefined,
     readonly targetBytes: number,
   ) {}
 
@@ -198,8 +205,15 @@ class NodeRunnerRequest implements RunnerRequest, AbortWatcher {
     return value.length ? value.map(normalizeHeader).join(', ') : null;
   }
 
+  private get closed(): boolean {
+    return this.stream ? this.stream.destroyed || this.stream.closed : this.outgoing.destroyed;
+  }
+
   get aborted(): boolean {
-    return this.abortedState || this.outgoing.destroyed;
+    return (
+      this.abortedState ||
+      (this.closed && (!this.outgoing.writableEnded || !this.outgoing.writableFinished))
+    );
   }
 
   get reason(): unknown {
@@ -221,8 +235,8 @@ class NodeRunnerRequest implements RunnerRequest, AbortWatcher {
 
   watchClose(): void {
     if (this.abortedState) return;
-    if (this.outgoing.destroyed) {
-      this.triggerAbort();
+    if (this.closed) {
+      this.abortIfIncomplete();
       return;
     }
     if (this.closeListener) return;
@@ -269,10 +283,7 @@ class NodeRunnerRequest implements RunnerRequest, AbortWatcher {
   }
 
   get url(): string | URL {
-    if (this.origin === undefined) return this.target;
-    return this.host === undefined
-      ? this.origin + this.target
-      : this.origin + this.host + this.target;
+    return this.origin === undefined ? this.target : this.origin + this.target;
   }
 
   readBody(maxBytes: number): Promise<string> {
@@ -331,7 +342,7 @@ function isSimpleIPv4(host: string, end: number): boolean {
   return dots === 3 && digits > 0;
 }
 
-// NOTE(@kitten): Leave non-canonical IPv4/IPv6, IDNA labels and non-standard ports to URL.
+// NOTE(@kitten): Leave non-canonical IPv4/IPv6, IDNA labels and empty, leading-zero or invalid ports to URL.
 function isSimpleHost(host: string): boolean {
   if (!host) return false;
 
@@ -558,16 +569,12 @@ export function createNodeHandler(
       const host = headers[':authority'] ?? headers.host ?? 'localhost';
       const simple = typeof host === 'string' && isSimpleHost(host);
       const target = rawTarget === '*' ? '/*' : rawTarget;
-      let prefix: string | undefined;
-      let simpleHostName: string | undefined;
-      if (originForm) {
-        if (simple) {
-          prefix = protocol;
-          simpleHostName = host;
-        } else {
-          prefix = new URL(protocol + host).origin;
-        }
-      } else if (!simple && !URL.canParse(protocol + host)) {
+      const prefix = !originForm
+        ? undefined
+        : simple
+          ? protocol + host
+          : new URL(protocol + host).origin;
+      if (!originForm && !simple && !URL.canParse(protocol + host)) {
         throw new TypeError('Invalid Host.');
       }
 
@@ -595,12 +602,12 @@ export function createNodeHandler(
         const current = new NodeRunnerRequest(
           incoming,
           outgoing,
+          http2?.stream,
           method,
           bodyBytes,
           framedBody,
           url,
           prefix,
-          simpleHostName,
           targetBytes(rawTarget),
         );
         native = current;
@@ -627,11 +634,7 @@ export function createNodeHandler(
         const signal = controller!.signal;
         const request = fetchRequest(
           incoming,
-          prefix === undefined
-            ? target
-            : simpleHostName === undefined
-              ? prefix + target
-              : prefix + simpleHostName + target,
+          prefix === undefined ? target : prefix + target,
           method,
           signal,
           hasBody,
@@ -640,17 +643,27 @@ export function createNodeHandler(
         const result = await handle(request);
         const fetchBody = result.body;
         body = fetchBody;
-        if (outgoing.destroyed) abortIfIncomplete!();
-        if (signal.aborted || outgoing.destroyed) return;
+        if (outgoing.destroyed || http2?.stream.destroyed || http2?.stream.closed) {
+          abortIfIncomplete!();
+        }
+        if (
+          signal.aborted ||
+          outgoing.destroyed ||
+          http2?.stream.destroyed ||
+          http2?.stream.closed
+        ) {
+          return;
+        }
         response = fetchReply(result, fetchBody);
       }
 
       body = response.body;
-      if (outgoing.destroyed) {
+      const closed = http2 ? http2.stream.destroyed || http2.stream.closed : outgoing.destroyed;
+      if (closed) {
         if (native) native.abortIfIncomplete();
         else abortIfIncomplete!();
       }
-      if ((native ? native.aborted : controller!.signal.aborted) || outgoing.destroyed) return;
+      if ((native ? native.aborted : controller!.signal.aborted) || closed) return;
 
       if (!http2) outgoing.statusMessage = response.statusText;
       outgoing.writeHead(response.status, response.fields as OutgoingHttpHeader[]);
@@ -663,7 +676,8 @@ export function createNodeHandler(
         await writeStream(outgoing, stream, native ? native.signal : controller!.signal);
       }
     } catch (cause) {
-      if (!outgoing.destroyed) {
+      const closed = http2 ? http2.stream.destroyed || http2.stream.closed : outgoing.destroyed;
+      if (!closed) {
         if (outgoing.headersSent) outgoing.destroy();
         else if (isPayloadTooLarge(cause)) {
           const response = nodeReply(

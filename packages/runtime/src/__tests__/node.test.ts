@@ -15,6 +15,7 @@ import {
   constants,
   createServer as createHttp2Server,
   createSecureServer,
+  type Http2ServerRequest,
 } from 'node:http2';
 import { Socket } from 'node:net';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
@@ -1321,6 +1322,78 @@ test.each([false, true])(
     expect(echo).not.toHaveBeenCalled();
   },
 );
+
+test('aborts an HTTP/2 request reset before watchClose or during an async resolver', async () => {
+  const greeting = vi.fn(() => 'Olá 🚀');
+  const started = deferredPromise<void>();
+  const aborted = deferredPromise<unknown>();
+  const earlyDirect = createNodeHandler(
+    createRunner({ schema, resolvers: { 'Query.greeting': greeting } }),
+  );
+  const earlyPlain = createNodeHandler(
+    createRunner({ schema, plainResolvers: { 'Query.greeting': greeting } }),
+  );
+  const asyncDirect = createNodeHandler(
+    createRunner({
+      schema,
+      resolvers: {
+        'Query.greeting': (_root, _args, _context, field) => {
+          field.signal.addEventListener('abort', () => aborted.resolve(field.signal.reason), {
+            once: true,
+          });
+          started.resolve();
+          return new Promise<string>(() => {});
+        },
+      },
+    }),
+  );
+  const earlyDone: Promise<void>[] = [];
+  const writes = vi.fn();
+  const client = await http2Client((incoming, outgoing) => {
+    if (incoming.url?.startsWith('/async')) {
+      asyncDirect(incoming, outgoing);
+      return;
+    }
+    const stream = (incoming as IncomingMessage & Http2ServerRequest).stream;
+    const writeHead = outgoing.writeHead.bind(outgoing);
+    outgoing.writeHead = ((...args: Parameters<typeof writeHead>) => {
+      writes();
+      return writeHead(...args);
+    }) as typeof outgoing.writeHead;
+    earlyDone.push(
+      (stream.closed ? Promise.resolve() : once(stream, 'close')).then(() =>
+        (incoming.url?.startsWith('/plain') ? earlyPlain : earlyDirect)(incoming, outgoing),
+      ),
+    );
+  });
+  try {
+    for (const path of ['/direct', '/plain']) {
+      const stream = client.request(
+        { ':path': path + query('{ greeting }'), 'graphql-require-preflight': '1' },
+        { endStream: true },
+      );
+      stream.close(constants.NGHTTP2_CANCEL);
+    }
+    await vi.waitFor(() => expect(earlyDone).toHaveLength(2));
+    await Promise.all(earlyDone);
+    expect(greeting).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+
+    const body = JSON.stringify({ query: '{ greeting }' });
+    const stream = client.request({
+      ':method': 'POST',
+      ':path': '/async',
+      'content-type': 'application/json',
+      'content-length': Buffer.byteLength(body),
+    });
+    stream.end(body);
+    await started.promise;
+    stream.close(constants.NGHTTP2_CANCEL);
+    expect(await aborted.promise).toMatchObject({ name: 'AbortError' });
+  } finally {
+    client.destroy();
+  }
+});
 
 test('accepts a mock request without a socket', async () => {
   const { incoming, outgoing, socket } = pendingResponse();
