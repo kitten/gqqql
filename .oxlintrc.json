@@ -285,7 +285,15 @@
         "packages/graphql-js/src/execution.ts"
       ],
       "rules": {
-        "eslint/no-restricted-globals": "off"
+        "eslint/no-restricted-globals": "off",
+        "gqqql/no-unlisted-proxy": [
+          "error",
+          {
+            "packages/graphql-js/src/execution.ts": {
+              "LazyResolverInfo.constructor": "@ref LLP 0011#lazy-resolver-info"
+            }
+          }
+        ]
       }
     },
     {

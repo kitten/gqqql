@@ -21,6 +21,14 @@ test('lint overrides cover the files whose exceptions they declare', () => {
 
 const cases = [
   {
+    rule: 'no-unlisted-proxy', file: 'packages/graphql-js/src/execution.ts',
+    allowed: 'class LazyResolverInfo { constructor() { return new Proxy(this, {}); } }\n'
+      + 'function local(Proxy) { return Proxy; }',
+    forbidden: 'class Other { constructor() { return new Proxy(this, {}); } }\n'
+      + 'const alias = Proxy; globalThis["Proxy"].revocable({}, {});',
+    count: 3,
+  },
+  {
     rule: 'no-unlisted-freeze', file: 'packages/runtime/src/document.ts',
     allowed: 'function freezeTree(node: object) { Object.freeze(node); }',
     forbidden: 'Object.freeze(root); globalThis.Object["freeze"](input);',

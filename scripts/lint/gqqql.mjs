@@ -119,6 +119,20 @@ function guard(message, visitors) {
   };
 }
 
+const noUnlistedProxy = guard(
+  'Use a proxy only at an approved boundary. Unexpected Proxy at "{{site}}".',
+  (report, context) => ({
+    Identifier(node) {
+      if (node.name !== 'Proxy') return;
+      const reference = context.sourceCode.getScope(node).references.find(ref => ref.identifier === node);
+      if (reference && !reference.resolved?.defs.length) report(node);
+    },
+    MemberExpression(node) {
+      if (member(node, 'globalThis', 'Proxy')) report(node);
+    },
+  }),
+);
+
 const noUnlistedDocumentCache = guard(
   'Review retained collection "{{site}}" against LLP 0005#reuse-and-retention.',
   (report, context) => {
@@ -308,6 +322,7 @@ const noLegacyFragmentOption = {
 };
 
 export default { rules: {
+  'no-unlisted-proxy': noUnlistedProxy,
   'no-unlisted-freeze': noUnlistedFreeze,
   'no-unlisted-document-cache': noUnlistedDocumentCache,
   'no-descriptor-probe': noDescriptorProbe,
