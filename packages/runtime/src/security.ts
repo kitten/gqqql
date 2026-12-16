@@ -85,6 +85,7 @@ const defaultLimits = {
   maxExpandedSelections: 100_000,
   maxFieldMergeComparisons: 100_000,
   maxValidationErrors: 20,
+  maxFieldErrors: 1_000,
   maxOperationCost: Infinity,
 };
 const defaultDeadlines: Deadlines = {

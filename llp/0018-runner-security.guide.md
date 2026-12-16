@@ -43,7 +43,7 @@ introspect. Trusted source skips open-text demand ceilings. Apply the
 native merge work and diagnostic text budgets during trusted registration.
 Reject an invalid entry at construction with its first validation error.
 Transport limits, explicit introspection denial, configured execution deadlines,
-input policies and masking still apply. Unknown IDs follow the existing rejection path.
+`maxFieldErrors`, input policies and masking still apply. Unknown IDs follow the existing rejection path.
 Resolve the introspection mode to `bounded` for open source and `manifest`
 for trusted admission. Accept `deny` for either. Reject `manifest` on an
 open runner and `bounded` on a trusted-only runner at construction.
@@ -477,6 +477,18 @@ path and null it using ordinary non-null propagation. Close unfinished
 deferred work and list sources, and retain the data already delivered.
 Capture unfinished positions from the request's pending work only on
 expiry. Do not retain timeout state across executions.
+
+Bound live field errors per execution (and per subscription event) with
+`security.limits.maxFieldErrors` (default `1,000`; positive safe integer or
+`Infinity`; rejects `0`, negative, fractional and non-numeric values). When the
+field error count exceeds `maxFieldErrors`, abort execution immediately—cancelling
+in-flight resolver signals, closing active list cursors and stopping further
+waves, loaders and serial mutations—and return `{ data: null, errors: [OPERATION_LIMIT_EXCEEDED] }`
+so no unexplained field nulls appear. Preserve that safe `OPERATION_LIMIT_EXCEEDED`
+error through `maskErrors: true`. When `maxFieldErrors` is exceeded in a
+subsequent incremental stage after the initial payload has been flushed, abort
+remaining in-flight stages and complete all remaining pending IDs with that
+safe error and `hasNext: false` (LLP 0010).
 See LLP 0009 and LLP 0010.
 
 Classify errors where they enter the runner. Engine-controlled syntax,
@@ -567,6 +579,7 @@ LLP 0015 and LLP 0016.
 | Input policy or weighted cost rejection | `input`. Request error with no `data` and no resolver execution. | Default 422 for a single HTTP reply. WS operation error. |
 | Deadline after selection, before execution starts | `input`. Request error with no `data`. | 408 for a single HTTP reply. WS operation error. |
 | Execution deadline or unexpected field failure | `execution`. Keep completed values, null unfinished fields with their response paths on timeout, and apply normal null propagation. | Existing single-result status of 294 when data and errors are present. Once streaming starts, use its payload and terminal messages. Subscription events with errors use the execution-result channel. |
+| Field error ceiling (`maxFieldErrors`) | `execution`. Abort execution immediately and return `{ data: null, errors: [OPERATION_LIMIT_EXCEEDED] }` (safe under masking). | Existing single-result status of 294. Once incremental streaming starts, complete remaining pending IDs with the safe `OPERATION_LIMIT_EXCEEDED` error and `hasNext: false`. Subscription events apply the ceiling per event. |
 | Host failure without a GraphQL result | Transport failure, or a rejected decoded promise for a host programming failure. Preserve host cause. | Generic 500 before a reply. After output starts, close through the transport's failure path. |
 
 Keep LLP 0016 media negotiation, accepted SSE and multipart framing for
@@ -725,6 +738,7 @@ native AST provenance.
 | Merge ceiling | `maxFieldMergeComparisons` · 100,000 comparisons per document |
 | Variable list ceiling | `maxVariableListDepth` · list wrappers per variable definition, default the deepest schema input list nesting and at least 1 |
 | Validation error ceiling | `maxValidationErrors` · 20 returned errors |
+| Field error ceiling | `maxFieldErrors` · 1,000 field errors per execution (or subscription event) |
 | Introspection group | `introspection` |
 | Introspection selector | `mode` |
 | Open mode value | `'bounded'` · default on open endpoints |

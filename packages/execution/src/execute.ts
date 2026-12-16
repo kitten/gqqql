@@ -102,8 +102,20 @@ export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Con
   readonly root?: unknown;
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
   readonly validate?: boolean | ValidationOptions;
+  readonly maxFieldErrors?: number;
   readonly subscribeResolvers?: ResolverRegistry<FieldResolver<any, any, Context>>;
   readonly fallbackSubscribeResolver?: FieldResolver<any, any, Context>;
+}
+
+function normalizeMaxFieldErrors(value: number | undefined): number {
+  if (value === undefined) return Infinity;
+  if (
+    typeof value !== 'number' ||
+    (value !== Infinity && (!Number.isSafeInteger(value) || value <= 0))
+  ) {
+    throw new RangeError('maxFieldErrors must be a positive safe integer or Infinity.');
+  }
+  return value;
 }
 
 function inputsFor<Context>(request: ExecutionRequest<Context>) {
@@ -405,6 +417,7 @@ export function executeValidated<Context>(
   inline = true,
   incrementalOptions?: NormalizedIncrementalOptions,
 ): PromiseOrValue<IncrementalExecutionResult> {
+  normalizeMaxFieldErrors(request.maxFieldErrors);
   const { schema, document } = request;
   const selector = (selected ? selected.name : request.operationName) ?? null;
   // NOTE(@kitten): Staged deadlines include collection checks even without delivery directives.
@@ -727,6 +740,7 @@ export function subscribeWithEventSchema<Context>(
   eventSchema: Schema,
   onSourceOpen?: () => void,
 ): PromiseOrValue<SubscriptionResult> {
+  normalizeMaxFieldErrors(request.maxFieldErrors);
   const result = prepareSubscription(
     request,
     schemaProfile(eventSchema)?.incrementalDelivery === true,

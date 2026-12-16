@@ -7,12 +7,14 @@ import { compileArgumentCoercion } from '@gqqql/values/internal';
 import { onAbort, StreamCancellation, type AbortSource } from './stream';
 import {
   Engine,
+  fieldErrorLimitError,
   isAlive,
   type ListCursor,
   type Coercion,
   type CollectedFields,
   type Position,
 } from './engine';
+import type { ExecutionIntegrationOptions } from './integration';
 import { RecipeScope } from './operation-recipe';
 import {
   collectIncrementalFields,
@@ -254,6 +256,7 @@ class StreamWork<Context> implements Work {
       !this.pruned &&
       !this.inFlight &&
       !this.bufferedComplete &&
+      !this.delivery.fieldErrorLimitExceeded &&
       this.bufferedItems.length < streamBatchSize
     );
   }
@@ -283,6 +286,11 @@ class StreamWork<Context> implements Work {
       this.bufferedTerminalErrors = [fieldTimeout([...this.path, this.index])];
       return;
     }
+    if (!this.delivery.recordFieldError()) {
+      this.delivery.onFieldErrorLimit();
+      this.bufferedTerminalErrors = [fieldErrorLimitError];
+      return;
+    }
     this.bufferedInvalidate = this.boundary;
     this.bufferedTerminalErrors = [
       formatError({
@@ -295,6 +303,12 @@ class StreamWork<Context> implements Work {
   }
 
   private applySingleResult(result: ExecutionResult, stage: StageCollector): boolean {
+    if (this.delivery.fieldErrorLimitExceeded) {
+      this.delivery.discardStage(stage);
+      this.bufferedComplete = true;
+      this.bufferedTerminalErrors = [fieldErrorLimitError];
+      return true;
+    }
     const { data, errors } = result;
     const timedOut = hasTimeout(result);
     if (data === null) {
@@ -326,6 +340,13 @@ class StreamWork<Context> implements Work {
     sourceError: unknown,
     hasSourceError: boolean,
   ): void {
+    if (this.delivery.fieldErrorLimitExceeded) {
+      this.delivery.discardStage(stage);
+      this.clearPendingRead();
+      this.bufferedComplete = true;
+      this.bufferedTerminalErrors = [fieldErrorLimitError];
+      return;
+    }
     const required = this.type.kind === Kind.NonNullType;
     const { items, positions, result } = batch;
     const pathLen = this.path.length;
@@ -733,7 +754,11 @@ function drainLookahead(): void {
 export class IncrementalDelivery<Context> implements StageCollector {
   argumentsCache?: Map<FieldPlan, ReturnType<Coercion['arguments']>>;
   readonly cancellation = new StreamCancellation();
+  readonly stageCancellation: StreamCancellation;
   readonly deadline: ExecutionDeadline | undefined;
+  readonly maxFieldErrors: number;
+  private fieldErrorCount = 0;
+  fieldErrorLimitExceeded = false;
   firstWork?: Work;
   works?: Work[];
   private readonly work = new Map<string, DeferWork<Context> | StreamWork<Context>>();
@@ -775,6 +800,10 @@ export class IncrementalDelivery<Context> implements StageCollector {
     this.maxPending = incrementalOptions ? incrementalOptions.maxPending : defaultMaxPending;
     this.flushWindowMs = incrementalOptions ? incrementalOptions.flushWindowMs : undefined;
     this.boundedPending = this.maxPending !== Infinity;
+    this.maxFieldErrors =
+      (options as ExecutionIntegrationOptions<Context>).maxFieldErrors ?? Infinity;
+    this.stageCancellation =
+      this.maxFieldErrors !== Infinity ? new StreamCancellation() : this.cancellation;
     if (this.flushWindowMs !== undefined) this.asyncActivity = true;
     this.deadline =
       typeof deadline === 'number' ? new ExecutionDeadline(options.signal, deadline) : deadline;
@@ -833,6 +862,27 @@ export class IncrementalDelivery<Context> implements StageCollector {
     return selection;
   }
 
+  recordFieldError(): boolean {
+    if (this.fieldErrorLimitExceeded) return false;
+    if (this.maxFieldErrors === Infinity) return true;
+    if (++this.fieldErrorCount > this.maxFieldErrors) {
+      this.fieldErrorLimitExceeded = true;
+      return false;
+    }
+    return true;
+  }
+
+  onFieldErrorLimit(): void {
+    this.fieldErrorLimitExceeded = true;
+    this.lookaheadArmed = false;
+    this.flushTimer?.cancel();
+    this.lookaheadTimer?.cancel();
+    if (this.stageCancellation !== this.cancellation) this.stageCancellation.abort();
+    if (this.activeSources) {
+      for (const cursor of this.activeSources) this.release(cursor);
+    }
+  }
+
   createEngine(
     basePath?: ResponsePath,
     boundary?: ResponsePath,
@@ -844,7 +894,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
       this.variables,
       this.coercion,
       this.deadline,
-      this.cancellation,
+      this.stageCancellation,
       true,
       this,
       basePath,
@@ -1211,6 +1261,10 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private finishInitial(
     result: ExecutionResult,
   ): GraphQLResult | AsyncIterableIterator<IncrementalPayload> {
+    if (this.fieldErrorLimitExceeded) {
+      this.abort();
+      return { data: null, errors: [fieldErrorLimitError] };
+    }
     if (hasTimeout(result)) {
       const errors = [...result.errors!];
       const { data } = this.foldTimedOutStage(this, result.data, [], errors);
@@ -1276,7 +1330,13 @@ export class IncrementalDelivery<Context> implements StageCollector {
   }
 
   private hasLookaheadWork(): boolean {
-    if (this.inFlightCount >= maxConcurrentStages || this.deadline?.expired()) return false;
+    if (
+      this.inFlightCount >= maxConcurrentStages ||
+      this.deadline?.expired() ||
+      this.fieldErrorLimitExceeded
+    ) {
+      return false;
+    }
     const pendingInvalidations = this.settledInvalidations();
     for (const work of this.work.values()) {
       if (work.inFlight) continue;
@@ -1303,6 +1363,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (
       this.head ||
       this.cancellation.aborted ||
+      this.fieldErrorLimitExceeded ||
       !this.work.size ||
       this.deadline?.expired() ||
       this.lookaheadTimer?.scheduled ||
@@ -1314,7 +1375,13 @@ export class IncrementalDelivery<Context> implements StageCollector {
   }
 
   private runLookahead(): void {
-    if (this.cancellation.aborted || this.head || !this.work.size || this.deadline?.expired()) {
+    if (
+      this.cancellation.aborted ||
+      this.fieldErrorLimitExceeded ||
+      this.head ||
+      !this.work.size ||
+      this.deadline?.expired()
+    ) {
       return;
     }
     try {
@@ -1374,7 +1441,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private shouldFlushNow(): boolean {
     const settled = this.settled;
     if (!settled?.length) return false;
-    if (this.deadline?.expired()) return true;
+    if (this.fieldErrorLimitExceeded || this.deadline?.expired()) return true;
     if (settled.length >= maxPayloadEntries) return true;
     for (let i = 0; i < settled.length; i++) {
       const entry = settled[i];
@@ -1480,6 +1547,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (work.hasBuffered()) this.enqueueSettled(work);
     if (
       work.canReadMore() &&
+      !this.fieldErrorLimitExceeded &&
       !this.deadline?.expired() &&
       (!this.head || this.flushWindowMs !== undefined) &&
       !this.blockedByDefer(work)
@@ -1528,7 +1596,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private pump(lookahead: boolean): void {
     let syncInvalidations = this.settledInvalidations();
     for (const work of this.work.values()) {
-      if (this.cancellation.aborted) return;
+      if (this.cancellation.aborted || this.fieldErrorLimitExceeded) return;
       if (this.inFlightCount >= maxConcurrentStages) break;
       if (work.inFlight) continue;
       if (syncInvalidations && invalidated(syncInvalidations, work.path)) continue;
@@ -1542,6 +1610,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
           work.settled = true;
           work.result = result;
           this.enqueueSettled(work);
+          if (this.fieldErrorLimitExceeded) return;
           if (result.data === null) {
             syncInvalidations = invalidatePath(syncInvalidations, work.boundary);
           }
@@ -1552,6 +1621,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
         if (lookahead && work.cursor.synchronous) continue;
         if (this.blockedByDefer(work)) continue;
         this.launchStream(work);
+        if (this.fieldErrorLimitExceeded) return;
         if (work.bufferedInvalidate) {
           syncInvalidations = invalidatePath(syncInvalidations, work.bufferedInvalidate);
         }
@@ -1588,6 +1658,11 @@ export class IncrementalDelivery<Context> implements StageCollector {
     this.onAdvance = onAdvance;
     this.lookaheadTimer?.cancel();
     try {
+      if (this.fieldErrorLimitExceeded) {
+        this.flushTimer?.cancel();
+        this.finishRead({ done: false, value: this.completeFieldErrorLimit() }, onAdvance);
+        return;
+      }
       if (this.deadline?.expired()) {
         this.flushTimer?.cancel();
         this.finishRead({ done: false, value: this.completeTimedOut([], []) }, onAdvance);
@@ -1619,6 +1694,10 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (this.cancellation.aborted || !this.head) return;
     const onAdvance = this.onAdvance!;
     try {
+      if (this.fieldErrorLimitExceeded) {
+        this.finishRead({ done: false, value: this.completeFieldErrorLimit() }, onAdvance);
+        return;
+      }
       if (this.deadline?.expired()) {
         this.finishRead({ done: false, value: this.completeTimedOut([], []) }, onAdvance);
         return;
@@ -1658,6 +1737,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
 
   private publishSingleDefer(work: DeferWork<Context>): IteratorResult<IncrementalPayload> {
     if (this.cancellation.aborted) return end;
+    if (this.fieldErrorLimitExceeded) {
+      return { done: false, value: this.completeFieldErrorLimit() };
+    }
 
     const { id } = work;
     this.remove(id, work);
@@ -1711,6 +1793,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
 
   private publish(): IteratorResult<IncrementalPayload> | undefined {
     if (this.cancellation.aborted) return end;
+    if (this.fieldErrorLimitExceeded) {
+      return { done: false, value: this.completeFieldErrorLimit() };
+    }
 
     const settled = this.settled!;
     while (settled.length > 0) {
@@ -1932,6 +2017,21 @@ export class IncrementalDelivery<Context> implements StageCollector {
     return undefined;
   }
 
+  private completeFieldErrorLimit(): IncrementalPayload {
+    this.flushTimer?.cancel();
+    this.lookaheadTimer?.cancel();
+    const completed: CompletedResult[] = [];
+    for (const work of this.work.values()) {
+      if (work.kind === 'defer') {
+        if (work.firstWork) this.discardStage(work);
+      } else {
+        work.discardBuffered();
+      }
+      completed.push({ id: work.id, errors: [fieldErrorLimitError] });
+    }
+    return { hasNext: false, completed };
+  }
+
   private timeoutWork(work: Work): WorkResult {
     try {
       return work.timeout(work.id);
@@ -2053,6 +2153,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
     }
     this.deadline?.stop();
     if (this.onParentAbort) this.parent?.removeEventListener('abort', this.onParentAbort);
+    if (this.stageCancellation !== this.cancellation) {
+      this.stageCancellation.abort(this.parent?.reason);
+    }
     this.cancellation.abort(this.parent?.reason);
     while (this.head) {
       this.head.resolve(end);

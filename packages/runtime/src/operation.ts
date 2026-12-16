@@ -160,6 +160,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
       [operationDeadline]: deadline,
       [subscriptionEventDeadline]: security.deadlines.subscriptionEventMs,
       [operationCost]: enforceInputPolicies ? security.limits.maxOperationCost : undefined,
+      maxFieldErrors: security.limits.maxFieldErrors,
       [validatedDocument]: true,
       validate: false,
     };

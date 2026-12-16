@@ -26,7 +26,11 @@ argument-coercion, loader-batch, async settlement and publication boundaries
 (plus every 1,024 items on synchronous iterables), with synchronous overrun
 bounded by the widest active level, and retain an independent deadline for each
 subscription event. Apply null propagation to unfinished work without
-discarding completed siblings (LLP 0018).
+discarding completed siblings (LLP 0018). Accept optional `maxFieldErrors`
+(positive safe integer or `Infinity`, defaulting to `Infinity` for standalone
+execution and `security.limits.maxFieldErrors` on runners) to abort execution
+immediately with `{ data: null, errors: [OPERATION_LIMIT_EXCEEDED] }` once
+recorded live field errors exceed the ceiling (LLP 0018).
 
 ## Field plans
 
@@ -210,7 +214,10 @@ handwritten accessors and price the work of choosing them on fresh requests
 
 ## Executor
 
-Take the shallowest ready wave. At that depth, group work by selection scope
+Take the shallowest ready wave. Below the fixed shallow depth table, index
+waves by depth directly; above it, keep active overflow depths in a binary
+min-heap alongside the depth map so deep chains select the next ready depth
+without scanning all active depths. At that depth, group work by selection scope
 and concrete type and preserve insertion order. As with response keys,
 scan a short array of groups to avoid allocating maps for small waves.
 Index larger waves by scope and then type to bound repeated searches.
@@ -223,12 +230,23 @@ nullable ancestor and invalidates its descendants immediately.
 Track signals only when requested. Scope registrations to the executing
 engine. Index single-position signals by nullable ancestor and track
 shared signals separately. Remove registrations when their work completes
-or is cancelled. A field failure visits the nulled boundary's signal and
+or is cancelled. When a batch resolver requests per-row or shared signals and
+returns an array containing pending entries, keep each requested signal live
+until its pending entries settle (narrowing a shared batch signal to the still
+pending rows), while keeping the no-signal batch path free of per-entry signal
+tracking. A field failure visits the nulled boundary's signal and
 list cursor entries and removes each from its ancestor sets. Shared
 signals and unindexed pending tickets still require scans. Resume each liveness check at its last live slot,
 wrapping to include swapped or appended loader destinations. Before the
-pending index exists, cancellation can scan all active tickets. Root
-cancellation and deadline capture still visit request-wide work.
+pending index exists, cancellation can scan all active tickets. Root cancellation and deadline capture still visit request-wide work. Settle
+each pending asynchronous list cursor read through an active cursor ticket
+inside `resume` and request a drain after settlement so direct non-null failures
+stop pulling immediately and queued child waves drain across async turns to
+cancel an in-flight pull and stop further pulls on child-wave non-null failures,
+closing the cursor once and finishing without hanging; when a deadline expires
+while a cursor ticket is active, invalidate the list before capturing descendant
+timeouts and defer cursor cleanup to null propagation so all sibling timeouts
+publish first.
 
 On reused query plans, read fixed groups directly from the recipe. Inspect
 the readonly concrete-type group array by index. Collect the remaining

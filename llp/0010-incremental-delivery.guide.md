@@ -197,6 +197,16 @@ the earlier completions, patches and error paths. Index invalidated prefixes
 only during that drain, with separate string and numeric segments and an empty
 path covering the root. Process each path in work proportional to its depth.
 
+Share `maxFieldErrors` across all stages of an incremental delivery, including
+initial, deferred, streamed-item and stream-source field errors (LLP 0018).
+When the count exceeds `maxFieldErrors` during the initial stage, abort the
+delivery and return `{ data: null, errors: [OPERATION_LIMIT_EXCEEDED] }`
+without opening a stream. When it exceeds `maxFieldErrors` after the initial
+payload has been emitted, abort in-flight stage work, discard unpublished child
+work and buffered stream items, close open cursors and complete all remaining
+announced pending IDs with the safe `OPERATION_LIMIT_EXCEEDED` error and
+`hasNext: false`.
+
 The [differential profile fixtures](../bench/differential/__tests__/profiles.test.ts)
 observe that GraphQL.js 17.1 uses implicit append for the contiguous
 stream items in those fixtures. Its patches omit `subPath`. The native
