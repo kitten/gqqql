@@ -81,3 +81,16 @@ it('falls back to setTimeout when setImmediate is unavailable', async () => {
     vi.useRealTimers();
   }
 });
+
+it('guards against stale queued microtasks after cancel and reschedule', async () => {
+  const calls: number[] = [];
+  const schedule = new FlushSchedule(() => {
+    calls.push(calls.length + 1);
+  });
+  schedule.scheduleMicrotask();
+  schedule.cancel();
+  schedule.scheduleMicrotask();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(calls).toEqual([1]);
+});

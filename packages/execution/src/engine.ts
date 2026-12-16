@@ -955,7 +955,6 @@ export class Engine<Context> {
   private scheduled = false;
   private finished = false;
   private readonly returnedErrors: boolean;
-  private itemBoundary = false;
 
   constructor(
     private readonly plan: OperationPlan,
@@ -1080,15 +1079,18 @@ export class Engine<Context> {
     readonly result: ExecutionResult;
   }> {
     const required = type.kind === Kind.NonNullType;
-    this.itemBoundary = required;
     const items = new Array<unknown>(sources.length);
     const positions = new Array<Position>(sources.length);
     this.checkDepthDeadline();
     for (let i = 0; i < sources.length; i++) {
-      const item = createPosition(this.rootPosition, startIndex + i, false, items, i);
+      const parent = required
+        ? createPosition(undefined, '', false, { data: null }, 'data')
+        : this.rootPosition;
+      const item = createPosition(parent, startIndex + i, required, items, i);
       positions[i] = item;
       this.complete(type, item, sources[i], field, args, false);
-      if (required && item.dead) {
+      if (required && !isAlive(item)) {
+        for (let j = i + 1; j < sources.length; j++) quiet(sources[j]);
         items.length = i + 1;
         positions.length = i + 1;
         break;
@@ -1556,7 +1558,7 @@ export class Engine<Context> {
               record.position,
               this.responsePath(record.position),
               this.boundaryPath(record.position),
-              this.stage,
+              this.stage!,
             );
           }
           if (overflow) (inlined ??= []).push({ selection, records: overflow });
@@ -1565,7 +1567,15 @@ export class Engine<Context> {
         for (const field of fields) this.resolveField(field, records);
         if (inlined) {
           for (const { selection, records: overflow } of inlined) {
-            for (const field of this.fieldsFor(selection.scope, work.type)) {
+            for (const field of collectFields(
+              this.plan,
+              selection.scope,
+              work.type,
+              this.variables,
+              false,
+              undefined,
+              true,
+            )) {
               this.resolveField(field, overflow);
             }
           }
@@ -1582,7 +1592,7 @@ export class Engine<Context> {
             record.position,
             this.responsePath(record.position),
             this.boundaryPath(record.position),
-            this.stage,
+            this.stage!,
           );
         }
       }
@@ -1610,9 +1620,6 @@ export class Engine<Context> {
   private boundaryPath(position: Position): ResponsePath {
     let boundary = position;
     while (boundary.required && boundary.parent) boundary = boundary.parent;
-    if (this.itemBoundary && boundary.parent === this.rootPosition) {
-      return this.baseBoundary ?? this.responsePath(this.rootPosition);
-    }
     return (!boundary.parent && this.baseBoundary) || this.responsePath(boundary);
   }
 
@@ -3444,24 +3451,7 @@ export class Engine<Context> {
     fieldValue: boolean,
   ): boolean {
     const delivery = this.delivery;
-    const candidate = fieldValue ? delivery?.streamOptions(field) : undefined;
-    let stream = candidate;
-    if (candidate && !delivery!.canReserve()) {
-      const source = value instanceof MappedList ? value.source : value;
-      const isBoundedArray =
-        Array.isArray(source) &&
-        typeof (value as Partial<AsyncIterable<unknown>>)[Symbol.asyncIterator] !== 'function' &&
-        (value as Partial<Iterable<unknown>>)[Symbol.iterator] ===
-          (source === value ? Array.prototype[Symbol.iterator] : source[Symbol.iterator]);
-      if (isBoundedArray) {
-        stream = undefined;
-      } else {
-        this.fail(position, field, 'GraphQL operation exceeds maxPendingIncremental.', {
-          code: 'OPERATION_LIMIT_EXCEEDED',
-        });
-        return true;
-      }
-    }
+    const stream = fieldValue ? delivery?.streamOptions(field) : undefined;
     const cursor = ListCursor.open(value, stream !== undefined, position);
     if (!cursor) return false;
 
@@ -3546,7 +3536,7 @@ export class Engine<Context> {
             stream.label,
             this.responsePath(position),
             this.boundaryPath(position),
-            this.stage,
+            this.stage!,
           );
           return;
         }

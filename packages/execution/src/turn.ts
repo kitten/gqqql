@@ -9,6 +9,7 @@ export class FlushSchedule {
   private immediateHandle: ReturnType<typeof setImmediate> | undefined;
   private microtask = false;
   private active = false;
+  private generation = 0;
 
   constructor(private readonly onFlush: () => void) {}
 
@@ -20,7 +21,8 @@ export class FlushSchedule {
     if (this.active) return;
     this.active = true;
     this.microtask = true;
-    queueMicrotask(this.fireMicrotask);
+    const generation = ++this.generation;
+    queueMicrotask(() => this.fireMicrotask(generation));
   }
 
   scheduleTurn(): void {
@@ -29,6 +31,7 @@ export class FlushSchedule {
       this.microtask = false;
     }
     this.active = true;
+    this.generation++;
     if (typeof globalThis.setImmediate === 'function') {
       this.immediateHandle = globalThis.setImmediate(this.fireHost);
     } else {
@@ -46,12 +49,14 @@ export class FlushSchedule {
       this.microtask = false;
     }
     this.active = true;
+    this.generation++;
     this.timeoutHandle = setTimeout(this.fireHost, ms);
   }
 
   cancel(): void {
     this.active = false;
     this.microtask = false;
+    this.generation++;
     if (this.immediateHandle !== undefined) {
       const handle = this.immediateHandle;
       this.immediateHandle = undefined;
@@ -70,12 +75,12 @@ export class FlushSchedule {
     this.onFlush();
   }
 
-  private readonly fireMicrotask = (): void => {
-    if (!this.active || !this.microtask) return;
+  private fireMicrotask(generation: number): void {
+    if (!this.active || !this.microtask || generation !== this.generation) return;
     this.active = false;
     this.microtask = false;
     this.onFlush();
-  };
+  }
 
   private readonly fireHost = (): void => {
     if (!this.active) return;

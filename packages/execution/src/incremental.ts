@@ -100,16 +100,11 @@ export function normalizeIncrementalOptions(
 export interface StageCollector {
   firstWork?: Work;
   works?: Work[];
-  sources?: ListCursor[];
 }
 
 function stagePushWork(stage: StageCollector, work: Work): void {
   if (!stage.firstWork) stage.firstWork = work;
   else (stage.works ??= []).push(work);
-}
-
-function stageHasEntries(stage: StageCollector): boolean {
-  return stage.firstWork !== undefined || stage.sources !== undefined;
 }
 
 function discardRead(item: Read): void {
@@ -148,7 +143,6 @@ interface Work {
   readonly label: string | undefined;
   readonly boundary: ResponsePath;
   readonly cursor?: ListCursor;
-  announced: boolean;
   inFlight: boolean;
   alive(): boolean;
   isSettledComplete(): boolean;
@@ -158,13 +152,11 @@ interface Work {
 class DeferWork<Context> implements Work, StageCollector {
   readonly kind = 'defer';
   id = '';
-  announced = false;
   inFlight = false;
   settled = false;
   result?: ExecutionResult;
   firstWork?: Work;
   works?: Work[];
-  sources?: ListCursor[];
   readonly cursor = undefined;
 
   constructor(
@@ -213,7 +205,6 @@ class DeferWork<Context> implements Work, StageCollector {
 class StreamWork<Context> implements Work {
   readonly kind = 'stream';
   id = '';
-  announced = false;
   inFlight = false;
   queued = false;
   index: number;
@@ -274,7 +265,7 @@ class StreamWork<Context> implements Work {
     this.bufferedItems.push(value);
     this.index++;
     if (errors?.length) (this.bufferedErrors ??= []).push(...errors);
-    if (stage && stageHasEntries(stage)) {
+    if (stage?.firstWork) {
       (this.bufferedStages ??= []).push(stage);
     }
   }
@@ -331,12 +322,11 @@ class StreamWork<Context> implements Work {
   ): void {
     const required = this.type.kind === Kind.NonNullType;
     const { items, positions, result } = batch;
-    const timedOut = hasTimeout(result);
     const pathLen = this.path.length;
     let failedAt = -1;
     if (required) {
       for (let i = 0; i < positions.length; i++) {
-        if (positions[i].dead) {
+        if (!isAlive(positions[i])) {
           failedAt = i;
           break;
         }
@@ -347,40 +337,31 @@ class StreamWork<Context> implements Work {
       const cutoff = batchStart + failedAt;
       let patchErrors: ResponseError[] | undefined;
       let terminalErrors: ResponseError[] | undefined;
+      let timedOut = false;
       if (result.errors) {
         for (const error of result.errors) {
           const itemIdx = error.path?.[pathLen];
           if (typeof itemIdx === 'number') {
-            if (itemIdx < cutoff) (patchErrors ??= []).push(error);
-            else if (itemIdx === cutoff) (terminalErrors ??= []).push(error);
+            if (itemIdx < cutoff) {
+              (patchErrors ??= []).push(error);
+              if (error.extensions?.code === 'OPERATION_TIMEOUT') timedOut = true;
+            } else if (itemIdx === cutoff) {
+              (terminalErrors ??= []).push(error);
+              if (error.extensions?.code === 'OPERATION_TIMEOUT') timedOut = true;
+            }
           } else {
             (terminalErrors ??= []).push(error);
+            if (error.extensions?.code === 'OPERATION_TIMEOUT') timedOut = true;
           }
         }
       }
-      if (stage.firstWork) {
-        const first = stage.firstWork;
-        const more = stage.works;
-        stage.firstWork = undefined;
-        stage.works = undefined;
-        const keep = (child: Work) => {
-          const childIdx = child.path[pathLen];
-          if (typeof childIdx === 'number' && childIdx < cutoff) stagePushWork(stage, child);
-          else this.delivery.discardStagedWork(child);
-        };
-        keep(first);
-        if (more) {
-          for (const child of more) keep(child);
-        }
-      }
+      this.delivery.discardStage(stage);
       if (failedAt > 0) {
         if (this.bufferedItems.length === 0) this.bufferedStart = batchStart;
         for (let i = 0; i < failedAt; i++) this.bufferedItems.push(items[i]);
         if (patchErrors?.length) (this.bufferedErrors ??= []).push(...patchErrors);
-        if (stage.firstWork) (this.bufferedStages ??= []).push(stage);
-      } else {
-        this.delivery.discardStage(stage);
       }
+      this.clearPendingRead();
       this.index = cutoff;
       this.bufferedComplete = true;
       this.bufferedTerminalErrors = terminalErrors;
@@ -389,10 +370,11 @@ class StreamWork<Context> implements Work {
       return;
     }
 
+    const timedOut = hasTimeout(result);
     if (this.bufferedItems.length === 0) this.bufferedStart = batchStart;
     for (let i = 0; i < items.length; i++) this.bufferedItems.push(items[i]);
     if (result.errors?.length) (this.bufferedErrors ??= []).push(...result.errors);
-    if (stageHasEntries(stage)) (this.bufferedStages ??= []).push(stage);
+    if (stage.firstWork) (this.bufferedStages ??= []).push(stage);
     this.index = batchStart + items.length;
 
     if (timedOut) {
@@ -453,6 +435,25 @@ class StreamWork<Context> implements Work {
     return this.applySingleResult(result, stage);
   }
 
+  private clearPendingRead(): void {
+    if (this.pendingRead !== undefined) {
+      quiet(this.pendingRead);
+      this.pendingRead = undefined;
+    }
+  }
+
+  private settleRead(read: PromiseLike<Read>): Promise<void> {
+    return Promise.resolve(read).then(
+      item => {
+        const done = this.completeItem(item);
+        return pending(done) ? Promise.resolve(done).then(() => undefined) : undefined;
+      },
+      cause => {
+        this.recordSourceFailure(cause);
+      },
+    );
+  }
+
   start(): PromiseOrValue<void> | undefined {
     if (!this.canReadMore()) return undefined;
 
@@ -460,15 +461,7 @@ class StreamWork<Context> implements Work {
     if (this.pendingRead !== undefined) {
       const read = this.pendingRead;
       this.pendingRead = undefined;
-      return Promise.resolve(read).then(
-        item => {
-          const done = this.completeItem(item);
-          return pending(done) ? Promise.resolve(done).then(() => undefined) : undefined;
-        },
-        cause => {
-          this.recordSourceFailure(cause);
-        },
-      );
+      return this.settleRead(read);
     }
 
     if (!this.cursor.synchronous) {
@@ -476,17 +469,7 @@ class StreamWork<Context> implements Work {
       try {
         item = this.cursor.read();
         if (deadline) item = deadline.wait(item, discardRead);
-        if (pending(item)) {
-          return Promise.resolve(item).then(
-            value => {
-              const done = this.completeItem(value);
-              return pending(done) ? Promise.resolve(done).then(() => undefined) : undefined;
-            },
-            cause => {
-              this.recordSourceFailure(cause);
-            },
-          );
-        }
+        if (pending(item)) return this.settleRead(item);
       } catch (cause) {
         this.recordSourceFailure(cause);
         return undefined;
@@ -495,7 +478,7 @@ class StreamWork<Context> implements Work {
       return pending(done) ? Promise.resolve(done).then(() => undefined) : undefined;
     }
 
-    if (this.leaf !== undefined) {
+    if (this.leaf !== undefined || !this.cursor.bounded) {
       while (this.bufferedItems.length < streamBatchSize) {
         if (!this.cursor.hasRemainder()) {
           this.bufferedComplete = true;
@@ -510,15 +493,7 @@ class StreamWork<Context> implements Work {
               this.pendingRead = item;
               return undefined;
             }
-            return Promise.resolve(item).then(
-              value => {
-                const done = this.completeItem(value);
-                return pending(done) ? Promise.resolve(done).then(() => undefined) : undefined;
-              },
-              cause => {
-                this.recordSourceFailure(cause);
-              },
-            );
+            return this.settleRead(item);
           }
         } catch (cause) {
           this.recordSourceFailure(cause);
@@ -537,6 +512,7 @@ class StreamWork<Context> implements Work {
       if (!this.bufferedComplete && !this.pendingRead && !this.cursor.hasRemainder()) {
         this.bufferedComplete = true;
       }
+      if (this.bufferedComplete) this.clearPendingRead();
       return undefined;
     }
 
@@ -559,15 +535,7 @@ class StreamWork<Context> implements Work {
             this.pendingRead = item;
             break;
           }
-          return Promise.resolve(item).then(
-            value => {
-              const done = this.completeItem(value);
-              return pending(done) ? Promise.resolve(done).then(() => undefined) : undefined;
-            },
-            cause => {
-              this.recordSourceFailure(cause);
-            },
-          );
+          return this.settleRead(item);
         }
       } catch (cause) {
         sourceError = cause;
@@ -594,6 +562,7 @@ class StreamWork<Context> implements Work {
     if (rawValues.length === 0) {
       if (hasSourceError) this.recordSourceFailure(sourceError);
       else if (exhausted) this.bufferedComplete = true;
+      if (this.bufferedComplete) this.clearPendingRead();
       return undefined;
     }
 
@@ -644,6 +613,7 @@ class StreamWork<Context> implements Work {
     this.bufferedTerminalErrors = undefined;
     this.bufferedInvalidate = undefined;
     this.bufferedTimedOut = false;
+    this.clearPendingRead();
     if (stages) {
       for (const stage of stages) this.delivery.discardStage(stage);
     }
@@ -667,7 +637,11 @@ class IncrementalIterator<Context> implements AsyncIterableIterator<IncrementalP
   }
 
   next(): Promise<IteratorResult<IncrementalPayload>> {
-    if (this.delivery.cancellation.aborted) return Promise.resolve(end);
+    if (this.delivery.cancellation.aborted) {
+      return this.delivery.hasFatalError()
+        ? Promise.reject(this.delivery.takeFatalError())
+        : Promise.resolve(end);
+    }
     return new Promise<IteratorResult<IncrementalPayload>>((resolve, reject) => {
       this.delivery.enqueueRead({ resolve, reject }, this.onAdvance);
     });
@@ -744,7 +718,6 @@ export class IncrementalDelivery<Context> implements StageCollector {
   readonly deadline: ExecutionDeadline | undefined;
   firstWork?: Work;
   works?: Work[];
-  sources?: ListCursor[];
   private readonly work = new Map<string, DeferWork<Context> | StreamWork<Context>>();
   private settled?: (DeferWork<Context> | StreamWork<Context>)[];
   private inFlightCount = 0;
@@ -758,6 +731,8 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private started = false;
   private asyncActivity = false;
   private lookaheadArmed = false;
+  private fatal = false;
+  private fatalError: unknown;
   private head?: PayloadRead;
   private tail?: PayloadRead;
   private onAdvance?: () => void;
@@ -767,6 +742,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private readonly maxPending: number;
   private readonly flushWindowMs: number | undefined;
   private readonly onParentAbort: (() => void) | undefined;
+  private readonly onDeadlineAbort: (() => void) | undefined;
 
   constructor(
     private readonly plan: OperationPlan,
@@ -784,6 +760,15 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (this.flushWindowMs !== undefined) this.asyncActivity = true;
     this.deadline =
       typeof deadline === 'number' ? new ExecutionDeadline(options.signal, deadline) : deadline;
+    if (this.flushWindowMs !== undefined && this.deadline) {
+      this.onDeadlineAbort = () => {
+        if (!this.cancellation.aborted && this.head && this.flushTimer?.scheduled) {
+          this.flushTimer.cancel();
+          this.flush();
+        }
+      };
+      onAbort(this.deadline.signal, this.onDeadlineAbort);
+    }
     if (parent) {
       this.onParentAbort = () => this.abort();
       onAbort(parent, this.onParentAbort);
@@ -794,11 +779,23 @@ export class IncrementalDelivery<Context> implements StageCollector {
     return !this.inline && this.plan.operation.operation === 'query';
   }
 
+  hasFatalError(): boolean {
+    return this.fatal;
+  }
+
+  takeFatalError(): unknown {
+    const error = this.fatalError;
+    this.fatal = false;
+    this.fatalError = undefined;
+    return error;
+  }
+
   canReserve(): boolean {
-    return this.reservedPending < this.maxPending;
+    return !this.boundedPending || this.reservedPending < this.maxPending;
   }
 
   reservePending(): boolean {
+    if (!this.boundedPending) return true;
     if (this.reservedPending >= this.maxPending) return false;
     this.reservedPending++;
     return true;
@@ -963,7 +960,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
     position: Position,
     path: ResponsePath,
     boundary: ResponsePath,
-    stage?: StageCollector,
+    stage: StageCollector,
   ): void {
     const work = new DeferWork(
       this,
@@ -975,8 +972,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
       position,
       boundary,
     );
-    if (stage) stagePushWork(stage, work);
-    else this.register(work);
+    stagePushWork(stage, work);
   }
 
   stream(
@@ -988,17 +984,12 @@ export class IncrementalDelivery<Context> implements StageCollector {
     label: string | undefined,
     path: ResponsePath,
     boundary: ResponsePath,
-    stage?: StageCollector,
+    stage: StageCollector,
   ): void {
     this.source(cursor);
     if (!cursor.synchronous) this.asyncActivity = true;
     const work = new StreamWork(this, field, type, args, cursor, start, label, path, boundary);
-    if (stage) {
-      stagePushWork(stage, work);
-      (stage.sources ??= []).push(cursor);
-    } else {
-      this.register(work);
-    }
+    stagePushWork(stage, work);
   }
 
   discardStagedWork(work: Work): void {
@@ -1016,16 +1007,11 @@ export class IncrementalDelivery<Context> implements StageCollector {
       for (const work of stage.works) this.discardStagedWork(work);
       stage.works = undefined;
     }
-    if (stage.sources) {
-      for (const cursor of stage.sources) this.release(cursor);
-      stage.sources = undefined;
-    }
   }
 
   private register(work: DeferWork<Context> | StreamWork<Context>): PendingResult {
     const id = String(this.nextId++);
     work.id = id;
-    work.announced = true;
     this.work.set(id, work);
     if (work.kind === 'defer') this.deferCount++;
     const { path, label } = work;
@@ -1059,7 +1045,6 @@ export class IncrementalDelivery<Context> implements StageCollector {
     const more = stage.works as (DeferWork<Context> | StreamWork<Context>)[] | undefined;
     stage.firstWork = undefined;
     stage.works = undefined;
-    stage.sources = undefined;
 
     let announced = target;
     if (!first.alive() || (invalidations && invalidated(invalidations, first.path))) {
@@ -1080,47 +1065,64 @@ export class IncrementalDelivery<Context> implements StageCollector {
     return announced;
   }
 
-  private finishInitial(
-    result: ExecutionResult,
-  ): GraphQLResult | AsyncIterableIterator<IncrementalPayload> {
-    if (hasTimeout(result)) {
-      let { data } = result;
-      const errors = [...result.errors!];
-      const at = (path: ResponsePath) => {
-        let target: unknown = data;
-        for (const key of path) {
-          if (target === null || typeof target !== 'object') return;
-          target = (target as Record<string | number, unknown>)[key];
-        }
-        if (target !== null && typeof target === 'object') {
-          return target as Record<string | number, unknown>;
-        }
-      };
-      const finishTimedOut = (work: Work) => {
-        if (!work.alive()) return;
+  private foldTimedOutStage(
+    stage: StageCollector,
+    data: Record<string, unknown> | null,
+    basePath: ResponsePath,
+    errors: ResponseError[],
+  ): { data: Record<string, unknown> | null; bubbledInvalidate?: ResponsePath } {
+    let current = data;
+    let bubbledInvalidate: ResponsePath | undefined;
+    const baseLen = basePath.length;
+    const at = (path: ResponsePath, start: number, endIdx: number) => {
+      let target: unknown = current;
+      for (let i = start; i < endIdx; i++) {
+        if (target === null || typeof target !== 'object') return;
+        target = (target as Record<string | number, unknown>)[path[i]];
+      }
+      if (target !== null && typeof target === 'object') {
+        return target as Record<string | number, unknown>;
+      }
+    };
+    const finishTimedOut = (work: Work) => {
+      if (work.alive()) {
         const { patch, errors: completion, invalidate } = this.timeoutWork(work);
         if (completion) errors.push(...completion);
         if (patch?.errors) errors.push(...patch.errors);
         if (invalidate !== undefined) {
-          const key = invalidate.at(-1);
-          if (key === undefined) data = null;
-          else {
-            const target = at(invalidate.slice(0, -1));
-            if (target) target[key] = null;
+          if (invalidate.length <= baseLen) {
+            current = null;
+            if (!bubbledInvalidate || invalidate.length < bubbledInvalidate.length) {
+              bubbledInvalidate = invalidate;
+            }
+          } else {
+            const target = at(invalidate, baseLen, invalidate.length - 1);
+            if (target) target[invalidate[invalidate.length - 1]] = null;
           }
         } else if (patch?.data) {
-          const target = at(work.path);
+          const target = at(work.path, baseLen, work.path.length);
           if (target) Object.assign(target, patch.data);
         }
-      };
-      if (this.firstWork) finishTimedOut(this.firstWork);
-      if (this.works) {
-        for (const work of this.works) finishTimedOut(work);
       }
+      this.discardStagedWork(work);
+    };
+    const first = stage.firstWork;
+    const more = stage.works;
+    stage.firstWork = undefined;
+    stage.works = undefined;
+    if (first) finishTimedOut(first);
+    if (more) {
+      for (const work of more) finishTimedOut(work);
+    }
+    return { data: current, bubbledInvalidate };
+  }
 
-      this.firstWork = undefined;
-      this.works = undefined;
-      this.sources = undefined;
+  private finishInitial(
+    result: ExecutionResult,
+  ): GraphQLResult | AsyncIterableIterator<IncrementalPayload> {
+    if (hasTimeout(result)) {
+      const errors = [...result.errors!];
+      const { data } = this.foldTimedOutStage(this, result.data, [], errors);
       this.abort();
       return { data, errors };
     }
@@ -1169,7 +1171,14 @@ export class IncrementalDelivery<Context> implements StageCollector {
   }
 
   rejectRead(error: unknown): void {
-    if (!this.head) return;
+    if (!this.head) {
+      if (!this.fatal && !this.cancellation.aborted) {
+        this.fatal = true;
+        this.fatalError = error;
+      }
+      this.abort();
+      return;
+    }
     this.head.reject(error);
     this.head = this.head.next;
     this.abort();
@@ -1177,8 +1186,10 @@ export class IncrementalDelivery<Context> implements StageCollector {
 
   private hasLookaheadWork(): boolean {
     if (this.inFlightCount >= maxConcurrentStages || this.deadline?.expired()) return false;
+    const pendingInvalidations = this.settledInvalidations();
     for (const work of this.work.values()) {
       if (work.inFlight) continue;
+      if (pendingInvalidations && invalidated(pendingInvalidations, work.path)) continue;
       if (work.kind === 'defer') {
         if (!work.settled) return true;
       } else if (!work.cursor.synchronous && work.canReadMore() && !this.blockedByDefer(work)) {
@@ -1215,14 +1226,41 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (this.cancellation.aborted || this.head || !this.work.size || this.deadline?.expired()) {
       return;
     }
-    this.pump(true);
+    try {
+      this.pump(true);
+    } catch (cause) {
+      this.rejectRead(cause);
+    }
+  }
+
+  private settledInvalidations(): Invalidations | undefined {
+    const settled = this.settled;
+    if (!settled?.length) return undefined;
+    let invalidations: Invalidations | undefined;
+    for (let i = 0; i < settled.length; i++) {
+      const entry = settled[i];
+      if (entry.kind === 'defer') {
+        if (entry.result?.data === null) {
+          invalidations = invalidatePath(invalidations, entry.boundary);
+        }
+      } else if (entry.bufferedInvalidate) {
+        invalidations = invalidatePath(invalidations, entry.bufferedInvalidate);
+      }
+    }
+    return invalidations;
   }
 
   private blockedByDefer(stream: StreamWork<Context>): boolean {
     if (this.deferCount === 0) return false;
     for (const work of this.work.values()) {
       if (work === stream) break;
-      if (work.kind === 'defer' && !work.settled && byPath(work.boundary, stream.path)) return true;
+      if (
+        work.kind === 'defer' &&
+        (!work.settled || work.result?.data === null) &&
+        byPath(work.boundary, stream.path)
+      ) {
+        return true;
+      }
     }
     return false;
   }
@@ -1247,10 +1285,20 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (!settled?.length) return false;
     if (this.deadline?.expired()) return true;
     if (settled.length >= maxPayloadEntries) return true;
-    for (const entry of settled) {
+    for (let i = 0; i < settled.length; i++) {
+      const entry = settled[i];
       if (entry.kind === 'defer') {
-        if (entry.result !== undefined && hasTimeout(entry.result)) return true;
-      } else if (entry.bufferedTimedOut || entry.bufferedItems.length >= streamBatchSize) {
+        if (
+          entry.result !== undefined &&
+          (entry.result.data === null || hasTimeout(entry.result))
+        ) {
+          return true;
+        }
+      } else if (
+        entry.bufferedTimedOut ||
+        entry.bufferedInvalidate !== undefined ||
+        entry.bufferedItems.length >= streamBatchSize
+      ) {
         return true;
       }
     }
@@ -1269,7 +1317,12 @@ export class IncrementalDelivery<Context> implements StageCollector {
       this.getFlushTimer().scheduleMicrotask();
       return;
     }
-    this.pump(true);
+    this.pump(false);
+    if (this.shouldFlushNow() || this.inFlightCount === 0) {
+      this.flushTimer?.cancel();
+      this.getFlushTimer().scheduleMicrotask();
+      return;
+    }
     this.getFlushTimer().scheduleWindow(this.flushWindowMs);
   }
 
@@ -1283,7 +1336,11 @@ export class IncrementalDelivery<Context> implements StageCollector {
           work.inFlight = false;
           this.inFlightCount--;
         }
-        this.onAsyncDeferSettled(work, result);
+        try {
+          this.onAsyncDeferSettled(work, result);
+        } catch (cause) {
+          this.rejectRead(cause);
+        }
       },
       error => {
         if (work.inFlight) {
@@ -1315,9 +1372,13 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (
       work.canReadMore() &&
       !this.deadline?.expired() &&
-      (!this.head || this.flushWindowMs !== undefined)
+      (!this.head || this.flushWindowMs !== undefined) &&
+      !this.blockedByDefer(work)
     ) {
-      this.launchStream(work);
+      const pendingInvalidations = this.settledInvalidations();
+      if (!pendingInvalidations || !invalidated(pendingInvalidations, work.path)) {
+        this.launchStream(work);
+      }
     }
     if (this.head) this.scheduleDelivery();
   }
@@ -1335,7 +1396,11 @@ export class IncrementalDelivery<Context> implements StageCollector {
             work.inFlight = false;
             this.inFlightCount--;
           }
-          this.onAsyncStreamSettled(work);
+          try {
+            this.onAsyncStreamSettled(work);
+          } catch (cause) {
+            this.rejectRead(cause);
+          }
         },
         error => {
           if (work.inFlight) {
@@ -1352,7 +1417,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   }
 
   private pump(lookahead: boolean): void {
-    let syncInvalidations: Invalidations | undefined;
+    let syncInvalidations = this.settledInvalidations();
     for (const work of this.work.values()) {
       if (this.cancellation.aborted) return;
       if (this.inFlightCount >= maxConcurrentStages) break;
@@ -1386,6 +1451,30 @@ export class IncrementalDelivery<Context> implements StageCollector {
     }
   }
 
+  private drainOrWait(onAdvance: () => void): void {
+    for (;;) {
+      if (this.settled?.length) {
+        if (this.flushWindowMs === undefined || this.shouldFlushNow() || this.inFlightCount === 0) {
+          this.flushTimer?.cancel();
+          const published = this.publish();
+          if (published) {
+            this.finishRead(published, onAdvance);
+            return;
+          }
+          if (this.work.size === 0) {
+            this.finishRead(end, onAdvance);
+            return;
+          }
+          this.pump(false);
+          continue;
+        }
+        this.getFlushTimer().scheduleWindow(this.flushWindowMs);
+        return;
+      }
+      return;
+    }
+  }
+
   advanceNext(onAdvance: () => void): void {
     this.onAdvance = onAdvance;
     this.lookaheadTimer?.cancel();
@@ -1405,21 +1494,13 @@ export class IncrementalDelivery<Context> implements StageCollector {
           } else {
             work.settled = true;
             work.result = result;
-            this.finishRead(this.publishSingle(work), onAdvance);
+            this.finishRead(this.publishSingleDefer(work), onAdvance);
           }
           return;
         }
       }
       this.pump(false);
-      if (this.settled?.length) {
-        if (this.flushWindowMs === undefined || this.shouldFlushNow()) {
-          this.flushTimer?.cancel();
-          this.finishRead(this.publish(), onAdvance);
-        } else {
-          this.pump(true);
-          this.getFlushTimer().scheduleWindow(this.flushWindowMs);
-        }
-      }
+      this.drainOrWait(onAdvance);
     } catch (cause) {
       this.rejectRead(cause);
     }
@@ -1434,8 +1515,18 @@ export class IncrementalDelivery<Context> implements StageCollector {
         return;
       }
       if (!this.settled?.length) return;
+
       const result = this.publish();
-      this.finishRead(result, onAdvance);
+      if (result) {
+        this.finishRead(result, onAdvance);
+        return;
+      }
+      if (this.work.size === 0) {
+        this.finishRead(end, onAdvance);
+        return;
+      }
+      this.pump(false);
+      this.drainOrWait(onAdvance);
     } catch (cause) {
       this.rejectRead(cause);
     }
@@ -1456,204 +1547,145 @@ export class IncrementalDelivery<Context> implements StageCollector {
     }
   }
 
-  private publishSingle(
-    work: DeferWork<Context> | StreamWork<Context>,
-  ): IteratorResult<IncrementalPayload> {
+  private publishSingleDefer(work: DeferWork<Context>): IteratorResult<IncrementalPayload> {
     if (this.cancellation.aborted) return end;
 
     const { id } = work;
-    if (work.kind === 'defer') {
-      if (!this.remove(id, work)) {
-        this.discardStage(work);
-        return { done: false, value: { hasNext: this.work.size !== 0 } };
-      }
-      const result = work.result!;
-      const { data, errors } = result;
-      const timedOut = hasTimeout(result);
-      let patch: IncrementalPatch | undefined;
-      let completed: CompletedResult[];
-      let invalidations: Invalidations | undefined;
-      if (data === null) {
-        this.discardStage(work);
-        completed = [errors?.length ? { id, errors } : { id }];
-        invalidations = invalidatePath(undefined, work.boundary);
-        this.pruneInvalidated(invalidations, completed);
-      } else {
-        patch = errors ? { id, data, errors } : { id, data };
-        completed = [{ id }];
-      }
-      if (timedOut) {
-        this.discardStage(work);
-        return {
-          done: false,
-          value: this.completeTimedOut(completed, patch ? [patch] : [], invalidations),
-        };
-      }
-      const pendingResults = data !== null ? this.announceStage(work, invalidations) : undefined;
-      const value: {
-        -readonly [K in keyof SubsequentIncrementalPayload]: SubsequentIncrementalPayload[K];
-      } = { hasNext: this.work.size !== 0 };
-      if (pendingResults) value.pending = pendingResults;
-      if (patch) value.incremental = [patch];
-      value.completed = completed;
-      return { done: false, value };
-    }
-
-    if (!this.work.has(id)) {
-      work.discardBuffered();
-      return { done: false, value: { hasNext: this.work.size !== 0 } };
-    }
-    const drained = work.drain();
+    this.remove(id, work);
+    const result = work.result!;
+    const { data, errors } = result;
+    const timedOut = hasTimeout(result);
     let patch: IncrementalPatch | undefined;
-    let completed: CompletedResult[] | undefined;
+    let completed: CompletedResult[];
     let invalidations: Invalidations | undefined;
-    if (drained.items.length > 0) {
-      patch = streamPatch(id, drained.start, drained.items, drained.errors);
-    } else if (drained.stages) {
-      for (const stage of drained.stages) this.discardStage(stage);
+    if (data === null) {
+      this.discardStage(work);
+      completed = [errors?.length ? { id, errors } : { id }];
+      invalidations = invalidatePath(undefined, work.boundary);
+      this.pruneInvalidated(invalidations, completed);
+    } else {
+      patch = errors ? { id, data, errors } : { id, data };
+      completed = [{ id }];
     }
-    if (drained.complete) {
-      this.remove(id, work);
-      completed = [
-        drained.terminalErrors?.length ? { id, errors: drained.terminalErrors } : { id },
-      ];
-      if (drained.invalidate) {
-        invalidations = invalidatePath(undefined, drained.invalidate);
-        this.pruneInvalidated(invalidations, completed);
-      }
-      if (drained.timedOut) {
-        if (drained.items.length > 0 && drained.stages) {
-          for (const stage of drained.stages) this.discardStage(stage);
-        }
-        return {
-          done: false,
-          value: this.completeTimedOut(completed, patch ? [patch] : [], invalidations),
-        };
-      }
-    } else if (this.work.size > 1) {
-      this.work.delete(id);
-      this.work.set(id, work);
+    if (timedOut) {
+      this.discardStage(work);
+      return {
+        done: false,
+        value: this.completeTimedOut(completed, patch ? [patch] : [], invalidations),
+      };
     }
-    let pendingResults: PendingResult[] | undefined;
-    if (drained.items.length > 0 && drained.stages) {
-      for (const stage of drained.stages) {
-        pendingResults = this.announceStage(stage, invalidations, pendingResults);
-      }
-    }
+    const pendingResults = data !== null ? this.announceStage(work, invalidations) : undefined;
     const value: {
       -readonly [K in keyof SubsequentIncrementalPayload]: SubsequentIncrementalPayload[K];
     } = { hasNext: this.work.size !== 0 };
     if (pendingResults) value.pending = pendingResults;
     if (patch) value.incremental = [patch];
-    if (completed) value.completed = completed;
+    value.completed = completed;
     return { done: false, value };
   }
 
-  private publish(): IteratorResult<IncrementalPayload> {
+  private publish(): IteratorResult<IncrementalPayload> | undefined {
     if (this.cancellation.aborted) return end;
 
     const settled = this.settled!;
-    const total = settled.length;
-    if (total === 1) {
-      const work = settled[0];
-      settled.length = 0;
-      return this.publishSingle(work);
-    }
+    while (settled.length > 0) {
+      const total = settled.length;
+      const entries = total <= maxPayloadEntries ? settled : settled.splice(0, maxPayloadEntries);
+      const count = entries.length;
 
-    const entries = total <= maxPayloadEntries ? settled : settled.splice(0, maxPayloadEntries);
-    const count = entries.length;
+      let patches: IncrementalPatch[] | undefined;
+      let completed: CompletedResult[] | undefined;
+      let invalidations: Invalidations | undefined;
+      let stagedChildren: StageCollector[] | undefined;
+      let timedOut = false;
 
-    let patches: IncrementalPatch[] | undefined;
-    let completed: CompletedResult[] | undefined;
-    let invalidations: Invalidations | undefined;
-    let stagedChildren: StageCollector[] | undefined;
-    let timedOut = false;
-
-    for (let i = 0; i < count; i++) {
-      const work = entries[i];
-      const { id } = work;
-      if (work.kind === 'defer') {
-        if (!this.remove(id, work)) {
-          this.discardStage(work);
-          continue;
-        }
-        const result = work.result!;
-        const { data, errors } = result;
-        if (data === null) {
-          this.discardStage(work);
-          (completed ??= []).push(errors?.length ? { id, errors } : { id });
-          invalidations = invalidatePath(invalidations, work.boundary);
-          this.pruneInvalidated(invalidations, completed);
-        } else {
-          (patches ??= []).push(errors ? { id, data, errors } : { id, data });
-          if (stageHasEntries(work)) {
-            (stagedChildren ??= []).push(work);
+      for (let i = 0; i < count; i++) {
+        const work = entries[i];
+        const { id } = work;
+        if (work.kind === 'defer') {
+          if (!this.remove(id, work)) {
+            this.discardStage(work);
+            continue;
           }
-          (completed ??= []).push({ id });
-        }
-        if (hasTimeout(result)) {
-          timedOut = true;
-          break;
-        }
-      } else {
-        if (!this.work.has(id)) {
-          work.discardBuffered();
-          continue;
-        }
-        const drained = work.drain();
-        if (drained.items.length > 0) {
-          (patches ??= []).push(streamPatch(id, drained.start, drained.items, drained.errors));
-          if (drained.stages) (stagedChildren ??= []).push(...drained.stages);
-        } else if (drained.stages) {
-          for (const stage of drained.stages) this.discardStage(stage);
-        }
-        if (drained.complete) {
-          this.remove(id, work);
-          (completed ??= []).push(
-            drained.terminalErrors?.length ? { id, errors: drained.terminalErrors } : { id },
-          );
-          if (drained.invalidate) {
-            invalidations = invalidatePath(invalidations, drained.invalidate);
+          const result = work.result!;
+          const { data, errors } = result;
+          if (data === null) {
+            this.discardStage(work);
+            (completed ??= []).push(errors?.length ? { id, errors } : { id });
+            invalidations = invalidatePath(invalidations, work.boundary);
             this.pruneInvalidated(invalidations, completed);
+          } else {
+            (patches ??= []).push(errors ? { id, data, errors } : { id, data });
+            if (work.firstWork) (stagedChildren ??= []).push(work);
+            (completed ??= []).push({ id });
           }
-          if (drained.timedOut) {
+          if (hasTimeout(result)) {
             timedOut = true;
             break;
           }
-        } else if (this.work.size > 1) {
-          this.work.delete(id);
-          this.work.set(id, work);
+        } else {
+          if (!this.work.has(id)) {
+            work.discardBuffered();
+            continue;
+          }
+          const drained = work.drain();
+          if (drained.items.length > 0) {
+            (patches ??= []).push(streamPatch(id, drained.start, drained.items, drained.errors));
+            if (drained.stages) (stagedChildren ??= []).push(...drained.stages);
+          } else if (drained.stages) {
+            for (const stage of drained.stages) this.discardStage(stage);
+          }
+          if (drained.complete) {
+            this.remove(id, work);
+            (completed ??= []).push(
+              drained.terminalErrors?.length ? { id, errors: drained.terminalErrors } : { id },
+            );
+            if (drained.invalidate) {
+              invalidations = invalidatePath(invalidations, drained.invalidate);
+              this.pruneInvalidated(invalidations, completed);
+            }
+            if (drained.timedOut) {
+              timedOut = true;
+              break;
+            }
+          } else if (this.work.size > 1) {
+            this.work.delete(id);
+            this.work.set(id, work);
+          }
         }
       }
-    }
 
-    if (entries === settled) settled.length = 0;
+      if (entries === settled) settled.length = 0;
 
-    if (timedOut) {
+      if (timedOut) {
+        if (stagedChildren) {
+          for (const stage of stagedChildren) this.discardStage(stage);
+        }
+        return {
+          done: false,
+          value: this.completeTimedOut(completed ?? [], patches ?? [], invalidations),
+        };
+      }
+
+      let pendingResults: PendingResult[] | undefined;
       if (stagedChildren) {
-        for (const stage of stagedChildren) this.discardStage(stage);
+        for (const stage of stagedChildren) {
+          pendingResults = this.announceStage(stage, invalidations, pendingResults);
+        }
       }
-      return {
-        done: false,
-        value: this.completeTimedOut(completed ?? [], patches ?? [], invalidations),
-      };
+
+      if (pendingResults || patches || completed) {
+        const value: {
+          -readonly [K in keyof SubsequentIncrementalPayload]: SubsequentIncrementalPayload[K];
+        } = { hasNext: this.work.size !== 0 };
+        if (pendingResults) value.pending = pendingResults;
+        if (patches) value.incremental = patches;
+        if (completed) value.completed = completed;
+        return { done: false, value };
+      }
     }
 
-    let pendingResults: PendingResult[] | undefined;
-    if (stagedChildren) {
-      for (const stage of stagedChildren) {
-        pendingResults = this.announceStage(stage, invalidations, pendingResults);
-      }
-    }
-
-    const hasNext = this.work.size !== 0;
-    const value: {
-      -readonly [K in keyof SubsequentIncrementalPayload]: SubsequentIncrementalPayload[K];
-    } = { hasNext };
-    if (pendingResults) value.pending = pendingResults;
-    if (patches) value.incremental = patches;
-    if (completed) value.completed = completed;
-    return { done: false, value };
+    return undefined;
   }
 
   private timeoutWork(work: Work): WorkResult {
@@ -1675,17 +1707,19 @@ export class IncrementalDelivery<Context> implements StageCollector {
     for (const work of this.work.values()) {
       if (!work.alive() || (invalidations && invalidated(invalidations, work.path))) {
         if (work.kind === 'defer') {
-          if (work.firstWork || work.sources) this.discardStage(work);
-        } else if (work.bufferedItems.length || work.bufferedStages) {
+          if (work.firstWork) this.discardStage(work);
+        } else if (work.hasBuffered() || work.pendingRead !== undefined) {
           work.discardBuffered();
         }
         completed.push({ id: work.id });
         continue;
       }
       if (work.kind === 'stream') {
-        if (work.bufferedItems.length > 0) {
+        if (work.hasBuffered()) {
           const drained = work.drain();
-          patches.push(streamPatch(work.id, drained.start, drained.items, drained.errors));
+          if (drained.items.length > 0) {
+            patches.push(streamPatch(work.id, drained.start, drained.items, drained.errors));
+          }
           if (drained.stages) {
             for (const stage of drained.stages) this.discardStage(stage);
           }
@@ -1703,10 +1737,29 @@ export class IncrementalDelivery<Context> implements StageCollector {
         }
       } else if (work.settled && work.result) {
         const { data, errors } = work.result;
-        this.discardStage(work);
         if (data === null) {
+          this.discardStage(work);
           invalidations = invalidatePath(invalidations, work.boundary);
           completed.push(errors?.length ? { id: work.id, errors } : { id: work.id });
+        } else if (work.firstWork) {
+          const mergedErrors = errors ? [...errors] : [];
+          const folded = this.foldTimedOutStage(work, data, work.path, mergedErrors);
+          if (folded.data === null) {
+            invalidations = invalidatePath(
+              invalidations,
+              folded.bubbledInvalidate ?? work.boundary,
+            );
+            completed.push(
+              mergedErrors.length ? { id: work.id, errors: mergedErrors } : { id: work.id },
+            );
+          } else {
+            patches.push(
+              mergedErrors.length
+                ? { id: work.id, data: folded.data, errors: mergedErrors }
+                : { id: work.id, data: folded.data },
+            );
+            completed.push({ id: work.id });
+          }
         } else {
           patches.push(errors ? { id: work.id, data, errors } : { id: work.id, data });
           completed.push({ id: work.id });
@@ -1728,6 +1781,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
     this.lookaheadArmed = false;
     this.flushTimer?.cancel();
     this.lookaheadTimer?.cancel();
+    if (this.onDeadlineAbort) {
+      this.deadline?.signal.removeEventListener('abort', this.onDeadlineAbort);
+    }
     this.deadline?.stop();
     if (this.onParentAbort) this.parent?.removeEventListener('abort', this.onParentAbort);
     this.cancellation.abort(this.parent?.reason);
@@ -1737,11 +1793,11 @@ export class IncrementalDelivery<Context> implements StageCollector {
     }
 
     this.tail = undefined;
-    if (this.firstWork || this.sources) this.discardStage(this);
+    if (this.firstWork) this.discardStage(this);
     if (this.started && this.work.size) {
       for (const work of this.work.values()) {
         if (work.kind === 'defer') {
-          if (work.firstWork || work.sources) this.discardStage(work);
+          if (work.firstWork) this.discardStage(work);
         } else {
           work.discardBuffered();
         }
