@@ -160,7 +160,12 @@ test('keeps runtime error metadata independent without source positions', () => 
 test('wraps non-Error causes for masking when locating a failure', () => {
   const object = { extensions: { code: 'PRIVATE' } };
   const foreign = runInNewContext('new Error("foreign")');
-  for (const cause of ['upstream detail', object, foreign, null, undefined, 42]) {
+  const callable = Object.assign(() => {}, {
+    toString() {
+      throw new Error('unexpected conversion');
+    },
+  });
+  for (const cause of ['upstream detail', object, foreign, null, undefined, 42, callable]) {
     const error = locatedError(cause, undefined, ['f']);
     expect(error.originalError).toBeInstanceOf(Error);
     expect(error.originalError?.cause).toBe(cause);

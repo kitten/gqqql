@@ -239,7 +239,9 @@ export function locatedError(
       ? JSON.stringify(cause)
       : cause !== null && typeof cause === 'object'
         ? '[object]'
-        : String(cause);
+        : typeof cause === 'function'
+          ? '[function]'
+          : String(cause);
   const originalError = new Error('Unexpected error value: ' + detail, { cause });
   return wrapError(originalError.message, { cause, originalError, nodes, path });
 }
