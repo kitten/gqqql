@@ -2470,6 +2470,35 @@ test('shares clean incremental fragment walks and repeats violations per operati
   ]);
 });
 
+test('shares incremental selections after failing spreads and replays errors in order', () => {
+  const schema = buildSchema('type Query { values: [Int] } type Subscription { event: Query }');
+  const rules = [specifiedRules.find(rule => rule.name === 'IncrementalDeliveryRule')!];
+  const operations = Array.from(
+    { length: 32 },
+    (_, i) => 'subscription S' + i + ' { ...F @defer }',
+  );
+  const document = parse(
+    operations.join(' ') + ' fragment F on Subscription { event { values @stream } }',
+  );
+  const fragment = toNativeDocument(document).definitions.at(-1)!;
+  if (!('selectionSet' in fragment)) throw new Error('Expected fragment');
+  const set = fragment.selectionSet;
+  const selections = set.selections;
+  let reads = 0;
+  Object.defineProperty(set, 'selections', { get: () => (reads++, selections) });
+  const expected = operations.flatMap(() => [
+    'Directive @defer cannot be used on a mutation or subscription root selection.',
+    'Directive @stream must be disabled in a subscription.',
+  ]);
+  expect(validate(schema, document, rules).map(error => error.message)).toEqual(expected);
+  expect(reads).toBeGreaterThan(0);
+  expect(reads).toBeLessThan(operations.length);
+  expect(validate(schema, document, rules, { maxErrors: 3 }).map(error => error.message)).toEqual([
+    ...expected.slice(0, 3),
+    'Too many validation errors, error limit reached. Validation aborted.',
+  ]);
+});
+
 test('selection replacement invalidates ancestor conversions and validation passes', () => {
   const schema = buildSchema('type Query { child: Query a: Int b: Int }');
   const document = parse('{ child { a } }');

@@ -27,11 +27,11 @@ draft as `HTTP §N.N`.
 - Enable the native directive definitions and incremental validation rules
   with the feature. Apply the shim's own `@defer` and `@stream` checks on
   every schema without enabling delivery or adding directive definitions.
-  In each validator, share fragment walks across operations only for
-  equivalent operation, root and guard conditions. Keep native violations
-  with their fragment summaries (LLP 0008). Skip guarded subtrees below
-  the root for this check. Report each offending directive once per
-  operation in traversal order.
+  In both validators, retain fragment violations with their selection
+  summaries (LLP 0008). Share walks only when root restrictions and
+  guarded descent agree. Skip guarded subtrees below the root for this
+  check. Report each offending directive once per operation in traversal
+  order, including after an earlier operation fails.
 - Execution: deferred fragments and streamed lists as plan units; early or
   late execution; inlining allowed.
 - Payloads: decided, the current draft format only (no older `path` +

@@ -1,6 +1,6 @@
 // @ref LLP 0011#dispatch-for-specified-validation-rules
 import { Kind, type Directive, type SelectionSet } from '@gqqql/ast';
-import { configured, on } from '@gqqql/validation/internal';
+import { configured, on, replay, summarize, type Summary } from '@gqqql/validation/internal';
 
 function guarded(directive: Directive): boolean {
   if (directive.name !== 'skip' && directive.name !== 'include') return false;
@@ -13,61 +13,69 @@ export const incrementalDeliveryRule = configured(
     let labels: Set<string> | undefined;
 
     type Scope = 'root' | 'subscriptionRoot' | 'nested';
-    let seen: Partial<Record<Scope, Set<string>>> = {};
+    type Violation = { readonly directive: Directive; readonly nested: boolean };
+    const fragments: Partial<Record<Scope, Map<string, Summary<Violation>>>> = {};
 
-    function checkSelections(set: SelectionSet, subscription: boolean) {
-      // NOTE(@kitten): Guarded subscription roots still forbid incremental directives, but their fields need no descent.
-      const pending: { set: SelectionSet; scope: Scope }[] = [
-        { set, scope: subscription ? 'subscriptionRoot' : 'root' },
-      ];
-      let reported: Set<Directive> | undefined;
-      while (pending.length) {
-        const { set, scope } = pending.pop()!;
+    function checkSelections(set: SelectionSet, scope: Scope) {
+      const operation: Summary<Violation> = { steps: [] };
+      summarize({ set, scope }, operation, ({ set, scope }, _summary, inline, spread, error) => {
         for (const selection of set.selections) {
+          // NOTE(@kitten): Guarded subscription roots still forbid incremental directives.
           const descend = scope !== 'root' && !selection.directives.some(guarded);
           if (!descend && scope === 'nested') continue;
           for (const directive of selection.directives) {
-            const { name } = directive;
-            if ((name !== 'stream' && name !== 'defer') || reported?.has(directive)) continue;
+            if (directive.name !== 'stream' && directive.name !== 'defer') continue;
             if (scope === 'nested') {
               const condition = directive.arguments.find(arg => arg.name === 'if')?.value;
               if (condition && (condition.kind !== Kind.Boolean || !condition.value)) continue;
-              context.report('Directive @' + name + ' must be disabled in a subscription.');
-            } else {
-              context.report(
-                'Directive @' +
-                  name +
-                  ' cannot be used on a mutation or subscription root selection.',
-              );
             }
-            (reported ??= new Set()).add(directive);
+            error({ directive, nested: scope === 'nested' });
           }
 
           if (selection.kind === Kind.Field) {
             if (descend && selection.selectionSet) {
-              pending.push({ set: selection.selectionSet, scope: 'nested' });
+              inline({ set: selection.selectionSet, scope: 'nested' });
             }
             continue;
           }
           const next = descend ? scope : 'root';
           if (selection.kind === Kind.InlineFragment) {
-            pending.push({ set: selection.selectionSet, scope: next });
+            inline({ set: selection.selectionSet, scope: next });
           } else {
-            const visited = (seen[next] ??= new Set());
-            if (visited.has(selection.name)) continue;
-            visited.add(selection.name);
-            const fragment = context.fragments.get(selection.name);
-            if (fragment) pending.push({ set: fragment.selectionSet, scope: next });
+            const summaries = (fragments[next] ??= new Map());
+            const child = summaries.get(selection.name);
+            if (child) spread(child);
+            else {
+              const fragment = context.fragments.get(selection.name);
+              if (!fragment) continue;
+              const summary: Summary<Violation> = { steps: [] };
+              summaries.set(selection.name, summary);
+              spread(summary, { set: fragment.selectionSet, scope: next });
+            }
           }
         }
-      }
-      if (reported) seen = {};
+      });
+      let reported: Set<Directive> | undefined;
+      replay(operation, ({ directive, nested }) => {
+        if (reported?.has(directive)) return;
+        (reported ??= new Set()).add(directive);
+        context.report(
+          'Directive @' +
+            directive.name +
+            (nested
+              ? ' must be disabled in a subscription.'
+              : ' cannot be used on a mutation or subscription root selection.'),
+        );
+      });
     }
 
     return node => {
       if (node.kind === Kind.Operation) {
         if (node.operation !== 'query') {
-          checkSelections(node.selectionSet, node.operation === 'subscription');
+          checkSelections(
+            node.selectionSet,
+            node.operation === 'subscription' ? 'subscriptionRoot' : 'root',
+          );
         }
         return;
       }
