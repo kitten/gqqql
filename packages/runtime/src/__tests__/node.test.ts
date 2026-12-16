@@ -913,6 +913,21 @@ test('aborts an idle native subscription and closes its source on disconnect', a
   expect(finish).toHaveBeenCalledOnce();
 });
 
+test('trims joined headers without running a replacement regex over interior whitespace', async () => {
+  const base = await listen(createNodeHandler(createRunner({ schema, root })));
+  const value = 'a' + ' '.repeat(4096) + 'b';
+  const replace = vi.spyOn(RegExp.prototype, Symbol.replace);
+  try {
+    const response = await read(base + query('{ greeting }'), {
+      headers: { 'GraphQL-Require-Preflight': [value, ''] },
+    });
+    expect(response.status).toBe(200);
+    expect(replace).not.toHaveBeenCalledWith(value + ', ', '');
+  } finally {
+    replace.mockRestore();
+  }
+});
+
 test('normalizes methods and header whitespace supplied by Node middleware', async () => {
   const run = createRunner({ schema, root });
   const direct = createNodeHandler(run);

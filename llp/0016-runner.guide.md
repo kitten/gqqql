@@ -233,7 +233,8 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Accept the listener at both HTTP and HTTP/2 server construction.
   Without socket metadata in a mock, count the incoming bytes directly.
   Use HTTP/2 `:authority` for the URL when present and omit pseudo-headers
-  from Fetch headers.
+  from Fetch headers. Trim HTTP whitespace from the edges of native header
+  values in linear time, preserving interior whitespace even in joined fields.
 - Both kinds of handler use the same Node response writer. It streams encoded
   frames with Node write backpressure, preserves separate cookies and
   custom status text where supported, and cancels the producer on disconnect,

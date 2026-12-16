@@ -208,7 +208,6 @@ function targetBytes(target: string): number {
 }
 
 const methodToken = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
-const httpWhitespace = /^[\t\n\r ]+|[\t\n\r ]+$/g;
 
 function nativeMethod(method: string, hasBody: boolean): string {
   if (method === 'GET' || method === 'HEAD' || method === 'POST') return method;
@@ -225,10 +224,16 @@ function nativeMethod(method: string, hasBody: boolean): string {
     : method;
 }
 
+function isHttpWhitespace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13;
+}
+
 function normalizeHeader(value: string): string {
-  return value.charCodeAt(0) <= 32 || value.charCodeAt(value.length - 1) <= 32
-    ? value.replace(httpWhitespace, '')
-    : value;
+  let start = 0;
+  let end = value.length;
+  while (start < end && isHttpWhitespace(value.charCodeAt(start))) start++;
+  while (end > start && isHttpWhitespace(value.charCodeAt(end - 1))) end--;
+  return value.slice(start, end);
 }
 
 function fetchRequest(
