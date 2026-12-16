@@ -18,6 +18,7 @@ import {
 } from '@gqqql/schema/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
+import { validate as validateAdmission } from '@gqqql/validation/internal';
 import { once } from 'node:events';
 import { createServer, request as nodeRequest } from 'node:http';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -372,6 +373,52 @@ const unlimited = {
   maxExpandedSelections: Infinity,
   maxFieldMergeComparisons: Infinity,
 };
+
+test.each([8, 128])('only compiles reached admission scopes across %i unrelated types', width => {
+  const wide = buildTestSchema(
+    'type Query { value: Int } ' +
+      Array.from({ length: width }, (_, i) => 'type T' + i + ' { x: Int }').join(' '),
+  );
+  const visited: string[] = [];
+  for (const type of wide.types.values()) {
+    if (type.kind !== Kind.ObjectType || type.name.startsWith('__')) continue;
+    const fields = type.fields;
+    Object.defineProperty(type, 'fields', {
+      get() {
+        visited.push(type.name);
+        return fields;
+      },
+    });
+  }
+  expect(resolveSecurity(wide, undefined, true).validation.admission).toBeUndefined();
+  expect(
+    resolveSecurity(
+      wide,
+      {
+        limits: { ...unlimited, maxVariableListDepth: Infinity },
+        introspection: {
+          maxDepth: Infinity,
+          maxListDepth: Infinity,
+          maxSelfReferences: Infinity,
+          coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
+        },
+      },
+      false,
+    ).validation.admission,
+  ).toBeUndefined();
+  expect(visited).toEqual([]);
+
+  const { validation } = resolveSecurity(wide, undefined, false);
+  expect(visited).toHaveLength(width + 1);
+  expect(new Set(visited).size).toBe(width + 1);
+  visited.length = 0;
+  const document = { ...parse('{ value }') };
+  expect(validateAdmission(wide, document, validation)).toEqual([]);
+  expect([...new Set(visited)]).toEqual(['Query']);
+  visited.length = 0;
+  expect(validateAdmission(wide, { ...document }, validation)).toEqual([]);
+  expect(visited).toEqual([]);
+});
 
 describe('maxVariableListDepth', () => {
   const listSDL = `
