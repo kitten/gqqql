@@ -4,6 +4,8 @@ import type {
   ConstValue,
   Document,
   ExecutableDefinition,
+  Field as NativeField,
+  ListValue,
   Node,
   SchemaCoordinate,
   SchemaDocument,
@@ -16,6 +18,8 @@ import type {
   ASTNode,
   ConstValueNode,
   DocumentNode,
+  FieldNode,
+  ListValueNode,
   NameNode,
   SchemaCoordinateNode,
   SelectionNode,
@@ -243,10 +247,19 @@ class BranchView {
   ) {}
 }
 
-const nativeByView = new WeakMap<ASTNode, Node | DocumentView | BranchView>();
+class PendingList {
+  constructor(readonly native: ListValue) {}
+}
+
+const nativeByView = new WeakMap<ASTNode, Node | DocumentView | BranchView | PendingList>();
 const viewByNative = new WeakMap<Node, ASTNode>();
 const fragmentArgumentViewByNative = new WeakMap<Node, ASTNode>();
 const nativeVariableLists = new WeakMap<readonly unknown[], readonly NativeVariable[]>();
+
+export function nativeList(node: ListValueNode): readonly Value[] | undefined {
+  const view = nativeByView.get(node);
+  if (view instanceof PendingList) return view.native.items;
+}
 
 export function nativeVariableDefinitions(
   nodes: readonly VariableDefinitionNode[],
@@ -269,9 +282,7 @@ function replaceSelections(this: ASTNode, selections: readonly SelectionNode[]) 
     const view = nativeByView.get(node);
     if (!view) break;
     nativeByView.delete(node);
-    viewByNative.delete(
-      view instanceof BranchView || view instanceof DocumentView ? view.native : view,
-    );
+    viewByNative.delete('kind' in view ? view : view.native);
     if (!(view instanceof BranchView)) break;
     node = view.parent;
   }
@@ -296,7 +307,10 @@ function defineLazy(
             ? (target as ASTNode)
             : parent;
         const value = fromField(field, shape, true, owner);
-        if (key === 'variableDefinitions') {
+        if (key === 'values') {
+          const view = nativeByView.get(target as ASTNode);
+          if (view instanceof PendingList) nativeByView.set(target as ASTNode, view.native);
+        } else if (key === 'variableDefinitions') {
           nativeVariableLists.set(
             value as readonly VariableDefinitionNode[],
             field as readonly NativeVariable[],
@@ -318,11 +332,65 @@ function list(
 ): readonly unknown[] {
   if (!lazy) return items.map(item => fromField(item, shape, false));
   if (!items.length) return EMPTY;
+
+  const selections = parent?.kind === Kind.SELECTION_SET;
   const result = new Array(items.length);
   for (let index = 0; index < items.length; index++) {
-    defineLazy(result, index, items[index], shape, parent);
+    const item = items[index];
+    if (
+      selections &&
+      typeof item !== 'string' &&
+      item.kind === NativeKind.Field &&
+      !item.selectionSet &&
+      !item.arguments.length &&
+      !item.directives.length
+    ) {
+      result[index] = leafField(item);
+    } else {
+      defineLazy(result, index, item, shape, parent);
+    }
   }
-  return result;
+
+  return selections ? sharedArray(result) : result;
+}
+
+// @ref LLP 0011#resolver-routing-by-coordinate
+class FieldRecord {
+  constructor(record: NativeField | FieldNode) {
+    return record;
+  }
+}
+
+class LeafLink extends FieldRecord {
+  readonly #peer: NativeField | FieldNode;
+
+  constructor(record: NativeField | FieldNode, peer: NativeField | FieldNode) {
+    super(record);
+    this.#peer = peer;
+  }
+
+  static get(record: NativeField): FieldNode | undefined;
+  static get(record: FieldNode): NativeField | undefined;
+  static get(record: NativeField | FieldNode) {
+    if (#peer in record) return record.#peer;
+  }
+}
+
+function leafField(native: NativeField): ASTNode {
+  const existing = LeafLink.get(native) ?? viewByNative.get(native);
+  if (existing) return existing;
+
+  const field = {
+    kind: Kind.FIELD,
+    alias: native.alias === null ? undefined : publicName(native.alias),
+    name: publicName(native.name),
+    arguments: undefined,
+    directives: undefined,
+    selectionSet: undefined,
+  };
+  new LeafLink(field, native);
+  new LeafLink(native, field);
+  return field;
 }
 
 function publicName(value: string): NameNode {
@@ -400,6 +468,10 @@ function fromNative(
   tokenCount?: number,
   parent?: ASTNode,
 ): ASTNode {
+  if (lazy && native.kind === NativeKind.Field) {
+    const field = LeafLink.get(native);
+    if (field) return field;
+  }
   const views = override === Kind.FRAGMENT_ARGUMENT ? fragmentArgumentViewByNative : viewByNative;
   const existing = lazy ? views.get(native) : undefined;
   if (existing) {
@@ -464,9 +536,11 @@ function fromNative(
       result,
       native.kind === NativeKind.Document
         ? new DocumentView(native)
-        : parent
-          ? new BranchView(native, parent)
-          : native,
+        : native.kind === NativeKind.List
+          ? new PendingList(native)
+          : parent
+            ? new BranchView(native, parent)
+            : native,
     );
     // NOTE(@kitten): The parent getter owns each occurrence of a shared constant.
     if (native.kind !== NativeKind.Boolean && native.kind !== NativeKind.Null) {
@@ -547,8 +621,12 @@ function convertNode(node: ASTNode, convert: Convert): Node | string {
   if (node.kind === Kind.NAME) return node.value;
   if (node.kind === Kind.DOCUMENT) return toNativeDocument(node);
 
+  if (node.kind === Kind.FIELD) {
+    const native = LeafLink.get(node);
+    if (native) return native;
+  }
   const original = nativeByView.get(node);
-  if (original) return original instanceof BranchView ? original.native : (original as Node);
+  if (original) return 'kind' in original ? original : original.native;
 
   switch (node.kind) {
     case Kind.LIST:

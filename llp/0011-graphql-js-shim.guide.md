@@ -148,6 +148,13 @@ need to preserve their identities.
 - AST: lazy look-alike views of gqqql documents only where a consumer reads
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
+  On the first read of a selection array, project fields without arguments,
+  directives or a selection set as data entries. Reuse their resolver views
+  and retain both directions of the native identity mapping. Leave branches
+  lazy so reading one level never expands the next.
+  In `valueFromASTUntyped`, read native list items directly until the public
+  `values` array has been read. Use public items thereafter and for caller
+  lists. Resolve variables and build fresh results on each call.
   Native views and their conversions omit `loc`. Project each occurrence
   of true, false and null through its parent so visitor nodes stay distinct.
   Resolve metadata for the requested owner directly. Avoid a schema-wide
@@ -392,8 +399,11 @@ Merge compatible steps by response key. Derive terminal keys and types
 from the resolver field. Record ancestors during dispatch only where
 abstract results, shared selections or incompatible steps under one
 response key leave their types unresolved.
-The language bridge keeps weak native-to-shim and shim-to-native associations,
-including fragment-argument views and variable lists, for public identity.
+Link a newly projected leaf field and its native record with paired private
+slots. Keep their plain prototypes and own keys unchanged. Neither side can
+have a selection set to detach. Check for an existing resolver view before
+linking, and never install links on caller-supplied views. Use weak associations
+for the remaining native and shim views, fragment arguments and variable lists.
 The fragment-signature and variable-usage indexes belong to one validation
 context. Keep shim schema wrappers, scalar hook adapters, possible types and
 interface implementations with the schema that owns them.

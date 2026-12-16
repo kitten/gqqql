@@ -1,6 +1,7 @@
 import { falseValue, nullValue, trueValue } from '@gqqql/ast/internal';
 import { createValueMap, isConstant } from '@gqqql/values/internal';
 import { Kind, type ConstValue, type Value } from '@gqqql/ast';
+import { nativeList } from '../language/conversion';
 import { foldLists } from '../language/lists';
 import { fromNativeNode, type ConstValueNode, type ValueNode } from '../language/index';
 
@@ -13,32 +14,54 @@ export function valueFromASTUntyped(
   node: ValueNode,
   variables?: Readonly<Record<string, unknown>> | null,
 ): unknown {
+  return readValue(node, variables);
+}
+
+function readValue(
+  node: ValueNode | Value,
+  variables: Readonly<Record<string, unknown>> | null | undefined,
+): unknown {
   switch (node.kind) {
+    case Kind.Null:
     case 'NullValue':
       return null;
+    case Kind.Int:
+    case Kind.Float:
     case 'IntValue':
     case 'FloatValue':
       return Number(node.value);
+    case Kind.String:
+    case Kind.Boolean:
+    case Kind.Enum:
     case 'StringValue':
     case 'BooleanValue':
     case 'EnumValue':
       return node.value;
-    case 'Variable':
-      return variable(variables, node.name.value);
+    case Kind.Variable:
+    case 'Variable': {
+      const name = node.name;
+      return variable(variables, typeof name === 'string' ? name : name.value);
+    }
+    case Kind.List:
     case 'ListValue':
-      return foldLists<ValueNode, undefined, unknown>(
+      return foldLists<ValueNode | Value, undefined, unknown>(
         node,
         undefined,
-        item =>
-          item.kind === 'ListValue'
-            ? { items: item.values, context: undefined }
-            : { value: valueFromASTUntyped(item, variables) },
+        item => {
+          if (item.kind === Kind.List) return { items: item.items, context: undefined };
+          if (item.kind === 'ListValue') {
+            return { items: nativeList(item) ?? item.values, context: undefined };
+          }
+          return { value: readValue(item, variables) };
+        },
         items => items,
       );
+    case Kind.Object:
     case 'ObjectValue': {
       const object = createValueMap();
       for (const field of node.fields) {
-        object[field.name.value] = valueFromASTUntyped(field.value, variables);
+        const name = field.name;
+        object[typeof name === 'string' ? name : name.value] = readValue(field.value, variables);
       }
       return object;
     }
