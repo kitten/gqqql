@@ -972,3 +972,153 @@ it('F59: enforces maxFieldErrors across incremental initial, deferred, streamed 
   });
   expect(await sub.next()).toEqual({ done: true, value: undefined });
 });
+
+it('drains >1024 concurrently settled incremental stages with head-cursor chunking and cross-chunk invalidation', async () => {
+  const schema = withIncrementalDirectives(
+    buildTestSchema(`
+      type Query {
+        box: Box
+        first: [Item!]!
+        tail: [TailItem!]!
+      }
+      type Box {
+        tag: String!
+        child: Child
+        must: String!
+      }
+      type Child {
+        ok: String
+      }
+      type Item {
+        id: Int!
+        value: Int!
+      }
+      type TailItem {
+        id: Int!
+        value: Int!
+      }
+    `),
+  );
+
+  const boomGate = deferredPromise<string | null>();
+  const victimGate = deferredPromise<string>();
+  const tailGate = deferredPromise<void>();
+  const firstCount = 3071;
+  const tailCount = 10;
+  const firstItems = Array.from({ length: firstCount }, (_, id) => ({ id }));
+  const tailItems = Array.from({ length: tailCount }, (_, i) => ({ id: firstCount + i }));
+
+  const stream = await executeIncrementally(
+    {
+      schema,
+      document: parse(`{
+        box {
+          tag
+          child { ... @defer(label: "victim") { ok } }
+          ... @defer(label: "boom") { must }
+        }
+        first {
+          id
+          ... @defer { value }
+        }
+        tail {
+          id
+          ... @defer { value }
+        }
+      }`),
+      root: {
+        box: { tag: 'root', child: {} },
+        first: firstItems,
+        tail: tailItems,
+      },
+      plainResolvers: {
+        'Box.must': () => boomGate.promise,
+        'Child.ok': () => victimGate.promise,
+        'Item.value': parent => (parent as { id: number }).id * 10,
+        'TailItem.value': async parent => {
+          await tailGate.promise;
+          return (parent as { id: number }).id * 10;
+        },
+      },
+    },
+    { maxPending: Infinity },
+  );
+
+  expect('next' in stream).toBe(true);
+  if (!('next' in stream)) return;
+
+  const initial = await stream.next();
+  expect(initial.done).toBe(false);
+  if (initial.done) return;
+  expect(initial.value).toMatchObject({ hasNext: true });
+  const pending = initial.value.pending ?? [];
+  expect(pending).toHaveLength(firstCount + tailCount + 2);
+
+  const victimId = pending.find(entry => entry.label === 'victim')?.id;
+  const boomId = pending.find(entry => entry.label === 'boom')?.id;
+  expect(victimId).toBeDefined();
+  expect(boomId).toBeDefined();
+
+  const chunk1 = await stream.next();
+  expect(chunk1.done).toBe(false);
+  if (chunk1.done) return;
+  expect(chunk1.value.hasNext).toBe(true);
+  expect('incremental' in chunk1.value ? chunk1.value.incremental : undefined).toHaveLength(1024);
+  expect('completed' in chunk1.value ? chunk1.value.completed : undefined).toHaveLength(1024);
+
+  boomGate.resolve(null);
+  await Promise.resolve();
+  await Promise.resolve();
+  victimGate.resolve('discarded');
+  await Promise.resolve();
+  await Promise.resolve();
+  tailGate.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  const chunk2 = await stream.next();
+  expect(chunk2.done).toBe(false);
+  if (chunk2.done) return;
+  expect(chunk2.value.hasNext).toBe(true);
+  expect('incremental' in chunk2.value ? chunk2.value.incremental : undefined).toHaveLength(1024);
+  expect('completed' in chunk2.value ? chunk2.value.completed : undefined).toHaveLength(1024);
+
+  const chunk3 = await stream.next();
+  expect(chunk3.done).toBe(false);
+  if (chunk3.done || !('completed' in chunk3.value)) return;
+  expect(chunk3.value.hasNext).toBe(true);
+  expect(chunk3.value.incremental).toHaveLength(1023);
+  expect(chunk3.value.completed).toHaveLength(1025);
+  expect(chunk3.value.completed?.find(entry => entry.id === boomId)?.errors).toEqual([
+    {
+      path: ['box', 'must'],
+      message: 'Cannot return null for non-nullable field Box.must.',
+      extensions: { coordinate: 'Box.must' },
+    },
+  ]);
+  expect(chunk3.value.completed?.find(entry => entry.id === victimId)).toEqual({ id: victimId });
+
+  const chunk4 = await stream.next();
+  expect(chunk4.done).toBe(false);
+  if (chunk4.done || !('completed' in chunk4.value)) return;
+  expect(chunk4.value.hasNext).toBe(false);
+  expect(chunk4.value.incremental).toHaveLength(tailCount);
+  expect(chunk4.value.completed).toHaveLength(tailCount);
+  expect(chunk4.value.completed?.some(entry => entry.id === victimId)).toBe(false);
+
+  expect(await stream.next()).toEqual({ done: true, value: undefined });
+
+  const deliveredValues: number[] = [];
+  for (const payload of [chunk1.value, chunk2.value, chunk3.value, chunk4.value]) {
+    if (!('incremental' in payload)) continue;
+    for (const patch of payload.incremental ?? []) {
+      expect(patch.id).not.toBe(victimId);
+      expect(patch.id).not.toBe(boomId);
+      if ('data' in patch) deliveredValues.push((patch.data as { value: number }).value);
+    }
+  }
+  expect(deliveredValues).toHaveLength(firstCount + tailCount);
+  for (let i = 0; i < deliveredValues.length; i++) {
+    expect(deliveredValues[i]).toBe(i * 10);
+  }
+});

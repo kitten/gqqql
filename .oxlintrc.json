@@ -287,9 +287,6 @@
               "scanRoot/usedVars/if(argValue)": "@ref LLP 0018#before-execution",
               "analyzeFragmentArguments/usedVars": "@ref LLP 0018#before-execution"
             },
-            "packages/execution/src/incremental.ts": {
-              "IncrementalDelivery.publish/settled.splice(0)": "@ref LLP 0010#execution-and-validation-decisions"
-            },
             "packages/graphql-js/src/schema/programmatic.ts": {
               "collect/Object.values": "@ref LLP 0011#shapes-at-the-boundary-decided"
             },

@@ -765,7 +765,8 @@ export class IncrementalDelivery<Context> implements StageCollector {
   firstWork?: Work;
   works?: Work[];
   private readonly work = new Map<string, DeferWork<Context> | StreamWork<Context>>();
-  private settled?: (DeferWork<Context> | StreamWork<Context>)[];
+  private settled?: (DeferWork<Context> | StreamWork<Context> | undefined)[];
+  private settledHead = 0;
   private inFlightCount = 0;
   private activeSources?: Set<ListCursor>;
   private sourcesByBoundary?: Map<SourceScope, Set<ListCursor>>;
@@ -1404,12 +1405,19 @@ export class IncrementalDelivery<Context> implements StageCollector {
     }
   }
 
+  private settledCount(): number {
+    const settled = this.settled;
+    return settled ? settled.length - this.settledHead : 0;
+  }
+
   private settledInvalidations(): Invalidations | undefined {
     const settled = this.settled;
-    if (!this.hasSettledInvalidation || !settled?.length) return undefined;
+    if (!this.hasSettledInvalidation || !settled || this.settledHead >= settled.length) {
+      return undefined;
+    }
     let invalidations: Invalidations | undefined;
-    for (let i = 0; i < settled.length; i++) {
-      const entry = settled[i];
+    for (let i = this.settledHead; i < settled.length; i++) {
+      const entry = settled[i]!;
       if (entry.kind === 'defer') {
         if (entry.result?.data === null) {
           invalidations = invalidatePath(invalidations, entry.boundary);
@@ -1440,7 +1448,12 @@ export class IncrementalDelivery<Context> implements StageCollector {
       if (work.queued) return;
       work.queued = true;
     }
-    (this.settled ??= []).push(work);
+    const settled = (this.settled ??= []);
+    if (this.settledHead >= settled.length) {
+      settled.length = 0;
+      this.settledHead = 0;
+    }
+    settled.push(work);
   }
 
   private hasOtherPendingWork(): boolean {
@@ -1452,11 +1465,14 @@ export class IncrementalDelivery<Context> implements StageCollector {
 
   private shouldFlushNow(): boolean {
     const settled = this.settled;
-    if (!settled?.length) return false;
+    if (!settled) return false;
+
+    const count = settled.length - this.settledHead;
+    if (count <= 0) return false;
     if (this.fieldErrorLimitExceeded || this.deadline?.expired()) return true;
-    if (settled.length >= maxPayloadEntries) return true;
-    for (let i = 0; i < settled.length; i++) {
-      const entry = settled[i];
+    if (count >= maxPayloadEntries) return true;
+    for (let i = this.settledHead; i < settled.length; i++) {
+      const entry = settled[i]!;
       if (entry.kind === 'defer') {
         if (
           entry.result !== undefined &&
@@ -1495,7 +1511,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   }
 
   private scheduleDelivery(): void {
-    if (!this.head || this.cancellation.aborted || !this.settled?.length) return;
+    if (!this.head || this.cancellation.aborted || this.settledCount() === 0) return;
     if (this.shouldFlushNow()) {
       if (this.flushWindowMs !== undefined) this.flushTimer?.cancel();
       this.getFlushTimer().scheduleMicrotask();
@@ -1646,7 +1662,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
 
   private drainOrWait(onAdvance: () => void): void {
     for (;;) {
-      if (this.settled?.length) {
+      if (this.settledCount() > 0) {
         if (this.flushWindowMs === undefined || this.shouldFlushNow() || this.inFlightCount === 0) {
           this.flushTimer?.cancel();
           const published = this.publish();
@@ -1683,7 +1699,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
         return;
       }
       this.started = true;
-      if (this.work.size === 1 && !this.settled?.length && this.flushWindowMs === undefined) {
+      if (this.work.size === 1 && this.settledCount() === 0 && this.flushWindowMs === undefined) {
         const work = this.work.values().next().value!;
         if (work.kind === 'defer' && !work.inFlight && !work.settled) {
           const result = work.start();
@@ -1698,7 +1714,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
           return;
         }
       }
-      if (!this.settled || this.settled.length < maxPayloadEntries) {
+      if (this.settledCount() < maxPayloadEntries) {
         this.pump(false);
       }
       this.drainOrWait(onAdvance);
@@ -1719,7 +1735,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
         this.finishRead({ done: false, value: this.completeTimedOut([], []) }, onAdvance);
         return;
       }
-      if (!this.settled?.length) return;
+      if (this.settledCount() === 0) return;
 
       const result = this.publish();
       if (result) {
@@ -1815,10 +1831,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
     }
 
     const settled = this.settled!;
-    while (settled.length > 0) {
-      const total = settled.length;
-      const entries = total <= maxPayloadEntries ? settled : settled.splice(0, maxPayloadEntries);
-      const count = entries.length;
+    while (this.settledHead < settled.length) {
+      const start = this.settledHead;
+      const chunkEnd = Math.min(settled.length, start + maxPayloadEntries);
 
       let patches: IncrementalPatch[] | undefined;
       let completed: CompletedResult[] | undefined;
@@ -1844,8 +1859,10 @@ export class IncrementalDelivery<Context> implements StageCollector {
         | undefined;
       let timedOut = false;
 
-      for (let i = 0; i < count; i++) {
-        const work = entries[i];
+      for (let i = start; i < chunkEnd; i++) {
+        const work = settled[i]!;
+        settled[i] = undefined;
+        this.settledHead = i + 1;
         const { id } = work;
         if (!this.work.has(id)) {
           if (work.kind === 'defer') this.discardStage(work);
@@ -1918,8 +1935,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
         }
       }
 
-      if (entries === settled) {
+      if (this.settledHead >= settled.length) {
         settled.length = 0;
+        this.settledHead = 0;
         this.hasSettledInvalidation = false;
       }
 
@@ -2201,6 +2219,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
     this.work.clear();
     this.inFlightCount = 0;
     if (this.settled) this.settled.length = 0;
+    this.settledHead = 0;
     this.hasSettledInvalidation = false;
     this.reservedPending = 0;
     this.unsettledDefers?.clear();
