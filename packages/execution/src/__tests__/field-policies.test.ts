@@ -152,6 +152,45 @@ const cases: readonly (readonly [string, string, Policies])[] = [
   ],
 ];
 
+test.each(walks)('charges concrete defaults under inherited pagination ($name)', walk => {
+  const schema = schemaFromSDL(
+    parseSchema(`
+      type Query { node: Node }
+      interface Node { list(n: Int): [Int] }
+      type A implements Node { list(n: Int = 2): [Int] }
+      type B implements Node { list(n: Int = 3): [Int] }
+    `),
+    { fieldPolicies: paged },
+  );
+  expect(total(schema, '{ node { list } }', walk)).toBe(1 + 2 + 3);
+});
+
+test.each(walks)('separates a narrowed return from equivalent siblings ($name)', walk => {
+  const schema = schemaFromSDL(
+    parseSchema(`
+      type Query { node: Node }
+      interface Node { child: Node leaf: Int }
+      type A implements Node { child: Node leaf: Int }
+      type B implements Node { child: Node leaf: Int }
+      type C implements Node { child: C leaf: Int }
+    `),
+  );
+  expect(total(schema, '{ node { child { leaf } } }', walk)).toBe(1 + 2 * (1 + 3) + (1 + 1));
+});
+
+test('keeps an unbounded list separate from scalar siblings in an unvalidated union selection', () => {
+  const schema = schemaFromSDL(
+    parseSchema(`
+      type Query { node: Node }
+      union Node = A | B | C
+      type A { leaf: [Int] }
+      type B { leaf: Int }
+      type C { leaf: Int }
+    `),
+  );
+  expect(accepted(schema, '{ node { leaf } }', 100, walks[0])).toBe(false);
+});
+
 describe('validated policy walks match the merged-scope totals', () => {
   test.each(cases)('%s', (_, source, policies) => {
     const schema = schemaFromSDL(parseSchema(sdl), { fieldPolicies: policies });

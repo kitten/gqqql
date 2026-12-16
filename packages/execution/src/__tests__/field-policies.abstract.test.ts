@@ -7,6 +7,7 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { EMPTY_VALUES } from '@gqqql/values';
 import { InputPlan } from '@gqqql/values/internal';
 import { expect, test, vi } from 'vitest';
+import { ExecutionDeadline, inputDeadlineExceeded } from '../deadline';
 import { createCoercion } from '../engine';
 import { prepareFieldPolicies } from '../field-policies';
 import { bindFragmentArguments, plan } from '../plan';
@@ -117,6 +118,27 @@ test('shares schema boundaries across documents but checks each request’s argu
   expect(walk(1)).toHaveProperty('arguments');
   expect(walk(-1)).toMatchObject({ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } });
   expect(walk(2)).toHaveProperty('arguments');
+});
+
+test('checks the deadline before indexing a new field and before charging each peer', async () => {
+  const operation = plan(nodeSchema(3), parse('{ node { leaf } }'));
+  const lookup = vi.spyOn(operation.schema.possibleTypes.get('Node')![0].fieldMap, 'get');
+  const coercion = createCoercion(undefined, () => ({ ok: true, value: EMPTY_VALUES }));
+  const deadline = new ExecutionDeadline(undefined, Infinity);
+  const expired = vi.spyOn(deadline, 'expired');
+  const walk = async (ceiling: number) =>
+    prepareFieldPolicies(operation, EMPTY_VALUES, coercion, ceiling, deadline, true);
+
+  expired.mockReturnValueOnce(false).mockReturnValue(true);
+  await expect(walk(4)).rejects.toBe(inputDeadlineExceeded);
+  expect(lookup).not.toHaveBeenCalled();
+
+  expired.mockReturnValue(false);
+  await expect(walk(4)).resolves.toBe(coercion);
+  // NOTE(@kitten): With the field indexed, the root and representative precede both peers.
+  let checks = 0;
+  expired.mockImplementation(() => ++checks === 4);
+  await expect(walk(2)).rejects.toBe(inputDeadlineExceeded);
 });
 
 test('checks concrete policy arguments in order before charging equivalent siblings', () => {
