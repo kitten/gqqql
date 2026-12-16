@@ -6,6 +6,7 @@ import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { validate } from '@gqqql/validation';
 import { expect, it, vi } from 'vitest';
 import { operationDeadline } from '../deadline';
+import { IncrementalDelivery } from '../incremental';
 import { execute, executeIncrementally, fieldFailure, type IncrementalExecutionResult } from '../index';
 
 const ordinarySchema = buildTestSchema(`
@@ -454,4 +455,41 @@ it('reports a streamed coercion failure once at its item path and continues the 
   expect(first).toMatchObject({ incremental: [{ items: [null], errors: [{ path: ['tokens', 0] }] }] });
   expect(second).toMatchObject({ incremental: [{ items: ['ok'], subPath: [1] }] });
   expect(coerceResult).toHaveBeenCalledTimes(2);
+});
+
+it('rejects the pending read and aborts active streams when async publication throws', async () => {
+  const bio = deferredPromise<string>();
+  const close = vi.fn(async () => ({ done: true, value: undefined }));
+  const output = stream(await executeIncrementally({
+    schema,
+    document: parse('{ viewer { name ... @defer { bio } friends @stream { name } } }'),
+    root: {
+      viewer: {
+        name: 'Ada',
+        bio: () => bio.promise,
+        friends: { [Symbol.asyncIterator]: () => ({ next: vi.fn(), return: close }) },
+      },
+    },
+  }));
+  expect((await output.next()).value).toMatchObject({
+    data: { viewer: { name: 'Ada', friends: [] } },
+    hasNext: true,
+  });
+
+  const failure = new Error('publish failed');
+  const publish = vi.spyOn(
+    IncrementalDelivery.prototype as unknown as { publish(): never },
+    'publish',
+  ).mockImplementationOnce(() => { throw failure; });
+  try {
+    const failed = output.next();
+    const queued = output.next();
+    bio.resolve('ready');
+    await expect(failed).rejects.toBe(failure);
+    expect(await queued).toEqual({ done: true, value: undefined });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(await output.next()).toEqual({ done: true, value: undefined });
+  } finally {
+    publish.mockRestore();
+  }
 });

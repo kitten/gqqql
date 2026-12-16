@@ -454,7 +454,13 @@ export class IncrementalDelivery<Context> {
       const outcome = work.advance(work.id);
       if (pending(outcome)) {
         Promise.resolve(outcome).then(
-          result => this.finishRead(this.publish(work, result), onAdvance),
+          result => {
+            try {
+              this.finishRead(this.publish(work, result), onAdvance);
+            } catch (cause) {
+              this.rejectRead(cause);
+            }
+          },
           error => this.rejectRead(error),
         );
       } else this.finishRead(this.publish(work, outcome), onAdvance);
