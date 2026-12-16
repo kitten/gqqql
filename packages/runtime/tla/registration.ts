@@ -13,10 +13,15 @@ let published = false;
 let registeredSchema = 0;
 let publishedPlanned = false;
 let publishedMatching = false;
+let seeded = false;
+let cached = false;
+let prepared = false;
 let attempted = false;
 let served = false;
 let servedSchema = 0;
 let servedKind: RequestKind = 'registered';
+let servedCached = false;
+let servedPrepared = false;
 
 export const parseSource = () => {
   if (published || stage !== 'source') return;
@@ -31,6 +36,19 @@ export const validateDocument = () => {
 export const planOperations = () => {
   if (published || stage !== 'validated') return;
   stage = 'planned';
+};
+
+export const seedCache = (eligible: boolean) => {
+  if (published || stage !== 'planned' || seeded) return;
+  seeded = true;
+  cached = true;
+  prepared = eligible;
+};
+
+export const evictCache = () => {
+  if (!published || !cached || attempted) return;
+  cached = false;
+  prepared = false;
 };
 
 export const verifyDigest = (outcome: 'matching' | 'mismatch') => {
@@ -60,12 +78,17 @@ export const request = (kind: RequestKind) => {
   served = accepted;
   servedSchema = schema;
   servedKind = kind;
+  servedCached = accepted && cached;
+  servedPrepared = accepted && prepared;
 };
 
 export const requiresPlan = () => !published || publishedPlanned;
 export const requiresMatchingDigest = () => !published || publishedMatching;
 export const usesCurrentSchema = () => !served || servedSchema === registeredSchema;
 export const acceptsOnlyKnownId = () => !served || servedKind === 'registered';
+export const preparedRequiresCached = () => !prepared || cached;
+export const servedCachedRequiresServed = () => !servedCached || served && cached;
+export const servedPreparedRequiresServed = () => !servedPrepared || served && prepared;
 
 /** @terminating */
 export const finished = () => attempted && (published || stage === 'planned') && digest !== 'pending';

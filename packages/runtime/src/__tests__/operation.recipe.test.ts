@@ -4,6 +4,7 @@ import { parse } from '@gqqql/query-parser';
 import { resolveSecurity } from '../security';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, test, vi } from 'vitest';
+import { createGraphQL } from '../index';
 import { createRunner } from '../runner';
 import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
 import { CachedDocument, standardValidationHit } from '../document';
@@ -208,7 +209,6 @@ test('prepared trusted queries share field groups from the first request and bin
   const merges: object[] = [];
   const run = createRunner({
     schema,
-    prepareTrustedQueries: true,
     trustedDocuments: new Map([['read', query]]),
     context: () => ({ id: 0 }),
     resolvers: {
@@ -230,4 +230,179 @@ test('prepared trusted queries share field groups from the first request and bin
   expect(merges).toHaveLength(2);
   expect(merges[0]).toHaveLength(2);
   expect(merges[1]).toBe(merges[0]);
+});
+
+test('prepares trusted mutations and additional-rule documents from the first request', async () => {
+  const mutationSchema = buildTestSchema(`
+    type Query { row: Row }
+    type Mutation { update(id: Int!): Row }
+    type Row { id: Int label: String }
+  `);
+  const rule = vi.fn(() => ({}));
+  const merges: object[] = [];
+  const run = createRunner({
+    schema: mutationSchema,
+    additionalRules: [rule],
+    trustedDocuments: new Map([
+      [
+        'write',
+        `mutation Write($id: Int!, $show: Boolean!) {
+          update(id: $id) { id }
+          update(id: $id) { label @include(if: $show) }
+        }`,
+      ],
+    ]),
+    resolvers: {
+      'Mutation.update': (_, args, __, field) => {
+        merges.push(field.mergedNodes!);
+        return { id: args.id, label: 'saved' };
+      },
+    },
+  });
+  expect(rule).toHaveBeenCalledTimes(1);
+  for (const id of [1, 2]) {
+    const { result } = await run.runOperation(
+      { documentId: 'write', variables: { id, show: id === 1 } },
+      host,
+    );
+    expect(result).toEqual({ data: { update: id === 1 ? { id, label: 'saved' } : { id } } });
+  }
+  expect(rule).toHaveBeenCalledTimes(1);
+  expect(merges).toHaveLength(2);
+  expect(merges[0]).toHaveLength(2);
+  expect(merges[1]).toBe(merges[0]);
+});
+
+test('prepares trusted queries and @defer documents on incremental-enabled schemas from the first request', async () => {
+  const active = withIncrementalDirectives(schema);
+  const plainMerges: object[] = [];
+  const deferMerges: object[] = [];
+  const deferQuery =
+    '{ row { id } row { id } ... @defer { other: row { label } other: row { label } } }';
+  const run = createRunner({
+    schema: active,
+    context: () => 'plain',
+    trustedDocuments: new Map([
+      ['plain', '{ row { id } row { label } }'],
+      ['defer', deferQuery],
+    ]),
+    resolvers: {
+      'Query.row': (_, __, context: string, field) => {
+        if (context === 'plain') plainMerges.push(field.mergedNodes!);
+        else deferMerges.push(field.mergedNodes!);
+        return { id: 1, label: 'ok' };
+      },
+    },
+  });
+  for (let i = 0; i < 2; i++) {
+    expect((await run.runOperation({ documentId: 'plain' }, { context: 'plain' })).result).toEqual({
+      data: { row: { id: 1, label: 'ok' } },
+    });
+    expect((await run.runOperation({ documentId: 'defer' }, { context: 'defer' })).result).toEqual({
+      data: { row: { id: 1 }, other: { label: 'ok' } },
+    });
+  }
+  expect(plainMerges).toHaveLength(2);
+  expect(plainMerges[1]).toBe(plainMerges[0]);
+  expect(deferMerges).toHaveLength(4);
+
+  const stagedMerges: object[] = [];
+  const staged = createRunner({
+    schema: active,
+    trustedDocuments: new Map([['defer', deferQuery]]),
+    resolvers: {
+      'Query.row': async (_, __, ___, field) => {
+        stagedMerges.push(field.mergedNodes!);
+        return { id: 1, label: 'ok' };
+      },
+    },
+  });
+  for (let i = 0; i < 2; i++) {
+    const response = await staged(
+      new Request('http://localhost/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'multipart/mixed' },
+        body: JSON.stringify({ documentId: 'defer' }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"other":{"label":"ok"}');
+  }
+  expect(stagedMerges).toHaveLength(4);
+  expect(stagedMerges[0]).toHaveLength(2);
+  expect(stagedMerges[1]).toHaveLength(2);
+  expect(stagedMerges[2]).toBe(stagedMerges[0]);
+  expect(stagedMerges[3]).toBe(stagedMerges[1]);
+});
+
+test('prepares trusted WebSocket queries from the first subscribe message', async () => {
+  const merges: object[] = [];
+  const frames: string[] = [];
+  const connection = createWebSocketRunner({
+    schema,
+    trustedDocuments: new Map([['read', '{ row { id } row { label } }']]),
+    resolvers: {
+      'Query.row': (_, __, ___, field) => {
+        merges.push(field.mergedNodes!);
+        return { id: 1, label: 'ws' };
+      },
+    },
+  })({
+    protocol: graphqlTransportWs,
+    send(text) {
+      frames.push(text);
+    },
+    close: vi.fn(),
+  });
+  await connection.receive('{"type":"connection_init"}');
+  for (const id of ['1', '2']) {
+    await connection.receive(
+      JSON.stringify({ type: 'subscribe', id, payload: { documentId: 'read' } }),
+    );
+  }
+  connection.closed();
+  expect(frames.filter(frame => frame.includes('"label":"ws"'))).toHaveLength(2);
+  expect(merges).toHaveLength(2);
+  expect(merges[1]).toBe(merges[0]);
+});
+
+test('retains ASTs and falls back cleanly for non-preparable trusted documents', async () => {
+  const fragmentRuntime = createGraphQL({ features: { fragmentArguments: true } });
+  const fragmentSchema = fragmentRuntime.schemaFromSDL(sdl);
+  const wide =
+    '{ row { ' + Array.from({ length: 512 }, (_, i) => 'field' + i + ': id').join(' ') + ' } }';
+  const trustedDocuments = new Map([
+    ['args', '{ ...Pick(n: 5) } fragment Pick($n: Int!) on Query { echo(value: $n) }'],
+    ['rootVar', 'query($show: Boolean!) { row @include(if: $show) { id } }'],
+    ['wide', wide],
+  ]);
+  const run = fragmentRuntime.createRunner({
+    schema: fragmentSchema,
+    trustedDocuments,
+    resolvers: {
+      'Query.echo': (_, args) => args.value,
+      'Query.row': () => ({ id: 7 }),
+    },
+  });
+  const firstArgs = await run.runOperation({ documentId: 'args' }, host);
+  const secondArgs = await run.runOperation({ documentId: 'args' }, host);
+  expect(firstArgs.result).toEqual({ data: { echo: 5 } });
+  expect(secondArgs.operation).toBe(firstArgs.operation);
+
+  const firstRoot = await run.runOperation(
+    { documentId: 'rootVar', variables: { show: true } },
+    host,
+  );
+  const secondRoot = await run.runOperation(
+    { documentId: 'rootVar', variables: { show: false } },
+    host,
+  );
+  expect(firstRoot.result).toEqual({ data: { row: { id: 7 } } });
+  expect(secondRoot.result).toEqual({ data: {} });
+  expect(secondRoot.operation).toBe(firstRoot.operation);
+
+  const firstWide = await run.runOperation({ documentId: 'wide' }, host);
+  const secondWide = await run.runOperation({ documentId: 'wide' }, host);
+  expect(firstWide.result.data?.row).toMatchObject({ field0: 7, field511: 7 });
+  expect(secondWide.operation).toBe(firstWide.operation);
 });

@@ -75,9 +75,10 @@ the parser-owned document at construction. Set it on the first direct
 execution without touching the WeakMap or attaching a separate mark.
 Keep caller-supplied structural roots request-local. Attempt bounded admission
 on repeated direct execution or repeated requests with an eligible HTTP reuse proof.
-An opted-in trusted runner may also build the same bounded recipe during
-registration for a single validated query (LLP 0015). Bind it to the exact
-operation and schema used for that registration.
+A trusted runner using the default FIFO also builds the same bounded recipe during
+registration for each single validated query or mutation, including documents with
+`@defer` or `@stream` selections (LLP 0015). Bind it to the exact operation and
+schema used for that registration.
 Apply the same admission rules on incremental-enabled schemas for untimed
 requests, including documents with `@defer` or `@stream` selections. Keep
 timed staged requests on the ordinary delivery path so every collection

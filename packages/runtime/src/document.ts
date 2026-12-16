@@ -2,7 +2,7 @@
 import { EMPTY, type Document } from '@gqqql/ast';
 import { sharedArray } from '@gqqql/ast/internal';
 import type { ErrorRecord } from '@gqqql/errors';
-import { prepareTrustedQuery } from '@gqqql/execution/internal';
+import { prepareTrustedOperation } from '@gqqql/execution/internal';
 import type { Schema } from '@gqqql/schema/internal';
 import { specifiedRules, type ValidationRule } from '@gqqql/validation';
 import {
@@ -100,9 +100,11 @@ export class CachedDocument extends Parsed {
       if (documents.size === maxDocuments || documents.has(source)) return;
 
       const bytes = sourceBytes(source);
-      if (retained + bytes > maxBytes || !prepareTrustedQuery(schema, document)) return;
+      if (retained + bytes > maxBytes) return;
 
-      documents.set(source, new CachedDocument(document, source, policy, bytes));
+      const entry = new CachedDocument(document, source, policy, bytes);
+      prepareTrustedOperation(schema, entry);
+      documents.set(source, entry);
       retained += bytes;
     };
     return read;

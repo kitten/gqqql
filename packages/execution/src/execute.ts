@@ -395,22 +395,25 @@ export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<I
 /** Options for incremental execution. */
 export type IncrementalExecutionOptions = IncrementalDeliveryOptions;
 
-export function prepareTrustedQuery(schema: Schema, document: ValidationDocument): boolean {
-  let query: Operation | undefined;
+export function prepareTrustedOperation(schema: Schema, document: ValidationDocument): boolean {
+  let operation: Operation | undefined;
   for (const definition of document.definitions) {
     if (definition.kind !== Kind.Operation) continue;
-    if (query || definition.operation !== 'query') return false;
-    query = definition;
+    if (operation || definition.operation === 'subscription') return false;
+    operation = definition;
   }
 
-  if (!query || requiresIncrementalDelivery(document)) return false;
-
-  const template = planOperation(schema, document, query, true);
-  const compiled = buildOperationRecipe(template, collectFields, appliesTo);
-  if (!compiled) return false;
+  if (!operation) return false;
 
   const asyncLists = schemaProfile(schema)?.incrementalDelivery === true;
-  return !!rememberOperationRecipe(template, query.name, asyncLists, compiled);
+  const delivery = asyncLists && requiresIncrementalDelivery(document);
+  const template = planOperation(schema, document, operation, true);
+  const compiled = delivery
+    ? buildOperationRecipe(template, collectFields, appliesTo, collectIncrementalFields)
+    : buildOperationRecipe(template, collectFields, appliesTo);
+  if (!compiled) return false;
+
+  return !!rememberOperationRecipe(template, operation.name, asyncLists, compiled, delivery);
 }
 
 export function executeValidated<Context>(

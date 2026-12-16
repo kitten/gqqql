@@ -33,14 +33,20 @@ a FIFO eviction. Release literal coercions after admission. A caller parse
 cache cannot supply the AST for an admitted source. Create a fresh runner
 with the registrations after replacing the schema.
 
-By default, release registration ASTs and plan on demand. With
-`prepareTrustedQueries: true`, try to prepare each validated single-query
-document in registration order. Skip delivery directives, fragment arguments,
-additional rules and disabled caching. Keep successful recipes on their
-parser roots in the runner FIFO (LLP 0009, LLP 0016). Charge each distinct
-source once. Skip entries that would require eviction during startup.
-Requests can evict prepared entries normally and plan them again on demand.
-Preparation never runs resolvers or changes the digest readiness gate.
+With the default runner FIFO enabled, retain each validated registration AST
+in registration order while it fits both FIFO caps, charging each distinct
+source once and skipping entries that would require eviction during startup.
+Also prepare a bounded operation recipe on that parser root for each single
+validated query or mutation, including documents with `@defer` or `@stream`
+selections (LLP 0009, LLP 0016). Registration checks, including `additionalRules`,
+run once at startup and do not disable recipe preparation or reuse. Documents
+that do not produce a startup recipe (subscriptions, multi-operation documents,
+fragment arguments, variable-dependent root directives or operations over the
+recipe budget) still retain their parsed AST while they fit and plan on demand.
+Setting `parseCache: false` disables both startup retention and recipe
+preparation. Requests can evict startup entries normally and re-parse or plan
+them again on demand without replaying registration callbacks. Preparation
+never runs resolvers or changes the digest readiness gate.
 
 IDs are case sensitive. A `sha256:` identifier must contain the lower-case
 hexadecimal SHA-256 of the exact UTF-8 source. Every transport awaits all
@@ -53,6 +59,10 @@ there are no digests. Stop awaiting it on requests after successful verification
 
 ## Verification and completion
 
-The [trusted-document tests](../packages/runtime/src/__tests__/trusted-documents.test.ts)
-cover registration validity, SHA-256 verification, profile isolation and
-HTTP admission. Run the trusted verification profile for registry changes.
+The [trusted-document tests](../packages/runtime/src/__tests__/trusted-documents.test.ts),
+[document cache tests](../packages/runtime/src/__tests__/document.test.ts),
+[recipe tests](../packages/runtime/src/__tests__/operation.recipe.test.ts) and
+[Registration model](../packages/runtime/tla/registration.ts)
+cover registration validity, SHA-256 verification, startup FIFO seeding and
+recipe preparation, eviction, profile isolation and HTTP/WebSocket admission.
+Run the trusted verification profile and `Registration` model for registry changes.

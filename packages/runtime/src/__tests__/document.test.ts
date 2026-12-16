@@ -352,40 +352,43 @@ test('uses a get/set cache with host-controlled retention', async () => {
 });
 
 test.each([
-  [{}, false],
-  [{ prepareTrustedQueries: true, parseCache: false }, false],
-  [{ prepareTrustedQueries: true, additionalRules: [() => ({})] }, false],
-  [{ prepareTrustedQueries: true }, true],
-] as const)('prepares only eligible trusted queries with %o', (options, prepared) => {
-  const schema = withIncrementalDirectives(
-    buildTestSchema(`
+  [{}, true],
+  [{ additionalRules: [() => ({})] }, true],
+  [{ parseCache: false }, false],
+] as const)(
+  'retains trusted registration ASTs by default when caching is enabled (%o)',
+  (options, cached) => {
+    const schema = withIncrementalDirectives(
+      buildTestSchema(`
       type Query { hello: String }
       type Mutation { write: String }
       type Subscription { events: String }
     `),
-  );
-  const trustedDocuments = new Map([
-    ['read', query],
-    ['write', 'mutation { write }'],
-    ['both', 'query A { hello } query B { hello }'],
-    ['sub', 'subscription { events }'],
-    ['deferred', '{ ... @defer { hello } }'],
-  ]);
-  const runner = prepareRunner({ schema, trustedDocuments, ...options });
-  for (const [index, id] of [...trustedDocuments.keys()].entries()) {
-    const admitted = vi.mocked(validate).mock.calls[index][1];
-    expect(runner.readDocument(id) === admitted, id).toBe(prepared && id === 'read');
-  }
-  expect(validate).toHaveBeenCalledTimes(trustedDocuments.size);
-});
+    );
+    const trustedDocuments = new Map([
+      ['read', query],
+      ['write', 'mutation { write }'],
+      ['both', 'query A { hello } query B { hello }'],
+      ['sub', 'subscription { events }'],
+      ['deferred', '{ ... @defer { hello } }'],
+      ['conditional', 'query($show: Boolean!) { hello @include(if: $show) }'],
+    ]);
+    const runner = prepareRunner({ schema, trustedDocuments, ...options });
+    for (const [index, id] of [...trustedDocuments.keys()].entries()) {
+      const admitted = vi.mocked(validate).mock.calls[index][1];
+      expect(runner.readDocument(id) === admitted, id).toBe(cached);
+    }
+    expect(validate).toHaveBeenCalledTimes(trustedDocuments.size);
+  },
+);
 
-test('preparation fills the FIFO in registration order and requests can evict prepared queries', () => {
+test('startup seeding fills the FIFO in registration order and requests can evict entries', () => {
   const sources = new Map([
     ['first', query],
     ['duplicate', query],
   ]);
   for (let i = 1; i <= 256; i++) sources.set(String(i), query + ' #' + i);
-  const runner = prepareRunner({ schema, trustedDocuments: sources, prepareTrustedQueries: true });
+  const runner = prepareRunner({ schema, trustedDocuments: sources });
   const admitted = vi.mocked(validate).mock.calls.map(call => call[1]);
   expect(runner.readDocument('duplicate')).toBe(admitted[0]);
   expect(runner.readDocument('255')).toBe(admitted[256]);
@@ -394,13 +397,13 @@ test('preparation fills the FIFO in registration order and requests can evict pr
   expect(validate).toHaveBeenCalledTimes(258);
 });
 
-test('preparation skips sources that would exceed the UTF-8 budget without evicting earlier queries', () => {
+test('startup seeding skips sources that would exceed the UTF-8 budget without evicting earlier entries', () => {
   const first = padded('é', limit - query.length + 1);
   const sources = new Map([
     ['first', first],
     ['overflow', query],
   ]);
-  const runner = prepareRunner({ schema, trustedDocuments: sources, prepareTrustedQueries: true });
+  const runner = prepareRunner({ schema, trustedDocuments: sources });
   const admitted = vi.mocked(validate).mock.calls.map(call => call[1]);
   expect(runner.readDocument('first')).toBe(admitted[0]);
   expect(runner.readDocument('overflow')).not.toBe(admitted[1]);

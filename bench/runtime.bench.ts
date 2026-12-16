@@ -101,9 +101,8 @@ for (let i = 0; i < 8; i++) {
   trustedDocuments.set(String(i), 'query Q' + i + '($n: Int!) { echo(n: $n) }');
 }
 const requests = Array.from(trustedDocuments.keys(), documentId => ({ documentId, variables: { n: 7 } }));
-for (const prepareTrustedQueries of [false, true]) {
-  const settings = { ...options, trustedDocuments, prepareTrustedQueries };
-  const label = prepareTrustedQueries ? 'prepared' : 'on demand';
+for (const [label, parseCache] of [['prepared', undefined], ['uncached', false]] as const) {
+  const settings = { ...options, trustedDocuments, parseCache };
   const firstPass = async () => {
     const runner = createRunner(settings);
     const results = [];

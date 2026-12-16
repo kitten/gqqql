@@ -10,7 +10,6 @@ export interface RunnerSettings<Context> extends Omit<
   'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'
 > {
   readonly trustedDocuments?: ReadonlyMap<string, string>;
-  readonly prepareTrustedQueries?: boolean;
   readonly parseCache?:
     | false
     | {

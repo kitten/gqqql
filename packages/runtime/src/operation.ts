@@ -103,7 +103,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     configuredParseCache === undefined
       ? CachedDocument.createParseFIFO(parseQuery, security)
       : undefined;
-  const allowRecipe = fifo !== undefined && !extraRules;
+  const allowRecipe = fifo !== undefined && (options.trustedDocuments !== undefined || !extraRules);
   const trusted =
     options.trustedDocuments === undefined
       ? undefined
@@ -116,7 +116,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
           extraRules,
           options.scalars,
           security.denyIntrospection,
-          options.prepareTrustedQueries === true && allowRecipe ? fifo.prepare : undefined,
+          fifo?.prepare,
         );
   const parseCachePrefix =
     ((profile?.fragmentArguments ? 1 : 0) |
