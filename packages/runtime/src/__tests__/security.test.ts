@@ -374,6 +374,7 @@ const unlimited = {
   maxAliasesPerOperation: Infinity,
   maxDirectivesPerDocument: Infinity,
   maxDirectivesPerLocation: Infinity,
+  maxIncrementalDirectives: Infinity,
   maxQueryRootKeys: Infinity,
   maxMutationRootKeys: Infinity,
   maxExpandedSelections: Infinity,
@@ -3104,6 +3105,220 @@ describe('incremental label ceiling', () => {
   });
 });
 
+describe('incremental directive and pending ceilings', () => {
+  const name = 'maxIncrementalDirectives';
+  const incremental = withIncrementalDirectives(schema);
+  const rejection = {
+    phase: 'validation',
+    result: {
+      errors: [
+        { message: 'GraphQL document exceeds ' + name + '.', extensions: { code: limitCode } },
+      ],
+    },
+  };
+  const defers = (count: number) =>
+    '{ ' + Array.from({ length: count }, (_, i) => `... @defer { a${i}: one }`).join(' ') + ' }';
+
+  test('enforces default ceiling 16, custom values, 0, Infinity and invalid settings', async () => {
+    const resolve = vi.fn(() => 1);
+    const run = createRunner({
+      schema: incremental,
+      root: { one: 1, list: [{ value: 1 }] },
+      resolvers: { 'Query.one': resolve },
+    });
+    expect((await run.runOperation({ query: defers(16) }, host)).phase).toBe('execution');
+    resolve.mockClear();
+    expect(await run.runOperation({ query: defers(17) }, host)).toMatchObject(rejection);
+    expect(resolve).not.toHaveBeenCalled();
+
+    for (const accept of [
+      'application/graphql-response+json',
+      'multipart/mixed',
+      'text/event-stream',
+    ]) {
+      const response = await run(post(defers(17), accept));
+      expect(response.status).toBe(accept === 'text/event-stream' ? 200 : 422);
+      const text = await response.text();
+      expect(text).toContain(limitCode);
+      expect(text).not.toContain('"data"');
+    }
+
+    const custom = createRunner({ schema: incremental, security: { limits: { [name]: 2 } } });
+    expect(
+      (
+        await custom.runOperation(
+          { query: '{ ... @defer { one } list @stream { value } }' },
+          host,
+        )
+      ).phase,
+    ).toBe('execution');
+    expect(
+      await custom.runOperation(
+        { query: '{ ... @defer { one } ... @defer { two } list @stream { value } }' },
+        host,
+      ),
+    ).toMatchObject(rejection);
+
+    // Zero disallows @defer/@stream while keeping ordinary queries working on an incremental schema.
+    const zero = createRunner({ schema: incremental, security: { limits: { [name]: 0 } } });
+    expect((await zero.runOperation({ query: '{ one two }' }, host)).phase).toBe('execution');
+    expect(
+      await zero.runOperation({ query: '{ ... @defer { one } }' }, host),
+    ).toMatchObject(rejection);
+    expect(
+      await zero.runOperation({ query: '{ list @stream { value } }' }, host),
+    ).toMatchObject(rejection);
+    expect(
+      await zero.runOperation({ query: '{ ... @defer(if: false) { one } }' }, host),
+    ).toMatchObject(rejection);
+
+    const disabled = createRunner({
+      schema: incremental,
+      security: { limits: { [name]: Infinity } },
+    });
+    expect((await disabled.runOperation({ query: defers(20) }, host)).phase).toBe('execution');
+
+    for (const invalid of [-1, 1.5, Number.NaN]) {
+      expect(() =>
+        createRunner({ schema: incremental, security: { limits: { [name]: invalid } } }),
+      ).toThrow(RangeError);
+    }
+  });
+
+  test('counts expanded occurrences across fragment spreads and unused fragments', async () => {
+    const run = createRunner({ schema: incremental, security: { limits: { [name]: 3 } } });
+    const repeatedOk = '{ ...F ...F ...F } fragment F on Query { ... @defer { one } }';
+    const repeatedOver = '{ ...F ...F ...F ...F } fragment F on Query { ... @defer { one } }';
+    expect((await run.runOperation({ query: repeatedOk }, host)).phase).toBe('execution');
+    expect(await run.runOperation({ query: repeatedOver }, host)).toMatchObject(rejection);
+
+    const nestedOver = `
+      { ...G ...G }
+      fragment G on Query { ...F ...F }
+      fragment F on Query { list @stream { value } }
+    `;
+    expect(await run.runOperation({ query: nestedOver }, host)).toMatchObject(rejection);
+
+    const spreadAndBody = `
+      { ...F @defer ...F @defer }
+      fragment F on Query { list @stream { value } }
+    `;
+    expect(await run.runOperation({ query: spreadAndBody }, host)).toMatchObject(rejection);
+
+    const unusedOver = `
+      query Selected { one }
+      fragment Unused on Query {
+        ... @defer { a: one }
+        ... @defer { b: one }
+        ... @defer { c: one }
+        ... @defer { d: one }
+      }
+    `;
+    expect(
+      await run.runOperation({ query: unusedOver, operationName: 'Selected' }, host),
+    ).toMatchObject(rejection);
+
+    const perOperation = `
+      query A { ... @defer { a: one } ... @defer { b: one } ... @defer { c: one } }
+      query B { ... @defer { a: one } ... @defer { b: one } ... @defer { c: one } }
+    `;
+    expect(
+      (await run.runOperation({ query: perOperation, operationName: 'A' }, host)).phase,
+    ).toBe('execution');
+  });
+
+  test('leaves custom directives on non-incremental schemas alone and exempts trusted documents', async () => {
+    const ordinary = schemaFromSDL(
+      parseSchema('directive @stream on FIELD type Query { one: Int }'),
+    );
+    const run = createRunner({ schema: ordinary, security: { limits: { [name]: 0 } } });
+    expect((await run.runOperation({ query: '{ one @stream }' }, host)).phase).toBe('execution');
+
+    const trusted = createRunner({
+      schema: incremental,
+      trustedDocuments: new Map([['many', defers(20)]]),
+      security: { limits: { [name]: 1 } },
+    });
+    expect((await trusted.runOperation({ documentId: 'many' }, host)).phase).toBe('execution');
+  });
+
+  test('rejects excess incremental directives as a WebSocket operation error', async () => {
+    const resolve = vi.fn(() => 1);
+    const attach = createWebSocketRunner({
+      schema: incremental,
+      root: { one: 1 },
+      resolvers: { 'Query.one': resolve },
+      security: { limits: { [name]: 0 } },
+    });
+    const frames: unknown[] = [];
+    const finished = deferredPromise<void>();
+    const connection = attach({
+      protocol: graphqlTransportWs,
+      close() {
+        finished.reject(new Error('Unexpected protocol close'));
+      },
+      send(text) {
+        const frame = JSON.parse(text);
+        frames.push(frame);
+        if (frame.type === 'error' || frame.type === 'complete') finished.resolve();
+      },
+    });
+    await connection.receive('{"type":"connection_init"}');
+    await connection.receive(
+      JSON.stringify({
+        type: 'subscribe',
+        id: 'inc',
+        payload: { query: '{ ... @defer { one } }' },
+      }),
+    );
+    await finished.promise;
+    expect(frames).toEqual([
+      { type: 'connection_ack' },
+      { type: 'error', id: 'inc', payload: rejection.result.errors },
+    ]);
+    expect(resolve).not.toHaveBeenCalled();
+    connection.closed();
+  });
+
+  test('bounds runtime pending fan-out with maxPendingIncremental and inlines excess @defer work', async () => {
+    const rows = Array.from({ length: 300 }, (_, i) => ({ value: i }));
+    const query = '{ list { ... @defer { value } } }';
+    const run = createRunner({ schema: incremental, root: { list: rows } });
+    const response = await run(post(query, 'multipart/mixed'));
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    const parts = text
+      .split(/\r\n\r\n/)
+      .slice(1)
+      .map(chunk => JSON.parse(chunk.split('\r\n--')[0]));
+    expect(parts[0].pending).toHaveLength(256);
+    expect(parts[0].data.list[0]).toEqual({});
+    expect(parts[0].data.list[256]).toEqual({ value: 256 });
+    expect(parts[1].incremental).toHaveLength(256);
+    expect(parts[1].hasNext).toBe(false);
+
+    const zeroPending = createRunner({
+      schema: incremental,
+      root: { list: rows.slice(0, 5) },
+      security: { limits: { maxPendingIncremental: 0 } },
+    });
+    const inlined = await zeroPending(
+      post(query, 'multipart/mixed, application/graphql-response+json'),
+    );
+    expect(inlined.headers.get('content-type')).toContain('application/graphql-response+json');
+    expect(await inlined.json()).toEqual({ data: { list: rows.slice(0, 5) } });
+
+    for (const invalid of [-1, 1.5, Number.NaN]) {
+      expect(() =>
+        createRunner({
+          schema: incremental,
+          security: { limits: { maxPendingIncremental: invalid } },
+        }),
+      ).toThrow(RangeError);
+    }
+  });
+});
+
 test('an unresolved root starts its own admission path after a resolved sibling', async () => {
   const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2, maxDepth: 2 } } });
   const query = '{ child { value } missing { ... on Query { child { value } } } child { value } }';
@@ -3495,11 +3710,9 @@ test.each(['list', 'stream', 'subscription'])(
                 hasNext: true,
               }),
               next({
-                incremental: [{ id: '0', subPath: [1], items: [{ value: 2 }] }],
-                hasNext: true,
-              }),
-              next({
-                incremental: [{ id: '0', subPath: [2], items: [{ value: null }], errors }],
+                incremental: [
+                  { id: '0', subPath: [1], items: [{ value: 2 }, { value: null }], errors },
+                ],
                 completed: [{ id: '0' }],
                 hasNext: false,
               }),

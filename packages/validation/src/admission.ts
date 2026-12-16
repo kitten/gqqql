@@ -1,7 +1,9 @@
 import { admissionBoundsOf } from '@gqqql/query-parser/internal';
+import { ParsedRoot } from '@gqqql/ast/internal';
 // @ref LLP 0018#admission-pipeline
 import {
   Kind,
+  type Directive,
   type Document,
   type ExecutableDefinition,
   type Field,
@@ -49,6 +51,7 @@ export interface AdmissionPolicy {
     readonly maxAliasesPerOperation: number;
     readonly maxDirectivesPerDocument: number;
     readonly maxDirectivesPerLocation: number;
+    readonly maxIncrementalDirectives: number;
     readonly maxQueryRootKeys: number;
     readonly maxMutationRootKeys: number;
     readonly maxExpandedSelections: number;
@@ -73,8 +76,9 @@ const enum Check {
   Directives = 64,
   Location = 128,
   Deny = 256,
+  IncrementalDirectives = 512,
   Path = Depth | Lists | Repeats | Root,
-  Count = Selections | Aliases | Directives | Location,
+  Count = Selections | Aliases | Directives | Location | IncrementalDirectives,
   All = Path | Count | Deny,
 }
 
@@ -117,9 +121,13 @@ export function createAdmissionPointer(
   };
 }
 
-export function pendingAdmissionChecks(document: Document, policy: AdmissionPolicy): number {
+export function pendingAdmissionChecks(
+  document: Document,
+  policy: AdmissionPolicy,
+  incremental = false,
+): number {
   const proof = admissionBoundsOf(document);
-  if (!proof) return Check.All;
+  if (!proof) return incremental ? Check.All : Check.All & ~Check.IncrementalDirectives;
 
   const tokens = proof >>> 16;
   const nesting = (proof >>> 6) & 0x3ff;
@@ -137,10 +145,20 @@ export function pendingAdmissionChecks(document: Document, policy: AdmissionPoli
     const directives = tokens >>> 1;
     if (directives > limits.maxDirectivesPerDocument) checks |= Check.Directives;
   }
+  if (
+    incremental &&
+    limits.maxIncrementalDirectives !== Infinity &&
+    ParsedRoot.incrementalDelivery(document) !== false &&
+    tokens >>> 1 > limits.maxIncrementalDirectives
+  ) {
+    checks |= Check.IncrementalDirectives;
+  }
   if ((proof & 0x3f) > limits.maxDirectivesPerLocation) checks |= Check.Location;
   if (tokens <= policy.safeRootTokens) return checks;
   for (const definition of document.definitions) {
-    if (definition.kind !== Kind.Operation) return Check.All;
+    if (definition.kind !== Kind.Operation) {
+      return incremental ? Check.All : Check.All & ~Check.IncrementalDirectives;
+    }
     const root =
       definition.operation === 'query'
         ? limits.maxQueryRootKeys
@@ -197,6 +215,7 @@ function mergePaths(
 interface Summary {
   selections: number;
   aliases: number;
+  incrementalDirectives: number;
   readonly spreads: string[];
 }
 
@@ -229,6 +248,15 @@ function limitSum(left: number, right: number, ceiling: number): number {
   return right > ceiling - left ? Infinity : left + right;
 }
 
+function countIncremental(directives: readonly Directive[]): number {
+  let count = 0;
+  for (let i = 0; i < directives.length; i++) {
+    const name = directives[i].name;
+    if (name === 'defer' || name === 'stream') count++;
+  }
+  return count;
+}
+
 export function admitVariableType(type: TypeRef, limit: number): void {
   for (let lists = 0; type.kind !== Kind.NamedType; type = type.type) {
     if (type.kind === Kind.ListType && ++lists > limit) reject('maxVariableListDepth');
@@ -247,6 +275,7 @@ export class Admission {
   private selections = 0;
   private aliases = 0;
   private directives = 0;
+  private incrementalDirectives = 0;
   private missingTarget = false;
 
   constructor(
@@ -283,10 +312,10 @@ export class Admission {
   start(node: ExecutableDefinition): void {
     if (node.directives.length) this.countDirectives(node.directives.length);
     if (this.summaries) {
-      this.summary = { selections: 0, aliases: 0, spreads: [] };
+      this.summary = { selections: 0, aliases: 0, incrementalDirectives: 0, spreads: [] };
       this.summaries.set(node, this.summary);
     } else {
-      this.selections = this.aliases = 0;
+      this.selections = this.aliases = this.incrementalDirectives = 0;
       this.path = undefined;
       this.rootKeys = this.rootSelections = undefined;
       if (this.checks & Check.Root && node.kind === Kind.Operation) {
@@ -301,19 +330,34 @@ export class Admission {
     }
   }
 
-  private countSelection(directives: number, alias: boolean): void {
-    if (directives) this.countDirectives(directives);
+  private countSelection(directives: readonly Directive[], alias: boolean): void {
+    const length = directives.length;
+    if (length) this.countDirectives(length);
+    const incremental =
+      length && this.checks & Check.IncrementalDirectives ? countIncremental(directives) : 0;
     const summary = this.summary;
+    const { limits } = this.policy;
     if (summary) {
       summary.selections++;
       if (alias) summary.aliases++;
+      if (incremental) {
+        summary.incrementalDirectives += incremental;
+        if (summary.incrementalDirectives > limits.maxIncrementalDirectives) {
+          reject('maxIncrementalDirectives');
+        }
+      }
     } else {
-      const { limits } = this.policy;
       if (this.checks & Check.Selections && ++this.selections > limits.maxExpandedSelections) {
         reject('maxExpandedSelections');
       }
       if (this.checks & Check.Aliases && alias && ++this.aliases > limits.maxAliasesPerOperation) {
         reject('maxAliasesPerOperation');
+      }
+      if (
+        incremental &&
+        (this.incrementalDirectives += incremental) > limits.maxIncrementalDirectives
+      ) {
+        reject('maxIncrementalDirectives');
       }
     }
   }
@@ -335,7 +379,7 @@ export class Admission {
   }
 
   selection(selection: Exclude<SelectionSet['selections'][number], Field>): void {
-    this.countSelection(selection.directives.length, false);
+    this.countSelection(selection.directives, false);
     if (selection.kind === Kind.InlineFragment) {
       if (!this.path) this.openRootKeys(selection);
       return;
@@ -345,7 +389,7 @@ export class Admission {
   }
 
   field(node: Field, frame: AdmissionFrame, compiled: FieldAdmission | undefined): void {
-    if (this.checks & Check.Count) this.countSelection(node.directives.length, node.alias !== null);
+    if (this.checks & Check.Count) this.countSelection(node.directives, node.alias !== null);
     const { name } = node;
     if (
       this.checks & Check.Deny &&
@@ -551,6 +595,12 @@ export class Admission {
           if (frame.facts.selections > this.policy.limits.maxExpandedSelections) {
             reject('maxExpandedSelections');
           }
+          if (
+            this.checks & Check.IncrementalDirectives &&
+            frame.facts.incrementalDirectives > this.policy.limits.maxIncrementalDirectives
+          ) {
+            reject('maxIncrementalDirectives');
+          }
           continue;
         }
         const targetDefinition = this.fragments.get(frame.facts.spreads[frame.index])!;
@@ -571,6 +621,11 @@ export class Admission {
           frame.facts.aliases,
           target.aliases,
           this.policy.limits.maxAliasesPerOperation,
+        );
+        frame.facts.incrementalDirectives = limitSum(
+          frame.facts.incrementalDirectives,
+          target.incrementalDirectives,
+          this.policy.limits.maxIncrementalDirectives,
         );
       }
     }

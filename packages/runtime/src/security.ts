@@ -77,7 +77,9 @@ const defaultLimits = {
   maxAliasesPerOperation: 30,
   maxDirectivesPerDocument: 50,
   maxDirectivesPerLocation: 8,
+  maxIncrementalDirectives: 16,
   maxIncrementalLabelCodeUnits: 256,
+  maxPendingIncremental: 256,
   maxQueryRootKeys: 50,
   maxMutationRootKeys: 10,
   maxExpandedSelections: 100_000,
@@ -156,6 +158,8 @@ function numericSetting(
       (name === 'maxAliasesPerOperation' ||
         name === 'maxDirectivesPerDocument' ||
         name === 'maxDirectivesPerLocation' ||
+        name === 'maxIncrementalDirectives' ||
+        name === 'maxPendingIncremental' ||
         name === 'maxSelfReferences'));
   if (allowZero && value === 0) return group === 'deadlines' ? Infinity : 0;
   if (value !== Infinity && (!Number.isSafeInteger(value) || value <= 0)) {
@@ -439,6 +443,7 @@ export function resolveSecurity(
     limitPolicy.maxAliasesPerOperation !== Infinity ||
     limitPolicy.maxDirectivesPerDocument !== Infinity ||
     limitPolicy.maxDirectivesPerLocation !== Infinity ||
+    limitPolicy.maxIncrementalDirectives !== Infinity ||
     limitPolicy.maxQueryRootKeys !== Infinity ||
     limitPolicy.maxMutationRootKeys !== Infinity ||
     limitPolicy.maxExpandedSelections !== Infinity ||

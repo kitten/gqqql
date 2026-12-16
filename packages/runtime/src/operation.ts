@@ -57,9 +57,6 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
   const { onPhase, additionalRules, parseCache: suppliedCache } = options;
   const profile = schemaProfile(active);
   const incremental = profile?.incrementalDelivery === true;
-  const incrementalOptions = options.incremental
-    ? normalizeIncrementalOptions(options.incremental)
-    : undefined;
   if (options.validateSchema !== false && schemaValidationRequired(active)) {
     const errors = validateSchema(active);
     if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
@@ -70,6 +67,16 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     options.security,
     options.trustedDocuments !== undefined,
   );
+  const incrementalOptions = incremental
+    ? normalizeIncrementalOptions({
+        maxPending:
+          options.incremental?.maxPending ??
+          (options.trustedDocuments === undefined ? security.limits.maxPendingIncremental : Infinity),
+        flushWindowMs: options.incremental?.flushWindowMs,
+      })
+    : options.incremental
+      ? normalizeIncrementalOptions(options.incremental)
+      : undefined;
 
   const limits = options.trustedDocuments === undefined ? security.limits : unlimited;
   const trackBounds = security.validation.admission !== undefined;

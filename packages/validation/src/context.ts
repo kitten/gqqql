@@ -21,6 +21,7 @@ import {
   type Field,
   type InputType,
   isCompositeType,
+  schemaProfile,
   unwrapType,
   type OutputType,
   type Schema,
@@ -287,7 +288,13 @@ export function createContext(
     : (document as Document);
 
   const checks =
-    checkFields && admissionPolicy && pendingAdmissionChecks(executableDocument, admissionPolicy);
+    checkFields &&
+    admissionPolicy &&
+    pendingAdmissionChecks(
+      executableDocument,
+      admissionPolicy,
+      schemaProfile(schema)?.incrementalDelivery === true,
+    );
   const admission =
     admissionPolicy && checks ? new AdmittedWalk(fragments, admissionPolicy, checks) : undefined;
   let pointer: SchemaPointer | undefined;

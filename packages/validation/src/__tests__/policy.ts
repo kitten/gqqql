@@ -10,6 +10,7 @@ export function policy(
       maxAliasesPerOperation: Infinity,
       maxDirectivesPerDocument: Infinity,
       maxDirectivesPerLocation: Infinity,
+      maxIncrementalDirectives: Infinity,
       maxQueryRootKeys: Infinity,
       maxMutationRootKeys: Infinity,
       maxExpandedSelections,
