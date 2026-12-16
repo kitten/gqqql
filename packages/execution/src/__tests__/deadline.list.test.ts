@@ -278,3 +278,78 @@ it.each([false, true])('expires the list during leaf coercion (custom iterator=%
     expect(close).toHaveBeenCalledTimes(custom ? 1 : 0);
   } finally { clock.mockRestore(); }
 });
+
+it.each(['before-args', 'after-args'] as const)('skips nulled list rows when batch field deadline expires %s', phase => {
+  const schema = buildTestSchema(`scalar Tick
+    type Query { rows: [Row] }
+    type Row { first: Int! second(arg: Tick): Int }`);
+  const document = parse(phase === 'before-args' ? '{ rows { first second } }' : '{ rows { first second(arg: "go") } }');
+  let now = 0;
+  let expireIn = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => {
+    if (expireIn && --expireIn === 0) now = 10;
+    return now;
+  });
+  const second = vi.fn(() => 99);
+  const coerceLiteral = vi.fn(() => {
+    if (phase === 'after-args') now = 10;
+    return 'go';
+  });
+  try {
+    const result = execute({
+      schema,
+      document,
+      root: { rows: [{ id: 1 }, { id: 2 }] },
+      ...{ [operationDeadline]: 10 },
+      scalars: new Map([['Tick', { coerceLiteral }]]),
+      plainResolvers: {
+        'Row.first': (parent: unknown) => {
+          if ((parent as { id: number }).id === 1) throw new Error('row 0 failed');
+          if (phase === 'before-args') expireIn = 2;
+          return 2;
+        },
+        'Row.second': second,
+      },
+    });
+    expect(result).not.toHaveProperty('then');
+    expect(result).toMatchObject({
+      data: { rows: [null, { first: 2, second: null }] },
+      errors: [
+        { message: 'row 0 failed', path: ['rows', 0, 'first'] },
+        { path: ['rows', 1, 'second'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      ],
+    });
+    expect('errors' in result && result.errors).toHaveLength(2);
+    expect(second).not.toHaveBeenCalled();
+    expect(coerceLiteral).toHaveBeenCalledTimes(phase === 'after-args' ? 1 : 0);
+  } finally { clock.mockRestore(); }
+});
+
+it('skips rows nulled by a child list timeout before a sibling batch field', () => {
+  const schema = buildTestSchema('type Query { rows: [Row] } type Row { items: [Item]! second: Int } type Item { value: Int }');
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const expiringItems = [{ value: 1 }, { value: 2 }];
+  Object.defineProperty(expiringItems, 1, { get: () => { now = 10; return { value: 2 }; } });
+  const second = vi.fn(() => 99);
+  try {
+    const result = execute({
+      schema,
+      document: parse('{ rows { items { value } second } }'),
+      root: { rows: [{ items: expiringItems }, { items: [{ value: 3 }] }] },
+      ...{ [operationDeadline]: 10 },
+      plainResolvers: { 'Row.second': second },
+    });
+    expect(result).not.toHaveProperty('then');
+    expect(result).toMatchObject({
+      data: { rows: [null, null] },
+      errors: [
+        { path: ['rows', 0, 'items'], extensions: { code: 'OPERATION_TIMEOUT' } },
+        { path: ['rows', 1, 'items'], extensions: { code: 'OPERATION_TIMEOUT' } },
+        { path: ['rows', 1, 'second'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      ],
+    });
+    expect('errors' in result && result.errors).toHaveLength(3);
+    expect(second).not.toHaveBeenCalled();
+  } finally { clock.mockRestore(); }
+});

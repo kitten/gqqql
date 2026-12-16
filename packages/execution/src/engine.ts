@@ -1377,12 +1377,13 @@ export class Engine<Context> {
     }
     const deadline = this.deadline;
     if (this.deadlineMisses || deadlinePassed(deadline)) {
-      const positions = new Array<Position>(length);
+      const positions: Position[] = [];
       for (let i = 0; i < length; i++) {
+        if (!isBatchAlive(batch, i)) continue;
         datas[i][field.responseKey] = null;
-        positions[i] = createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]);
+        positions.push(createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]));
       }
-      this.missDeadline(positions);
+      if (positions.length) this.missDeadline(positions);
       return;
     }
 
@@ -1395,12 +1396,13 @@ export class Engine<Context> {
       if (cached) args = cached;
       else cache.set(field, args = this.coercion.arguments(field));
       if (deadlinePassed(deadline)) {
-        const positions = new Array<Position>(length);
+        const positions: Position[] = [];
         for (let i = 0; i < length; i++) {
+          if (!isBatchAlive(batch, i)) continue;
           datas[i][field.responseKey] = null;
-          positions[i] = createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]);
+          positions.push(createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]));
         }
-        this.missDeadline(positions);
+        if (positions.length) this.missDeadline(positions);
         return;
       }
     }
