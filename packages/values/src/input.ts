@@ -134,7 +134,7 @@ export function coerceVariablesDirect(
     if (nullable.kind === Kind.NamedType) {
       const typeName = nullable.name;
       const named = inputType(schema, nullable);
-      if (named?.kind === Kind.EnumType || (named?.kind === Kind.ScalarType && isBuiltin(typeName))) {
+      if ((named?.kind === Kind.ScalarType && isBuiltin(typeName)) || named?.kind === Kind.EnumType) {
         const literal = raw === undefined ? definition.defaultValue : null;
         if (raw == null && (!literal || literal.kind === Kind.Null)) {
           if (required) return atInput(nullError(), name);
