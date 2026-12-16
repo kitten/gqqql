@@ -105,17 +105,38 @@ it('preserves cost totals across equal values, distinct values, and custom scala
       'Node.list': { pagination: { sizeArgument: 'n', defaultSize: 2, maxSize: 10 } },
     },
   });
-  const scalars = new Map([['Token', { coerceLiteral: () => 'ok' }]]);
+  const scalars = new Map([
+    [
+      'Token',
+      {
+        coerceLiteral: (_node: unknown, variables: Record<string, unknown>) => String(variables.v0),
+      },
+    ],
+  ]);
   const leaf = 'misc(xs: [$v0, $v1, $v2, $v3])';
+  const tokenLeaf = 'token(value: { a: $v0, b: $v1, c: $v2, d: $v3 })';
   const cases = [
     ['equal without scalar hooks', buildFanoutDocument('query', levels, 4, false, leaf), undefined],
-    ['equal with scalar hooks', buildFanoutDocument('query', levels, 4, false, leaf), scalars],
+    [
+      'equal with unused scalar hook',
+      buildFanoutDocument('query', levels, 4, false, leaf),
+      scalars,
+    ],
+    [
+      'equal with active scalar hook',
+      buildFanoutDocument('query', levels, 4, false, tokenLeaf),
+      scalars,
+    ],
     [
       'distinct without scalar hooks',
       buildFanoutDocument('query', levels, 4, true, leaf),
       undefined,
     ],
-    ['distinct with scalar hooks', buildFanoutDocument('query', levels, 4, true, leaf), scalars],
+    [
+      'distinct with active scalar hook',
+      buildFanoutDocument('query', levels, 4, true, tokenLeaf),
+      scalars,
+    ],
   ] as const;
 
   const expectedTotal = 1 + 3 + 9 + 27 + 27;
@@ -159,42 +180,55 @@ it('delivers distinct-tuple WebSocket subscriptions with field policies and cust
     true,
     'token(value: { v0: $v0, v1: $v1 })',
   );
-  let push!: (value: unknown) => void;
-  const event = new Promise(resolve => {
-    push = resolve;
-  });
+  const pushes: ((value: unknown) => void)[] = [];
+  const events = [0, 1].map(
+    () =>
+      new Promise(resolve => {
+        pushes.push(resolve);
+      }),
+  );
   const attached = api.createWebSocketRunner({
     schema,
     scalars,
     subscribeResolvers: {
       'Subscription.node': async function* () {
-        yield await event;
+        for (const event of events) yield await event;
       },
     },
     resolvers: {
       'Node.token': (_parent, args) => args.value,
     },
   });
-  const frames: unknown[] = [];
+  const delivered: { type: string; id: string; payload: { data: Record<string, unknown> } }[] = [];
+  let notifyNext: (() => void) | undefined;
+  const waitForNext = (count: number) =>
+    new Promise<void>(resolve => {
+      if (delivered.length >= count) resolve();
+      else {
+        notifyNext = () => {
+          if (delivered.length >= count) resolve();
+        };
+      }
+    });
   const connection = attached({
     protocol: graphqlTransportWs,
     close: vi.fn(),
     send(text) {
-      frames.push(JSON.parse(text));
+      const frame = JSON.parse(text) as {
+        type: string;
+        id: string;
+        payload: { data: Record<string, unknown> };
+      };
+      if (frame.type === 'next') {
+        delivered.push(frame);
+        notifyNext?.();
+      }
     },
   });
   await connection.receive('{"type":"connection_init"}');
   await connection.receive(JSON.stringify({ type: 'subscribe', id: 's1', payload: { query } }));
 
-  push!({ node: recursiveNode(levels, {}) });
-  await new Promise(resolve => setTimeout(resolve, 20));
-  connection.closed();
-
-  const next = frames.find(
-    (frame): frame is { type: string; id: string; payload: { data: Record<string, unknown> } } =>
-      typeof frame === 'object' && frame !== null && 'type' in frame && frame.type === 'next',
-  );
-  expect(next?.payload).toMatchObject({
+  const expected = {
     data: {
       node: {
         a0: { a1: { token: '0:1' }, b1: { token: '0:3' }, c1: { token: '0:4' } },
@@ -202,5 +236,14 @@ it('delivers distinct-tuple WebSocket subscriptions with field policies and cust
         c0: { a1: { token: '4:1' }, b1: { token: '4:3' }, c1: { token: '4:4' } },
       },
     },
-  });
+  };
+  pushes[0]({ node: recursiveNode(levels, {}) });
+  await waitForNext(1);
+  pushes[1]({ node: recursiveNode(levels, {}) });
+  await waitForNext(2);
+  connection.closed();
+
+  expect(delivered).toHaveLength(2);
+  expect(delivered[0].payload).toMatchObject(expected);
+  expect(delivered[1].payload).toMatchObject(expected);
 });

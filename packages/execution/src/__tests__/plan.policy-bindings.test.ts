@@ -6,10 +6,10 @@ import { InputPlan } from '@gqqql/values/internal';
 import { expect, it, vi } from 'vitest';
 import { inputDeadlineExceeded } from '../deadline';
 import { createCoercion } from '../engine';
-import { execute, subscribe } from '../execute';
+import { execute, executeIncrementally, subscribe } from '../execute';
 import { prepareFieldPolicies } from '../field-policies';
 import { operationCost, validatedDocument, type ExecutionIntegrationOptions } from '../integration';
-import { bindFragmentArguments, collectFields, plan } from '../plan';
+import { bindFragmentArguments, collectFields, plan, type FieldPlan } from '../plan';
 import type { Arguments } from '../resolvers';
 
 const schema = profileSchemaFromSDL(
@@ -58,11 +58,13 @@ function prepare(
   const initialScopes = operation.bindings!.scopes;
   const initialFields = operation.bindings!.fields;
   const scopes = vi.spyOn(inputs, 'fragmentScope');
-  const coercion = createCoercion(inputs.scalars, field =>
-    inputs
+  const seenFields: FieldPlan[] = [];
+  const coercion = createCoercion(inputs.scalars, field => {
+    seenFields.push(field);
+    return inputs
       .arguments(schema, field.node, field.definition.arguments)
-      .coerce(operation.bindings!.fields.get(field) ?? variables),
-  );
+      .coerce(operation.bindings!.fields.get(field) ?? variables);
+  });
   const result = prepareFieldPolicies(operation, variables, coercion, ceiling, deadline, validated);
   return {
     document,
@@ -73,6 +75,7 @@ function prepare(
     scopes,
     initialScopes,
     initialFields,
+    seenFields,
   };
 }
 
@@ -412,4 +415,155 @@ it('preserves prepared root policy arguments while replacing grown WeakMaps', ()
   expect(argSpy).toHaveBeenCalledTimes(1);
   expect(wrapped.arguments(coercion.rootFields![0])).toEqual({ ok: true, value: { n: 10 } });
   expect(argSpy).toHaveBeenCalledTimes(1);
+});
+
+it('excludes nested scopes and fields from replacement WeakMaps while preserving merged root bindings', async () => {
+  const source = `
+    { ...Left(n: 1) ...Right(n: 2) }
+    fragment Left($n: Int) on Query {
+      node { a { list(n: $n) { echo(n: $n) } } }
+    }
+    fragment Right($n: Int) on Query {
+      node { b { list(n: $n) { echo(n: $n) } } }
+    }
+  `;
+  const { operation, coercion, initialScopes, initialFields, seenFields } = prepare(source);
+  expect(seenFields).toHaveLength(2);
+  for (const nested of seenFields) {
+    expect(initialFields.has(nested)).toBe(true);
+    expect(initialScopes.has(nested.children!)).toBe(true);
+    expect(operation.bindings!.fields.has(nested)).toBe(false);
+    expect(operation.bindings!.scopes.has(nested.children!)).toBe(false);
+  }
+  expect(coercion.rootFields).toHaveLength(1);
+  expect(operation.bindings!.scopes.has(coercion.rootFields![0].children!)).toBe(true);
+
+  const node = {
+    a: { list: (args: { n: number }) => [{ echo: () => args.n }] },
+    b: { list: (args: { n: number }) => [{ echo: () => args.n }] },
+  };
+  const response = await execute({
+    schema,
+    document: parse(source),
+    root: { node },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  expect(response).toEqual({
+    data: {
+      node: {
+        a: { list: [{ echo: 1 }] },
+        b: { list: [{ echo: 2 }] },
+      },
+    },
+  });
+});
+
+it('preserves fragment bindings and field policies across @defer and @stream after preparation caches are released', async () => {
+  const incrementalSchema = profileSchemaFromSDL(
+    parseSchema(`
+      type Query { node: Node }
+      type Node {
+        echo(n: Int): Int
+        list(n: Int): [Node]
+      }
+    `),
+    resolveFeatures({ fragmentArguments: true, incrementalDelivery: true }),
+    { 'Node.list': { pagination: { sizeArgument: 'n', defaultSize: 2, maxSize: 4 } } },
+  );
+  const document = parse(`
+    { node { ...Outer(n: 9) } }
+    fragment Outer($n: Int) on Node {
+      ... @defer(label: "d") {
+        list(n: $n) @stream(initialCount: 1, label: "s") {
+          ...Inner(n: $n)
+        }
+      }
+    }
+    fragment Inner($n: Int) on Node { echo(n: $n) }
+  `);
+  const seenSizes: number[] = [];
+  const stream = await executeIncrementally({
+    schema: incrementalSchema,
+    document,
+    root: {
+      node: {
+        list: (args: { n: number }) => {
+          seenSizes.push(args.n);
+          return [
+            { echo: (inner: { n: number }) => inner.n },
+            { echo: (inner: { n: number }) => inner.n + 1 },
+          ];
+        },
+      },
+    },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  if (!('next' in stream)) throw new Error(JSON.stringify(stream));
+  const payloads: unknown[] = [];
+  for await (const payload of stream) payloads.push(payload);
+  expect(seenSizes).toEqual([4]);
+  expect(payloads[0]).toMatchObject({
+    data: { node: {} },
+    pending: [{ label: 'd', path: ['node'] }],
+    hasNext: true,
+  });
+  expect(payloads[1]).toMatchObject({
+    incremental: [{ data: { list: [{ echo: 9 }] } }],
+    pending: [{ label: 's', path: ['node', 'list'] }],
+    hasNext: true,
+  });
+  expect(payloads[2]).toMatchObject({
+    incremental: [{ items: [{ echo: 10 }] }],
+    hasNext: true,
+  });
+  expect(payloads[3]).toMatchObject({
+    completed: [{ id: '1' }],
+    hasNext: false,
+  });
+});
+
+it('reuses only the subscription root across events and keeps deeper bound collections event-local', async () => {
+  const document = parse(`
+    subscription($x: Int = 1) { ...Root(r: { x: $x }) }
+    fragment Root($r: Token) on Subscription {
+      node {
+        ...Child(c: { x: $x })
+        token(value: $r)
+      }
+    }
+    fragment Child($c: Token) on Node {
+      a { token(value: $c) }
+    }
+  `);
+  let rootCalls = 0;
+  let childCalls = 0;
+  const coerceLiteral = vi.fn((_node: unknown, variables: Arguments) =>
+    Object.hasOwn(variables, 'r') ? `child:${++childCalls}` : `root:${++rootCalls}`,
+  );
+  const sub = await subscribe({
+    schema,
+    document,
+    scalars: new Map([['Token', { coerceLiteral }]]),
+    fallbackSubscribeResolver: async function* () {
+      yield { node: { a: {} } };
+      yield { node: { a: {} } };
+    },
+    resolvers: { 'Node.token': (_parent, args) => args.value },
+    [operationCost]: Infinity,
+    [validatedDocument]: true,
+  } as ExecutionIntegrationOptions);
+  if (!('next' in sub)) throw new Error(JSON.stringify(sub));
+  const first = await sub.next();
+  const second = await sub.next();
+  expect((await sub.next()).done).toBe(true);
+  expect(first.value).toEqual({
+    data: { node: { a: { token: 'child:2' }, token: 'root:2' } },
+  });
+  expect(second.value).toEqual({
+    data: { node: { a: { token: 'child:3' }, token: 'root:2' } },
+  });
+  expect(rootCalls).toBe(2);
+  expect(childCalls).toBe(3);
 });
