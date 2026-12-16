@@ -604,3 +604,103 @@ it('preserves same-role subscription recall and rejects role changes before fiel
   ).toThrow('definition roles');
   expect(calls).toBe(0);
 });
+
+it('assembles repeated and independent fragments in first-seen order with bounded identity work', () => {
+  const unsafe = t as any;
+  const User = unsafe.objectRef()('User');
+  const query = unsafe.queryType(unsafe.objectRef()('Query'), {
+    fields: (f: any) => ({ x: f.int() }),
+  });
+  for (const width of [4, 32, 128]) {
+    const definitions = Array.from({ length: width }, (_, i) =>
+      unsafe.object(User, { fields: (f: any) => ({ ['f' + i]: f.int() }) }),
+    );
+    const unique = new Set(definitions);
+    const types = [...definitions, ...[...definitions].reverse(), ...definitions];
+    const add = Set.prototype.add;
+    let additions = 0;
+    Set.prototype.add = function (value) {
+      if (unique.has(value)) additions++;
+      return add.call(this, value);
+    };
+    let bundle;
+    try {
+      bundle = unsafe.schema({ query, types });
+    } finally {
+      Set.prototype.add = add;
+    }
+    expect(additions).toBeGreaterThanOrEqual(width);
+    expect(additions).toBeLessThanOrEqual(types.length);
+    expect(bundle.schema.types.get('User').fields.map((field: any) => field.name)).toEqual(
+      definitions.map((_, i) => 'f' + i),
+    );
+    const conflict = unsafe.object(unsafe.objectRef()('User'), {
+      fields: (f: any) => ({ more: f.int() }),
+    });
+    expect(() => unsafe.schema({ query, types: [...types, conflict] })).toThrow(
+      'Conflicting refs for type User',
+    );
+  }
+});
+
+it('does not mutate a shared prefix when combining independently recalled fragments', () => {
+  const unsafe = t as any;
+  const query = unsafe.queryType(unsafe.objectRef()('Query'), {
+    fields: (f: any) => ({ x: f.int() }),
+  });
+  const base = unsafe.object(unsafe.objectRef()('User'), {
+    fields: (f: any) => ({ value: f.int() }),
+  });
+  const left = unsafe.object(base, { fields: (f: any) => ({ left: f.int() }) });
+  const right = unsafe.object(base, { fields: (f: any) => ({ right: f.int() }) });
+  const names = (...types: any[]) =>
+    unsafe
+      .schema({ query, types })
+      .schema.types.get('User')
+      .fields.map((f: any) => f.name);
+  expect(names(right, base, left, right)).toEqual(['value', 'right', 'left']);
+  expect(names(left, right, base)).toEqual(['value', 'left', 'right']);
+  expect(names(base)).toEqual(['value']);
+  expect(names(right)).toEqual(['value', 'right']);
+});
+
+it('checks dense and branching builder ancestry and retains the first failure', () => {
+  const unsafe = t as any;
+  const query = unsafe.queryType(unsafe.objectRef()('Query'), {
+    fields: (f: any) => ({ x: f.int() }),
+  });
+  const refs = Array.from({ length: 64 }, (_, i) => unsafe.interfaceRef()('I' + i));
+  const define = (i: number, interfaces: any[]) =>
+    unsafe.interface(refs[i], {
+      interfaces,
+      fields: (f: any) => ({ a: f.int() }),
+      resolveType: () => 'User',
+    });
+  const types = refs.map((_, i) => define(i, refs.slice(0, i)));
+  const user = (interfaces: any[]) =>
+    unsafe.object(unsafe.objectRef()('User'), {
+      interfaces,
+      fields: (f: any) => ({ a: f.int() }),
+    });
+  expect(() =>
+    unsafe.schema({ query, types: [user([...refs].reverse()), ...types] }),
+  ).not.toThrow();
+  expect(() => unsafe.schema({ query, types: [user([refs[63], refs[1]]), ...types] })).toThrow(
+    'Invalid GraphQL schema: User must also implement I0.',
+  );
+  const branches = [
+    define(0, []),
+    define(1, []),
+    define(2, [refs[1], refs[0]]),
+    define(3, [refs[0]]),
+  ];
+  expect(() =>
+    unsafe.schema({ query, types: [user(refs.slice(0, 4)), ...branches] }),
+  ).not.toThrow();
+  expect(() => unsafe.schema({ query, types: [user([refs[2], refs[3]]), ...branches] })).toThrow(
+    'Invalid GraphQL schema: User must also implement I1.',
+  );
+  expect(() =>
+    unsafe.schema({ query, types: [define(0, [refs[1]]), define(1, [refs[0]])] }),
+  ).toThrow('Invalid GraphQL schema: Interface inheritance contains a cycle at I1.');
+});

@@ -140,6 +140,10 @@ union model variant and let native abstract resolution read it.
 
 Treat a standalone definition as one fragment. Apply the same identity
 and role checks to standalone and merged definitions.
+Group definitions by name and require the exact same ref before combining.
+For repeated declarations, collect fragments once per assembly in first-seen
+identity order. Preserve a shared recall prefix once and leave the original
+definitions unchanged. Distinct fragments with the same field still conflict.
 
 For objects, loadable objects, interfaces and subscriptions, reuse the same ref
 to make independent fragments or recall a prior definition to accumulate fields.
@@ -354,6 +358,13 @@ copied products, not mutation of originals. Check dynamic constraints that types
 cannot prove, including loader binding, names, numeric bounds, incomplete interface
 proofs, recursive inputs and structural AST defaults. Preserve declaration recall,
 original callbacks and property-read/plain-resolver fast paths.
+
+Walk interface cycles on an explicit stack. Index declared ancestor names
+during typed construction when an interface inherits another. A verified
+parent can prove the entire declaration only if that parent and its ancestors
+account for every declared name. Otherwise check the remaining obligations
+in implementation and declaration order to preserve the first error. Release
+the temporary indexes when construction ends.
 
 Apply the schema identity proof from [LLP 0007](0007-schema.guide.md#extension-validation)
 only after construction. Do not expose a proof flag in

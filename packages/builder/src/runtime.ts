@@ -357,20 +357,13 @@ function addRegistry(
   (registries[registry] ??= {})[key] = value;
 }
 
-function mergeDefinitions(prior: Definition, added: Definition): Definition {
-  const fragments = prior.fragments ? [...prior.fragments] : [prior as Fragment];
-  for (const fragment of added.fragments ?? [added as Fragment]) {
-    if (!fragments.includes(fragment)) fragments.push(fragment);
-  }
-  return seal({ ...prior, fragments });
-}
-
 function compileSchema(profile: FeatureProfile, config: any): any {
   if (ownerTag in config) {
     throw new TypeError('Expected schema configuration, not a finished builder value');
   }
 
   const groups = new Map<string, Definition>();
+  let merged: Map<Definition, Set<Fragment>> | undefined;
   function add(d: Definition) {
     if (!d || d[definitionTag] !== true || d[ownerTag] !== d) {
       throw new TypeError('Expected an original builder definition');
@@ -378,11 +371,23 @@ function compileSchema(profile: FeatureProfile, config: any): any {
     if (d.profile !== profile && !sameProfile(d.profile, profile)) {
       throw new TypeError('Cannot combine builder feature profiles for ' + d.ref.name);
     }
+
     const prior = groups.get(d.ref.name);
-    if (prior && prior.ref !== d.ref) {
-      throw new TypeError('Conflicting refs for type ' + d.ref.name);
+    if (!prior) {
+      groups.set(d.ref.name, d);
+      return;
     }
-    groups.set(d.ref.name, prior && prior !== d ? mergeDefinitions(prior, d) : d);
+    if (prior === d) return;
+    if (prior.ref !== d.ref) throw new TypeError('Conflicting refs for type ' + d.ref.name);
+
+    let fragments = merged?.get(prior);
+    if (!fragments) {
+      fragments = new Set(prior.fragments ?? [prior as Fragment]);
+      (merged ??= new Map()).set(prior, fragments);
+    }
+    if (d.fragments) {
+      for (const fragment of d.fragments) fragments.add(fragment);
+    } else fragments.add(d as Fragment);
   }
   const { query, mutation, subscription } = config;
   add(query);
@@ -407,7 +412,8 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   let policies: Record<string, any> | undefined, scalars: Map<string, unknown> | undefined;
   let literalDefaults: InputValueDefinition[] | undefined;
   for (const d of groups.values()) {
-    const fragments = d.fragments;
+    const combined = merged?.get(d);
+    const fragments = combined ? [...combined] : d.fragments;
     const first = (fragments ? fragments[0] : d) as Fragment;
     const count = fragments?.length ?? 1;
     if (count > 1 && (first.role === 'enum' || first.role === 'union' || first.role === 'scalar')) {

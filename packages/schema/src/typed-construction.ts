@@ -1,7 +1,7 @@
 // @ref LLP 0019#builder-composition-and-native-bundle
 import { Kind, type InputValueDefinition } from '@gqqql/ast';
 import { isImplicit } from './definitions';
-import type { Interface, Schema } from './model';
+import type { Interface, Object as ObjectType, Schema } from './model';
 import { isSubtype, sameType } from './validate';
 import {
   acceptsConstant,
@@ -67,29 +67,92 @@ export function assertTypedSchema(
   }
 }
 
-function checkInterfaces(schema: Schema): void {
-  const visited = new Set<Interface>(),
-    active = new Set<Interface>();
-  function visit(type: Interface): void {
-    if (active.has(type)) invalid('Interface inheritance contains a cycle at ' + type.name + '.');
-    if (visited.has(type)) return;
-    active.add(type);
-    for (const name of type.interfaces) {
+function indexAncestors(schema: Schema) {
+  const owners: (ObjectType | Interface)[] = [];
+  for (const type of schema.types.values()) {
+    if (
+      (type.kind === Kind.InterfaceType || type.kind === Kind.ObjectType) &&
+      type.interfaces.length
+    ) {
+      owners.push(type);
+    }
+  }
+
+  owners.sort((a, b) => a.interfaces.length - b.interfaces.length);
+  const indexed = new Map<ObjectType | Interface, Set<string>>();
+  const proven = new Set<ObjectType | Interface>();
+  for (const type of owners) {
+    const names = new Set(type.interfaces);
+    indexed.set(type, names);
+    let widest: Interface | undefined;
+    for (const name of names) {
       const parent = schema.types.get(name);
-      if (parent?.kind === Kind.InterfaceType) visit(parent);
+      if (parent?.kind !== Kind.InterfaceType || !parent.interfaces.length) continue;
+      if (!widest || parent.interfaces.length > widest.interfaces.length) widest = parent;
     }
 
-    active.delete(type);
-    visited.add(type);
+    if (widest) {
+      // NOTE(@kitten): A proven parent and its ancestors can cover the whole declaration.
+      if (!proven.has(widest)) continue;
+
+      const required = indexed.get(widest)!;
+      if (required.size + 1 !== names.size) continue;
+
+      let complete = true;
+      for (const ancestor of required) {
+        if (!names.has(ancestor)) {
+          complete = false;
+          break;
+        }
+      }
+
+      if (!complete) continue;
+    }
+    proven.add(type);
+  }
+
+  return { indexed, proven };
+}
+
+function checkInterfaces(schema: Schema): void {
+  const visited = new Set<Interface>();
+  let ancestry: ReturnType<typeof indexAncestors> | undefined;
+  function visit(root: Interface): void {
+    if (visited.has(root)) return;
+    if (!root.interfaces.length) {
+      visited.add(root);
+      return;
+    }
+
+    const active = new Set([root]);
+    const stack = [{ type: root, index: 0 }];
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      if (frame.index === frame.type.interfaces.length) {
+        active.delete(frame.type);
+        visited.add(frame.type);
+        stack.pop();
+        continue;
+      }
+      const parent = schema.types.get(frame.type.interfaces[frame.index++]);
+      if (parent?.kind !== Kind.InterfaceType || visited.has(parent)) continue;
+      if (active.has(parent)) {
+        invalid('Interface inheritance contains a cycle at ' + parent.name + '.');
+      }
+      active.add(parent);
+      stack.push({ type: parent, index: 0 });
+    }
   }
   for (const [name, implementations] of schema.interfaceImplementations) {
     const parent = schema.types.get(name);
     if (parent?.kind !== Kind.InterfaceType) invalid(name + ' must be an interface.');
     visit(parent);
+    if (parent.interfaces.length) ancestry ??= indexAncestors(schema);
     for (const type of implementations) {
-      for (const ancestor of parent.interfaces) {
-        if (!type.interfaces.includes(ancestor)) {
-          invalid(type.name + ' must also implement ' + ancestor + '.');
+      if (parent.interfaces.length && !ancestry!.proven.has(type)) {
+        const names = ancestry!.indexed.get(type)!;
+        for (const ancestor of ancestry!.indexed.get(parent)!) {
+          if (!names.has(ancestor)) invalid(type.name + ' must also implement ' + ancestor + '.');
         }
       }
 
