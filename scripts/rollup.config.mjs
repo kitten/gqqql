@@ -61,6 +61,10 @@ const reachable = (bundle, chunk, predicate, dynamic = false, seen = new Set()) 
 };
 const execution = manifest.name === '@gqqql/execution';
 const shim = manifest.name === '@gqqql/graphql-js';
+function groupByDirectory(inputs) {
+  const groups = Object.groupBy(Object.entries(inputs), ([, file]) => posix.dirname(file));
+  return Object.fromEntries(Object.values(groups).flat());
+}
 const sharedDeclarations = shim || execution || manifest.name === '@gqqql/builder';
 const projectorSources = ['/src/projector.ts', '/src/resolver-values.ts'];
 const projectorModule = id => projectorSources.some(source => id.endsWith(source));
@@ -137,7 +141,7 @@ export default [{
   }), ...(shim ? [shimRuntimeIdentity] : [])],
   output: shim ? runtimeOutput('cjs') : [runtimeOutput('es'), runtimeOutput('cjs')],
 }, {
-  input: inputs,
+  input: shim ? groupByDirectory(inputs) : inputs,
   preserveEntrySignatures: 'strict',
   external, onwarn,
   plugins: [dts({ tsconfig, compilerOptions: declarationOptions, respectExternal: true }),

@@ -128,6 +128,10 @@ hashed chunks cannot accumulate in builds or cache entries. The existing clean
 task also precedes cached builds, preventing cache restores from retaining
 chunks from another task hash. The shim uses one CommonJS implementation with relative ESM
 and declaration forwarding entries to preserve cross-format class identity.
+Keep the shim's declaration inputs grouped by source directory. The pinned
+declaration plugin starts a TypeScript program for each consecutive group.
+Check a fresh shim build with
+`NODE_OPTIONS=--max-old-space-size=2048 pnpm run build --fresh @gqqql/graphql-js`.
 Execution and builder also forward ESM declarations to their canonical CJS declaration graphs
 so opaque loader/ref/definition witnesses retain nominal identity across consumer modes;
 their runtimes still emit independent ESM/CJS graphs with shared protocol symbols.
