@@ -43,7 +43,9 @@ positions. If any external visitor participates, expose
 full paths, stable frames and resolved owner coordinates. Compose visitors
 in order with independent traversal control. Check argument names at the
 resolved input position. A spread parameter with an invalid declared type
-still defines its argument name. Each call has fresh context and rule state.
+still defines its argument name. Index parameters by fragment identity for
+spread inputs and local uses. Resolve names to the first declaration and
+retain required declarations in authored order for omission checks. Each call has fresh context and rule state.
 
 Keep the runner's additional rules separate from public replacement lists.
 Prepare missing checks in one walk. Handle unknown fields and types

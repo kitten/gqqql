@@ -250,3 +250,33 @@ describe('fragment arguments', () => {
     ).toEqual(['Spreads of fragment Missing conflict because they have different arguments.']);
   });
 });
+
+it('indexes fragment variables for spread arguments, required inputs and local uses', () => {
+  const names = Array.from({ length: 48 }, (_, i) => 'v' + i);
+  const document = parseWithFragmentArguments(
+    '{box{...F(' +
+      names.map(name => name + ':1').join(' ') +
+      ') ' +
+      '...F '.repeat(48) +
+      '}} fragment F(' +
+      names.map(name => '$' + name + ':Int').join(' ') +
+      ') on Box {' +
+      'value(n:$v47) '.repeat(48) +
+      '}',
+  );
+  let reads = 0;
+  for (const variable of document.definitions[1].variables) {
+    const { name, type } = variable;
+    Object.defineProperties(variable, {
+      name: { get: () => (reads++, name) },
+      type: { get: () => (reads++, type) },
+    });
+  }
+  const rules = [
+    specifiedRules.requiredArguments,
+    specifiedRules.argumentNames,
+    specifiedRules.allVariableUsagesAreAllowed,
+  ];
+  expect(validate(schema, document, { rules })).toEqual([]);
+  expect(reads).toBeLessThan(names.length * 20);
+});

@@ -12,6 +12,7 @@ import {
   type TypeRef,
   type TypeSystemDefinition,
   type Value,
+  type VariableDefinition,
 } from '@gqqql/ast';
 import {
   createSchemaPointer,
@@ -209,6 +210,33 @@ class AdmittedWalk extends Admission {
   readonly admission: Admission = this;
 }
 
+interface FragmentVariables {
+  readonly byName: ReadonlyMap<string, VariableDefinition>;
+  readonly required: readonly VariableDefinition[];
+}
+
+export function fragmentVariables(
+  context: RuleContext & { parameters?: Map<Fragment, FragmentVariables> },
+  fragment: Fragment,
+): FragmentVariables {
+  const parameters = (context.parameters ??= new Map());
+  const found = parameters.get(fragment);
+  if (found) return found;
+
+  const byName = new Map<string, VariableDefinition>();
+  const required: VariableDefinition[] = [];
+  for (const variable of fragment.variables) {
+    if (!byName.has(variable.name)) byName.set(variable.name, variable);
+    if (variable.type.kind === Kind.NonNullType && variable.defaultValue === null) {
+      required.push(variable);
+    }
+  }
+
+  const index = { byName, required };
+  parameters.set(fragment, index);
+  return index;
+}
+
 let noFragments: ReadonlyMap<string, Fragment> | undefined;
 
 export function createContext(
@@ -374,9 +402,8 @@ export function createContext(
           break;
         case Kind.Argument: {
           if (fragmentArguments && previous?.node.kind === Kind.FragmentSpread) {
-            const variable = fragments
-              .get(previous.node.name)
-              ?.variables.find(item => item.name === node.name);
+            const target = fragments.get(previous.node.name);
+            const variable = target && fragmentVariables(context, target).byName.get(node.name);
             if (variable && inputType(schema, variable.type)) {
               frame.input = { type: variable.type, defaultValue: variable.defaultValue };
             }

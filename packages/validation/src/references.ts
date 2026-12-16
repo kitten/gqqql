@@ -18,6 +18,7 @@ import {
 import { Next, type Visitor } from '@gqqql/visitor';
 import {
   documentName,
+  fragmentVariables,
   configured,
   nullable,
   on,
@@ -173,7 +174,7 @@ export function recordReferences(
                 position,
                 local:
                   definition.kind === Kind.Fragment
-                    ? definition.variables.find(variable => variable.name === name)
+                    ? fragmentVariables(context, definition).byName.get(name)
                     : undefined,
                 onFragmentDefinition: context.definitionChild?.kind === Kind.Directive,
               }
