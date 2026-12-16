@@ -126,12 +126,27 @@ export function pendingAdmissionChecks(
   policy: AdmissionPolicy,
   incremental = false,
 ): number {
+  const { limits } = policy;
+  const checkIncremental =
+    incremental &&
+    limits.maxIncrementalDirectives !== Infinity &&
+    ParsedRoot.incrementalDelivery(document) !== false;
+  const all = checkIncremental ? Check.All : Check.All & ~Check.IncrementalDirectives;
   const proof = admissionBoundsOf(document);
-  if (!proof) return incremental ? Check.All : Check.All & ~Check.IncrementalDirectives;
+  if (!proof) return all;
+
+  const { definitions } = document;
+  if (
+    definitions.length > 1 ||
+    (definitions.length === 1 && definitions[0].kind !== Kind.Operation)
+  ) {
+    for (const definition of definitions) {
+      if (definition.kind !== Kind.Operation) return all;
+    }
+  }
 
   const tokens = proof >>> 16;
   const nesting = (proof >>> 6) & 0x3ff;
-  const { limits } = policy;
   let checks = policy.denyIntrospection ? Check.Deny : 0;
   if (nesting > policy.safeNesting) {
     const { proofDepth } = policy;
@@ -145,20 +160,13 @@ export function pendingAdmissionChecks(
     const directives = tokens >>> 1;
     if (directives > limits.maxDirectivesPerDocument) checks |= Check.Directives;
   }
-  if (
-    incremental &&
-    limits.maxIncrementalDirectives !== Infinity &&
-    ParsedRoot.incrementalDelivery(document) !== false &&
-    tokens >>> 1 > limits.maxIncrementalDirectives
-  ) {
+  if (checkIncremental && tokens >>> 1 > limits.maxIncrementalDirectives) {
     checks |= Check.IncrementalDirectives;
   }
   if ((proof & 0x3f) > limits.maxDirectivesPerLocation) checks |= Check.Location;
   if (tokens <= policy.safeRootTokens) return checks;
-  for (const definition of document.definitions) {
-    if (definition.kind !== Kind.Operation) {
-      return incremental ? Check.All : Check.All & ~Check.IncrementalDirectives;
-    }
+  for (const definition of definitions) {
+    if (definition.kind !== Kind.Operation) return all;
     const root =
       definition.operation === 'query'
         ? limits.maxQueryRootKeys

@@ -3220,6 +3220,79 @@ describe('incremental directive and pending ceilings', () => {
     expect((await run.runOperation({ query: perOperation, operationName: 'A' }, host)).phase).toBe(
       'execution',
     );
+
+    const wideRoots = createRunner({
+      schema: incremental,
+      security: {
+        limits: {
+          maxQueryRootKeys: Infinity,
+          maxMutationRootKeys: Infinity,
+          maxIncrementalDirectives: 20,
+        },
+      },
+    });
+    expect(
+      await wideRoots.runOperation(
+        {
+          query:
+            '{ ...A ...A ...A ...A ...A } fragment A on Query { a: list @stream { value } b: list @stream { value } c: list @stream { value } d: list @stream { value } e: list @stream { value } }',
+        },
+        host,
+      ),
+    ).toMatchObject(rejection);
+
+    const ordinaryUnlimited = resolveSecurity(
+      schema,
+      {
+        limits: {
+          maxDepth: Infinity,
+          maxListDepth: Infinity,
+          maxSelfReferences: Infinity,
+          maxAliasesPerOperation: Infinity,
+          maxDirectivesPerDocument: Infinity,
+          maxDirectivesPerLocation: Infinity,
+          maxQueryRootKeys: Infinity,
+          maxMutationRootKeys: Infinity,
+          maxExpandedSelections: Infinity,
+          maxFieldMergeComparisons: Infinity,
+        },
+        introspection: {
+          maxDepth: Infinity,
+          maxListDepth: Infinity,
+          maxSelfReferences: Infinity,
+          coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
+        },
+      },
+      false,
+      false,
+    );
+    expect(ordinaryUnlimited.validation.admission).toBeUndefined();
+    const incrementalUnlimited = resolveSecurity(
+      schema,
+      {
+        limits: {
+          maxDepth: Infinity,
+          maxListDepth: Infinity,
+          maxSelfReferences: Infinity,
+          maxAliasesPerOperation: Infinity,
+          maxDirectivesPerDocument: Infinity,
+          maxDirectivesPerLocation: Infinity,
+          maxQueryRootKeys: Infinity,
+          maxMutationRootKeys: Infinity,
+          maxExpandedSelections: Infinity,
+          maxFieldMergeComparisons: Infinity,
+        },
+        introspection: {
+          maxDepth: Infinity,
+          maxListDepth: Infinity,
+          maxSelfReferences: Infinity,
+          coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
+        },
+      },
+      false,
+      true,
+    );
+    expect(incrementalUnlimited.validation.admission).toBeDefined();
   });
 
   test('leaves custom directives on non-incremental schemas alone and exempts trusted documents', async () => {

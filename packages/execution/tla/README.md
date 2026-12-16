@@ -123,12 +123,11 @@ beyond two events. [Cancel](#cancellation) covers iterator cleanup.
 
 [IncrementalSchedule](IncrementalSchedule.tla) models batched, coalesced,
 concurrent, and dynamically inlined staged execution. Initial delivery waits
-for demand before starting subsequent work. Once subsequent delivery starts,
-multiple queued stages can run and settle concurrently (including between
-pulls), stream stages can buffer contiguous items and combine final items with
-completion in one payload, and publication can emit either a single ready unit
-or coalesce all ready units into one payload. A nullable item can produce a
-null and an error. If a whole unit fails, its error travels on `completed`,
+for demand before starting subsequent work. Once subsequent delivery starts, multiple queued stages can run and settle
+concurrently (including between pulls in the isolated oracle harnesses),
+stream stages can buffer contiguous items and combine final items with
+completion in one payload, and publication coalesces all currently ready units
+into one payload. A nullable item can produce a null and an error. If a whole unit fails, its error travels on `completed`,
 unpublished fields for that unit disappear, and earlier data stays intact.
 
 The mixed case has two sibling deferred fragments, a nested fragment and

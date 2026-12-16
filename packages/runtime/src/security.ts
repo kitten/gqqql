@@ -384,6 +384,7 @@ export function resolveSecurity(
   schema: Schema,
   options: RunnerSecurityPolicy | undefined,
   trusted: boolean,
+  incremental = false,
 ): ResolvedSecurity {
   group('security', options, {}, ['limits', 'introspection', 'deadlines', 'http', 'maskErrors']);
   const { limits, introspection, deadlines, http, maskErrors = true } = options ?? {};
@@ -443,7 +444,7 @@ export function resolveSecurity(
     limitPolicy.maxAliasesPerOperation !== Infinity ||
     limitPolicy.maxDirectivesPerDocument !== Infinity ||
     limitPolicy.maxDirectivesPerLocation !== Infinity ||
-    limitPolicy.maxIncrementalDirectives !== Infinity ||
+    (incremental && limitPolicy.maxIncrementalDirectives !== Infinity) ||
     limitPolicy.maxQueryRootKeys !== Infinity ||
     limitPolicy.maxMutationRootKeys !== Infinity ||
     limitPolicy.maxExpandedSelections !== Infinity ||

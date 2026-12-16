@@ -66,14 +66,12 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     schema,
     options.security,
     options.trustedDocuments !== undefined,
+    incremental,
   );
   const incrementalOptions = incremental
     ? normalizeIncrementalOptions({
         maxPending:
-          options.incremental?.maxPending ??
-          (options.trustedDocuments === undefined
-            ? security.limits.maxPendingIncremental
-            : Infinity),
+          options.trustedDocuments === undefined ? security.limits.maxPendingIncremental : Infinity,
         flushWindowMs: options.incremental?.flushWindowMs,
       })
     : options.incremental

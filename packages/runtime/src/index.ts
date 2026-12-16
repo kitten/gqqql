@@ -6,7 +6,10 @@ import {
   executeIncrementally,
   plan,
   type ExecutionRequest,
+  type GraphQLResult,
   type IncrementalExecutionOptions,
+  type IncrementalExecutionResult,
+  type PromiseOrValue,
 } from '@gqqql/execution';
 import { subscribeWithEventSchema } from '@gqqql/execution/internal';
 import { parse } from '@gqqql/query-parser';
@@ -101,6 +104,21 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
     return execute(boundRequest(request));
   }
 
+  function executeIncrementallyBound<Context>(
+    request: ExecutionRequest<Context>,
+    options: IncrementalExecutionOptions & { readonly inline: true },
+  ): PromiseOrValue<GraphQLResult>;
+  function executeIncrementallyBound<Context>(
+    request: ExecutionRequest<Context>,
+    options?: IncrementalExecutionOptions,
+  ): PromiseOrValue<IncrementalExecutionResult>;
+  function executeIncrementallyBound<Context>(
+    request: ExecutionRequest<Context>,
+    options?: IncrementalExecutionOptions,
+  ): PromiseOrValue<IncrementalExecutionResult> {
+    return executeIncrementally(boundRequest(request), options);
+  }
+
   return {
     features: {
       [fragmentArgumentsOption]: features.fragmentArguments,
@@ -141,12 +159,7 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       return plan(bind(schema), document, operationName);
     },
     execute: executeOrdinary,
-    executeIncrementally<Context>(
-      request: ExecutionRequest<Context>,
-      options?: IncrementalExecutionOptions,
-    ) {
-      return executeIncrementally(boundRequest(request), options);
-    },
+    executeIncrementally: executeIncrementallyBound,
     subscribe<Context>(request: ExecutionRequest<Context>) {
       const bound = boundRequest(request);
       const schema = withoutIncrementalDirectives(bound.schema);

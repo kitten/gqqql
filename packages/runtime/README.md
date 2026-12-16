@@ -189,11 +189,13 @@ Runs the operation and returns one `GraphQLResult`, directly or as a promise.
 Enabling incremental delivery includes all deferred and streamed data in
 that result and allows async lists even without `@defer` or `@stream`.
 
-#### `executeIncrementally<Context>(request: ExecutionRequest<Context>): PromiseOrValue<IncrementalExecutionResult>`
+#### `executeIncrementally<Context>(request: ExecutionRequest<Context>, options?: IncrementalExecutionOptions): PromiseOrValue<IncrementalExecutionResult>`
 
 Returns an `IncrementalExecutionResult`, directly or as a promise. The result
 is either a single `GraphQLResult` or an async iterator that yields the
-initial payload followed by updates.
+initial payload followed by updates. Pass `{ inline: true }` for one combined
+`GraphQLResult`, `maxPending` to cap pending deliveries, or `flushWindowMs` to
+coalesce staggered async completions.
 
 #### `subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult>`
 
@@ -276,6 +278,7 @@ It reads custom scalars from a `Map` that stays fixed for the runner's lifetime.
   phase and result along with the host context and signal. It runs before
   masking for decoded, Fetch and Node results, including streamed results.
 - `parseCache` controls [document reuse](#caching-queries).
+- `incremental` configures incremental flush batching (`flushWindowMs`).
 - `security` configures [limits and masking](#interface-runnersecuritypolicy).
 
 ### `type Runner<Context = unknown>`

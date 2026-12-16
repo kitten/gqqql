@@ -21,5 +21,5 @@ export interface RunnerSettings<Context> extends Omit<
   // @ref LLP 0016#startup-schema-validation
   readonly validateSchema?: boolean;
   readonly security?: RunnerSecurityPolicy;
-  readonly incremental?: Omit<IncrementalExecutionOptions, 'inline'>;
+  readonly incremental?: Omit<IncrementalExecutionOptions, 'inline' | 'maxPending'>;
 }

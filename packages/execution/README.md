@@ -105,13 +105,16 @@ Runs a query or mutation. Synchronous work returns a result directly.
 You can `await` either form. Request errors omit `data`, while errors during
 field resolution include the affected response path.
 
-### `executeIncrementally<Context>(request: ExecutionRequest<Context>, options?: { readonly inline?: boolean; }): PromiseOrValue<IncrementalExecutionResult>`
+### `executeIncrementally<Context>(request: ExecutionRequest<Context>, options?: IncrementalExecutionOptions): PromiseOrValue<IncrementalExecutionResult>`
 
-`executeIncrementally<Context>(request: ExecutionRequest<Context>, options: { readonly inline: true; }): PromiseOrValue<GraphQLResult>`
+`executeIncrementally<Context>(request: ExecutionRequest<Context>, options: IncrementalExecutionOptions & { readonly inline: true }): PromiseOrValue<GraphQLResult>`
 
 Requires a schema built with `incrementalDelivery` enabled. By default,
 an operation with pending work can return an async iterator of payloads.
-Pass `{ inline: true }` for one combined result.
+Pass `{ inline: true }` for one combined result, `maxPending` to bound
+concurrent pending deliveries by dynamically inlining over-budget branches
+(default `Infinity`), or `flushWindowMs` (`0` for a host-turn yield or a
+positive finite millisecond window) to coalesce staggered async completions.
 
 ### `subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult>`
 
