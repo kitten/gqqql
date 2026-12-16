@@ -393,6 +393,8 @@ hooks at execution entry. Bind the current
 `isTypeOf` checks of possible objects before asynchronous work starts.
 After abstract resolution, check the selected object before completing
 its fields, even when the same predicate participated in resolution.
+Keep absent predicates absent for the execution. Share the resolver info
+template across items and build each item's view only when a hook needs it.
 Only the default type resolver may use `__typename` to resolve a type
 before constructing resolver info.
 Reuse schema callback bindings only on their operation route while field

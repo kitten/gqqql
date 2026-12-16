@@ -230,7 +230,7 @@ function resolveByPredicate(
     for (let i = 0; i < possible.length; i++) {
       const type = possible[i];
       const result =
-        (hooks ? hooks[type.name] : type.isTypeOf)?.call(type, value, context, info) ?? false;
+        (types ? hooks?.[type.name] : type.isTypeOf)?.call(type, value, context, info) ?? false;
       if (result === true && first < 0) first = i;
       if (typeof result !== 'boolean') {
         (checks ??= new Array(possible.length).fill(false))[i] = result;
@@ -1045,6 +1045,11 @@ class ExecutionAdapter {
     return template;
   }
 
+  abstractInfo(field: ResolverField): GraphQLResolveInfo {
+    const route = this.routes.fields[field.coordinate!]!;
+    return new LazyResolverInfo(this.templateFor(route, route.fields[route.name].type), field);
+  }
+
   bindDirectBatch(
     accessor: DirectColumnAccessor,
     route: FieldRouting,
@@ -1332,34 +1337,39 @@ function adapt(
       const hook = type.resolveType ?? args.typeResolver ?? defaultTypeResolver;
       const useDefault = hook === defaultTypeResolver;
       const possible = schema.getPossibleTypes(type);
-      const checks: Record<string, GraphQLIsTypeOfFn<unknown, unknown>> = Object.create(null);
+      let checks: Record<string, GraphQLIsTypeOfFn<unknown, unknown>> | undefined;
       for (const object of possible) {
         const check = object.isTypeOf;
-        if (check) checks[object.name] = check.bind(object);
+        if (check) (checks ??= Object.create(null))[object.name] = check.bind(object);
       }
 
       const resolveType = useDefault ? resolveByPredicate(possible, checks) : hook;
-      abstractResolvers[type.name] = (value, _resolve, field) => {
-        let info: GraphQLResolveInfo | undefined;
-        function resolverInfo() {
-          const route = routes.fields[field.coordinate!]!;
-          return (info ??= adapter.info(
-            field,
-            route.parent,
-            route.fields[route.name].type,
-            undefined,
-          ));
+      function complete(
+        name: PromiseOrValue<string | undefined>,
+        value: unknown,
+        field: ResolverField,
+        info?: GraphQLResolveInfo,
+      ): PromiseOrValue<string | undefined> {
+        if (pending(name)) {
+          return Promise.resolve(name).then(result => complete(result, value, field, info));
         }
-        const resolved =
-          (useDefault ? typeName(value) : undefined) ??
-          resolveType(value, contextValue, resolverInfo(), type);
-        return map(resolved, name => {
-          if (typeof name !== 'string') return name;
-          const check = checks[name];
-          return check
-            ? checkedObject(name, check(value, contextValue, resolverInfo()), name)
-            : name;
-        });
+        if (typeof name !== 'string') return name;
+        const check = checks?.[name];
+        return check
+          ? checkedObject(
+              name,
+              check(value, contextValue, info ?? adapter.abstractInfo(field)),
+              name,
+            )
+          : name;
+      }
+      abstractResolvers[type.name] = (value, _resolve, field) => {
+        const name = useDefault ? typeName(value) : undefined;
+        if (name !== undefined) return checks ? complete(name, value, field) : name;
+
+        const info = adapter.abstractInfo(field);
+        const resolved = resolveType(value, contextValue, info, type);
+        return checks ? complete(resolved, value, field, info) : resolved;
       };
     }
   }

@@ -899,3 +899,14 @@ test.each(['__typename', 'resolveType', 'typeResolver', 'predicate'])(
     expect(reads).toBe(0);
   },
 );
+
+test('keeps an empty predicate snapshot when hooks are installed during execution', async () => {
+  const schema = buildSchema('type Query { item: Result } union Result = A type A { id: Int }');
+  const document = parse('{ item { __typename } }');
+  const request = { schema, document, rootValue: { item: Promise.resolve({}) } };
+  const pending = execute(request);
+  const a = schema.getType('A') as GraphQLObjectType;
+  a.isTypeOf = () => true;
+  expect(await pending).toMatchObject({ data: { item: null }, errors: [{ path: ['item'] }] });
+  expect(await execute(request)).toEqual({ data: { item: { __typename: 'A' } } });
+});
