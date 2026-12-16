@@ -247,6 +247,9 @@ carrying the reply. Wait for write completion before pulling another frame
 or ending the response. For a backpressured owned frame, either completion
 or `drain` permits the next pull. A corked write can flush without `drain`.
 Always wait for completion before reusing a borrowed response buffer.
+After every 256 chunks in a response, yield with `setImmediate` before
+the next pull so timers and other connections can run even when every
+write completes immediately.
 Cancel the producer on write failure or disconnect.
 An optional Fetch context sees an already-consumed body for parsed POST
 parameters. The shared transport symbol recognizes the exact runner
@@ -343,6 +346,7 @@ status, framing and cleanup. Correctness decides those guards.
   results.
 - [Node contract tests](../packages/runtime/src/__tests__/node.test.ts) check
   Fetch interoperability, exact response bytes, backpressure and disconnect
-  cleanup for custom and native handlers.
+  cleanup for custom and native handlers. Check that the event loop advances
+  before a long streamed list finishes and that all items arrive in order.
 - Use [LLP 0013](0013-benchmark-harness.guide.md#workloads) for native
   Fetch and workspace-built server benchmark commands.

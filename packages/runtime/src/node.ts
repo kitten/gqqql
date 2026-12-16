@@ -6,6 +6,7 @@ import type {
   ServerResponse,
 } from 'node:http';
 import type { Http2ServerRequest, Http2ServerResponse } from 'node:http2';
+import { setImmediate } from 'node:timers/promises';
 import {
   legacyContentType,
   modernContentType,
@@ -327,6 +328,7 @@ async function writeStream(
   else signal.addEventListener('abort', abort, { once: true });
   try {
     outgoing.flushHeaders();
+    let writes = 0;
     while (!done) {
       const chunk = await (reader ? reader.read() : iterator!.next());
       if (done) return;
@@ -345,6 +347,10 @@ async function writeStream(
       } finally {
         outgoing.off('drain', resume!);
         resume = undefined;
+      }
+      if (++writes === 256) {
+        writes = 0;
+        await setImmediate();
       }
     }
   } catch (cause) {
