@@ -210,16 +210,20 @@ function family<const Codes extends readonly string[]>(
 
 const schemaChecks = {
   ...family(['typeNameNotBuiltin', 'typeNameReserved'], (schema, report, batch) => {
+    let reservedScalars: Set<string> | undefined;
     for (const node of batch.declarations) {
       if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition) continue;
       if (report.typeNameNotBuiltin && standardTypes.has(node.name)) {
         const scalar = scalarNames.has(node.name);
-        if (
-          !scalar ||
-          !schema.buildErrors.some(
-            issue => issue.code === 'typeNameNotBuiltin' && issue.coordinate === node.name,
-          )
-        ) {
+        if (scalar && !reservedScalars && schema.buildErrors.length) {
+          reservedScalars = new Set();
+          for (const issue of schema.buildErrors) {
+            if (issue.code === 'typeNameNotBuiltin' && issue.coordinate) {
+              reservedScalars.add(issue.coordinate);
+            }
+          }
+        }
+        if (!scalar || !reservedScalars?.has(node.name)) {
           report.typeNameNotBuiltin(
             scalar ? 'A built-in scalar name is reserved.' : 'A built-in type name is reserved.',
             node.name,

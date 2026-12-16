@@ -71,6 +71,23 @@ conversion as its own workload (LLP 0013), never hidden in another benchmark.
 
 ## Unnecessary work
 
+Check repeated linear searches on a stable collection when the lookup
+depends on a loop or immediate array callback. Review growing accumulators
+at both the search and append. Preserve first-match semantics and order.
+A new index belongs to the operation or existing owner of the collection.
+Use native schema membership helpers for possible types. Keep indeterminate
+receivers, indirect calls and pairwise algorithms under review with work
+counters. Avoid imposing a complexity score or extracting hot loops for lint.
+
+Retain these bounded searches under exact audited keys. Schema discovery
+and extension consider only query, mutation and subscription. Programmatic
+conversion checks the five specified directives by identity. Both validation
+completion paths consult the fixed snapshot of specified factories. Field
+policy checks take at most three literal keys and security groups at most
+five extra keys. [Bound fixtures](../verification/__tests__/scan-bounds.test.mjs)
+verify those inventories and their caller contracts.
+
+
 Apply LLP 0000's lazy-work principle and the governing package contracts:
 
 - Compute syntax locations, response paths and resolver metadata on demand.

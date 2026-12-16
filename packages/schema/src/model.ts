@@ -191,6 +191,12 @@ export function typesOverlap(schema: Schema, first: CompositeType, second: Compo
     const members = membershipSets.get(left);
     if (members) return right.some(type => members.has(type));
   }
+  if (left.length >= minimumMembershipSize && right.length >= minimumMembershipSize) {
+    if (right.includes(left[0])) return true;
+    const members = new Set(right);
+    for (let i = 1; i < left.length; i++) if (members.has(left[i])) return true;
+    return false;
+  }
   return left.some(type => right.includes(type));
 }
 

@@ -346,6 +346,14 @@ the same null-prototype record factory as native input coercion. Centralise then
 
 ### Resolver routing by coordinate
 
+Use native possible-type membership when routing fragment conditions.
+At the public overlap boundary compare wrapper objects by identity. Consult
+the current possible-type lists on each call and preserve custom subtype
+dispatch. Bound repeated scans to small lists and release temporary wide
+membership sets on return. When importing programmatic directives, index
+the first declaration per name only if there are extension nodes.
+
+
 Treat every document as readonly after handoff. Convert a foreign document
 per call. Retain conversions, routes, checks and
 [operation recipes](0009-execution.guide.md#operation-recipes) only for

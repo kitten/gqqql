@@ -1,5 +1,6 @@
 // @ref LLP 0001#tooling-rules
 import paragraphs from './paragraphs.mjs';
+import { scanRules } from './scans.mjs';
 import { acceptsSourceComment } from '../check-documentation.mjs';
 
 const functions = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
@@ -349,6 +350,7 @@ const noLegacyFragmentOption = {
 
 export default { rules: {
   'structured-paragraphs': paragraphs,
+  ...scanRules(guard),
   'no-unlisted-proxy': noUnlistedProxy,
   'no-unlisted-freeze': noUnlistedFreeze,
   'no-unlisted-document-cache': noUnlistedDocumentCache,

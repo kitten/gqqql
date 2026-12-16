@@ -1,5 +1,11 @@
 import { EMPTY, Kind, type Node, type SelectionSet } from '@gqqql/ast';
-import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema/internal';
+import {
+  isCompositeType,
+  rootType,
+  hasPossibleType,
+  possibleTypes,
+  unwrapType,
+} from '@gqqql/schema/internal';
 import {
   documentName,
   duplicateSupplied,
@@ -78,7 +84,7 @@ export const singleRootField = on([Kind.Operation], context => node => {
           nested = selection.selectionSet;
           condition = selection.typeCondition;
         }
-        if (condition === null || possibleTypes(context.schema, condition).includes(root)) {
+        if (condition === null || hasPossibleType(possibleTypes(context.schema, condition), root)) {
           pending.push(nested);
         }
       }

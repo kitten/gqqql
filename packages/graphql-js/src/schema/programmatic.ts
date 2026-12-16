@@ -279,6 +279,7 @@ function* definitions(schema: GraphQLSchema): Iterable<TypeSystemDefinition> {
     }
   }
   const list = schema.getDirectives();
+  let first: Map<string, number> | undefined;
   for (const [index, directive] of list.entries()) {
     const name = directive.name;
     yield specifiedDirectives.includes(directive)
@@ -294,7 +295,12 @@ function* definitions(schema: GraphQLSchema): Iterable<TypeSystemDefinition> {
           arguments: directive.args.map(input),
         };
     const nodes = directive.extensionASTNodes;
-    if (nodes.length && list.findIndex(item => item.name === name) === index) {
+    if (nodes.length) {
+      if (!first) {
+        first = new Map();
+        for (let i = list.length - 1; i >= 0; i--) first.set(list[i].name, i);
+      }
+      if (first.get(name) !== index) continue;
       for (const node of nodes) {
         const directives = applied(node);
         if (directives?.length) {

@@ -303,7 +303,23 @@ export function doTypesOverlap(
   if (first === second) return true;
   if (isObjectType(first)) return !isObjectType(second) && schema.isSubType(second, first);
   if (isObjectType(second)) return schema.isSubType(first, second);
-  return schema.getPossibleTypes(first).some(type => schema.isSubType(second, type));
+
+  const left = schema.getPossibleTypes(first);
+  if (!left.length) return false;
+  if (schema.isSubType !== GraphQLSchema.prototype.isSubType) {
+    return left.some(type => schema.isSubType(second, type));
+  }
+
+  const right = schema.getPossibleTypes(second);
+  if (right.includes(left[0])) return true;
+  if (left.length < 32 || right.length < 32) {
+    for (let i = 1; i < left.length; i++) if (right.includes(left[i])) return true;
+    return false;
+  }
+
+  const members = new Set(right);
+  for (let i = 1; i < left.length; i++) if (members.has(left[i])) return true;
+  return false;
 }
 
 function introspectionType(name: string) {

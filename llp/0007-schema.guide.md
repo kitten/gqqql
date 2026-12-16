@@ -58,6 +58,9 @@ schema definitions. It cannot retain a query's variable type nodes
 - Possible-type sets and interface implementation sets computed once at build.
   Share the large possible-type membership index with execution. Check the
   first member directly and use array lookup for small or unindexed lists.
+  For overlap between two wide unindexed lists, try the first member then
+  use a temporary identity set. Release it after the comparison. Keep the
+  declared enumeration order independent of the index.
 - Schema objects are readonly after build; `extendSchema` returns a new one.
   Borrow readonly SDL, config and builder inputs, including children of
   shallow-frozen containers. Callers must leave inputs, records and indexes
@@ -270,6 +273,11 @@ scalars, unions and directives may precede executable shorthand. The printer
 keeps an explicit query keyword where shorthand would begin an SDL body.
 
 ## Schema validation
+
+Collect reserved scalar coordinates from build diagnostics at most once per
+validation pass, on demand. Preserve declaration order and the original
+build issue when both checks would report the same coordinate.
+
 
 `validateSchema(schema)` returns the shared empty result for type-checked builder
 schemas. For untyped inputs, it returns a readonly array of coordinate-based

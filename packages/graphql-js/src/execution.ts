@@ -15,6 +15,7 @@ import {
   type Operation as NativeOperation,
   type SelectionSet,
 } from '@gqqql/ast';
+import { hasPossibleType } from '@gqqql/schema/internal';
 import { rootType, unwrapType, type ObjectType as NativeObject, type Schema } from '@gqqql/schema';
 import {
   fieldFailure,
@@ -486,7 +487,7 @@ function operationRouting(
         if (
           !condition ||
           condition === parent.name ||
-          native.possibleTypes.get(condition)?.includes(parent)
+          hasPossibleType(native.possibleTypes.get(condition), parent)
         ) {
           expand(parent, target.selectionSet, path);
         }

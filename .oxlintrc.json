@@ -189,7 +189,30 @@
             }
           }
         ],
-        "oxc/no-accumulating-spread": "error"
+        "oxc/no-accumulating-spread": "error",
+        "gqqql/prefer-indexed-type-membership": "error",
+        "gqqql/no-repeated-linear-scan": [
+          "error",
+          {
+            "packages/graphql-js/src/schema/programmatic.ts": {
+              "definitions/specifiedDirectives.includes": "@ref LLP 0005#unnecessary-work"
+            },
+            "packages/runtime/src/security.ts": {
+              "group/extra.includes": "@ref LLP 0005#unnecessary-work"
+            },
+            "packages/schema/src/build.ts": {
+              "definitions/config.types.some": "@ref LLP 0005#unnecessary-work",
+              "extendTypes/operations.some": "@ref LLP 0005#unnecessary-work"
+            },
+            "packages/schema/src/field-policies.ts": {
+              "checkKeys/allowed.includes": "@ref LLP 0005#unnecessary-work"
+            },
+            "packages/validation/src/validate.ts": {
+              "validate/specifiedFactories.includes/if(specifiedFactories.includes(rule))": "@ref LLP 0005#unnecessary-work",
+              "validate/specifiedFactories.includes/if(proof.standard||!specifiedFactories.includes(rule))": "@ref LLP 0005#unnecessary-work"
+            }
+          }
+        ]
       }
     },
     {
