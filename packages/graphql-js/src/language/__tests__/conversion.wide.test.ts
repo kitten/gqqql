@@ -75,3 +75,36 @@ it('reads wide lists with fresh variables and distinct views for repeated litera
   expect(values[width + 2]).not.toBe(values[width + 3]);
   expect(list.values[width]).toBe(values[width]);
 });
+
+it('projects input object lists as data entries and preserves visitor identity and edits', () => {
+  const width = 4096;
+  const list = parseValue('[' + '{a:1 b:2} '.repeat(width) + ']');
+  if (list.kind !== Kind.LIST) throw new Error('Expected a list');
+  let count = 0;
+  expect(
+    visit(list, {
+      IntValue() {
+        count++;
+      },
+    }),
+  ).toBe(list);
+  expect(count).toBe(width * 2);
+  const last = list.values[width - 1];
+  if (last.kind !== Kind.OBJECT) throw new Error('Expected an object');
+  const field = last.fields[1];
+  expect(Object.getOwnPropertyDescriptor(list.values, width - 1)?.value).toBe(last);
+  expect(Object.getOwnPropertyDescriptor(last.fields, 1)?.value).toBe(field);
+  expect(Object.getOwnPropertyDescriptor(field, 'name')?.value).toBe(field.name);
+  expect(Object.getOwnPropertyDescriptor(field, 'value')?.value).toBe(field.value);
+  for (const view of [last, field, field.value]) {
+    expect(viewNativeNode(toNativeNode(view))).toBe(view);
+  }
+  const edited = visit(list, {
+    IntValue(node) {
+      if (node === field.value) return { ...node, value: '3' };
+    },
+  });
+  expect(edited.values[0]).toBe(list.values[0]);
+  expect(valueFromASTUntyped(edited.values[width - 1])).toEqual({ a: 1, b: 3 });
+  expect(valueFromASTUntyped(last)).toEqual({ a: 1, b: 2 });
+});
