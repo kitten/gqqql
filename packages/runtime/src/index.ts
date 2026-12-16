@@ -36,6 +36,7 @@ import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 
 export type { FeatureSettings } from '@gqqql/ast';
+export type { IncrementalExecutionOptions } from '@gqqql/execution';
 export { responseErrorCause } from '@gqqql/errors';
 export {
   markSafeError,

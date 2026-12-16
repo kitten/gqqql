@@ -83,7 +83,7 @@ export class FlushSchedule {
   }
 
   private readonly fireHost = (): void => {
-    if (!this.active) return;
+    if (!this.active || this.microtask) return;
     this.active = false;
     this.immediateHandle = undefined;
     this.timeoutHandle = undefined;

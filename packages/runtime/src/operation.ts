@@ -75,7 +75,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
         flushWindowMs: options.incremental?.flushWindowMs,
       })
     : options.incremental
-      ? normalizeIncrementalOptions(options.incremental)
+      ? normalizeIncrementalOptions({ flushWindowMs: options.incremental.flushWindowMs })
       : undefined;
 
   const limits = options.trustedDocuments === undefined ? security.limits : unlimited;

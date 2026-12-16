@@ -955,6 +955,7 @@ export class Engine<Context> {
   private scheduled = false;
   private finished = false;
   private readonly returnedErrors: boolean;
+  private itemBoundary = false;
 
   constructor(
     private readonly plan: OperationPlan,
@@ -1079,17 +1080,15 @@ export class Engine<Context> {
     readonly result: ExecutionResult;
   }> {
     const required = type.kind === Kind.NonNullType;
+    this.itemBoundary = required;
     const items = new Array<unknown>(sources.length);
     const positions = new Array<Position>(sources.length);
     this.checkDepthDeadline();
     for (let i = 0; i < sources.length; i++) {
-      const parent = required
-        ? createPosition(undefined, '', false, { data: null }, 'data')
-        : this.rootPosition;
-      const item = createPosition(parent, startIndex + i, required, items, i);
+      const item = createPosition(this.rootPosition, startIndex + i, false, items, i);
       positions[i] = item;
       this.complete(type, item, sources[i], field, args, false);
-      if (required && !isAlive(item)) {
+      if (required && item.dead) {
         for (let j = i + 1; j < sources.length; j++) quiet(sources[j]);
         items.length = i + 1;
         positions.length = i + 1;
@@ -1620,6 +1619,9 @@ export class Engine<Context> {
   private boundaryPath(position: Position): ResponsePath {
     let boundary = position;
     while (boundary.required && boundary.parent) boundary = boundary.parent;
+    if (this.itemBoundary && boundary.parent === this.rootPosition) {
+      return this.baseBoundary ?? this.responsePath(this.rootPosition);
+    }
     return (!boundary.parent && this.baseBoundary) || this.responsePath(boundary);
   }
 
@@ -2761,7 +2763,7 @@ export class Engine<Context> {
         return;
       }
       if (value == null) {
-        if (position.required) this.failNull(position, field);
+        if (position.required || type.kind === Kind.NonNullType) this.failNull(position, field);
         else write(position, null);
         return;
       }

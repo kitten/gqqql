@@ -71,10 +71,12 @@ Expose the incremental directives on the enabled schema and omit them
 from the ordinary transport view. Use incremental delivery for documents
 with `@defer` or `@stream` selections, including conditional directives and
 fragment selections. Complete them inline for ordinary execution and for
-hosts requesting `{ inline: true }`. Accept optional `maxPending` (non-negative
-safe integer or `Infinity`, defaulting to `Infinity` for standalone execution)
-and `flushWindowMs` (non-negative finite number, defaulting to `undefined`) on
-`executeIncrementally` and runner `incremental` settings. Preserve ordinary
+hosts requesting `{ inline: true }`. Accept optional `maxPending` (non-negative safe integer or `Infinity`,
+defaulting to `Infinity` for standalone execution) on `executeIncrementally`
+and optional `flushWindowMs` (non-negative finite number, defaulting to
+`undefined`) on both `executeIncrementally` and runner `incremental` settings.
+Runners configure the pending-delivery ceiling through
+`security.limits.maxPendingIncremental` (LLP 0018). Preserve ordinary
 execution's validation default. Validate explicit `executeIncrementally`
 requests by default and accept `validate: false` for prevalidated requests.
 

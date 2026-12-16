@@ -1806,3 +1806,247 @@ it('never emits an empty subsequent payload when pruning spans maxPayloadEntries
   );
   expect(finalPatch).toEqual([{ id: '1', data: { done: 'done' } }]);
 });
+
+it('isolates signals and cancels sibling tickets in [Item!] stream batches without aborting valid prefixes', async () => {
+  const batchSchema = withIncrementalDirectives(
+    buildTestSchema(`
+      type Query { items: [Item!] }
+      type Item { id: Int! slow: String req: String! hung: String! optFail: String }
+    `),
+  );
+
+  const s0Gate = deferredPromise<string>();
+  const s1Fail = deferredPromise<string>();
+  let prefixAborted = false;
+  const sigStream = stream(
+    await executeIncrementally({
+      schema: batchSchema,
+      document: parse('{ items @stream(initialCount: 0) { id slow req } }'),
+      root: {
+        items: [
+          { id: 0, req: 'ok' },
+          { id: 1, slow: 'unused' },
+        ],
+      },
+      resolvers: {
+        'Item.slow': (source: { id: number }, _args, _ctx, info) => {
+          if (source.id === 0) {
+            info.signal.addEventListener('abort', () => {
+              prefixAborted = true;
+            });
+            return s0Gate.promise;
+          }
+          return 'ok';
+        },
+        'Item.req': (source: { id: number }) =>
+          source.id === 1 ? s1Fail.promise : Promise.resolve('ok'),
+      },
+    }),
+  );
+  await sigStream.next();
+  const nextChunk = sigStream.next();
+  await Promise.resolve();
+  s1Fail.reject(new Error('item1-boom'));
+  await Promise.resolve();
+  expect(prefixAborted).toBe(false);
+  s0Gate.resolve('prefix-ok');
+  expect((await nextChunk).value).toMatchObject({
+    incremental: [{ id: '0', subPath: [0], items: [{ id: 0, slow: 'prefix-ok', req: 'ok' }] }],
+    completed: [{ id: '0', errors: [{ message: 'item1-boom', path: ['items', 1, 'req'] }] }],
+    hasNext: false,
+  });
+
+  const reqFail = deferredPromise<string>();
+  const neverResolves = new Promise<string>(() => {});
+  const indexedStream = stream(
+    await executeIncrementally({
+      schema: batchSchema,
+      document: parse('{ items @stream(initialCount: 0) { id optFail req hung } }'),
+      root: { items: [{ id: 0 }, { id: 1 }, { id: 2 }] },
+      resolvers: {
+        'Item.optFail': (source: { id: number }) => {
+          if (source.id === 0 || source.id === 2) throw new Error('nullable-fail-' + source.id);
+          return 'ok';
+        },
+        'Item.req': (source: { id: number }) =>
+          source.id === 1 ? reqFail.promise : Promise.resolve('ok'),
+        'Item.hung': (source: { id: number }) =>
+          source.id === 1 ? neverResolves : Promise.resolve('ok'),
+      },
+    }),
+  );
+  await indexedStream.next();
+  const indexedChunk = indexedStream.next();
+  await Promise.resolve();
+  reqFail.reject(new Error('item1-req-fail'));
+  expect((await indexedChunk).value).toMatchObject({
+    incremental: [
+      {
+        id: '0',
+        subPath: [0],
+        items: [{ id: 0, optFail: null, req: 'ok', hung: 'ok' }],
+        errors: [{ message: 'nullable-fail-0', path: ['items', 0, 'optFail'] }],
+      },
+    ],
+    completed: [{ id: '0', errors: [{ message: 'item1-req-fail', path: ['items', 1, 'req'] }] }],
+    hasNext: false,
+  });
+});
+
+it('tracks intra-stage invalidations in foldTimedOutStage and folds staged children on partial defer timeout', async () => {
+  const deadline = new ExecutionDeadline(undefined, Infinity);
+  void deadline.signal;
+  const slowHealth = deferredPromise<string>();
+  const initialTimeout = executeIncrementally(
+    Object.assign(
+      {
+        schema,
+        document: parse('{ viewer { ... @defer { required } ... @defer { bio } } health }'),
+        root: { viewer: { required: 1, bio: 'Bio' } },
+        resolvers: { 'Query.health': () => slowHealth.promise },
+      },
+      { [operationDeadline]: deadline },
+    ),
+  );
+  await Promise.resolve();
+  deadline.expire();
+  const initialResult = await initialTimeout;
+  expect('next' in initialResult).toBe(false);
+  expect(initialResult).toEqual({
+    data: { viewer: null, health: null },
+    errors: [
+      {
+        message: 'The GraphQL operation deadline was exceeded.',
+        path: ['health'],
+        extensions: { code: 'OPERATION_TIMEOUT' },
+      },
+      {
+        message: 'The GraphQL operation deadline was exceeded.',
+        path: ['viewer', 'required'],
+        extensions: { code: 'OPERATION_TIMEOUT' },
+      },
+    ],
+  });
+  slowHealth.resolve('late');
+
+  const deadline2 = new ExecutionDeadline(undefined, Infinity);
+  void deadline2.signal;
+  const slowYears = deferredPromise<number>();
+  const singleOut = stream(
+    await executeIncrementally(
+      Object.assign(
+        {
+          schema,
+          document: parse('{ viewer { ... @defer { name years ... @defer { bio } } } }'),
+          root: { viewer: { name: 'Ada', bio: 'Bio' } },
+          resolvers: { 'Person.years': () => slowYears.promise },
+        },
+        { [operationDeadline]: deadline2 },
+      ),
+    ),
+  );
+  await singleOut.next();
+  const read = singleOut.next();
+  await Promise.resolve();
+  deadline2.expire();
+  expect((await read).value).toEqual({
+    incremental: [
+      {
+        id: '0',
+        data: { name: 'Ada', years: null, bio: null },
+        errors: [
+          {
+            message: 'The GraphQL operation deadline was exceeded.',
+            path: ['viewer', 'years'],
+            extensions: { code: 'OPERATION_TIMEOUT' },
+          },
+          {
+            message: 'The GraphQL operation deadline was exceeded.',
+            path: ['viewer', 'bio'],
+            extensions: { code: 'OPERATION_TIMEOUT' },
+          },
+        ],
+      },
+    ],
+    completed: [{ id: '0' }],
+    hasNext: false,
+  });
+  slowYears.resolve(1);
+});
+
+it('does not treat application errors with OPERATION_TIMEOUT code as deadline timeouts in stream batches', async () => {
+  const spoofSchema = withIncrementalDirectives(
+    buildTestSchema(`
+      type Query { items: [Item!], box: Box }
+      type Item { id: Int!, req: String! }
+      type Box { health: String }
+    `),
+  );
+  const appError = Object.assign(new Error('app timeout'), {
+    extensions: { code: 'OPERATION_TIMEOUT' },
+  });
+  const healthGate = deferredPromise<string>();
+  const out = stream(
+    await executeIncrementally({
+      schema: spoofSchema,
+      document: parse(
+        '{ items @stream(initialCount: 0) { id req } box { ... @defer { health } } }',
+      ),
+      root: { items: [{ id: 0 }, { id: 1 }], box: {} },
+      resolvers: {
+        'Item.req': (source: { id: number }) => {
+          if (source.id === 1) throw appError;
+          return 'ok';
+        },
+        'Box.health': () => healthGate.promise,
+      },
+    }),
+  );
+  await out.next();
+  const second = (await out.next()).value as SubsequentIncrementalPayload;
+  expect(second.hasNext).toBe(true);
+  expect(second.incremental).toEqual([{ id: '0', subPath: [0], items: [{ id: 0, req: 'ok' }] }]);
+  expect(second.completed).toMatchObject([
+    { id: '0', errors: [{ message: 'app timeout', path: ['items', 1, 'req'] }] },
+  ]);
+  healthGate.resolve('alive');
+  expect((await out.next()).value).toEqual({
+    incremental: [{ id: '1', data: { health: 'alive' } }],
+    completed: [{ id: '1' }],
+    hasNext: false,
+  });
+});
+
+it('clears stored between-pulls fatal errors on iterator return()', async () => {
+  const first = deferredPromise<string>();
+  const fatal = new Error('between-pulls fatal');
+  let deferredCalls = 0;
+  const orig = IncrementalDelivery.prototype.runDeferred;
+  const spy = vi.spyOn(IncrementalDelivery.prototype, 'runDeferred').mockImplementation(function (
+    this: IncrementalDelivery<unknown>,
+    ...args
+  ) {
+    deferredCalls++;
+    if (deferredCalls === 2) return Promise.reject(fatal);
+    return orig.apply(this, args);
+  });
+  try {
+    const out = stream(
+      await executeIncrementally({
+        schema,
+        document: parse('{ viewer { ... @defer { bio ... @defer { name } } } }'),
+        root: { viewer: { name: 'Ada' } },
+        resolvers: { 'Person.bio': () => first.promise },
+      }),
+    );
+    await out.next();
+    const read1 = out.next();
+    first.resolve('first');
+    await read1;
+    await new Promise(resolve => setTimeout(resolve, 15));
+    expect(await out.return!()).toEqual({ done: true, value: undefined });
+    expect(await out.next()).toEqual({ done: true, value: undefined });
+  } finally {
+    spy.mockRestore();
+  }
+});

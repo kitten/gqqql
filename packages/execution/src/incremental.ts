@@ -326,7 +326,7 @@ class StreamWork<Context> implements Work {
     let failedAt = -1;
     if (required) {
       for (let i = 0; i < positions.length; i++) {
-        if (!isAlive(positions[i])) {
+        if (positions[i].dead) {
           failedAt = i;
           break;
         }
@@ -344,14 +344,14 @@ class StreamWork<Context> implements Work {
           if (typeof itemIdx === 'number') {
             if (itemIdx < cutoff) {
               (patchErrors ??= []).push(error);
-              if (error.extensions?.code === 'OPERATION_TIMEOUT') timedOut = true;
+              if (error.extensions === deadlineError.extensions) timedOut = true;
             } else if (itemIdx === cutoff) {
               (terminalErrors ??= []).push(error);
-              if (error.extensions?.code === 'OPERATION_TIMEOUT') timedOut = true;
+              if (error.extensions === deadlineError.extensions) timedOut = true;
             }
           } else {
             (terminalErrors ??= []).push(error);
-            if (error.extensions?.code === 'OPERATION_TIMEOUT') timedOut = true;
+            if (error.extensions === deadlineError.extensions) timedOut = true;
           }
         }
       }
@@ -490,6 +490,7 @@ class StreamWork<Context> implements Work {
           if (deadline) item = deadline.wait(item, discardRead);
           if (pending(item)) {
             if (this.bufferedItems.length > 0) {
+              quiet(item);
               this.pendingRead = item;
               return undefined;
             }
@@ -532,6 +533,7 @@ class StreamWork<Context> implements Work {
         if (deadline) item = deadline.wait(item, discardRead);
         if (pending(item)) {
           if (rawValues.length > 0) {
+            quiet(item);
             this.pendingRead = item;
             break;
           }
@@ -649,6 +651,7 @@ class IncrementalIterator<Context> implements AsyncIterableIterator<IncrementalP
 
   async return(): Promise<IteratorResult<IncrementalPayload>> {
     this.initial = undefined;
+    this.delivery.clearFatalError();
     this.delivery.abort();
     return end;
   }
@@ -706,10 +709,13 @@ let lookaheadDraining = false;
 
 function drainLookahead(): void {
   lookaheadDraining = false;
-  for (let i = 0; i < pendingLookahead.length; i++) {
-    pendingLookahead[i].armLookahead();
+  try {
+    for (let i = 0; i < pendingLookahead.length; i++) {
+      pendingLookahead[i].armLookahead();
+    }
+  } finally {
+    pendingLookahead.length = 0;
   }
-  pendingLookahead.length = 0;
 }
 
 export class IncrementalDelivery<Context> implements StageCollector {
@@ -742,7 +748,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private readonly maxPending: number;
   private readonly flushWindowMs: number | undefined;
   private readonly onParentAbort: (() => void) | undefined;
-  private readonly onDeadlineAbort: (() => void) | undefined;
+  private onDeadlineAbort: (() => void) | undefined;
 
   constructor(
     private readonly plan: OperationPlan,
@@ -760,15 +766,6 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (this.flushWindowMs !== undefined) this.asyncActivity = true;
     this.deadline =
       typeof deadline === 'number' ? new ExecutionDeadline(options.signal, deadline) : deadline;
-    if (this.flushWindowMs !== undefined && this.deadline) {
-      this.onDeadlineAbort = () => {
-        if (!this.cancellation.aborted && this.head && this.flushTimer?.scheduled) {
-          this.flushTimer.cancel();
-          this.flush();
-        }
-      };
-      onAbort(this.deadline.signal, this.onDeadlineAbort);
-    }
     if (parent) {
       this.onParentAbort = () => this.abort();
       onAbort(parent, this.onParentAbort);
@@ -790,8 +787,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
     return error;
   }
 
-  canReserve(): boolean {
-    return !this.boundedPending || this.reservedPending < this.maxPending;
+  clearFatalError(): void {
+    this.fatal = false;
+    this.fatalError = undefined;
   }
 
   reservePending(): boolean {
@@ -1070,9 +1068,15 @@ export class IncrementalDelivery<Context> implements StageCollector {
     data: Record<string, unknown> | null,
     basePath: ResponsePath,
     errors: ResponseError[],
-  ): { data: Record<string, unknown> | null; bubbledInvalidate?: ResponsePath } {
+    initialInvalidations?: Invalidations,
+  ): {
+    data: Record<string, unknown> | null;
+    bubbledInvalidate?: ResponsePath;
+    invalidations?: Invalidations;
+  } {
     let current = data;
     let bubbledInvalidate: ResponsePath | undefined;
+    let invalidations = initialInvalidations;
     const baseLen = basePath.length;
     const at = (path: ResponsePath, start: number, endIdx: number) => {
       let target: unknown = current;
@@ -1085,11 +1089,12 @@ export class IncrementalDelivery<Context> implements StageCollector {
       }
     };
     const finishTimedOut = (work: Work) => {
-      if (work.alive()) {
+      if (work.alive() && !(invalidations && invalidated(invalidations, work.path))) {
         const { patch, errors: completion, invalidate } = this.timeoutWork(work);
         if (completion) errors.push(...completion);
         if (patch?.errors) errors.push(...patch.errors);
         if (invalidate !== undefined) {
+          invalidations = invalidatePath(invalidations, invalidate);
           if (invalidate.length <= baseLen) {
             current = null;
             if (!bubbledInvalidate || invalidate.length < bubbledInvalidate.length) {
@@ -1114,7 +1119,80 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (more) {
       for (const work of more) finishTimedOut(work);
     }
-    return { data: current, bubbledInvalidate };
+    return { data: current, bubbledInvalidate, invalidations };
+  }
+
+  private foldTimedOutStreamStages(
+    stages: readonly StageCollector[],
+    items: unknown[],
+    start: number,
+    basePath: ResponsePath,
+    errors: ResponseError[],
+    initialInvalidations?: Invalidations,
+  ): {
+    bubbledInvalidate?: ResponsePath;
+    invalidations?: Invalidations;
+  } {
+    let bubbledInvalidate: ResponsePath | undefined;
+    let invalidations = initialInvalidations;
+    const baseLen = basePath.length;
+    const atItem = (path: ResponsePath, endIdx: number) => {
+      const itemIdx = path[baseLen];
+      if (typeof itemIdx !== 'number') return;
+
+      const offset = itemIdx - start;
+      if (offset < 0 || offset >= items.length) return;
+
+      let target: unknown = items[offset];
+      for (let i = baseLen + 1; i < endIdx; i++) {
+        if (target === null || typeof target !== 'object') return;
+        target = (target as Record<string | number, unknown>)[path[i]];
+      }
+
+      if (target !== null && typeof target === 'object') {
+        return target as Record<string | number, unknown>;
+      }
+    };
+    const finishTimedOut = (work: Work) => {
+      if (work.alive() && !(invalidations && invalidated(invalidations, work.path))) {
+        const { patch, errors: completion, invalidate } = this.timeoutWork(work);
+        if (completion) errors.push(...completion);
+        if (patch?.errors) errors.push(...patch.errors);
+        if (invalidate !== undefined) {
+          invalidations = invalidatePath(invalidations, invalidate);
+          if (invalidate.length <= baseLen) {
+            if (!bubbledInvalidate || invalidate.length < bubbledInvalidate.length) {
+              bubbledInvalidate = invalidate;
+            }
+          } else if (invalidate.length === baseLen + 1) {
+            const itemIdx = invalidate[baseLen];
+            if (typeof itemIdx === 'number') {
+              const offset = itemIdx - start;
+              if (offset >= 0 && offset < items.length) items[offset] = null;
+            }
+          } else {
+            const target = atItem(invalidate, invalidate.length - 1);
+            if (target) target[invalidate[invalidate.length - 1]] = null;
+          }
+        } else if (patch?.data) {
+          const target = atItem(work.path, work.path.length);
+          if (target) Object.assign(target, patch.data);
+        }
+      }
+      this.discardStagedWork(work);
+    };
+    for (const stage of stages) {
+      const first = stage.firstWork;
+      const more = stage.works;
+      stage.firstWork = undefined;
+      stage.works = undefined;
+      if (first) finishTimedOut(first);
+      if (more) {
+        for (const work of more) finishTimedOut(work);
+      }
+    }
+
+    return { bubbledInvalidate, invalidations };
   }
 
   private finishInitial(
@@ -1306,6 +1384,24 @@ export class IncrementalDelivery<Context> implements StageCollector {
     return !this.hasOtherPendingWork();
   }
 
+  private armFlushWindow(ms: number): void {
+    if (this.deadline && !this.onDeadlineAbort) {
+      this.onDeadlineAbort = () => {
+        if (
+          !this.cancellation.aborted &&
+          this.deadline?.expired() &&
+          this.head &&
+          this.flushTimer?.scheduled
+        ) {
+          this.flushTimer.cancel();
+          this.flush();
+        }
+      };
+      onAbort(this.deadline.signal, this.onDeadlineAbort);
+    }
+    this.getFlushTimer().scheduleWindow(ms);
+  }
+
   private scheduleDelivery(): void {
     if (!this.head || this.cancellation.aborted || !this.settled?.length) return;
     if (this.shouldFlushNow()) {
@@ -1323,7 +1419,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
       this.getFlushTimer().scheduleMicrotask();
       return;
     }
-    this.getFlushTimer().scheduleWindow(this.flushWindowMs);
+    this.armFlushWindow(this.flushWindowMs);
   }
 
   private trackAsyncDefer(work: DeferWork<Context>, promise: PromiseLike<ExecutionResult>): void {
@@ -1468,7 +1564,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
           this.pump(false);
           continue;
         }
-        this.getFlushTimer().scheduleWindow(this.flushWindowMs);
+        this.armFlushWindow(this.flushWindowMs);
         return;
       }
       return;
@@ -1568,7 +1664,23 @@ export class IncrementalDelivery<Context> implements StageCollector {
       completed = [{ id }];
     }
     if (timedOut) {
-      this.discardStage(work);
+      if (data !== null && work.firstWork) {
+        const mergedErrors = errors ? [...errors] : [];
+        const folded = this.foldTimedOutStage(work, data, work.path, mergedErrors, invalidations);
+        invalidations = folded.invalidations;
+        if (folded.data === null) {
+          patch = undefined;
+          invalidations = invalidatePath(invalidations, folded.bubbledInvalidate ?? work.boundary);
+          completed = [mergedErrors.length ? { id, errors: mergedErrors } : { id }];
+          this.pruneInvalidated(invalidations, completed);
+        } else {
+          patch = mergedErrors.length
+            ? { id, data: folded.data, errors: mergedErrors }
+            : { id, data: folded.data };
+        }
+      } else {
+        this.discardStage(work);
+      }
       return {
         done: false,
         value: this.completeTimedOut(completed, patch ? [patch] : [], invalidations),
@@ -1596,7 +1708,25 @@ export class IncrementalDelivery<Context> implements StageCollector {
       let patches: IncrementalPatch[] | undefined;
       let completed: CompletedResult[] | undefined;
       let invalidations: Invalidations | undefined;
-      let stagedChildren: StageCollector[] | undefined;
+      let stagedOwners:
+        | (
+            | {
+                readonly kind: 'defer';
+                readonly work: DeferWork<Context>;
+                readonly patchIndex: number;
+                readonly completedIndex: number;
+              }
+            | {
+                readonly kind: 'stream';
+                readonly work: StreamWork<Context>;
+                readonly stages: readonly StageCollector[];
+                readonly start: number;
+                readonly items: unknown[];
+                readonly patchIndex: number;
+                readonly completedIndex: number;
+              }
+          )[]
+        | undefined;
       let timedOut = false;
 
       for (let i = 0; i < count; i++) {
@@ -1615,9 +1745,12 @@ export class IncrementalDelivery<Context> implements StageCollector {
             invalidations = invalidatePath(invalidations, work.boundary);
             this.pruneInvalidated(invalidations, completed);
           } else {
-            (patches ??= []).push(errors ? { id, data, errors } : { id, data });
-            if (work.firstWork) (stagedChildren ??= []).push(work);
-            (completed ??= []).push({ id });
+            const patchIndex =
+              (patches ??= []).push(errors ? { id, data, errors } : { id, data }) - 1;
+            const completedIndex = (completed ??= []).push({ id }) - 1;
+            if (work.firstWork) {
+              (stagedOwners ??= []).push({ kind: 'defer', work, patchIndex, completedIndex });
+            }
           }
           if (hasTimeout(result)) {
             timedOut = true;
@@ -1629,22 +1762,37 @@ export class IncrementalDelivery<Context> implements StageCollector {
             continue;
           }
           const drained = work.drain();
+          let patchIndex = -1;
           if (drained.items.length > 0) {
-            (patches ??= []).push(streamPatch(id, drained.start, drained.items, drained.errors));
-            if (drained.stages) (stagedChildren ??= []).push(...drained.stages);
+            patchIndex =
+              (patches ??= []).push(streamPatch(id, drained.start, drained.items, drained.errors)) -
+              1;
           } else if (drained.stages) {
             for (const stage of drained.stages) this.discardStage(stage);
           }
+          let completedIndex = -1;
           if (drained.complete) {
             this.remove(id, work);
-            (completed ??= []).push(
-              drained.terminalErrors?.length ? { id, errors: drained.terminalErrors } : { id },
-            );
+            completedIndex =
+              (completed ??= []).push(
+                drained.terminalErrors?.length ? { id, errors: drained.terminalErrors } : { id },
+              ) - 1;
             if (drained.invalidate) {
               invalidations = invalidatePath(invalidations, drained.invalidate);
               this.pruneInvalidated(invalidations, completed);
             }
             if (drained.timedOut) {
+              if (patchIndex >= 0 && drained.stages) {
+                (stagedOwners ??= []).push({
+                  kind: 'stream',
+                  work,
+                  stages: drained.stages,
+                  start: drained.start,
+                  items: drained.items,
+                  patchIndex,
+                  completedIndex,
+                });
+              }
               timedOut = true;
               break;
             }
@@ -1652,25 +1800,120 @@ export class IncrementalDelivery<Context> implements StageCollector {
             this.work.delete(id);
             this.work.set(id, work);
           }
+          if (patchIndex >= 0 && drained.stages) {
+            (stagedOwners ??= []).push({
+              kind: 'stream',
+              work,
+              stages: drained.stages,
+              start: drained.start,
+              items: drained.items,
+              patchIndex,
+              completedIndex,
+            });
+          }
         }
       }
 
       if (entries === settled) settled.length = 0;
 
       if (timedOut) {
-        if (stagedChildren) {
-          for (const stage of stagedChildren) this.discardStage(stage);
+        const finalPatches = patches ?? [];
+        const finalCompleted = completed ?? [];
+        if (stagedOwners) {
+          let droppedAny = false;
+          for (const owner of stagedOwners) {
+            if (owner.kind === 'defer') {
+              const { work, patchIndex, completedIndex } = owner;
+              const existing = finalPatches[patchIndex] as {
+                id: string;
+                data: Record<string, unknown>;
+                errors?: readonly ResponseError[];
+              };
+              const mergedErrors = existing.errors ? [...existing.errors] : [];
+              const folded = this.foldTimedOutStage(
+                work,
+                existing.data,
+                work.path,
+                mergedErrors,
+                invalidations,
+              );
+              invalidations = folded.invalidations;
+              if (folded.data === null) {
+                droppedAny = true;
+                (finalPatches as (IncrementalPatch | undefined)[])[patchIndex] = undefined;
+                invalidations = invalidatePath(
+                  invalidations,
+                  folded.bubbledInvalidate ?? work.boundary,
+                );
+                finalCompleted[completedIndex] = mergedErrors.length
+                  ? { id: work.id, errors: mergedErrors }
+                  : { id: work.id };
+              } else if (mergedErrors.length) {
+                finalPatches[patchIndex] = { id: work.id, data: folded.data, errors: mergedErrors };
+              }
+            } else {
+              const { work, stages, start, items, patchIndex, completedIndex } = owner;
+              const existing = finalPatches[patchIndex] as {
+                id: string;
+                subPath: readonly (string | number)[];
+                items: unknown[];
+                errors?: readonly ResponseError[];
+              };
+              const mergedErrors = existing.errors ? [...existing.errors] : [];
+              const folded = this.foldTimedOutStreamStages(
+                stages,
+                items,
+                start,
+                work.path,
+                mergedErrors,
+                invalidations,
+              );
+              invalidations = folded.invalidations;
+              if (folded.bubbledInvalidate !== undefined) {
+                droppedAny = true;
+                (finalPatches as (IncrementalPatch | undefined)[])[patchIndex] = undefined;
+                invalidations = invalidatePath(invalidations, folded.bubbledInvalidate);
+                if (completedIndex >= 0) {
+                  const prior = finalCompleted[completedIndex].errors;
+                  const combined = prior ? [...prior, ...mergedErrors] : mergedErrors;
+                  finalCompleted[completedIndex] = combined.length
+                    ? { id: work.id, errors: combined }
+                    : { id: work.id };
+                } else {
+                  this.remove(work.id, work);
+                  finalCompleted.push(
+                    mergedErrors.length ? { id: work.id, errors: mergedErrors } : { id: work.id },
+                  );
+                }
+              } else if (mergedErrors.length) {
+                finalPatches[patchIndex] = streamPatch(work.id, start, items, mergedErrors);
+              }
+            }
+          }
+          if (droppedAny) {
+            let writeIdx = 0;
+            for (let i = 0; i < finalPatches.length; i++) {
+              if (finalPatches[i] !== undefined) finalPatches[writeIdx++] = finalPatches[i];
+            }
+            finalPatches.length = writeIdx;
+          }
         }
         return {
           done: false,
-          value: this.completeTimedOut(completed ?? [], patches ?? [], invalidations),
+          value: this.completeTimedOut(finalCompleted, finalPatches, invalidations),
         };
       }
 
       let pendingResults: PendingResult[] | undefined;
-      if (stagedChildren) {
-        for (const stage of stagedChildren) {
-          pendingResults = this.announceStage(stage, invalidations, pendingResults);
+      if (stagedOwners) {
+        for (const owner of stagedOwners) {
+          if (owner.kind === 'defer') {
+            pendingResults = this.announceStage(owner.work, invalidations, pendingResults);
+          } else {
+            for (const stage of owner.stages) {
+              pendingResults = this.announceStage(stage, invalidations, pendingResults);
+            }
+          }
         }
       }
 
@@ -1717,11 +1960,33 @@ export class IncrementalDelivery<Context> implements StageCollector {
       if (work.kind === 'stream') {
         if (work.hasBuffered()) {
           const drained = work.drain();
-          if (drained.items.length > 0) {
-            patches.push(streamPatch(work.id, drained.start, drained.items, drained.errors));
-          }
-          if (drained.stages) {
+          let bubbledInvalidate: ResponsePath | undefined;
+          let streamErrors = drained.errors ? [...drained.errors] : undefined;
+          if (drained.items.length > 0 && drained.stages) {
+            const merged = streamErrors ?? (streamErrors = []);
+            const folded = this.foldTimedOutStreamStages(
+              drained.stages,
+              drained.items,
+              drained.start,
+              work.path,
+              merged,
+              invalidations,
+            );
+            invalidations = folded.invalidations;
+            bubbledInvalidate = folded.bubbledInvalidate;
+          } else if (drained.stages) {
             for (const stage of drained.stages) this.discardStage(stage);
+          }
+          if (bubbledInvalidate !== undefined) {
+            invalidations = invalidatePath(invalidations, bubbledInvalidate);
+            const combined = drained.terminalErrors
+              ? [...drained.terminalErrors, ...(streamErrors ?? [])]
+              : streamErrors;
+            completed.push(combined?.length ? { id: work.id, errors: combined } : { id: work.id });
+            continue;
+          }
+          if (drained.items.length > 0) {
+            patches.push(streamPatch(work.id, drained.start, drained.items, streamErrors));
           }
           if (drained.complete) {
             if (drained.invalidate) {
@@ -1743,7 +2008,8 @@ export class IncrementalDelivery<Context> implements StageCollector {
           completed.push(errors?.length ? { id: work.id, errors } : { id: work.id });
         } else if (work.firstWork) {
           const mergedErrors = errors ? [...errors] : [];
-          const folded = this.foldTimedOutStage(work, data, work.path, mergedErrors);
+          const folded = this.foldTimedOutStage(work, data, work.path, mergedErrors, invalidations);
+          invalidations = folded.invalidations;
           if (folded.data === null) {
             invalidations = invalidatePath(
               invalidations,
