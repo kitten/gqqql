@@ -143,9 +143,9 @@ roots on their own dispatch path. Charge every selected
 occurrence under LLP 0018 before dispatch. Leave strict subscription collection
 and incremental partitioning separate and release speculative abstract groups.
 
-Coerce request variables directly for built-in scalars and fall back to the
-input compiler for enums, lists, input objects, custom scalars and unknown
-types. Bind direct references to already coerced variables before compiling
+Coerce built-in scalar and enum variables directly. Apply the same rules for
+omission, defaults, nullability and enum membership as compiled inputs.
+Bind direct references to already coerced variables before compiling
 raw input coercers. Check the input type and read only own properties.
 An omitted value takes the slot default or the list item’s null coercion.
 Compile the list item position into its coercer so a missing variable

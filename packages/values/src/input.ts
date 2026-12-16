@@ -1,5 +1,5 @@
 import { Kind, type Argument, type Field, type FragmentSpread, type InputValueDefinition, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
-import { inputType, type InputObject, type InputType, type Schema } from '@gqqql/schema/internal';
+import { inputType, type Enum, type InputObject, type InputType, type Schema } from '@gqqql/schema/internal';
 import { builtinInput, isBuiltin, isConstant, scalarInput, type CoercionOptions } from './scalars';
 import { atInput, EMPTY_VALUES, failure, finishInput, map, own, success, type CoercionFailure, type CoercionResult, type ValueMap } from './result';
 
@@ -111,6 +111,13 @@ export function coerceVariableArguments(
   return success(finishInput(values));
 }
 
+function enumInput(type: Enum, raw: unknown, literal?: Value): string | CoercionFailure {
+  const value = literal ? (literal.kind === Kind.Enum ? literal.value : undefined) : raw;
+  return typeof value === 'string' && type.valueMap.has(value)
+    ? value
+    : failure(`Expected an enum value of type "${type.name}".`);
+}
+
 export function coerceVariablesDirect(
   schema: Schema, definitions: readonly VariableDefinition[], variables: ValueMap = EMPTY_VALUES,
   options?: CoercionOptions,
@@ -127,11 +134,15 @@ export function coerceVariablesDirect(
     if (nullable.kind === Kind.NamedType) {
       const typeName = nullable.name;
       const named = inputType(schema, nullable);
-      if (named?.kind === Kind.ScalarType && isBuiltin(typeName)) {
+      if (named?.kind === Kind.EnumType || (named?.kind === Kind.ScalarType && isBuiltin(typeName))) {
         const literal = raw === undefined ? definition.defaultValue : null;
         if (raw == null && (!literal || literal.kind === Kind.Null)) {
           if (required) return atInput(nullError(), name);
           if (raw === null || literal) values[name] = null;
+        } else if (named.kind === Kind.EnumType) {
+          const value = enumInput(named, raw, literal ?? undefined);
+          if (typeof value !== 'string') return atInput(value, name);
+          values[name] = value;
         } else {
           const value = builtinInput(typeName, raw, literal ?? undefined);
           if (value === undefined) return atInput(failure(`Expected an input value of type "${typeName}".`), name);
@@ -510,11 +521,8 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         nonNull = compileObject(named);
       } else if (named?.kind === Kind.EnumType) {
         nonNull = (state, _depth, raw, variables) => {
-          const literal = variables === undefined ? undefined : raw as Value;
-          const value = literal ? (literal.kind === Kind.Enum ? literal.value : undefined) : raw;
-          return typeof value === 'string' && named.valueMap.has(value)
-            ? value
-            : state.fail(failure(`Expected an enum value of type "${name}".`));
+          const value = enumInput(named, raw, variables === undefined ? undefined : raw as Value);
+          return typeof value === 'string' ? value : state.fail(value);
         };
       } else if (named?.kind === Kind.ScalarType) {
         const builtin = isBuiltin(name);
