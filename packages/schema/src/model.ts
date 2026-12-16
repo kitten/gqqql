@@ -214,6 +214,7 @@ export function markTypedSchema(schema: Schema): Schema {
   Object.defineProperty(schema, typedSchemaKey, { value: schema });
   return schema;
 }
+
 export function schemaValidationRequired(schema: Schema): boolean {
   return (schema as TypedSchema)[typedSchemaKey] !== schema;
 }
@@ -237,6 +238,7 @@ export function nativeFieldRecord(
     argumentMap,
   };
 }
+
 export function nativeObjectRecord(
   kind: typeof Kind.ObjectType | typeof Kind.InterfaceType,
   name: string,

@@ -158,6 +158,7 @@ function anchorOwner<T extends object>(owner: T, anchor?: symbol): T {
   if (anchor !== undefined) (owner as Record<symbol, unknown>)[anchor] = owner;
   return owner;
 }
+
 export function createNativeInputTemplate<T extends object>(
   seed: T,
   type: NativeTypeRef,
@@ -203,6 +204,7 @@ export function bindNativeInput(name: string, template: NativeInputTemplate): In
     directives: EMPTY,
   };
 }
+
 export function createNativeFieldTemplate<T extends object>(
   seed: T,
   type: NativeTypeRef,
@@ -242,6 +244,7 @@ export function createNativeFieldTemplate<T extends object>(
   owner.nativeDirectives = nativeDirectives;
   return anchorOwner(owner, ownerAnchor);
 }
+
 export function bindNativeField(name: string, template: NativeFieldTemplate): Field {
   return nativeFieldRecord(
     name,
@@ -252,6 +255,7 @@ export function bindNativeField(name: string, template: NativeFieldTemplate): Fi
     template.argumentMap,
   );
 }
+
 export function mergeNativeTypes(types: readonly NamedType[]): NamedType {
   const first = types[0];
   if (!('fields' in first)) throw new TypeError('Expected field definitions.');
@@ -293,6 +297,7 @@ export function mergeNativeTypes(types: readonly NamedType[]): NamedType {
         interfaces: [...interfaces],
       };
 }
+
 export function createNativeType(
   kind: TypeDefinition['kind'],
   name: string,

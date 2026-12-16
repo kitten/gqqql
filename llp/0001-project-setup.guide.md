@@ -49,7 +49,9 @@ Never commit credentials, tokens or machine-local paths.
   separate an early exit guard from a following declaration and a multiline
   braced loop from its successor. Also separate adjacent loops in shorter
   blocks when the first loop is multiline and braced. Preserve comments,
-  labels and existing paragraphs. Review semantic grouping independently.
+  labels and existing paragraphs. Separate adjacent top-level functions,
+  placing the blank line before attached documentation. Keep overload
+  signatures together with their implementation. Review semantic grouping independently.
   Use `pnpm run fix` for formatting and these two layout rules only. Require
   convergence and a clean layout check before running full type-aware lint.
 - Pin Oxlint and its type-aware engine in the workspace. Scope lint rules

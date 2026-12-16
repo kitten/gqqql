@@ -89,6 +89,7 @@ const builtins = new Set(['String', 'ID', 'Int', 'Float', 'Boolean']);
 function invalidName(name: string): never {
   throw new TypeError('Invalid schema name: ' + name);
 }
+
 function checkName(name: string): void {
   if (
     typeof name !== 'string' ||
@@ -115,11 +116,13 @@ function seal<T extends object>(record: T): T & { readonly [ownerTag]: T } {
   (record as any)[ownerTag] = record;
   return record as T & { readonly [ownerTag]: T };
 }
+
 function ref(kind: string, name: string, loader?: any): Ref {
   checkName(name);
   const value: any = { [refTag]: true, kind, name, loader };
   return createNativeTypeRef(value, Kind.NamedType, name, kind as Ref['nativeKind'], ownerTag);
 }
+
 function getRef(value: Ref | Definition): Ref {
   if (!value || typeof value !== 'object') {
     throw new TypeError('Expected a builder ref or definition');
@@ -133,9 +136,11 @@ function getRef(value: Ref | Definition): Ref {
   }
   return value;
 }
+
 function needsDefinition(ref: Ref): boolean {
   return ref.kind !== 'scalar' || !builtins.has(ref.name);
 }
+
 function compileUse(target: any, type: Use, required: boolean): void {
   if (!type || typeof type !== 'object') throw new TypeError('Invalid type use');
   // NOTE(@kitten): Brent's linked-chain check detects tuple cycles without a visited set.
@@ -168,6 +173,7 @@ function compileUse(target: any, type: Use, required: boolean): void {
   target[typeLeafTag] = current[typeLeafTag] ?? current;
   if (required) createNativeTypeRef(target, Kind.NonNullType, target);
 }
+
 function nonNull(type: Use): Use {
   const wrapper: any = { [nonNullTag]: true, type };
   compileUse(wrapper, type, true);
@@ -178,6 +184,7 @@ function text(value: string, block: boolean): StringValue {
   if (typeof value !== 'string') throw new TypeError('Expected a string for schema metadata');
   return { kind: Kind.String, value, block };
 }
+
 function directive(
   name: 'deprecated' | 'specifiedBy',
   value: string,
@@ -196,6 +203,7 @@ function directive(
     },
   ];
 }
+
 function bindInput(name: string, input: InputField, owner?: string): InputValueDefinition {
   if (input.deprecationReason === undefined) return bindNativeInput(name, input);
   if (input.nativeType.kind === Kind.NonNullType && input.nativeDefaultValue === null) {
@@ -212,6 +220,7 @@ function bindInput(name: string, input: InputField, owner?: string): InputValueD
     directives: directive('deprecated', input.deprecationReason),
   };
 }
+
 function makeInput(typeOverride: Ref | undefined, options: any = emptyOptions): InputField {
   if (!options) throw new TypeError('Input field requires a type');
   if (ownerTag in options) {
@@ -306,6 +315,7 @@ function makeField(
     ownerTag,
   );
 }
+
 function fieldBuilder(mode: string, scalars: Record<string, Ref>, profile: FeatureProfile): any {
   const f: any = {
     field: makeField.bind(null, mode, profile, undefined, undefined),
@@ -318,6 +328,7 @@ function fieldBuilder(mode: string, scalars: Record<string, Ref>, profile: Featu
   if (mode === 'field') f.batch = makeField.bind(null, 'batch', profile, undefined, undefined);
   return f;
 }
+
 function inputBuilder(scalars: Record<string, Ref>): any {
   return {
     field: arg,
@@ -336,6 +347,7 @@ function sameProfile(a: FeatureProfile, b: FeatureProfile) {
     a.oneOf === b.oneOf
   );
 }
+
 function addRegistry(
   registries: Record<string, Record<string, unknown>>,
   registry: string,
@@ -344,6 +356,7 @@ function addRegistry(
 ): void {
   (registries[registry] ??= {})[key] = value;
 }
+
 function mergeDefinitions(prior: Definition, added: Definition): Definition {
   const fragments = prior.fragments ? [...prior.fragments] : [prior as Fragment];
   for (const fragment of added.fragments ?? [added as Fragment]) {
@@ -351,6 +364,7 @@ function mergeDefinitions(prior: Definition, added: Definition): Definition {
   }
   return seal({ ...prior, fragments });
 }
+
 function compileSchema(profile: FeatureProfile, config: any): any {
   if (ownerTag in config) {
     throw new TypeError('Expected schema configuration, not a finished builder value');
@@ -480,30 +494,39 @@ function objectRef(name?: string, loader?: any): Ref | ((name: string) => Ref) {
 function interfaceName(name: string): Ref {
   return ref('interface', name);
 }
+
 function unionName(name: string): Ref {
   return ref('union', name);
 }
+
 function enumName(name: string): Ref {
   return ref('enum', name);
 }
+
 function inputName(name: string): Ref {
   return ref('input', name);
 }
+
 function scalarName(name: string): Ref {
   return ref('scalar', name);
 }
+
 function interfaceRef() {
   return interfaceName;
 }
+
 function unionRef() {
   return unionName;
 }
+
 function enumRef() {
   return enumName;
 }
+
 function inputRef() {
   return inputName;
 }
+
 function scalarRef() {
   return scalarName;
 }
@@ -518,6 +541,7 @@ type BuilderTools = {
 function primitiveKey(value: unknown): boolean {
   return typeof value === 'string' || typeof value === 'number';
 }
+
 function checkRecalledFields(name: string, fragments: readonly Fragment[]): void {
   const added = fragments[fragments.length - 1].native;
   if (!('fields' in added)) return;
@@ -530,6 +554,7 @@ function checkRecalledFields(name: string, fragments: readonly Fragment[]): void
     }
   }
 }
+
 function nativeEnum(typeName: string, entries: unknown, description?: string): NamedType {
   if (!Array.isArray(entries) || !entries.length) {
     throw new TypeError('Invalid enum ' + typeName + ': expected a non-empty values tuple');
@@ -567,6 +592,7 @@ function nativeEnum(typeName: string, entries: unknown, description?: string): N
     directives: EMPTY,
   };
 }
+
 function defineType(
   tools: BuilderTools,
   role: string,

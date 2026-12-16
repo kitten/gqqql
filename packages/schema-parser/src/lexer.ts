@@ -25,22 +25,28 @@ export function start(source: string): void {
   state.offset = 0;
   skipIgnored();
 }
+
 export function finish(): void {
   state.source = '';
   state.length = state.offset = state.lookahead = 0;
 }
+
 export function position(): number {
   return state.offset;
 }
+
 export function fail(expected: string, at = state.offset): never {
   throw syntaxError(state.source, at, 'Expected ' + expected + '.');
 }
+
 export function atEnd(): boolean {
   return state.offset === state.length;
 }
+
 export function peek(): number {
   return state.lookahead;
 }
+
 export function isNameStart(code: number): boolean {
   // NOTE(@kitten): Folding the ASCII case leaves one unsigned range test.
   return ((code | 32) - 97) >>> 0 < 26 || code === 95;
@@ -53,6 +59,7 @@ function isDigit(code: number): boolean {
 function skipIgnored(): void {
   advance(state.offset, codeAt(state.offset));
 }
+
 function advance(cursor: number, code: number): void {
   while (code <= 44 || code === 0xfeff) {
     if (code === 35) {

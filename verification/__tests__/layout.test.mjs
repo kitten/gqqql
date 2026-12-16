@@ -74,11 +74,13 @@ test.each(['\n', '\r\n'])('paragraphs preserve %j and skip unrelated boundaries'
     '  let x;',
     '  f();',
     '}',
+    '',
     'function short() {',
     '  if (x) return;',
     '  const a = 1;',
     '  f(); g(); h();',
     '}',
+    '',
     'async function loops() {',
     '  for (const x of xs) {',
     '    if (x) continue;|',
@@ -101,11 +103,13 @@ test.each(['\n', '\r\n'])('paragraphs preserve %j and skip unrelated boundaries'
     '  } while (x);|',
     '  end();',
     '}',
+    '',
     'function adjacent() {',
     '  for (let i = 0;',
     '       i < n; i++) { f(); }|',
     '  while (y) g();',
     '}',
+    '',
     'function skipped() {',
     '  if (x) return; // trailing',
     '  const a = 1;',
@@ -139,6 +143,31 @@ test.each(['\n', '\r\n'])('paragraphs preserve %j and skip unrelated boundaries'
     '',
   ].join(newline);
   assertFix('gqqql/structured-paragraphs', marked.replaceAll('|', ''), marked.replaceAll('|', newline), 10);
+});
+
+test.each(['\n', '\r\n'])('separates top-level functions and keeps overloads and notes attached with %j', newline => {
+  const marked = [
+    'function first() {} // trailing|',
+    '/** Resolve a value. */',
+    'export function read(value: string): string;',
+    'export function read(value: number): number;',
+    'export function read(value: unknown) { return value; }|',
+    '// @ref LLP 0001#tooling-rules',
+    '/** Produce values. */',
+    'export async function* values() {}|',
+    'async function lookup() {} /* trailing */|',
+    'function* items() {}',
+    '',
+    'function outer() {',
+    '  function nested() {}',
+    '  function adjacent() {}',
+    '}',
+    'const value = 1;',
+    'declare function check(): void;|',
+    'export default async function* () {}',
+    '',
+  ].join(newline);
+  assertFix('gqqql/structured-paragraphs', marked.replaceAll('|', ''), marked.replaceAll('|', newline), 5);
 });
 
 test('formatter and fix select package sources and keep lint fixes scoped to library code', () => {

@@ -703,10 +703,12 @@ export function getNullableType(type: Maybe<GraphQLType>): GraphQLNullableType |
 export function isInputType(type: unknown): type is GraphQLInputType {
   return isType(type) && (isLeafType(getNamedType(type)) || isInputObjectType(getNamedType(type)));
 }
+
 /** Tests whether a type can describe a field result. */
 export function isOutputType(type: unknown): type is GraphQLOutputType {
   return isType(type) && !isInputObjectType(getNamedType(type));
 }
+
 /** Checks whether a type name starts with `__`. */
 export function isIntrospectionType(type: GraphQLNamedType): boolean {
   return type.name.startsWith('__');
