@@ -342,7 +342,7 @@ function isSimpleIPv4(host: string, end: number): boolean {
   return dots === 3 && digits > 0;
 }
 
-// NOTE(@kitten): Leave non-canonical IPv4/IPv6, IDNA labels and empty, leading-zero or invalid ports to URL.
+// NOTE(@kitten): Leave non-canonical IPv4, non-loopback IPv6, IDNA labels and empty, leading-zero or invalid ports to URL.
 function isSimpleHost(host: string): boolean {
   if (!host) return false;
 
@@ -551,7 +551,11 @@ export function createNodeHandler(
       abortIfIncomplete = () => {
         if (!outgoing.writableEnded || !outgoing.writableFinished) abortController.abort();
       };
-      outgoing.once('close', abortIfIncomplete);
+      if (http2 ? http2.stream.destroyed || http2.stream.closed : outgoing.destroyed) {
+        abortIfIncomplete();
+      } else {
+        outgoing.once('close', abortIfIncomplete);
+      }
     }
 
     let body: NodeReply['body'] = null;

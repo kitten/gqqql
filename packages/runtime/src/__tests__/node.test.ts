@@ -1327,9 +1327,9 @@ test('aborts an HTTP/2 request reset before watchClose or during an async resolv
   const greeting = vi.fn(() => 'Olá 🚀');
   const started = deferredPromise<void>();
   const aborted = deferredPromise<unknown>();
-  const earlyDirect = createNodeHandler(
-    createRunner({ schema, resolvers: { 'Query.greeting': greeting } }),
-  );
+  const earlyRunner = createRunner({ schema, resolvers: { 'Query.greeting': greeting } });
+  const earlyDirect = createNodeHandler(earlyRunner);
+  const earlyWrapped = createNodeHandler(request => earlyRunner(request));
   const earlyPlain = createNodeHandler(
     createRunner({ schema, plainResolvers: { 'Query.greeting': greeting } }),
   );
@@ -1362,19 +1362,23 @@ test('aborts an HTTP/2 request reset before watchClose or during an async resolv
     }) as typeof outgoing.writeHead;
     earlyDone.push(
       (stream.closed ? Promise.resolve() : once(stream, 'close')).then(() =>
-        (incoming.url?.startsWith('/plain') ? earlyPlain : earlyDirect)(incoming, outgoing),
+        (incoming.url?.startsWith('/plain')
+          ? earlyPlain
+          : incoming.url?.startsWith('/wrapped')
+            ? earlyWrapped
+            : earlyDirect)(incoming, outgoing),
       ),
     );
   });
   try {
-    for (const path of ['/direct', '/plain']) {
+    for (const path of ['/direct', '/plain', '/wrapped']) {
       const stream = client.request(
         { ':path': path + query('{ greeting }'), 'graphql-require-preflight': '1' },
         { endStream: true },
       );
       stream.close(constants.NGHTTP2_CANCEL);
     }
-    await vi.waitFor(() => expect(earlyDone).toHaveLength(2));
+    await vi.waitFor(() => expect(earlyDone).toHaveLength(3));
     await Promise.all(earlyDone);
     expect(greeting).not.toHaveBeenCalled();
     expect(writes).not.toHaveBeenCalled();
