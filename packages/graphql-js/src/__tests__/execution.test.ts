@@ -1,5 +1,5 @@
 import { deferredPromise } from '../../../../verification/helpers/deferred';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import {
   buildSchema,
   execute,
@@ -868,16 +868,9 @@ test.each(['__typename', 'resolveType', 'typeResolver', 'predicate'])(
         (schema.getType(name) as GraphQLAbstractType).resolveType = resolve;
       }
     }
-    let reads = 0;
+    const read = vi.fn();
     const rows = [
-      {
-        __typename: mode === '__typename' ? 'Secret' : undefined,
-        owner: 'other',
-        secret() {
-          reads++;
-          return 'private';
-        },
-      },
+      { __typename: mode === '__typename' ? 'Secret' : undefined, owner: 'other', secret: read },
     ];
     const result = execute({
       schema,
@@ -896,7 +889,7 @@ test.each(['__typename', 'resolveType', 'typeResolver', 'predicate'])(
     expect(calls).toEqual(
       mode === 'predicate' ? ['nodes', 'results', 'nodes', 'results'] : ['nodes', 'results'],
     );
-    expect(reads).toBe(0);
+    expect(read).not.toHaveBeenCalled();
   },
 );
 

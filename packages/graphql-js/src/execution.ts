@@ -254,13 +254,15 @@ export const defaultTypeResolver: GraphQLTypeResolver<unknown, unknown> = (
 
 function checkedObject<T>(
   name: string,
-  matches: PromiseOrValue<boolean>,
   result: T,
+  matches: PromiseOrValue<boolean>,
 ): PromiseOrValue<T> {
-  return map(matches, valid => {
-    if (!valid) throw new GraphQLError('Expected value to resolve to type "' + name + '".');
-    return result;
-  });
+  // NOTE(@kitten): Bind continuations only for pending checks to avoid capturing each synchronous item.
+  if (pending(matches)) {
+    return Promise.resolve(matches).then((checkedObject<T>).bind(null, name, result));
+  }
+  if (!matches) throw new GraphQLError('Expected value to resolve to type "' + name + '".');
+  return result;
 }
 
 function adaptedResult(
@@ -284,7 +286,7 @@ function adaptedResult(
     return map(value, object =>
       object == null || object instanceof Error
         ? object
-        : checkedObject(type.name, check(object, context, info!()), object),
+        : checkedObject(type.name, object, check(object, context, info!())),
     );
   }
   if (type instanceof GraphQLList) {
@@ -1345,31 +1347,32 @@ function adapt(
 
       const resolveType = useDefault ? resolveByPredicate(possible, checks) : hook;
       function complete(
-        name: PromiseOrValue<string | undefined>,
         value: unknown,
         field: ResolverField,
-        info?: GraphQLResolveInfo,
+        info: GraphQLResolveInfo | undefined,
+        name: PromiseOrValue<string | undefined>,
       ): PromiseOrValue<string | undefined> {
-        if (pending(name)) {
-          return Promise.resolve(name).then(result => complete(result, value, field, info));
+        if (typeof name !== 'string') {
+          return pending(name)
+            ? Promise.resolve(name).then(complete.bind(null, value, field, info))
+            : name;
         }
-        if (typeof name !== 'string') return name;
         const check = checks?.[name];
-        return check
-          ? checkedObject(
-              name,
-              check(value, contextValue, info ?? adapter.abstractInfo(field)),
-              name,
-            )
-          : name;
+        if (!check) return name;
+        return checkedObject(
+          name,
+          name,
+          check(value, contextValue, info ?? adapter.abstractInfo(field)),
+        );
       }
       abstractResolvers[type.name] = (value, _resolve, field) => {
-        const name = useDefault ? typeName(value) : undefined;
-        if (name !== undefined) return checks ? complete(name, value, field) : name;
-
-        const info = adapter.abstractInfo(field);
-        const resolved = resolveType(value, contextValue, info, type);
-        return checks ? complete(resolved, value, field, info) : resolved;
+        let name: PromiseOrValue<string | undefined> = useDefault ? typeName(value) : undefined;
+        let info: GraphQLResolveInfo | undefined;
+        if (name === undefined) {
+          info = adapter.abstractInfo(field);
+          name = resolveType(value, contextValue, info, type);
+        }
+        return checks ? complete(value, field, info, name) : name;
       };
     }
   }
