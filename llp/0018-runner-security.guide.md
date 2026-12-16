@@ -386,9 +386,9 @@ context deadline active through execution so it takes precedence over
 equal-time cancellation scheduled by a resolver.
 Preserve the original expiry when a transport or executor takes ownership
 of it. Arm the timeout signal (`setTimeout` plus the composed `AbortSignal`)
-lazily only when asynchronous work suspends or requests a watched signal;
-synchronous requests without context preparation allocate no `AbortController`
-or timer. Check the same absolute monotonic clock whenever pending work
+lazily only when asynchronous work suspends or requests a watched deadline
+signal; synchronous requests without context preparation allocate no deadline
+`AbortController` or timer. Check the same absolute monotonic clock whenever pending work
 fulfills or rejects so a continuation cannot beat an expired timer.
 
 With a finite deadline, enforce the per-depth deadline model by checking the
@@ -627,8 +627,8 @@ Keep the default disabled-deadline path (`Infinity`) free of timers and deadline
 monotonic clock sampling at entry, depth-wave boundaries, serial mutation
 steps, field argument coercion, policy-walk scopes, 1,024-item synchronous
 iterable strides and publication: synchronous work may never yield to a timer,
-and a synchronous request without context preparation needs no abort controller,
-timer or masking copy. Continue to monitor transport cancellation.
+and a synchronous request without context preparation needs no deadline abort
+controller, timer or masking copy. Continue to monitor transport cancellation.
 
 ### Deep 18 host policy
 

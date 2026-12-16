@@ -562,3 +562,80 @@ test('enforces explicit queryMs, mutationMs, and subscriptionEventMs across HTTP
   ws.closed();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+test('preserves timeout path and non-null propagation when a decoded plain scalar root expires before returning a thenable', async () => {
+  for (const [sdl, expectedData] of [
+    ['type Query { one: Int }', { one: null }],
+    ['type Query { one: Int! }', null],
+  ] as const) {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const then = vi.fn();
+    const run = createRunner({
+      schema: buildTestSchema(sdl),
+      security: { deadlines: { queryMs: 10 }, maskErrors: false },
+      plainResolvers: {
+        'Query.one': () => {
+          now = 15;
+          return { then };
+        },
+      },
+    });
+
+    const outcome = await run.runOperation({ query: '{ one }' }, host);
+    expect(then).not.toHaveBeenCalled();
+    expect(outcome.phase).toBe('execution');
+    expect(outcome.result).toEqual({
+      data: expectedData,
+      errors: [{ ...timeout, path: ['one'] }],
+    });
+  }
+});
+
+test('terminates a subscription and closes its source when a non-null event fails synchronously past subscriptionEventMs', async () => {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const schema = buildTestSchema('type Query { ok: Int } type Subscription { item: String! }');
+  let yielded = 0;
+  let closed = false;
+  const run = createRunner({
+    schema,
+    security: { deadlines: { subscriptionEventMs: 10 }, maskErrors: false },
+    plainResolvers: {
+      'Subscription.item': (event: { item: string }) => {
+        now = 20;
+        if (event.item === 'first') throw new Error('boom');
+        return event.item;
+      },
+    },
+    subscribeResolvers: {
+      'Subscription.item': async function* () {
+        try {
+          yielded++;
+          yield { item: 'first' };
+          yielded++;
+          yield { item: 'second' };
+        } finally {
+          closed = true;
+        }
+      },
+    },
+  });
+
+  const response = await run(post('subscription { item }', 'text/event-stream'));
+  expect(response.status).toBe(200);
+  const text = await response.text();
+  const events = Array.from(text.matchAll(/^data: (\{.*\})$/gm), match => JSON.parse(match[1]!));
+  expect(events).toEqual([
+    {
+      data: null,
+      errors: [
+        { message: 'boom', path: ['item'], extensions: { coordinate: 'Subscription.item' } },
+        timeout,
+      ],
+    },
+  ]);
+  expect(text).toContain('event: complete');
+  expect(closed).toBe(true);
+  expect(yielded).toBe(1);
+});

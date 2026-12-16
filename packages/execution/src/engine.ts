@@ -788,6 +788,29 @@ function arrayCapacity(length: number): number {
   return Number.isSafeInteger(length) && length > 0 ? Math.min(length, 65536) : 0;
 }
 
+function boundedArray(entries: readonly unknown[], length: number): Iterable<unknown> {
+  return {
+    [Symbol.iterator]() {
+      let index = 0;
+      return {
+        next() {
+          return index < length
+            ? { done: false, value: entries[index++] }
+            : { done: true, value: undefined };
+        },
+      };
+    },
+  };
+}
+
+function boundIterable(value: object, iterator: () => Iterator<unknown>): Iterable<unknown> {
+  return {
+    [Symbol.iterator]() {
+      return iterator.call(value);
+    },
+  };
+}
+
 function createPosition(
   parent: Position | undefined,
   key: Key,
@@ -918,6 +941,7 @@ export class Engine<Context> {
     | undefined;
   private completion?: { resolve(result: ExecutionResult): void; reject(cause: unknown): void };
   private deadlineMisses: Set<Position> | undefined;
+  private cancelled = false;
   private scheduled = false;
   private finished = false;
   private readonly returnedErrors: boolean;
@@ -976,7 +1000,10 @@ export class Engine<Context> {
     if (this.cancellation && !plain && isFieldFailure(value) && !this.deadlineMisses) {
       this.fail(this.fieldPosition(field, target), field, failureCause(value));
     } else if (this.rootPosition.dead) quiet(value);
-    else if (this.cancellation && plain) {
+    else if (this.deadlineMisses) {
+      this.missDeadline([this.fieldPosition(field, target)]);
+      quiet(value);
+    } else if (this.cancellation && plain) {
       // NOTE(@kitten): Resume at the ordinary row checks before inspecting a returned thenable.
       this.resolveRows(field, [target], EMPTY_VALUES, plain, undefined, undefined, [0, value]);
     } else {
@@ -1106,6 +1133,7 @@ export class Engine<Context> {
         cause: reason,
         [aborted]: true,
       });
+      this.cancelled = true;
       this.rootPosition.dead = true;
       write(this.rootPosition, null);
       if (!this.delivery) this.views?.deliverySignal?.abort(reason);
@@ -1252,7 +1280,7 @@ export class Engine<Context> {
       for (const position of this.deadlineMisses) {
         if (isAlive(position)) this.nullPosition(position);
       }
-    } else if ((this.deadlineMisses || deadlinePassed(deadline)) && isAlive(this.rootPosition)) {
+    } else if ((this.deadlineMisses || deadlinePassed(deadline)) && !this.cancelled) {
       (this.errors ??= []).push(deadlineError);
     }
     this.finished = true;
@@ -2658,6 +2686,14 @@ export class Engine<Context> {
 
         const iterator =
           typeof value === 'object' && Symbol.iterator in value && value[Symbol.iterator];
+        if (this.errors !== undefined && !isAlive(position)) {
+          quiet(value);
+          return;
+        }
+        if (this.deadlineMisses) {
+          this.expireList(position, value);
+          return;
+        }
         if (typeof iterator !== 'function') {
           throw new TypeError('A list field must return an iterable.');
         }
@@ -2680,7 +2716,7 @@ export class Engine<Context> {
               field,
               args,
               named,
-              iterator === arrayIterator,
+              iterator as () => Iterator<unknown>,
             );
             return;
           }
@@ -2699,7 +2735,7 @@ export class Engine<Context> {
                 field,
                 args,
                 named.name,
-                iterator === arrayIterator,
+                iterator as () => Iterator<unknown>,
                 resolve,
               );
               return;
@@ -2717,7 +2753,7 @@ export class Engine<Context> {
         write(position, result);
         const timed = this.deadline !== undefined;
         let count = 0;
-        for (const entry of value as Iterable<unknown>) {
+        for (const entry of boundIterable(value, iterator as () => Iterator<unknown>)) {
           if (
             this.deadlineMisses ||
             (timed &&
@@ -2750,6 +2786,15 @@ export class Engine<Context> {
           }
         }
 
+        return;
+      }
+      if (this.errors !== undefined && !isAlive(position)) {
+        quiet(value);
+        return;
+      }
+      if (this.deadlineMisses) {
+        this.missDeadline([position]);
+        quiet(value);
         return;
       }
       const schemaType = field.namedReturnType;
@@ -2999,17 +3044,27 @@ export class Engine<Context> {
     field: FieldPlan,
     args: Arguments,
     object: ObjectType | string,
-    standardIterator: boolean,
+    iterator: () => Iterator<unknown>,
     resolve?: AbstractResolver<Context>,
   ): void {
     const scope = field.children;
     if (typeof object !== 'string' && scope && this.projectRoot(position, field, entries)) return;
 
+    const standardIterator = iterator === arrayIterator;
     const isFailedEntry = isFieldFailure;
     const isLazyEntry = isLazy<Context>;
     const isPendingEntry = pending;
     const returnedErrors = this.returnedErrors;
-    const capacity = standardIterator ? arrayCapacity(entries.length) : 0;
+    const length = standardIterator ? entries.length : 0;
+    if (this.errors !== undefined && !isAlive(position)) {
+      quiet(entries);
+      return;
+    }
+    if (this.deadlineMisses) {
+      this.expireList(position, entries);
+      return;
+    }
+    const capacity = standardIterator ? arrayCapacity(length) : 0;
     const result = new Array<unknown>(capacity);
     const groups =
       typeof object === 'string'
@@ -3020,7 +3075,6 @@ export class Engine<Context> {
     write(position, result);
     const timed = this.deadline !== undefined;
     if (typeof object !== 'string' && scope && standardIterator && !resolve) {
-      const length = entries.length;
       let i = 0;
       for (; i < length; i++) {
         const entry = entries[i];
@@ -3032,7 +3086,15 @@ export class Engine<Context> {
           isPendingEntry(entry) ||
           (returnedErrors && entry instanceof Error)
         ) {
+          if (this.deadlineMisses) {
+            this.expireList(position, entries);
+            return;
+          }
           break;
+        }
+        if (this.deadlineMisses) {
+          this.expireList(position, entries);
+          return;
         }
         const data: Data = { ...emptyResponse, __proto__: null };
         result[i] = data;
@@ -3113,8 +3175,11 @@ export class Engine<Context> {
       return;
     }
     const records = !groups && scope ? new Array<Target>(capacity) : undefined;
+    const iterable = standardIterator
+      ? boundedArray(entries, length)
+      : boundIterable(entries, iterator);
     let iterated = 0;
-    for (const entry of entries) {
+    for (const entry of iterable) {
       if (
         this.deadlineMisses ||
         (timed &&
@@ -3224,16 +3289,33 @@ export class Engine<Context> {
     args: Arguments,
     leaf: Leaf,
   ): void {
-    const result = new Array<unknown>(arrayCapacity(entries.length));
+    const length = entries.length;
+    if (this.errors !== undefined && !isAlive(position)) {
+      quiet(entries);
+      return;
+    }
+    if (this.deadlineMisses) {
+      this.expireList(position, entries);
+      return;
+    }
+    const result = new Array<unknown>(arrayCapacity(length));
     write(position, result);
     const builtin = primitive(leaf);
     let coerce: LeafCoercer | undefined = builtin;
     let index = 0;
-    for (; index < entries.length; index++) {
+    for (; index < length; index++) {
       const entry = entries[index];
+      if (this.deadlineMisses) {
+        this.expireList(position, entries);
+        return;
+      }
       if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
         try {
           const output = (coerce ??= this.coercion.leafCoercer(leaf))(entry);
+          if (this.deadlineMisses) {
+            this.expireList(position, entries);
+            return;
+          }
           result[index] = output;
         } catch (cause) {
           this.fail(createPosition(position, index, required, result), field, cause);
@@ -3346,36 +3428,39 @@ export class Engine<Context> {
         add(item);
       }
     };
+    const finish = () => {
+      if (delivery && stream && isAlive(position) && cursor.hasRemainder()) {
+        delivery.stream(
+          field,
+          type,
+          args,
+          cursor,
+          result.length,
+          stream.label,
+          this.responsePath(position),
+          this.boundaryPath(position),
+        );
+      } else {
+        cursor.close();
+      }
+    };
     try {
       const work = read();
-      if (work && !isAlive(position)) {
+      if (!pending(work)) {
+        if (this.deadlineMisses) {
+          this.missDeadline([position]);
+          cursor.close();
+        } else {
+          finish();
+        }
+        return true;
+      }
+      if (!isAlive(position)) {
         quiet(work);
         cursor.close();
         return true;
       }
-      this.settle(
-        work,
-        [position],
-        () => {
-          if (delivery && stream && isAlive(position) && cursor.hasRemainder()) {
-            delivery.stream(
-              field,
-              type,
-              args,
-              cursor,
-              result.length,
-              stream.label,
-              this.responsePath(position),
-              this.boundaryPath(position),
-            );
-          } else {
-            cursor.close();
-          }
-        },
-        fail,
-        1,
-        cursor,
-      );
+      this.settlePending(work, [position], finish, fail, 1, cursor);
     } catch (cause) {
       fail(cause);
     }
@@ -3399,19 +3484,17 @@ export class Engine<Context> {
     success: (value: T) => void,
     failure: (cause: unknown) => void,
     depth = 1,
-    cursor?: ListCursor,
   ): void {
     if (!pending(value, depth)) {
       if (deadlinePassed(this.deadline)) {
         this.missDeadline(positions);
-        cursor?.close();
         quiet(value, depth);
         return;
       }
       success(value);
       return;
     }
-    this.settlePending(value, positions, success, failure, depth, cursor);
+    this.settlePending(value, positions, success, failure, depth);
   }
 
   private settlePending<T>(

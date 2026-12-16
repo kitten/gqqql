@@ -355,11 +355,9 @@ function executeTemplate<Context>(
   if (operation.operation.operation === 'subscription') {
     throw requestProblem('Subscriptions use subscribe().');
   }
-  // NOTE(@kitten): Timed async-list execution needs the per-row dispatch and settlement checks.
+
   const Scheduler =
-    cursor === undefined ||
-    operation.operation.operation !== 'query' ||
-    (asyncLists && deadline !== undefined)
+    cursor === undefined || operation.operation.operation !== 'query'
       ? Engine
       : cursor
         ? PreparedEngine

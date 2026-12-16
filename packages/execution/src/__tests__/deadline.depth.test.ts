@@ -12,7 +12,7 @@ import {
   iterableDeadlineStride,
   operationDeadline,
 } from '../deadline';
-import { execute } from '../index';
+import { execute, executeIncrementally } from '../index';
 import { operationCost } from '../internal';
 
 const mutationSchema = buildTestSchema(
@@ -25,6 +25,7 @@ function createStrideProbe<T>(
   clock: { mock: { calls: unknown[] } },
   onExpire: () => void,
   valueOf: (index: number) => T,
+  maxYields = iterableDeadlineStride + 16,
 ) {
   const probe = {
     yielded: 0,
@@ -33,6 +34,9 @@ function createStrideProbe<T>(
     callsBeforeStride: 0,
     step(): T {
       probe.yielded++;
+      if (probe.yielded > maxYields) {
+        throw new Error('Exceeded stride cutoff sentinel.');
+      }
       if (probe.yielded === 1) {
         probe.callsAtStart = clock.mock.calls.length;
         onExpire();
@@ -255,7 +259,7 @@ describe('condition 2: 1,024-item synchronous iterable bound', () => {
       index => ({ value: index }),
     );
     const readValue = vi.fn((parent: unknown) => (parent as { value: number }).value);
-    const result = execute({
+    const result = executeIncrementally({
       schema: incrementalNodesSchema,
       document: parse('{ nodes @stream(initialCount: 2048) { value } }'),
       root: { nodes: probe.generator() },
@@ -263,6 +267,7 @@ describe('condition 2: 1,024-item synchronous iterable bound', () => {
       ...{ [operationDeadline]: 10 },
     });
 
+    expect(Symbol.asyncIterator in result).toBe(false);
     expect(result).toEqual({
       data: { nodes: null },
       errors: [{ ...deadlineError, path: ['nodes'] }],
@@ -314,7 +319,97 @@ describe('condition 2: 1,024-item synchronous iterable bound', () => {
     expect(probe.closed).toBe(true);
     expect(readValue).not.toHaveBeenCalled();
     expect(probe.callsBeforeStride).toBe(probe.callsAtStart);
-    expect(clock).toHaveBeenCalledTimes(probe.callsAtStart + 2);
+    expect(clock).toHaveBeenCalledTimes(probe.callsAtStart + 1);
+  });
+
+  it('does not re-read a changing Symbol.iterator accessor on abstract-object arrays', () => {
+    const schema = buildTestSchema(
+      'type Query { entries: [Entry] } union Entry = Item type Item { value: Int }',
+    );
+    let reads = 0;
+    const entries: { __typename: string; value: number }[] = [
+      { __typename: 'Item', value: 1 },
+      { __typename: 'Item', value: 2 },
+    ];
+    Object.defineProperty(entries, Symbol.iterator, {
+      get() {
+        reads++;
+        if (reads === 1) return Array.prototype[Symbol.iterator];
+        return function* () {
+          throw new Error('Must not re-read Symbol.iterator.');
+        };
+      },
+    });
+    const result = execute({
+      schema,
+      document: parse('{ entries { ... on Item { value } } }'),
+      root: { entries },
+      ...{ [operationDeadline]: performance.now() + 60_000 },
+    });
+
+    expect(reads).toBe(1);
+    expect(result).toEqual({ data: { entries: [{ value: 1 }, { value: 2 }] } });
+  });
+
+  it('bounds leaf-array traversal against growing arrays and growing Proxy length', () => {
+    const schema = buildTestSchema('scalar Grow type Query { grow: [Grow] proxied: [Int] }');
+    const growing = [1, 2];
+    let reads = 0;
+    const proxied = new Proxy([10, 20], {
+      get(target, prop, receiver) {
+        if (prop === 'length') return 2 + reads++;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const result = execute({
+      schema,
+      document: parse('{ grow proxied }'),
+      root: { grow: growing, proxied },
+      scalars: new Map([
+        [
+          'Grow',
+          {
+            coerceResult(value: unknown) {
+              if (growing.length < 10) growing.push(growing.length + 1);
+              return value;
+            },
+          },
+        ],
+      ]),
+      ...{ [operationDeadline]: performance.now() + 60_000 },
+    });
+
+    expect(result).toEqual({ data: { grow: [1, 2], proxied: [10, 20] } });
+  });
+
+  it('does not sample performance.now() per parent row for synchronous @stream cursors', () => {
+    const schema = withIncrementalDirectives(
+      buildTestSchema('type Query { rows: [Row!]! } type Row { items: [Int!]! }'),
+    );
+    const document = parse('{ rows { items @stream(initialCount: 3) } }');
+    const clock = vi.spyOn(performance, 'now');
+    const sampleCount = (rowCount: number) => {
+      const rows = Array.from({ length: rowCount }, (_, i) => ({
+        *items() {
+          yield i;
+          yield i + 1;
+        },
+      }));
+      clock.mockClear();
+      const result = executeIncrementally({
+        schema,
+        document,
+        root: { rows },
+        plainResolvers: { 'Row.items': (row: { items(): Generator<number> }) => row.items() },
+        ...{ [operationDeadline]: performance.now() + 60_000 },
+      });
+      expect(Symbol.asyncIterator in result).toBe(false);
+      return clock.mock.calls.length;
+    };
+
+    const smallCalls = sampleCount(2);
+    const largeCalls = sampleCount(200);
+    expect(largeCalls).toBe(smallCalls);
   });
 });
 
@@ -450,5 +545,61 @@ describe('async timeout signal and ExecutionDeadline', () => {
       errors: [{ ...deadlineError, path: ['slow'] }],
     });
     expect(clock).not.toHaveBeenCalled();
+  });
+
+  it('stops array completion when a proxy length getter synchronously expires the watched deadline', async () => {
+    vi.useFakeTimers();
+    const leafSchema = buildTestSchema('scalar Tag type Query { values: [Tag] }');
+    const leafDeadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
+    const coerceResult = vi.fn((value: unknown) => value);
+    const leafPending = deferredPromise<unknown[]>();
+    const leafExecution = execute({
+      schema: leafSchema,
+      document: parse('{ values }'),
+      resolvers: { 'Query.values': () => leafPending.promise },
+      scalars: new Map([['Tag', { coerceResult }]]),
+      ...{ [operationDeadline]: leafDeadline },
+    });
+    leafPending.resolve(
+      new Proxy(['a', 'b'], {
+        get(target, prop, receiver) {
+          if (prop === 'length') leafDeadline.expire();
+          return Reflect.get(target, prop, receiver);
+        },
+      }),
+    );
+
+    expect(await leafExecution).toEqual({
+      data: { values: null },
+      errors: [{ ...deadlineError, path: ['values'] }],
+    });
+    expect(coerceResult).not.toHaveBeenCalled();
+
+    const objectDeadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
+    const readValue = vi.fn((parent: unknown) => (parent as { value: number }).value);
+    const objectPending = deferredPromise<unknown[]>();
+    const objectExecution = execute({
+      schema: nodesSchema,
+      document: parse('{ nodes { value } }'),
+      resolvers: {
+        'Query.nodes': () => objectPending.promise,
+        'Node.value': readValue,
+      },
+      ...{ [operationDeadline]: objectDeadline },
+    });
+    objectPending.resolve(
+      new Proxy([{ value: 1 }, { value: 2 }], {
+        get(target, prop, receiver) {
+          if (prop === 'length') objectDeadline.expire();
+          return Reflect.get(target, prop, receiver);
+        },
+      }),
+    );
+
+    expect(await objectExecution).toEqual({
+      data: { nodes: null },
+      errors: [{ ...deadlineError, path: ['nodes'] }],
+    });
+    expect(readValue).not.toHaveBeenCalled();
   });
 });

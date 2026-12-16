@@ -266,25 +266,42 @@ test('checks a resolved promise before and after publishing its scalar', async (
 
 test('settles a synchronously nulled stream before dispatching its sibling', async () => {
   const time = clock();
+  let closed = false;
+  let closedBeforeSibling = false;
   const vs = {
     *[Symbol.iterator]() {
-      time.start(1);
-      yield null;
+      try {
+        time.start(1);
+        yield null;
+      } finally {
+        closed = true;
+      }
     },
   };
-  const run = createRunner({ schema, security, root: { vs, one: 1 } });
+  const run = createRunner({
+    schema,
+    security,
+    root: { vs },
+    plainResolvers: {
+      'Query.one': () => {
+        closedBeforeSibling = closed;
+        return 1;
+      },
+    },
+  });
   const response = await run(post('{ vs @stream(initialCount: 1) one }', 'text/event-stream'));
+  expect(closedBeforeSibling).toBe(true);
   expect(time.stop()).toBe(1);
   expect(response.status).toBe(200);
   expect(JSON.parse((await response.text()).split('\n')[1].slice(6))).toEqual({
-    data: { vs: null, one: null },
+    data: { vs: null, one: 1 },
     errors: [
       {
         message: 'Cannot return null for non-nullable field Query.vs.',
         path: ['vs', 0],
         extensions: { coordinate: 'Query.vs' },
       },
-      fieldTimeout,
+      timeout,
     ],
   });
 });
