@@ -212,6 +212,10 @@ Keep directive existence and location checks together in `KnownDirectivesRule`.
 Include unknown and missing required input fields in `ValuesOfCorrectTypeRule`.
 Selecting or removing either rule controls its whole group.
 
+Use the native subscription root check (LLP 0008) for both
+`SingleFieldSubscriptionsRule` and the specified schedule. Share fragment
+summaries within the pass and keep each operation's diagnostics separate.
+
 Include the pinned GraphQL.js incremental checks in the specified rules
 for every schema, regardless of profile or directive definitions. Define
 them independently in the shim and match native validation when outcomes

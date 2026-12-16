@@ -12,12 +12,27 @@ import {
   validate,
   visitInParallel,
   KnownDirectivesRule,
+  SingleFieldSubscriptionsRule,
   TypeInfo,
   type ASTVisitor,
   type ValidationRule,
   ValuesOfCorrectTypeRule,
   visitWithTypeInfo,
 } from '../index';
+
+test('checks shared subscription roots through both the specified and isolated rules', () => {
+  const schema = buildSchema('type Query { q: Int } type Subscription { t: Int }');
+  const operations = Array.from({ length: 6000 }, (_, i) => 'subscription S' + i + '{...A}').join(
+    '\n',
+  );
+  const shared = operations + ' fragment A on Subscription {';
+  const valid = parse(shared + '...B '.repeat(12000) + '} fragment B on Subscription { t }');
+  expect(validate(schema, valid)).toEqual([]);
+
+  const repeated = parse(shared + 't '.repeat(12000) + '}');
+  expect(validate(schema, repeated, [SingleFieldSubscriptionsRule])).toEqual([]);
+  expect(validate(schema, repeated).map(error => error.message)).toEqual(['Validation aborted.']);
+});
 
 test('keeps the canonical rule list frozen after a warm validation pass', () => {
   const schema = buildSchema('type Query { value: Int }');

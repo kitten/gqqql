@@ -1,0 +1,63 @@
+import { Kind } from '@gqqql/ast';
+import { parse } from '@gqqql/query-parser';
+import { schemaFromSDL } from '@gqqql/schema/internal';
+import { parseSchema } from '@gqqql/schema-parser';
+import { expect, test } from 'vitest';
+import { specifiedRules, validate } from '../index';
+
+const schema = schemaFromSDL(parseSchema('type Query { q: Int } type Subscription { t: Int }'));
+const rules = [specifiedRules.singleRootField];
+
+test('reads shared subscription root selections independently of the operation count', () => {
+  const operations = Array.from({ length: 64 }, (_, i) => 'subscription S' + i + '{ ...A }');
+  for (const body of ['t ', '...B ', '... on Subscription { t } ']) {
+    const document = parse(`
+      ${operations.join('\n')}
+      fragment A on Subscription { ${body.repeat(256)} }
+      fragment B on Subscription { t }
+    `);
+    const fragment = document.definitions[operations.length];
+    expect(fragment.kind).toBe(Kind.Fragment);
+    let reads = 0;
+    for (const selection of fragment.selectionSet.selections) {
+      const directives = selection.directives;
+      Object.defineProperty(selection, 'directives', { get: () => (reads++, directives) });
+    }
+    expect(validate(schema, document, { rules })).toEqual([]);
+    expect(reads).toBeLessThan(256 * 10);
+  }
+});
+
+test('combines response keys across aliases, type conditions and cyclic spreads', () => {
+  const document = parse(`
+    subscription A { ...One ...Two }
+    subscription B { ...Two t }
+    subscription C { ... on Query { q } ...Missing }
+    subscription D { ...Many }
+    subscription E { ...One }
+    fragment One on Subscription { ...One ...Two same: t }
+    fragment Two on Subscription { ...One ... on Query { q } }
+    fragment Many on Subscription { t same: t }
+  `);
+  expect(validate(schema, document, { rules }).map(error => error.message)).toEqual(
+    Array(3).fill('A subscription must select exactly one root response field.'),
+  );
+});
+
+test('replays subscription diagnostics in stack order once per named fragment and operation', () => {
+  const document = parse(`
+    subscription A { ...Shared ...Left ...Right }
+    subscription B { ...Left ...Right ...Shared }
+    fragment Left on Subscription { ...Shared __typename __typename }
+    fragment Right on Subscription { ...Shared t @include(if: true) }
+    fragment Shared on Subscription { __typename @skip(if: false) }
+  `);
+  const guard = 'A subscription root selection cannot use @skip or @include.';
+  const meta = 'A subscription root field cannot be a meta-field.';
+  const count = 'A subscription must select exactly one root response field.';
+  const expected = [guard, meta, meta, guard, meta, count, guard, meta, guard, meta, meta, count];
+  expect(validate(schema, document, { rules }).map(error => error.message)).toEqual(expected);
+  expect(validate(schema, document, { rules, maxErrors: 7 }).map(error => error.message)).toEqual(
+    expected.slice(0, 7),
+  );
+});

@@ -127,6 +127,16 @@ ever comparing a binding.
 ## Validation API
 
 Use native indexed membership for subscription root fragment conditions.
+Within one validation, summarize shared subscription selections once.
+Keep only whether they contribute no response key, one particular key or
+multiple keys. Propagate key changes and the presence of diagnostics
+back to callers until stable, including around cycles. Retain child
+links only for diagnostic replay in the original stack order.
+Merge aliases by response key and stop at fields. Check
+directives on spreads even when the target was already visited. Preserve
+the order and multiplicity of directive and meta-field errors for each
+operation, visiting each named fragment at most once per operation.
+Keep the field merge budget independent of this rule.
 
 `validate(schema, document, options?)` returns native error records. The
 public options accept `maxErrors`, `scalars` and mutually exclusive rule lists.
