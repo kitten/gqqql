@@ -88,6 +88,12 @@
             "packages/execution/src/plan.ts": {
               "emptyFragments": "@ref LLP 0005#reuse-and-retention"
             },
+            "packages/execution/src/field-policies.ts": {
+              "groupsBySchema": "@ref LLP 0018#before-execution",
+              "policyGroups/types": "@ref LLP 0018#before-execution",
+              "policyGroups/fields": "@ref LLP 0018#before-execution",
+              "policyGroups/conditions": "@ref LLP 0018#before-execution"
+            },
             "packages/execution/src/request-field.ts": {
               "shapesBySchema": "@ref LLP 0005#reuse-and-retention",
               "fieldShapes/types": "@ref LLP 0005#reuse-and-retention",

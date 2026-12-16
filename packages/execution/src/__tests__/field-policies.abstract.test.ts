@@ -88,19 +88,36 @@ test.each([
       }),
     );
     const coercion = createCoercion(undefined, () => ({ ok: true, value: { n: 0 } }));
-    const result = prepareFieldPolicies(
-      { ...operation, schema: { ...operation.schema, possibleTypes } },
-      EMPTY_VALUES,
-      coercion,
-      ceiling,
-      undefined,
-      true,
-    );
-    expect(result).toHaveProperty('arguments');
+    const indexed = { ...operation.schema, possibleTypes };
+    const walk = () =>
+      prepareFieldPolicies(
+        { ...operation, schema: indexed },
+        EMPTY_VALUES,
+        coercion,
+        ceiling,
+        undefined,
+        true,
+      );
+    expect(walk()).toHaveProperty('arguments');
     // NOTE(@kitten): Each distinct field inspects the objects once, then each group reads its representative.
     expect(reads).toBeLessThanOrEqual(4 * count);
+    reads = 0;
+    expect(walk()).toHaveProperty('arguments');
+    expect(reads).toBeLessThanOrEqual(count + 1);
   },
 );
+
+test('shares schema boundaries across documents but checks each request’s arguments', () => {
+  const schema = nodeSchema(3);
+  function walk(n: number) {
+    const operation = plan(schema, parse('query($n: Int) { node { list(n: $n) { leaf } } }'));
+    const coercion = createCoercion(undefined, () => ({ ok: true, value: { n } }));
+    return prepareFieldPolicies(operation, { n }, coercion, Infinity, undefined, true);
+  }
+  expect(walk(1)).toHaveProperty('arguments');
+  expect(walk(-1)).toMatchObject({ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } });
+  expect(walk(2)).toHaveProperty('arguments');
+});
 
 test('checks concrete policy arguments in order before charging equivalent siblings', () => {
   const schema = nodeSchema(4);

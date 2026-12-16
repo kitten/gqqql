@@ -6,6 +6,7 @@ import {
   unwrapType,
   type Field as SchemaField,
   type NamedType,
+  type Schema,
   type Object as ObjectType,
 } from '@gqqql/schema/internal';
 import { type CoercionResult, type ValueMap } from '@gqqql/values';
@@ -74,76 +75,119 @@ function listDepth(field: SchemaField): number {
   return depth;
 }
 
-// NOTE(@kitten): Adjacent objects preserve traversal order when a later group reports an input error.
-function policyGroups(
-  operation: OperationPlan,
-  objects: readonly ObjectType[],
+interface PolicyGroups {
+  readonly objects: readonly ObjectType[];
+  readonly fields: Map<string, readonly number[]>;
+  readonly conditions: Map<string, readonly number[]>;
+  readonly whole: readonly number[];
+}
+
+const groupsBySchema = new WeakMap<Schema, Map<NamedType, PolicyGroups>>();
+
+function policyGroups(schema: Schema, type: NamedType): PolicyGroups {
+  let types = groupsBySchema.get(schema);
+  if (!types) groupsBySchema.set(schema, (types = new Map()));
+  let groups = types.get(type);
+  if (!groups) {
+    const objects = schema.possibleTypes.get(type.name) ?? [];
+    groups = {
+      objects,
+      fields: new Map(),
+      conditions: new Map(),
+      whole: objects.length ? [objects.length] : [],
+    };
+    types.set(type, groups);
+  }
+  return groups;
+}
+
+function boundaries(
+  schema: Schema,
+  groups: PolicyGroups,
+  name: string,
+  condition: boolean,
   deadline: DeadlineOptions[typeof operationDeadline],
-) {
-  const fields = new Map<string, readonly number[]>();
-  const conditions = new Map<string, readonly number[]>();
+): readonly number[] {
+  const index = condition ? groups.conditions : groups.fields;
+  const known = index.get(name);
+  if (known) return known;
+  if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
 
-  function boundaries(name: string, condition: boolean): readonly number[] {
-    const index = condition ? conditions : fields;
-    const known = index.get(name);
-    if (known) return known;
+  const { objects } = groups;
+  const changes: number[] = [];
+  let schemaName = condition ? schema.types.get(name)?.name : undefined;
+  let previous: string | boolean | undefined;
+  let previousDepth = 0;
+  let previousPolicy: object | undefined;
+  for (let i = 0; i < objects.length; i++) {
+    const object = objects[i];
+    if (condition) {
+      const applies = appliesTo(schema, object, name);
+      if (i && previous !== applies) changes.push(i);
+      previous = applies;
+    } else {
+      const field = getField(schema, object, name);
+      schemaName ??= field?.name;
+      const result = field && unwrapType(field.type);
+      const depth = field ? listDepth(field) : 0;
+      const policy = schema.fieldPolicies?.[object.name + '.' + name];
+      // NOTE(@kitten): Argument defaults belong to each concrete definition.
+      const owner = policy && ('pagination' in policy || 'bulkIds' in policy) ? object : policy;
+      if (i && (previous !== result || previousDepth !== depth || previousPolicy !== owner)) {
+        changes.push(i);
+      }
+      previous = result;
+      previousDepth = depth;
+      previousPolicy = owner;
+    }
+  }
 
-    if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+  if (changes.length) changes.push(objects.length);
+  const ends = changes.length ? changes : groups.whole;
+  if (schemaName) index.set(schemaName, ends);
+  return ends;
+}
 
-    const { schema } = operation;
-    const changes: number[] = [];
-    let previous: string | boolean | undefined;
-    let previousDepth = 0;
-    let previousPolicy: object | undefined;
-    for (let i = 0; i < objects.length; i++) {
-      const object = objects[i];
-      if (condition) {
-        const applies = appliesTo(schema, object, name);
-        if (i && previous !== applies) changes.push(i);
-        previous = applies;
+// NOTE(@kitten): Adjacent objects preserve traversal order when a later group reports an input error.
+function groupEnds(
+  operation: OperationPlan,
+  scope: SelectionScope,
+  groups: PolicyGroups,
+  deadline: DeadlineOptions[typeof operationDeadline],
+): readonly number[] {
+  let ends = groups.whole;
+  let merged: Set<number> | undefined;
+  let fragments: Set<SelectionSet> | undefined;
+  let pending: SelectionSet[] | undefined;
+  let i = 0;
+  while (ends.length < groups.objects.length && (i < scope.sets.length || pending?.length)) {
+    const set = i < scope.sets.length ? scope.sets[i++] : pending!.pop()!;
+    for (const node of set.selections) {
+      let next: readonly number[];
+      if (node.kind === Kind.Field) {
+        next = boundaries(operation.schema, groups, node.name, false, deadline);
+        if (next.length === groups.objects.length) return next;
       } else {
-        const field = getField(schema, object, name);
-        const result = field && unwrapType(field.type);
-        const depth = field ? listDepth(field) : 0;
-        const policy = schema.fieldPolicies?.[object.name + '.' + name];
-        // NOTE(@kitten): Argument defaults belong to each concrete definition.
-        const owner = policy && ('pagination' in policy || 'bulkIds' in policy) ? object : policy;
-        if (i && (previous !== result || previousDepth !== depth || previousPolicy !== owner)) {
-          changes.push(i);
-        }
-        previous = result;
-        previousDepth = depth;
-        previousPolicy = owner;
+        const fragment =
+          node.kind === Kind.InlineFragment ? node : operation.fragments.get(node.name);
+        if (!fragment || fragments?.has(fragment.selectionSet)) continue;
+        next = fragment.typeCondition
+          ? boundaries(operation.schema, groups, fragment.typeCondition, true, deadline)
+          : groups.whole;
+        if (next.length === groups.objects.length) return next;
+        (fragments ??= new Set()).add(fragment.selectionSet);
+        (pending ??= []).push(fragment.selectionSet);
+      }
+      if (next === groups.whole || next === ends) continue;
+      if (ends === groups.whole) ends = next;
+      else {
+        merged ??= new Set(ends);
+        for (const end of next) merged.add(end);
       }
     }
-
-    index.set(name, changes);
-    return changes;
   }
 
-  function ends(scope: SelectionScope): readonly number[] {
-    const ends = new Set<number>();
-    const sets = new Set<SelectionSet>(scope.sets);
-    for (const set of sets) {
-      for (const node of set.selections) {
-        if (node.kind === Kind.Field) {
-          for (const end of boundaries(node.name, false)) ends.add(end);
-        } else {
-          const fragment =
-            node.kind === Kind.InlineFragment ? node : operation.fragments.get(node.name);
-          if (!fragment) continue;
-          sets.add(fragment.selectionSet);
-          if (fragment.typeCondition) {
-            for (const end of boundaries(fragment.typeCondition, true)) ends.add(end);
-          }
-        }
-      }
-    }
-    if (objects.length) ends.add(objects.length);
-    return Array.from(ends).sort((a, b) => a - b);
-  }
-
-  return { objects, ends };
+  return merged ? Array.from(merged).sort((a, b) => a - b) : ends;
 }
 
 interface Visit {
@@ -226,7 +270,6 @@ export function prepareFieldPolicies(
   }
 
   let cost = 0;
-  const groups = new Map<NamedType, ReturnType<typeof policyGroups>>();
   const checked = new Map<SelectionScope, Map<NamedType, number>>();
   const bindings = operation.bindings && { next: new Map<object, BindingIndex>() };
   // NOTE(@kitten): A validated set has the same checks in every merged scope. Below a zero multiplicity mark it checked as -1.
@@ -269,17 +312,9 @@ export function prepareFieldPolicies(
       totals.set(type, Infinity);
       // NOTE(@kitten): Memoize the sum over possible types before another parent expands the same abstract scope.
       if (type.kind !== Kind.ObjectType) {
-        let group = groups.get(type);
-        if (!group) {
-          group = policyGroups(
-            operation,
-            operation.schema.possibleTypes.get(type.name) ?? [],
-            deadline,
-          );
-          groups.set(type, group);
-        }
+        const group = policyGroups(operation.schema, type);
         let start = 0;
-        for (const end of group.ends(scope)) {
+        for (const end of groupEnds(operation, scope, group, deadline)) {
           const size = end - start;
           pending.push({
             scope,
