@@ -95,6 +95,53 @@ function getObject(search: URLSearchParams, key: string): Record<string, unknown
   return value;
 }
 
+const isBun =
+  typeof (globalThis as { Bun?: unknown }).Bun === 'object' &&
+  (globalThis as { Bun?: unknown }).Bun !== null;
+
+interface BunServerLike {
+  readonly [Symbol.toStringTag]?: unknown;
+  requestIP(request: Request): unknown;
+}
+
+function isBunServer(value: unknown): value is BunServerLike {
+  if (!isBun || typeof value !== 'object' || value === null) return false;
+  const tag = (value as BunServerLike)[Symbol.toStringTag];
+  return (
+    (tag === 'HTTPServer' ||
+      tag === 'HTTPSServer' ||
+      tag === 'DebugHTTPServer' ||
+      tag === 'DebugHTTPSServer') &&
+    typeof (value as BunServerLike).requestIP === 'function'
+  );
+}
+
+function isFixedContentLength(header: string | null): boolean {
+  if (!header || header.length > 16) return false;
+  let value = 0;
+  for (let i = 0; i < header.length; i++) {
+    const digit = header.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return false;
+    value = value * 10 + digit;
+  }
+  return Number.isSafeInteger(value);
+}
+
+// @ref LLP 0018#adapter
+function hasBunFixedBodyFrame(
+  request: Request,
+  contentLength: string | null,
+  host: unknown,
+): boolean {
+  if (!isBunServer(host) || !isFixedContentLength(contentLength)) return false;
+  if (request.headers.get('transfer-encoding') !== null) return false;
+  try {
+    return host.requestIP(request) != null;
+  } catch {
+    return false;
+  }
+}
+
 async function readFetchBody(
   request: Request,
   maxBytes: number,
@@ -139,9 +186,12 @@ async function readFetchBody(
 export function checkRequestBody(
   request: RunnerRequest | Request,
   maxBytes: number,
+  host?: unknown,
 ): void | Promise<unknown> {
   if ('readBody' in request) return request.checkBody(maxBytes);
-  if (Number(request.headers.get('content-length')) > maxBytes) throw new PayloadTooLarge();
+  const contentLength = request.headers.get('content-length');
+  if (Number(contentLength) > maxBytes) throw new PayloadTooLarge();
+  if (maxBytes === Infinity || hasBunFixedBodyFrame(request, contentLength, host)) return;
   if (request.body !== null) return readFetchBody(request, maxBytes, true);
 }
 
@@ -161,6 +211,7 @@ export async function readParameters(
   request: RunnerRequest | Request,
   trusted: boolean,
   maxBodyBytes: number,
+  host?: unknown,
 ): Promise<RequestParameters> {
   if (request.method !== 'POST') {
     const search = searchParams(request.url);
@@ -186,19 +237,31 @@ export async function readParameters(
     !acceptsJSON(request.headers.get('content-type') ?? '') ||
     (encoding !== null && encoding.toLowerCase() !== 'identity')
   ) {
-    await checkRequestBody(request, maxBodyBytes);
+    await checkRequestBody(request, maxBodyBytes, host);
     throw new HTTPRequestError(415, 'Expected a UTF-8 application/json request body.');
   }
   let value: unknown;
   const direct = 'readBody' in request;
-  const length = direct ? request.bodyBytes : undefined;
-  if ((length ?? Number(request.headers.get('content-length'))) > maxBodyBytes) {
-    throw new PayloadTooLarge();
+  let contentLength: string | null = null;
+  if (direct) {
+    if ((request.bodyBytes ?? Number(request.headers.get('content-length'))) > maxBodyBytes) {
+      throw new PayloadTooLarge();
+    }
+  } else {
+    contentLength = request.headers.get('content-length');
+    if (Number(contentLength) > maxBodyBytes) throw new PayloadTooLarge();
   }
+  const framed =
+    !direct && maxBodyBytes !== Infinity && hasBunFixedBodyFrame(request, contentLength, host);
   try {
     const raw = await (direct
       ? request.readBody(maxBodyBytes)
-      : readFetchBody(request, maxBodyBytes));
+      : maxBodyBytes === Infinity || framed
+        ? request.arrayBuffer()
+        : readFetchBody(request, maxBodyBytes));
+    if (framed && typeof raw !== 'string' && raw && raw.byteLength > maxBodyBytes) {
+      throw new PayloadTooLarge();
+    }
     value = JSON.parse(typeof raw === 'string' ? raw : utf8.decode(raw));
   } catch (cause) {
     if (isPayloadTooLarge(cause)) throw cause;

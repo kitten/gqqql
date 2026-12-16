@@ -168,9 +168,10 @@ async function rejectPost<Output>(
   maxBytes: number,
   status: number,
   message: string,
+  host?: unknown,
 ): Promise<Output> {
   try {
-    await checkRequestBody(request, maxBytes);
+    await checkRequestBody(request, maxBytes, host);
   } catch (cause) {
     if (isPayloadTooLarge(cause)) {
       return plain(reply, 413, 'The request body is too large.');
@@ -407,12 +408,13 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     request: RunnerRequest | Request,
     reply: Reply<Output>,
     fetchRequest?: () => Promise<Request>,
+    host?: unknown,
   ): Promise<Output> {
     const { method } = request;
     const direct = 'readBody' in request;
     if (method !== 'POST' && !direct) {
       try {
-        const checked = checkRequestBody(request, security.http.maxBodyBytes);
+        const checked = checkRequestBody(request, security.http.maxBodyBytes, host);
         if (checked) await checked;
       } catch (cause) {
         if (isPayloadTooLarge(cause)) {
@@ -429,13 +431,13 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     if (targetBytes === undefined) {
       const message = 'Invalid request URL.';
       return method === 'POST'
-        ? rejectPost(request, reply, security.http.maxBodyBytes, 400, message)
+        ? rejectPost(request, reply, security.http.maxBodyBytes, 400, message, host)
         : plain(reply, 400, message);
     }
     if (targetBytes > security.http.maxRequestTargetBytes) {
       const message = 'The request target is too large.';
       return method === 'POST'
-        ? rejectPost(request, reply, security.http.maxBodyBytes, 414, message)
+        ? rejectPost(request, reply, security.http.maxBodyBytes, 414, message, host)
         : plain(reply, 414, message);
     }
     if (method !== 'POST' && !request.headers.get(preflightHeader)?.trim()) {
@@ -451,7 +453,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     if (!choice) {
       const message = 'No acceptable GraphQL response media type.';
       return method === 'POST'
-        ? rejectPost(request, reply, security.http.maxBodyBytes, 406, message)
+        ? rejectPost(request, reply, security.http.maxBodyBytes, 406, message, host)
         : plain(reply, 406, message);
     }
     let selected: Representation = choice;
@@ -506,6 +508,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         request,
         trusted !== undefined,
         security.http.maxBodyBytes,
+        host,
       );
       if (trusted?.ready) await trusted.ready;
       phase = trusted ? 'request' : 'parse';
@@ -737,8 +740,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   }
 
   const handler = attachTransport(
-    (request: Request) => {
-      const response = handle(request, fetchReply);
+    (request: Request, host?: unknown) => {
+      const response = handle(request, fetchReply, undefined, host);
       return request.method === 'HEAD' ? response.then(stripHeadBody) : response;
     },
     handle,

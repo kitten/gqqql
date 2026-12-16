@@ -100,9 +100,20 @@ that ends with the initial headers has no body. Otherwise count DATA with
 or without a declared length, including on ignored bodies. A declared
 empty body gives Fetch a null body. For lengthless HTTP/2 streams, apply
 Fetch method normalization when deciding whether to supply a body.
-Reuse the accumulated bytes when concatenating a counted body. Fetch Requests can
-pair an independent body stream with the header, so keep counting their
-actual bytes. See [HTTP body framing](references.md#body-framing).
+Reuse the accumulated bytes when concatenating a counted body. On Bun, when
+the handler receives a native `Bun.serve` server argument whose `requestIP`
+confirms the request came directly from the server wire (excluding synthetic,
+cloned or Unix-socket requests), and the headers carry a single decimal
+safe-integer `Content-Length` within `maxBodyBytes` with no
+`Transfer-Encoding`, the runner may skip `ReadableStream` chunk counting. In
+that case, read POST bodies directly with `arrayBuffer()` while still verifying
+the received byte length against `maxBodyBytes`, and skip draining unread
+bodies on non-POST or rejected POST requests within the limit. Because a Fetch
+Request can pair an independent body stream with its header, generic Fetch
+Requests, chunked or lengthless bodies, ambiguous `Content-Length` headers and
+requests without that Bun wire proof continue to count actual stream bytes and
+cancel on the first chunk crossing the ceiling. See
+[HTTP body framing](references.md#body-framing).
 Validate the Host before native dispatch. Resolve an origin-form target
 against the validated origin only when a consumer needs the URL. Parse
 absolute-form targets at entry to reject credentials.
