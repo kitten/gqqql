@@ -15,9 +15,11 @@ export interface DeadlineOptions {
   [operationDeadline]?: number | ExecutionDeadline;
 }
 
+export const iterableDeadlineStride = 1024;
+
 export function deadlinePassed(deadline: DeadlineOptions[typeof operationDeadline]): boolean {
   return typeof deadline === 'number'
-    ? performance.now() >= deadline
+    ? deadline !== Infinity && performance.now() >= deadline
     : deadline?.expired() === true;
 }
 
@@ -30,6 +32,7 @@ export function hasTimeout(result: { readonly errors?: readonly ResponseError[] 
 }
 
 export class ExecutionDeadline {
+  private tripped = false;
   private controller: AbortController | undefined;
   private composed: AbortSignal | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,7 +44,9 @@ export class ExecutionDeadline {
 
   get signal(): AbortSignal {
     if (this.composed) return this.composed;
-    const signal = (this.controller ??= new AbortController()).signal;
+    const controller = (this.controller ??= new AbortController());
+    if (this.tripped) controller.abort(deadlineExceeded);
+    const signal = controller.signal;
     return (this.composed = this.parent ? AbortSignal.any([this.parent, signal]) : signal);
   }
 
@@ -50,22 +55,38 @@ export class ExecutionDeadline {
   }
 
   expired(): boolean {
-    return this.composed?.reason === deadlineExceeded || performance.now() >= this.end;
+    if (this.tripped) return true;
+    if (this.composed?.reason === deadlineExceeded) {
+      this.tripped = true;
+      return true;
+    }
+    if (this.end === Infinity) return false;
+
+    if (performance.now() >= this.end) {
+      this.tripped = true;
+      return true;
+    }
+    return false;
   }
 
   expire(): void {
+    this.tripped = true;
     this.controller?.abort(deadlineExceeded);
   }
 
   watch(): AbortSignal {
     const signal = this.signal;
-    if (!signal.aborted && this.timer === undefined) this.arm(this.end - performance.now());
+    if (!signal.aborted && this.timer === undefined && this.end !== Infinity) {
+      this.arm(this.end - performance.now());
+    }
     return signal;
   }
 
   private arm(remaining: number): void {
-    if (remaining <= 0) this.controller!.abort(deadlineExceeded);
-    else {
+    if (remaining <= 0) {
+      this.timer = undefined;
+      this.expire();
+    } else {
       this.timer = setTimeout(
         () => this.arm(this.end - performance.now()),
         Math.min(2_147_483_647, Math.ceil(remaining)),
@@ -81,19 +102,23 @@ export class ExecutionDeadline {
   }
 
   wait<T>(work: PromiseOrValue<T>, discard?: (value: T) => void): PromiseOrValue<T> {
-    const remaining = this.end - performance.now();
-    const expired = remaining <= 0;
+    const remaining = this.tripped
+      ? 0
+      : this.end === Infinity
+        ? Infinity
+        : this.end - performance.now();
+    const expired = remaining <= 0 || this.composed?.reason === deadlineExceeded;
     if (!pending(work)) {
-      if (expired || this.composed?.reason === deadlineExceeded) {
-        this.controller?.abort(deadlineExceeded);
+      if (expired) {
+        this.expire();
         discard?.(work);
         throw deadlineExceeded;
       }
       return work;
     }
     const signal = this.signal;
-    if (expired) this.controller!.abort(deadlineExceeded);
-    if (!signal.aborted && this.timer === undefined) this.arm(remaining);
+    if (expired) this.expire();
+    if (!signal.aborted && this.timer === undefined && this.end !== Infinity) this.arm(remaining);
     return new Promise<T>((resolve, reject) => {
       const aborted = () => reject(signal.reason);
       if (signal.aborted) aborted();
@@ -101,7 +126,7 @@ export class ExecutionDeadline {
       Promise.resolve(work).then(
         value => {
           signal.removeEventListener('abort', aborted);
-          if (performance.now() >= this.end) this.controller!.abort(deadlineExceeded);
+          if (this.expired()) this.expire();
           if (signal.aborted) {
             aborted();
             discard?.(value);
@@ -109,7 +134,7 @@ export class ExecutionDeadline {
         },
         error => {
           signal.removeEventListener('abort', aborted);
-          if (performance.now() >= this.end) this.controller!.abort(deadlineExceeded);
+          if (this.expired()) this.expire();
           reject(signal.aborted ? signal.reason : error);
         },
       );

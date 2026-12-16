@@ -80,6 +80,7 @@ import {
   deadlinePassed,
   ExecutionDeadline,
   fieldTimeout,
+  iterableDeadlineStride,
   operationDeadline,
   type DeadlineOptions,
 } from './deadline';
@@ -971,7 +972,8 @@ export class Engine<Context> {
   ): PromiseOrValue<ExecutionResult> {
     const target = { position: this.rootPosition, source: undefined, data: this.result.data! };
     if (this.cancellation) onAbort(this.cancellation, (this.abortListener = this.abort.bind(this)));
-    if (this.cancellation && !plain && isFieldFailure(value) && !deadlinePassed(this.deadline)) {
+    this.checkDepthDeadline();
+    if (this.cancellation && !plain && isFieldFailure(value) && !this.deadlineMisses) {
       this.fail(this.fieldPosition(field, target), field, failureCause(value));
     } else if (this.rootPosition.dead) quiet(value);
     else if (this.cancellation && plain) {
@@ -1022,12 +1024,14 @@ export class Engine<Context> {
       data,
       'item',
     );
+    this.checkDepthDeadline();
     this.complete(type, item, source, field, args, false);
     return this.start();
   }
 
   private initialDrain(root?: Target): ExecutionResult | undefined {
     if (root) {
+      this.checkDepthDeadline();
       const field = this.delivery ? undefined : rootFieldSchedule(this.plan);
       if (field) {
         this.resolveField(field, [root], true);
@@ -1143,15 +1147,13 @@ export class Engine<Context> {
     for (const position of positions) if (isAlive(position)) misses.add(position);
   }
 
-  private fieldExpired(position: Position, value?: unknown): boolean {
-    if (!this.deadlineMisses && !deadlinePassed(this.deadline)) return false;
-    this.missDeadline([position]);
-    quiet(value);
-    return true;
+  protected checkDepthDeadline(): void {
+    if (this.deadline !== undefined && !this.deadlineMisses && deadlinePassed(this.deadline)) {
+      this.missDeadline();
+    }
   }
 
-  private listExpired(position: Position, value?: unknown): boolean {
-    if (!this.deadlineMisses && !deadlinePassed(this.deadline)) return false;
+  private expireList(position: Position, value?: unknown): void {
     if (isAlive(position)) {
       position.dead = true;
       this.missDeadline();
@@ -1159,6 +1161,11 @@ export class Engine<Context> {
       this.nullPosition(position);
     }
     quiet(value);
+  }
+
+  private listExpired(position: Position, value?: unknown): boolean {
+    if (!this.deadlineMisses && !deadlinePassed(this.deadline)) return false;
+    this.expireList(position, value);
     return true;
   }
 
@@ -1207,6 +1214,7 @@ export class Engine<Context> {
         queue.delete(min);
       }
       if (wave !== undefined) {
+        this.checkDepthDeadline();
         if (this.lastEnqueued?.depth === depth) this.lastEnqueued = undefined;
         if (Array.isArray(wave)) {
           for (let i = 0; i < wave.length; i++) this.resolveRecord(wave[i]);
@@ -1225,6 +1233,7 @@ export class Engine<Context> {
         !this.lazyQueue?.pending &&
         this.canAdvanceMutation()
       ) {
+        this.checkDepthDeadline();
         const serial = this.serial!;
         const next = serial.fields[serial.index++];
         this.resolveField(next, [serial.target]);
@@ -1555,7 +1564,7 @@ export class Engine<Context> {
     if (this.errors !== undefined && !records.some(record => isAlive(record.position))) return;
 
     const deadline = this.deadline;
-    if (this.deadlineMisses || deadlinePassed(deadline)) {
+    if (this.deadlineMisses) {
       this.missDeadline(records.map(record => this.fieldPosition(field, record)));
       return;
     }
@@ -1615,8 +1624,7 @@ export class Engine<Context> {
         step === true ||
         options.fallbackResolver ||
         this.errors !== undefined ||
-        this.deadlineMisses ||
-        deadlinePassed(this.deadline)
+        this.deadlineMisses
       ) {
         this.resolveField(field, records, root);
         continue;
@@ -1704,8 +1712,7 @@ export class Engine<Context> {
     const record = records[0];
     if (this.errors !== undefined && !isAlive(record.position)) return;
 
-    const deadline = this.deadline;
-    if (this.deadlineMisses || deadlinePassed(deadline)) {
+    if (this.deadlineMisses) {
       this.missDeadline([this.fieldPosition(field, record)]);
       return;
     }
@@ -1748,17 +1755,11 @@ export class Engine<Context> {
       const scalar =
         step !== true && value != null && typeof value !== 'object' && typeof value !== 'function';
       if (scalar) {
-        if (position) {
-          if (deadline !== undefined) {
-            if (this.fieldExpired(position, value)) return;
-            write(position, null);
-          }
-          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-        }
+        if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
         const builtin = primitive(step);
         value = builtin ? builtin(value) : this.coercion.leafCoercer(step)(value);
       }
-      if (deadline !== undefined && deadlinePassed(deadline)) {
+      if (this.deadlineMisses) {
         this.missDeadline([
           position ?? createPosition(record.position, key, required, record.data),
         ]);
@@ -1804,7 +1805,10 @@ export class Engine<Context> {
       }
     } catch (cause) {
       position ??= createPosition(record.position, key, required, record.data);
-      if (deadline !== undefined && this.fieldExpired(position)) return;
+      if (this.deadlineMisses) {
+        this.missDeadline([position]);
+        return;
+      }
       if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
       this.fail(position, field, cause);
     }
@@ -1835,7 +1839,7 @@ export class Engine<Context> {
       if (!alive) return;
     }
     const deadline = this.deadline;
-    if (this.deadlineMisses || deadlinePassed(deadline)) {
+    if (this.deadlineMisses) {
       const positions: Position[] = [];
       for (let i = 0; i < length; i++) {
         if (!isBatchAlive(batch, i)) continue;
@@ -1890,14 +1894,7 @@ export class Engine<Context> {
       const typeName = field.parentType.name;
       for (let i = 0; i < length; i++) {
         if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
-        if (deadline !== undefined && deadlinePassed(deadline)) {
-          datas[i][key] = null;
-          this.missDeadline([
-            createPosition(batchPosition(batch, i), key, !field.nullable, datas[i]),
-          ]);
-        } else {
-          datas[i][key] = typeName;
-        }
+        datas[i][key] = typeName;
       }
       return;
     }
@@ -1928,10 +1925,7 @@ export class Engine<Context> {
         ? namedType
         : undefined;
 
-    if (
-      leaf &&
-      (plain || (useProperty ? !resolve || length > 1 : !resolve && deadline === undefined))
-    ) {
+    if (leaf && (plain || (useProperty ? !resolve || length > 1 : !resolve))) {
       const prefetched = direct
         ? this.completeDirectScalarBatch(field, batch, leaf, direct)
         : resolve
@@ -1988,7 +1982,6 @@ export class Engine<Context> {
     const coerce: LeafCoercer = builtin ?? this.coercion.leafCoercer(leaf);
     const key = field.responseKey;
     const required = !field.nullable;
-    const deadline = this.deadline;
     const state = this.resolverState();
     const sources = batch.sources;
     const datas = batch.datas;
@@ -1997,7 +1990,7 @@ export class Engine<Context> {
     const invoke = binder(this.context, access);
     for (let i = 0; i < length; i++) {
       if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
-      if (deadline !== undefined && deadlinePassed(deadline)) return [i, undefined];
+      if (this.deadlineMisses) return [i, undefined];
       const data = datas[i];
       access.begin(i);
       try {
@@ -2009,23 +2002,18 @@ export class Engine<Context> {
         }
         const pos = access.activePosition;
         const owned = pos?.ownedSignals;
-        if (
-          (value == null ? required : typeof value === 'object' || typeof value === 'function') ||
-          (deadline !== undefined &&
-            (!builtin || builtin === canonicalFloatResult || owned) &&
-            deadlinePassed(deadline))
-        ) {
+        if (value == null ? required : typeof value === 'object' || typeof value === 'function') {
           return [i, value, pos];
         }
         if (owned) this.releaseSignals(owned);
         const output = value == null ? null : coerce(value);
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, pos];
+        if (this.deadlineMisses) return [i, value, pos];
         data[key] = output;
       } catch (cause) {
         access.activeIndex = -1;
         const failed =
           access.activePosition ?? createPosition(batchPosition(batch, i), key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (this.deadlineMisses) {
           return [i, fieldFailure(cause), failed];
         }
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
@@ -2047,7 +2035,6 @@ export class Engine<Context> {
     const key = field.responseKey;
     const name = field.name;
     const required = !field.nullable;
-    const deadline = this.deadline;
     const sources = batch.sources;
     const datas = batch.datas;
     const length = sources.length;
@@ -2071,11 +2058,11 @@ export class Engine<Context> {
         }
 
         const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, undefined];
+        if (this.deadlineMisses) return [i, value, undefined];
         data[key] = output;
       } catch (cause) {
         const failed = createPosition(batchPosition(batch, i), key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (this.deadlineMisses) {
           return [i, fieldFailure(cause), failed];
         }
         this.fail(failed, field, cause);
@@ -2094,7 +2081,6 @@ export class Engine<Context> {
     let coerce: LeafCoercer | undefined = builtin;
     const key = field.responseKey;
     const required = !field.nullable;
-    const deadline = this.deadline;
     const state = this.resolverState();
     const sources = batch.sources;
     const datas = batch.datas;
@@ -2102,7 +2088,7 @@ export class Engine<Context> {
     const context = this.context;
     for (let i = 0; i < length; i++) {
       if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
-      if (deadline !== undefined && deadlinePassed(deadline)) return [i, undefined];
+      if (this.deadlineMisses) return [i, undefined];
       const data = datas[i];
       const view = new LazyPositionResolverView(field, args, state, batch, i);
       try {
@@ -2112,23 +2098,18 @@ export class Engine<Context> {
           return;
         }
         const owned = viewPosition(view, false)?.ownedSignals;
-        if (
-          (value == null ? required : typeof value === 'object' || typeof value === 'function') ||
-          (deadline !== undefined &&
-            (!builtin || builtin === canonicalFloatResult || owned) &&
-            deadlinePassed(deadline))
-        ) {
+        if (value == null ? required : typeof value === 'object' || typeof value === 'function') {
           return [i, value, viewPosition(view, true)];
         }
         if (owned) this.releaseSignals(owned);
         const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
-        if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (this.deadlineMisses) {
           return [i, value, viewPosition(view, true)];
         }
         data[key] = output;
       } catch (cause) {
         const failed = viewPosition(view, true)!;
-        if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (this.deadlineMisses) {
           return [i, fieldFailure(cause), failed];
         }
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
@@ -2169,7 +2150,6 @@ export class Engine<Context> {
   ): ScalarResume | undefined {
     const key = field.responseKey;
     const required = !field.nullable;
-    const deadline = this.deadline;
     const returnedErrors = this.returnedErrors;
     const state = this.resolverState();
     const sources = batch.sources;
@@ -2186,7 +2166,7 @@ export class Engine<Context> {
         indices ??= initBatchIndices(count);
         continue;
       }
-      if (deadline !== undefined && deadlinePassed(deadline)) {
+      if (this.deadlineMisses) {
         this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
         return [i, undefined];
       }
@@ -2201,7 +2181,7 @@ export class Engine<Context> {
         }
         const pos = access.activePosition;
         const owned = pos?.ownedSignals;
-        if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (this.deadlineMisses) {
           this.enqueueChildBatch(
             field,
             batch,
@@ -2260,7 +2240,7 @@ export class Engine<Context> {
         access.activeIndex = -1;
         const failed =
           access.activePosition ?? createPosition(batchPosition(batch, i), key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (this.deadlineMisses) {
           this.enqueueChildBatch(
             field,
             batch,
@@ -2292,7 +2272,6 @@ export class Engine<Context> {
     const key = field.responseKey;
     const name = field.name;
     const required = !field.nullable;
-    const deadline = this.deadline;
     const returnedErrors = this.returnedErrors;
     const state = rich ? this.resolverState() : undefined;
     const sources = batch.sources;
@@ -2308,7 +2287,7 @@ export class Engine<Context> {
         indices ??= initBatchIndices(count);
         continue;
       }
-      if (deadline !== undefined && deadlinePassed(deadline)) {
+      if (this.deadlineMisses) {
         this.enqueueChildBatch(field, batch, objectType, indices, childSources, childDatas, count);
         return [i, undefined];
       }
@@ -2327,7 +2306,7 @@ export class Engine<Context> {
           return;
         }
         const owned = view && viewPosition(view, false)?.ownedSignals;
-        if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (this.deadlineMisses) {
           this.enqueueChildBatch(
             field,
             batch,
@@ -2386,7 +2365,7 @@ export class Engine<Context> {
         const failed = view
           ? viewPosition(view, true)!
           : createPosition(batchPosition(batch, i), key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (this.deadlineMisses) {
           this.enqueueChildBatch(
             field,
             batch,
@@ -2420,12 +2399,11 @@ export class Engine<Context> {
     let coerce: LeafCoercer | undefined = builtin;
     const key = field.responseKey;
     const required = !field.nullable;
-    const deadline = this.deadline;
     const state = rich && this.resolverState();
     for (let i = 0; i < records.length; i++) {
       const { position, source, data } = records[i];
       if (this.errors !== undefined && !isAlive(position)) continue;
-      if (rich && deadline !== undefined && deadlinePassed(deadline)) return [i, undefined];
+      if (this.deadlineMisses) return [i, undefined];
       let view: LazyPositionResolverView | undefined;
       try {
         let value: unknown;
@@ -2443,19 +2421,12 @@ export class Engine<Context> {
           return;
         }
         const owned = view && viewPosition(view, false)?.ownedSignals;
-        // NOTE(@kitten): Rich Float columns also check the deadline before coercion.
-        if (
-          (value == null ? required : typeof value === 'object' || typeof value === 'function') ||
-          (rich &&
-            deadline !== undefined &&
-            (!builtin || builtin === canonicalFloatResult || owned) &&
-            deadlinePassed(deadline))
-        ) {
+        if (value == null ? required : typeof value === 'object' || typeof value === 'function') {
           return [i, value, view && viewPosition(view, true)];
         }
         if (owned) this.releaseSignals(owned);
         const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
-        if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (this.deadlineMisses) {
           return [i, value, view && viewPosition(view, true)];
         }
         data[key] = output;
@@ -2463,7 +2434,7 @@ export class Engine<Context> {
         const failed = view
           ? viewPosition(view, true)!
           : createPosition(position, key, required, data);
-        if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (this.deadlineMisses) {
           return [i, fieldFailure(cause), failed];
         }
         if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
@@ -2480,12 +2451,9 @@ export class Engine<Context> {
   ): void {
     const coordinates = field.coordinate;
     if (coordinates === undefined && field.name === '__typename') {
-      const deadline = this.deadline;
       for (const record of records) {
         if (this.errors && !isAlive(record.position)) continue;
-        if (deadline !== undefined && deadlinePassed(deadline)) {
-          this.missDeadline([this.fieldPosition(field, record)]);
-        } else record.data[field.responseKey] = field.parentType.name;
+        record.data[field.responseKey] = field.parentType.name;
       }
       return;
     }
@@ -2501,11 +2469,7 @@ export class Engine<Context> {
         ? namedType
         : undefined;
     let prefetched: ScalarResume | undefined;
-    if (
-      leaf &&
-      (plain ||
-        (useProperty ? !resolve || records.length > 1 : !resolve && this.deadline === undefined))
-    ) {
+    if (leaf && (plain || (useProperty ? !resolve || records.length > 1 : !resolve))) {
       prefetched = this.completeScalarPrefix(
         field,
         records,
@@ -2530,7 +2494,6 @@ export class Engine<Context> {
     prefetched?: ScalarResume,
     useProperty = true,
   ): void {
-    const timed = this.deadline !== undefined;
     const responseKey = field.responseKey;
     const required = !field.nullable;
     const builtin = leaf && primitive(leaf);
@@ -2547,7 +2510,11 @@ export class Engine<Context> {
       const position =
         (first && prefetched[2]) ||
         createPosition(record.position, responseKey, required, record.data);
-      if (timed && this.fieldExpired(position, first ? prefetched[1] : undefined)) continue;
+      if (this.deadlineMisses) {
+        this.missDeadline([position]);
+        if (first) quiet(prefetched[1]);
+        continue;
+      }
 
       const parent = record.source;
       try {
@@ -2581,12 +2548,16 @@ export class Engine<Context> {
           quiet(value);
           return;
         }
-        if (timed && this.fieldExpired(position, value)) continue;
-        if (timed) write(position, null);
+        if (this.deadlineMisses) {
+          this.missDeadline([position]);
+          quiet(value);
+          continue;
+        }
         if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           const output = (coerce ??= this.coercion.leafCoercer(leaf))(value);
-          if (!timed || !this.fieldExpired(position)) write(position, output);
+          if (this.deadlineMisses) this.missDeadline([position]);
+          else write(position, output);
           continue;
         }
         if (!pending(value)) {
@@ -2594,7 +2565,7 @@ export class Engine<Context> {
           this.complete(field.definition.type, position, value, field, valueArgs, true, true);
           continue;
         }
-        if (!timed) write(position, null);
+        write(position, null);
         if (
           records.length >= pendingColumnThreshold &&
           !this.rootPosition.dead &&
@@ -2609,7 +2580,10 @@ export class Engine<Context> {
         }
         this.settleField(value, position, field, valueArgs);
       } catch (cause) {
-        if (timed && this.fieldExpired(position)) continue;
+        if (this.deadlineMisses) {
+          this.missDeadline([position]);
+          continue;
+        }
         if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
         this.fail(position, field, cause);
       }
@@ -2646,7 +2620,11 @@ export class Engine<Context> {
       quiet(value);
       return;
     }
-    if (this.deadline !== undefined && this.fieldExpired(position, value)) return;
+    if (this.deadlineMisses) {
+      this.missDeadline([position]);
+      quiet(value);
+      return;
+    }
     try {
       if (isFieldFailure(value)) {
         this.fail(position, field, failureCause(value));
@@ -2738,9 +2716,15 @@ export class Engine<Context> {
         const result: unknown[] = [];
         write(position, result);
         const timed = this.deadline !== undefined;
+        let count = 0;
         for (const entry of value as Iterable<unknown>) {
-          if (timed && this.listExpired(position)) {
-            quiet(entry);
+          if (
+            this.deadlineMisses ||
+            (timed &&
+              (++count & (iterableDeadlineStride - 1)) === 0 &&
+              deadlinePassed(this.deadline))
+          ) {
+            this.expireList(position, entry);
             quiet(value);
             break;
           }
@@ -2750,7 +2734,8 @@ export class Engine<Context> {
           if (leaf && entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
             try {
               const output = this.coercion.leaf(leaf, entry);
-              if (timed && this.listExpired(position)) {
+              if (this.deadlineMisses) {
+                this.expireList(position);
                 quiet(value);
                 break;
               }
@@ -2771,7 +2756,8 @@ export class Engine<Context> {
       if (!schemaType) throw new TypeError('Unknown field type ' + type.name + '.');
       if (schemaType.kind === Kind.ScalarType || schemaType.kind === Kind.EnumType) {
         const output = this.coercion.leaf(schemaType, value);
-        if (this.deadline === undefined || !this.fieldExpired(position)) write(position, output);
+        if (this.deadlineMisses) this.missDeadline([position]);
+        else write(position, output);
       } else if (schemaType.kind === Kind.ObjectType) {
         const loadable =
           this.options.objectLoaders &&
@@ -2799,9 +2785,15 @@ export class Engine<Context> {
       }
     } catch (cause) {
       if (type.kind === Kind.ListType) quiet(value);
+      if (this.deadlineMisses) {
+        if (type.kind === Kind.ListType) this.expireList(position);
+        else this.missDeadline([position]);
+        return;
+      }
       if (
+        type.kind === Kind.ListType &&
         this.deadline !== undefined &&
-        (type.kind === Kind.ListType ? this.listExpired(position) : this.fieldExpired(position))
+        this.listExpired(position)
       ) {
         return;
       }
@@ -2849,7 +2841,11 @@ export class Engine<Context> {
     named: unknown,
   ): void {
     if (!pending(named)) {
-      if (this.deadline !== undefined && this.fieldExpired(position, named)) return;
+      if (this.deadlineMisses) {
+        this.missDeadline([position]);
+        quiet(named);
+        return;
+      }
       if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
       this.completeAbstract(position, value, field, abstractName, named);
       return;
@@ -2986,7 +2982,10 @@ export class Engine<Context> {
       this.asyncLists,
     );
     if (projected === undefined) return false;
-    if (this.deadline !== undefined && this.fieldExpired(position)) return true;
+    if (this.deadline !== undefined && (this.deadlineMisses || deadlinePassed(this.deadline))) {
+      this.missDeadline([position]);
+      return true;
+    }
     write(position, projected);
     position.target = releasedTarget;
     return true;
@@ -3019,18 +3018,16 @@ export class Engine<Context> {
     let count = 0;
     let size = 0;
     write(position, result);
+    if (this.deadlineMisses) {
+      this.expireList(position, entries);
+      return;
+    }
     const timed = this.deadline !== undefined;
     if (typeof object !== 'string' && scope && standardIterator && !resolve) {
       const length = entries.length;
       let i = 0;
       for (; i < length; i++) {
         const entry = entries[i];
-        if (timed && this.listExpired(position)) {
-          quiet(entry);
-          quiet(entries);
-          result.length = i;
-          return;
-        }
         if (
           entry == null ||
           typeof entry !== 'object' ||
@@ -3073,8 +3070,8 @@ export class Engine<Context> {
       size = i;
       for (; i < length; i++) {
         const entry = entries[i];
-        if (timed && this.listExpired(position)) {
-          quiet(entry);
+        if (this.deadlineMisses) {
+          this.expireList(position, entry);
           quiet(entries);
           break;
         }
@@ -3103,7 +3100,8 @@ export class Engine<Context> {
           }
         } catch (cause) {
           result[index] = null;
-          if (!timed || !this.fieldExpired(child)) this.fail(child, field, cause);
+          if (this.deadlineMisses) this.missDeadline([child]);
+          else this.fail(child, field, cause);
         }
         if (this.errors !== undefined && !isAlive(position)) {
           quiet(entries);
@@ -3119,11 +3117,20 @@ export class Engine<Context> {
       return;
     }
     const records = !groups && scope ? new Array<Target>(capacity) : undefined;
+    let iterated = 0;
     for (const entry of entries) {
       if (
-        (timed && this.listExpired(position)) ||
-        (resolve && this.errors !== undefined && !isAlive(position))
+        this.deadlineMisses ||
+        (timed &&
+          !standardIterator &&
+          (++iterated & (iterableDeadlineStride - 1)) === 0 &&
+          deadlinePassed(this.deadline))
       ) {
+        this.expireList(position, entry);
+        quiet(entries);
+        break;
+      }
+      if (resolve && this.errors !== undefined && !isAlive(position)) {
         quiet(entry);
         quiet(entries);
         break;
@@ -3131,9 +3138,7 @@ export class Engine<Context> {
       const index = size++;
       const child = createPosition(position, index, required, result);
       try {
-        if (timed && resolve && this.fieldExpired(child, entry)) {
-          result[index] = null;
-        } else if (entry == null) {
+        if (entry == null) {
           result[index] = null;
           if (required) this.failNull(child, field);
         } else if (isFailedEntry(entry)) {
@@ -3165,7 +3170,9 @@ export class Engine<Context> {
               : undefined;
           if (typeof name !== 'string') {
             this.settleAbstractName(child, entry, field, object, name);
-          } else if (!resolve || !timed || !this.fieldExpired(child, name)) {
+          } else if (this.deadlineMisses) {
+            this.missDeadline([child]);
+          } else {
             if (child.ownedSignals) this.releaseSignals(child.ownedSignals);
             if (this.errors && !isAlive(child)) {
               quiet(entries);
@@ -3193,7 +3200,8 @@ export class Engine<Context> {
         }
       } catch (cause) {
         result[index] = null;
-        if (!timed || !this.fieldExpired(child)) this.fail(child, field, cause);
+        if (this.deadlineMisses) this.missDeadline([child]);
+        else this.fail(child, field, cause);
       }
       if (this.errors !== undefined && !isAlive(position)) {
         quiet(entries);
@@ -3222,31 +3230,25 @@ export class Engine<Context> {
   ): void {
     const result = new Array<unknown>(arrayCapacity(entries.length));
     write(position, result);
-    const timed = this.deadline !== undefined;
+    if (this.deadlineMisses) {
+      this.expireList(position, entries);
+      return;
+    }
     const builtin = primitive(leaf);
     let coerce: LeafCoercer | undefined = builtin;
     let index = 0;
     for (; index < entries.length; index++) {
       const entry = entries[index];
-      if (timed && this.listExpired(position)) {
-        quiet(entry);
-        quiet(entries);
-        return;
-      }
       if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
         try {
           const output = (coerce ??= this.coercion.leafCoercer(leaf))(entry);
-          if (timed && this.listExpired(position)) {
-            quiet(entries);
-            return;
-          }
           result[index] = output;
         } catch (cause) {
           this.fail(createPosition(position, index, required, result), field, cause);
         }
       } else {
         result[index] = null;
-        if (entry != null || required || timed) {
+        if (entry != null || required) {
           this.complete(
             type,
             createPosition(position, index, required, result),
@@ -3292,7 +3294,8 @@ export class Engine<Context> {
         quiet(entry);
         return;
       }
-      if (this.deadline !== undefined && this.listExpired(position, entry)) {
+      if (this.deadlineMisses) {
+        this.expireList(position, entry);
         cursor.close();
         return;
       }
@@ -3315,12 +3318,21 @@ export class Engine<Context> {
         );
       }
     };
+    let syncReads = 0;
     const read = (): PromiseOrValue<void> => {
       while (isAlive(position) && result.length < limit && !cursor.done) {
         const item = cursor.read();
         if (pending(item)) {
+          syncReads = 0;
           return Promise.resolve(item)
             .then(value => {
+              if (
+                this.deadline !== undefined &&
+                this.listExpired(position, value.done ? undefined : value.value)
+              ) {
+                cursor.close();
+                return;
+              }
               add(value);
               return read();
             })
@@ -3328,6 +3340,16 @@ export class Engine<Context> {
               if (this.deadline === undefined || !this.listExpired(position)) throw cause;
               cursor.close();
             });
+        }
+        if (
+          this.deadlineMisses ||
+          (this.deadline !== undefined &&
+            (++syncReads & (iterableDeadlineStride - 1)) === 0 &&
+            deadlinePassed(this.deadline))
+        ) {
+          this.expireList(position, item.done ? undefined : item.value);
+          cursor.close();
+          return;
         }
         add(item);
       }
@@ -3731,7 +3753,11 @@ export class Engine<Context> {
       quiet(value);
       return;
     }
-    if (this.deadline !== undefined && this.fieldExpired(position, value)) return;
+    if (this.deadlineMisses) {
+      this.missDeadline([position]);
+      quiet(value);
+      return;
+    }
     try {
       const select = getLazySelect(entry.lazy);
       this.complete(
@@ -3788,12 +3814,18 @@ export class Engine<Context> {
       const fresh: Deferred<Context>[] = [];
       for (const entry of alive) {
         if (this.rootPosition.dead) break;
-        if (this.deadline !== undefined && this.fieldExpired(entry.position)) continue;
+        if (this.deadlineMisses) {
+          this.missDeadline([entry.position]);
+          continue;
+        }
         try {
           const key = configuration?.cacheKey
             ? configuration.cacheKey(entry.lazy.key)
             : entry.lazy.key;
-          if (this.deadline !== undefined && this.fieldExpired(entry.position)) continue;
+          if (this.deadlineMisses) {
+            this.missDeadline([entry.position]);
+            continue;
+          }
 
           let prior = cache?.get(key);
           if (prior && !('value' in prior) && prior.batch?.signal.aborted) {
@@ -3918,9 +3950,6 @@ export class Engine<Context> {
                     quiet(entry);
                     slot.ticket = undefined;
                   } else if (!pending(entry)) {
-                    if (!this.finished && deadlinePassed(this.deadline)) {
-                      this.missDeadline(slot.positions);
-                    }
                     finish(key, slot, entry);
                   } else {
                     slot.ticket = this.settlePendingLoader(
@@ -4043,6 +4072,7 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
 
   protected override drain(): ExecutionResult | undefined {
     while (this.ready) {
+      this.checkDepthDeadline();
       const { fields, records, batch } = this.ready;
       this.ready = undefined;
       if (batch) {

@@ -18,9 +18,11 @@ and all deliveries.
 The native runner passes opt-in schema field policies into input
 preparation. Standalone `execute` leaves pagination and bulk-ID policies
 to the runner. Reuse the request's applied arguments in execution. Observe
-runner deadlines at dispatch and completion boundaries and retain an
-independent deadline for each subscription event. Apply null propagation
-to unfinished work without discarding completed siblings (LLP 0018).
+runner deadlines at depth-wave, serial-mutation, loader-batch, async
+settlement and publication boundaries (plus every 1,024 items on synchronous
+iterables) and retain an independent deadline for each subscription event.
+Apply null propagation to unfinished work without discarding completed
+siblings (LLP 0018).
 
 ## Field plans
 
@@ -248,11 +250,10 @@ reading callbacks, then apply batch, rich, plain and fallback precedence
 at the field’s turn. Preserve default methods, live registry reads and
 the same deadline, error and suspension boundaries as ordinary dispatch.
 Complete the synchronous scalar prefix directly to avoid allocating a
-position for each simple result. Read built-in introspection fields directly.
-For `__typename`, write the concrete parent type name. On timed requests,
-check the deadline before writing each live row and create a field position
-only on expiry. For other introspection leaves, use scalar prefix completion
-on untimed requests and check deadlines per position on timed requests.
+position for each simple result. Read built-in introspection fields directly:
+write the concrete parent type name for `__typename`, and use scalar prefix
+completion for other introspection leaves, relying on the depth-wave and
+field-entry deadline boundaries rather than per-row clock checks.
 Resume ordinary completion at the first row that needs it, reusing the
 value and any position already obtained.
 
@@ -274,10 +275,10 @@ classification failures to the resolved item. Preserve accepted rows
 in their wave even if a later item or iterator failure nulls the list.
 Keep group order and size across sibling lists and skip invalidated
 rows during dispatch.
-Observe the same list admission and item deadlines during grouping as
-during ordinary completion. If an iterator pull cancels the request,
-discard the yielded value and close the iterator without calling the
-abstract resolver.
+Observe the same list admission and synchronous-iterable deadline bounds
+during grouping as during ordinary completion. If an iterator pull cancels
+the request, discard the yielded value and close the iterator without
+calling the abstract resolver.
 
 ### Loader scopes and loadable objects
 
@@ -325,11 +326,14 @@ signals live, write to dead positions or reuse an already aborted pending entry.
 Recheck outstanding liveness when a destination settles after cancellation; abort
 the shared signal if only abandoned rows remain, without scanning ordinary
 synchronous batches after every row.
-Keep loader state out of shared recipes and contexts. Check each destination's
-deadline around key normalization and selection, and immediately before backend
-dispatch. If preparation expires, evict fresh misses without starting a batch;
-continue observing promises from work that already started. Order this flush's
-timeouts by destination while retaining older pending timeouts first.
+Keep loader state out of shared recipes and contexts. Check the deadline per
+loader source before key preparation, after key preparation, immediately
+before backend dispatch and on loader settlement, rather than per destination
+around key normalization or selection; skip remaining destinations once a
+timeout has already tripped. If preparation expires, evict fresh misses
+without starting a batch; continue observing promises from work that already
+started. Order this flush's timeouts by destination while retaining older
+pending timeouts first.
 
 When list admission crosses a deadline, invalidate the list itself before the
 first global timeout capture, excluding new pending/lazy descendants below it.
@@ -337,14 +341,17 @@ Keep ancestor and unrelated sibling positions live during that capture, then
 force the list's own timeout into the captured set and propagate its nullable
 boundary. This order preserves unrelated pending timeouts even when a required
 list nulls the root. Retain every timeout already captured before the cutoff;
-never remove an earlier descendant timeout retroactively. Apply this timed-only
-cutoff to concrete/abstract arrays, generic iterables and incremental lists,
-with and without objectLoaders and independent of list/item nullability. Observe
-promises already read at the cutoff and previously admitted pending work while
-suppressing late publication. Leave untimed list loops on their existing path.
-Apply the same list cutoff when an iterator read throws or an asynchronous pull
-rejects after expiry, before ticket settlement can capture descendant deadlines.
-Before expiry, preserve the iterator's ordinary failure.
+never remove an earlier descendant timeout retroactively. Apply this cutoff
+when an already-tripped deadline reaches concrete/abstract arrays, generic
+iterables or incremental lists, every 1,024 items while pulling synchronous
+iterables, custom-iterator arrays or synchronous list cursors, and on every
+settled asynchronous list pull, with and without objectLoaders and independent
+of list/item nullability. Observe promises already read at the cutoff and
+previously admitted pending work while suppressing late publication. Leave
+untimed list loops on their existing path. Apply the same list cutoff when an
+iterator read throws or an asynchronous pull rejects after expiry, before
+ticket settlement can capture descendant deadlines. Before expiry, preserve
+the iterator's ordinary failure.
 
 objectLoaders maps concrete object names to {loader,isKey}. At ordinary concrete
 completion classify a key and resume expansion after its loader finishes; use a
@@ -545,8 +552,9 @@ subtree into private output storage. Admission uses the selected coordinates
 and the request's resolver registries. Custom scalar leaves, conditional
 or unsupported child shapes and staged work use ordinary breadth completion.
 Resolve selected `__typename` from the concrete parent type without reading
-a source property. Preserve individual field deadlines and response paths
-for timed selections containing it and for timed incremental-profile work.
+a source property. Fall back to ordinary completion for timed selections
+containing `__typename` and for timed incremental-profile work, and check
+the deadline before adopting projected output.
 Use canonical built-in scalar coercion
 for projected results.
 A failed attempt discards private output. Ordinary completion still owns
