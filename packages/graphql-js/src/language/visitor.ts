@@ -52,17 +52,29 @@ export type ASTVisitorKeyMap = {
 /** A visitor return value that stops traversal. */
 export const BREAK = {};
 
+function specificVisitor(visitor: ASTVisitor, kind: Kind) {
+  return visitor[kind] as ASTVisitFn<ASTNode> | EnterLeaveVisitor<ASTNode> | undefined;
+}
+
+function phaseHandler(handler: VisitPhase | undefined, kind: Kind) {
+  return typeof handler === 'function' ? handler : handler?.[kind] as ASTVisitFn<ASTNode> | undefined;
+}
+
+export function getVisitFn(visitor: ASTVisitor, kind: Kind, leaving: boolean) {
+  const specific = specificVisitor(visitor, kind);
+  if (typeof specific === 'function') return leaving ? undefined : specific;
+  if (specific) return leaving ? specific.leave : specific.enter;
+  return phaseHandler(leaving ? visitor.leave : visitor.enter, kind);
+}
+
 /** Resolves the visitor callbacks for a particular node kind. */
 export function getEnterLeaveForKind(visitor: ASTVisitor, kind: Kind): EnterLeaveVisitor<ASTNode> {
-  const specific = (visitor as Record<string, ASTVisitFn<ASTNode> | EnterLeaveVisitor<ASTNode>>)[kind];
+  const specific = specificVisitor(visitor, kind);
   if (typeof specific === 'function') return { enter: specific };
   if (specific) return specific;
   const { enter, leave } = visitor;
   if (typeof enter !== 'object' && typeof leave !== 'object') return visitor as EnterLeaveVisitor<ASTNode>;
-  return {
-    enter: typeof enter === 'function' ? enter : enter?.[kind] as ASTVisitFn<ASTNode> | undefined,
-    leave: typeof leave === 'function' ? leave : leave?.[kind] as ASTVisitFn<ASTNode> | undefined,
-  };
+  return { enter: phaseHandler(enter, kind), leave: phaseHandler(leave, kind) };
 }
 
 /** Traverses a syntax tree depth-first, returning the edited tree or reduced value. */
@@ -89,7 +101,7 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
     if (key !== undefined) path.push(key);
     let fields: readonly string[] | undefined;
     if (isNode(source)) {
-      const enter = getEnterLeaveForKind(visitor, source.kind).enter;
+      const enter = getVisitFn(visitor, source.kind, false);
       const entered = enter?.call(visitor, source, key, parent, path, ancestors);
       if (entered === BREAK) stopped = true;
       if (stopped || entered === false) return source;
@@ -133,7 +145,7 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
           const edited = (frame.record ?? node) as ASTNode;
           result = edited;
           if (!stopped) {
-            const leave = getEnterLeaveForKind(visitor, node.kind).leave;
+            const leave = getVisitFn(visitor, node.kind, true);
             const left = leave?.call(visitor, edited, key, parent, path, ancestors);
             if (left === BREAK) stopped = true;
             else if (left !== undefined && left !== false) result = left;
@@ -176,8 +188,7 @@ export function parallel(
 ): ASTVisitor {
   const skipDepth = visitors.map(() => Infinity);
   function run(phase: 'enter' | 'leave'): ASTVisitFn<ASTNode> {
-    return (...args) => {
-      const [node, , , path] = args;
+    return (node, key, parent, path, ancestors) => {
       if (!path.length && phase === 'enter') skipDepth.fill(Infinity);
       for (let index = 0; index < visitors.length; index++) {
         const depth = skipDepth[index];
@@ -186,7 +197,7 @@ export function parallel(
         if (phase === 'leave' && depth === path.length) continue;
         if (track) track.current = index;
         const visitor = visitors[index];
-        const result = getEnterLeaveForKind(visitor, node.kind)[phase]?.apply(visitor, args);
+        const result = getVisitFn(visitor, node.kind, phase === 'leave')?.call(visitor, node, key, parent, path, ancestors);
         const stopped = result === BREAK || (phase === 'enter' && result === false);
         if (stopped) track?.interrupt();
         if (stopped) skipDepth[index] = result === BREAK ? -1 : path.length;

@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import {
   BREAK, FieldsOnCorrectTypeRule, GraphQLInt, visit, GraphQLError, type GraphQLScalarType, buildSchema, parse, specifiedRules, validate, visitInParallel,
-  KnownDirectivesRule, TypeInfo, type ValidationRule, ValuesOfCorrectTypeRule, visitWithTypeInfo,
+  KnownDirectivesRule, TypeInfo, type ASTVisitor, type ValidationRule, ValuesOfCorrectTypeRule, visitWithTypeInfo,
 } from '../index';
 
 test('keeps the canonical rule list frozen after a warm validation pass', () => {
@@ -138,6 +138,31 @@ test('checks introspection in foreign trees and replacements introduced by custo
   expect(validate(schema, ordinary, [...specifiedRules, replace]).map(error => error.message))
     .toEqual(['Maximum introspection depth exceeded']);
   expect(validate(schema, deep).map(error => error.message)).toEqual(['Maximum introspection depth exceeded']);
+});
+
+test('preserves kind precedence and callback positions through visitor wrappers', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const document = parse('{ value }');
+  const events: string[] = [];
+  const visitor: ASTVisitor = {
+    Field: { leave(node) { events.push('-' + node.name.value); } },
+    enter: {
+      Field() { throw new Error('shadowed enter'); },
+      Name(node, key, parent, path, ancestors) {
+        expect(this).toBe(visitor);
+        expect(key).toBe('name');
+        expect(parent).toMatchObject({ kind: 'Field', name: node });
+        expect(path).toEqual(['definitions', 0, 'selectionSet', 'selections', 0, 'name']);
+        expect(ancestors[0]).toBe(document);
+        events.push('+' + node.value);
+      },
+    },
+    leave: { Field() { throw new Error('shadowed leave'); } },
+  };
+  for (const wrapped of [visitor, visitInParallel([visitor]), visitWithTypeInfo(new TypeInfo(schema), visitor)]) {
+    visit(document, wrapped);
+    expect(events.splice(0)).toEqual(['+value', '-value']);
+  }
 });
 
 test('restores TypeInfo after nested inputs and skips generic leave for specific functions', () => {
