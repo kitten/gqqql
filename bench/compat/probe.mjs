@@ -74,6 +74,19 @@ async function probe(name, run) {
   }
 }
 
+await probe('Object checks after abstract resolution', () => {
+  const schema = graphql.buildSchema('type Query { item: Item } union Item = Row type Row { value: String }');
+  schema.getType('Row').isTypeOf = (row, context) => row.owner === context.user;
+  const result = graphql.executeSync({
+    schema,
+    document: graphql.parse('{ item { ... on Row { value } } }'),
+    contextValue: { user: 'reader' },
+    rootValue: { item: { __typename: 'Row', owner: 'other', value: 'private' } },
+  });
+  assert.equal(result.data.item, null);
+  assert.deepEqual(result.errors.map(error => error.path), [['item']]);
+});
+
 await probe('Returned errors in a projected object list', async () => {
   const schema = graphql.buildSchema('type Query { rows: [Row] } type Row { message: String }');
   const denied = new Error('denied');

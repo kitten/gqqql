@@ -221,15 +221,16 @@ function typeName(value: unknown): string | undefined {
 
 function resolveByPredicate(
   types?: readonly GraphQLObjectType[],
+  hooks?: Readonly<Record<string, GraphQLIsTypeOfFn<unknown, unknown>>>,
 ): GraphQLTypeResolver<unknown, unknown> {
-  const hooks = types?.map(type => type.isTypeOf);
   return (value, context, info, abstract) => {
     const possible = types ?? info.schema.getPossibleTypes(abstract);
     let first = -1;
     let checks: PromiseOrValue<boolean>[] | undefined;
     for (let i = 0; i < possible.length; i++) {
       const type = possible[i];
-      const result = (hooks ? hooks[i] : type.isTypeOf)?.call(type, value, context, info) ?? false;
+      const result =
+        (hooks ? hooks[type.name] : type.isTypeOf)?.call(type, value, context, info) ?? false;
       if (result === true && first < 0) first = i;
       if (typeof result !== 'boolean') {
         (checks ??= new Array(possible.length).fill(false))[i] = result;
@@ -250,6 +251,17 @@ export const defaultTypeResolver: GraphQLTypeResolver<unknown, unknown> = (
   info,
   abstract,
 ) => typeName(value) ?? checkPossibleTypes(value, context, info, abstract);
+
+function checkedObject<T>(
+  name: string,
+  matches: PromiseOrValue<boolean>,
+  result: T,
+): PromiseOrValue<T> {
+  return map(matches, valid => {
+    if (!valid) throw new GraphQLError('Expected value to resolve to type "' + name + '".');
+    return result;
+  });
+}
 
 function adaptedResult(
   type: GraphQLOutputType,
@@ -272,12 +284,7 @@ function adaptedResult(
     return map(value, object =>
       object == null || object instanceof Error
         ? object
-        : map(check(object, context, info!()), matches => {
-            if (!matches) {
-              throw new GraphQLError('Expected value to resolve to type "' + type.name + '".');
-            }
-            return object;
-          }),
+        : checkedObject(type.name, check(object, context, info!()), object),
     );
   }
   if (type instanceof GraphQLList) {
@@ -1324,19 +1331,35 @@ function adapt(
     for (const type of planned.abstract!) {
       const hook = type.resolveType ?? args.typeResolver ?? defaultTypeResolver;
       const useDefault = hook === defaultTypeResolver;
-      const resolveType = useDefault ? resolveByPredicate(schema.getPossibleTypes(type)) : hook;
+      const possible = schema.getPossibleTypes(type);
+      const checks: Record<string, GraphQLIsTypeOfFn<unknown, unknown>> = Object.create(null);
+      for (const object of possible) {
+        const check = object.isTypeOf;
+        if (check) checks[object.name] = check.bind(object);
+      }
+
+      const resolveType = useDefault ? resolveByPredicate(possible, checks) : hook;
       abstractResolvers[type.name] = (value, _resolve, field) => {
-        if (useDefault) {
-          const name = typeName(value);
-          if (name !== undefined) return name;
+        let info: GraphQLResolveInfo | undefined;
+        function resolverInfo() {
+          const route = routes.fields[field.coordinate!]!;
+          return (info ??= adapter.info(
+            field,
+            route.parent,
+            route.fields[route.name].type,
+            undefined,
+          ));
         }
-        const route = routes.fields[field.coordinate!]!;
-        return resolveType(
-          value,
-          contextValue,
-          adapter.info(field, route.parent, route.fields[route.name].type, undefined),
-          type,
-        );
+        const resolved =
+          (useDefault ? typeName(value) : undefined) ??
+          resolveType(value, contextValue, resolverInfo(), type);
+        return map(resolved, name => {
+          if (typeof name !== 'string') return name;
+          const check = checks[name];
+          return check
+            ? checkedObject(name, check(value, contextValue, resolverInfo()), name)
+            : name;
+        });
       };
     }
   }

@@ -386,8 +386,10 @@ parent type. Bound repeated traversal by selection set and concrete parent.
 Leave directive outcomes, runtime types and variables to execution.
 
 Read current field records and installed resolve, subscribe, type and object
-hooks at execution entry. For default abstract resolution, bind the current
+hooks at execution entry. Bind the current
 `isTypeOf` checks of possible objects before asynchronous work starts.
+After abstract resolution, check the selected object before completing
+its fields, even when the same predicate participated in resolution.
 Only the default type resolver may use `__typename` to resolve a type
 before constructing resolver info.
 Reuse schema callback bindings only on their operation route while field

@@ -295,6 +295,7 @@
               "bindResolvers/directResolvers": "@ref LLP 0011#execution-dictionaries",
               "bindResolvers/subscribeResolvers": "@ref LLP 0011#execution-dictionaries",
               "ExecutionAdapter.variableInfo/sources": "@ref LLP 0011#execution-dictionaries",
+              "adapt/checks": "@ref LLP 0011#execution-dictionaries",
               "adapt/abstractResolvers": "@ref LLP 0011#execution-dictionaries"
             },
             "packages/graphql-js/src/value.ts": {

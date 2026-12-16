@@ -8,6 +8,7 @@ import {
   GraphQLList,
   parse,
   responsePathAsArray,
+  type GraphQLAbstractType,
   type GraphQLInterfaceType,
   type GraphQLObjectType,
   type GraphQLResolveInfo,
@@ -844,3 +845,57 @@ test('isolates writable null-prototype args across direct-batch rows and preserv
   expect(responsePathAsArray(retained[2].path)).toEqual(['items', 2, 'label']);
   expect(retained[2].getAbortSignal()?.aborted).toBe(false);
 });
+
+test.each(['__typename', 'resolveType', 'typeResolver', 'predicate'])(
+  'checks the resolved object before completing abstract list items via %s',
+  async mode => {
+    const schema = buildSchema(`
+      type Query { nodes: [Node] results: [Result] }
+      interface Node { secret: String }
+      union Result = Secret
+      type Secret implements Node { secret: String }
+    `);
+    const secret = schema.getType('Secret') as GraphQLObjectType;
+    const calls: string[] = [];
+    secret.isTypeOf = async function (value, context, info) {
+      const first = !calls.includes(info.fieldName);
+      calls.push(info.fieldName);
+      return (mode === 'predicate' && first) || value.owner === context.user;
+    };
+    const resolve = async () => 'Secret';
+    if (mode === 'resolveType') {
+      for (const name of ['Node', 'Result']) {
+        (schema.getType(name) as GraphQLAbstractType).resolveType = resolve;
+      }
+    }
+    let reads = 0;
+    const rows = [
+      {
+        __typename: mode === '__typename' ? 'Secret' : undefined,
+        owner: 'other',
+        secret() {
+          reads++;
+          return 'private';
+        },
+      },
+    ];
+    const result = execute({
+      schema,
+      document: parse('{ nodes { secret } results { ... on Secret { secret } } }'),
+      rootValue: { nodes: rows, results: rows },
+      contextValue: { user: 'viewer' },
+      typeResolver: mode === 'typeResolver' ? resolve : undefined,
+    });
+    secret.isTypeOf = () => true;
+    const { data, errors } = await result;
+    expect(data).toEqual({ nodes: [null], results: [null] });
+    expect(errors?.map(error => error.path)).toEqual([
+      ['nodes', 0],
+      ['results', 0],
+    ]);
+    expect(calls).toEqual(
+      mode === 'predicate' ? ['nodes', 'results', 'nodes', 'results'] : ['nodes', 'results'],
+    );
+    expect(reads).toBe(0);
+  },
+);
