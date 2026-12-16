@@ -605,12 +605,13 @@ it('preserves same-role subscription recall and rejects role changes before fiel
   expect(calls).toBe(0);
 });
 
+const query = t.queryType(t.objectRef<{ x: number }>()('Query'), {
+  fields: f => ({ x: f.int() }),
+});
+
 it('assembles repeated and independent fragments in first-seen order with bounded identity work', () => {
   const unsafe = t as any;
   const User = unsafe.objectRef()('User');
-  const query = unsafe.queryType(unsafe.objectRef()('Query'), {
-    fields: (f: any) => ({ x: f.int() }),
-  });
   for (const width of [4, 32, 128]) {
     const definitions = Array.from({ length: width }, (_, i) =>
       unsafe.object(User, { fields: (f: any) => ({ ['f' + i]: f.int() }) }),
@@ -645,9 +646,6 @@ it('assembles repeated and independent fragments in first-seen order with bounde
 
 it('does not mutate a shared prefix when combining independently recalled fragments', () => {
   const unsafe = t as any;
-  const query = unsafe.queryType(unsafe.objectRef()('Query'), {
-    fields: (f: any) => ({ x: f.int() }),
-  });
   const base = unsafe.object(unsafe.objectRef()('User'), {
     fields: (f: any) => ({ value: f.int() }),
   });
@@ -666,9 +664,6 @@ it('does not mutate a shared prefix when combining independently recalled fragme
 
 it('checks dense and branching builder ancestry and retains the first failure', () => {
   const unsafe = t as any;
-  const query = unsafe.queryType(unsafe.objectRef()('Query'), {
-    fields: (f: any) => ({ x: f.int() }),
-  });
   const refs = Array.from({ length: 64 }, (_, i) => unsafe.interfaceRef()('I' + i));
   const define = (i: number, interfaces: any[]) =>
     unsafe.interface(refs[i], {

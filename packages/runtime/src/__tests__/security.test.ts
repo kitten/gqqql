@@ -7,7 +7,6 @@ import { responseErrorCause } from '@gqqql/errors';
 import type { FieldResolver } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { extendSchema, schemaFromSDL } from '@gqqql/schema';
-import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import {
   bindNativeField,
   createNativeFieldTemplate,
@@ -15,6 +14,7 @@ import {
   createNativeTypeRef,
   finishBuilderSchema,
   schemaValidationRequired,
+  withIncrementalDirectives,
 } from '@gqqql/schema/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
@@ -358,6 +358,12 @@ test.each([
   },
 );
 
+const unlimitedIntrospection = {
+  maxDepth: Infinity,
+  maxListDepth: Infinity,
+  maxSelfReferences: Infinity,
+  coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
+};
 const unlimited = {
   maxSourceCodeUnits: Infinity,
   maxTokens: Infinity,
@@ -396,12 +402,7 @@ test.each([8, 128])('only compiles reached admission scopes across %i unrelated 
       wide,
       {
         limits: { ...unlimited, maxVariableListDepth: Infinity },
-        introspection: {
-          maxDepth: Infinity,
-          maxListDepth: Infinity,
-          maxSelfReferences: Infinity,
-          coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
-        },
+        introspection: unlimitedIntrospection,
       },
       false,
     ).validation.admission,
@@ -579,12 +580,7 @@ describe('maxVariableListDepth', () => {
   test('bounds declarations without compiling field admission', async () => {
     const security = {
       limits: unlimited,
-      introspection: {
-        maxDepth: Infinity,
-        maxListDepth: Infinity,
-        maxSelfReferences: Infinity,
-        coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
-      },
+      introspection: unlimitedIntrospection,
     };
     expect(resolveSecurity(lists, security, false).validation.admission).toBeUndefined();
     const run = createRunner({ schema: lists, security });
@@ -1389,7 +1385,6 @@ test.each([undefined, () => false])(
   'keeps the originating deadline through defer and stream and closes list work %#',
   async context => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-    const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
     const defers = vi.fn<() => never>(() => {
       throw new Error('private patch failure');
     });
@@ -1518,7 +1513,6 @@ test('clamps declared page sizes and rejects oversized bulk IDs or cost before a
 });
 
 test('masks an incremental WebSocket patch and retains its response path', async () => {
-  const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const attach = createWebSocketRunner({
     schema: withIncrementalDirectives(schema),
     root: { one: 1, child: {} },
@@ -2457,7 +2451,6 @@ test('classifies shared argument binding at field dispatch as execution', async 
 
 test('keeps the first partial result and nulls deferred fields even before the first payload', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const stalled = deferredPromise<number>();
   const started = deferredPromise<void>();
   const lateDefer = vi.fn(() => 3);
@@ -2566,7 +2559,6 @@ test('enforces the Fetch body ceiling even when the method is not a GraphQL meth
 
 test('sends completed deferred fields with a null and path for the late field', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const started = deferredPromise<void>();
   const run = createRunner({
     schema: withIncrementalDirectives(schema),
@@ -2690,7 +2682,6 @@ test('forwards a request abort while opening a subscription', async () => {
 });
 
 test('canceling a timed incremental reply still aborts its active resolver', async () => {
-  const { withIncrementalDirectives } = await import('@gqqql/schema/internal');
   const started = deferredPromise<void>();
   const aborted = deferredPromise<void>();
   const run = createRunner({
@@ -3014,12 +3005,7 @@ describe('incremental label ceiling', () => {
       schema: incremental,
       security: {
         limits: { ...unlimited, maxVariableListDepth: Infinity, [name]: 4 },
-        introspection: {
-          maxDepth: Infinity,
-          maxListDepth: Infinity,
-          maxSelfReferences: Infinity,
-          coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
-        },
+        introspection: unlimitedIntrospection,
       },
     });
     const security = { limits: { [name]: 4 } };

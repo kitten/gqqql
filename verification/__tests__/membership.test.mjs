@@ -18,7 +18,7 @@ function observed(items, counter) {
 test('conditioned subscription spreads preserve membership at the index boundary', () => {
   expect(hasPossibleType(undefined, {})).toBe(false);
   for (const size of [0, 1, 31, 32, 33, 128]) {
-    for (const hit of size ? [0, size - 1, -1] : [-1]) {
+    for (const hit of new Set(size ? [0, size - 1, -1] : [-1])) {
       const names = Array.from({ length: size }, (_, i) => i === hit ? 'Subscription' : 'T' + i);
       const sdl = 'type Query { x:Int } type Subscription { x:Int } union U' +
         (size ? ' = ' + names.join('|') : '') + ' ' +
@@ -31,9 +31,10 @@ test('conditioned subscription spreads preserve membership at the index boundary
       const errors = validate(schema, parse('subscription { ...F } fragment F on U { x }'),
         { rules: [specifiedRules.singleRootField] });
       expect(errors.map(error => error.message)).toEqual(hit >= 0 ? [] : ['A subscription must select exactly one root response field.']);
-      const wrapped = shim.buildSchema(sdl.replaceAll('Subscription', 'Temp').replaceAll('Query', 'Subscription').replaceAll('Temp', 'Query'));
+      const wrapped = shim.buildSchema('schema { query: Subscription subscription: Query } ' + sdl);
+      const document = shim.parse('{ ... on U { x } }');
       for (let i = 0; i < 2; i++) {
-        const result = shim.executeSync({ schema: wrapped, document: shim.parse('{ ... on U { x } }'), rootValue: { x: 7 } });
+        const result = shim.executeSync({ schema: wrapped, document, rootValue: { x: 7 } });
         expect(result.data).toEqual(hit >= 0 ? { x: 7 } : {});
       }
     }
@@ -96,7 +97,7 @@ test('declaration validation avoids rescanning unrelated build errors', () => {
   }
 });
 
-test('directive extension lookup retains only the first definition for a name', () => {
+test('bounds directive name reads during extension lookup', () => {
   for (const n of [2, 32, 128]) {
     let reads = 0;
     const directives = Array.from({ length: n }, (_, i) => {
