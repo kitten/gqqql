@@ -28,8 +28,9 @@ draft as `HTTP §N.N`.
   with the feature. Apply the shim's own `@defer` and `@stream` checks on
   every schema without enabling delivery or adding directive definitions.
   In each validator, share fragment walks across operations only for
-  equivalent root and guard conditions. Reuse only clean walks so each
-  operation still reports its own violations.
+  equivalent operation, root and guard conditions. In native validation,
+  retain fragment violations with their selection summaries (LLP 0008).
+  Report each offending directive once per operation in traversal order.
 - Execution: deferred fragments and streamed lists as plan units; early or
   late execution; inlining allowed.
 - Payloads: decided, the current draft format only (no older `path` +

@@ -151,3 +151,40 @@ test('shares clean incremental mutation fragments across operations', () => {
   expect(validate(scoped, document)).toEqual([]);
   expect(reads).toBeLessThan(mutations.length);
 });
+
+test('shares incremental fragment walks after operation and fragment errors', () => {
+  const scoped = profileSchemaFromSDL(
+    parseSchema('type Query { value: Int } type Subscription { t: Int }'),
+    resolveFeatures({ incrementalDelivery: true }),
+  );
+  const operations = Array.from(
+    { length: 48 },
+    (_, i) => 'subscription S' + i + ' { ...A @defer }',
+  );
+  const document = parse(operations.join(' ') + ' fragment A on Subscription { ... @defer { t } }');
+  const set = document.definitions.at(-1)!.selectionSet;
+  const selections = set.selections;
+  let reads = 0;
+  Object.defineProperty(set, 'selections', { get: () => (reads++, selections) });
+  const error = {
+    message: 'Directive @defer cannot be used on a mutation or subscription root selection.',
+  };
+  expect(validate(scoped, document)).toEqual(operations.flatMap(() => [error, error]));
+  expect(reads).toBeLessThan(operations.length);
+});
+
+test('distinguishes guarded and unconditional visits to incremental fragment directives', () => {
+  const scoped = profileSchemaFromSDL(
+    parseSchema('type Query { value: Int } type Subscription { t: Query }'),
+    resolveFeatures({ incrementalDelivery: true }),
+  );
+  const document = parse(`
+    subscription Guarded { t { ...F @skip(if: true) } }
+    subscription Both { t { ...F ...F @skip(if: true) } }
+    subscription Plain { t { ...F } }
+    fragment F on Query { ... @defer { value } }
+  `);
+  const error = { message: 'Directive @defer must be disabled in a subscription.' };
+  expect(validate(scoped, document)).toEqual([error, error]);
+  expect(validate(scoped, document, { maxErrors: 1 })).toEqual([error]);
+});
