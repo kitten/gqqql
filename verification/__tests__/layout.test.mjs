@@ -134,7 +134,7 @@ test.each(['\n', '\r\n'])('paragraphs preserve %j and skip unrelated boundaries'
     '  h();',
     '}',
     ...['', 'class X { static {', 'switch (x) { case 1:'].flatMap(start => [
-      start, 'while (a) {', '  f();', '}', 'for (;;) g();', start ? '}' : '',
+      start, 'while (a) {', '  f();', '}', 'for (;;) g();', start.startsWith('class') ? '}}' : start ? '}' : '',
     ]),
     '',
   ].join(newline);
@@ -176,3 +176,64 @@ test('formatter and fix select package sources and keep lint fixes scoped to lib
     expect(readdirSync(dir).filter(name => name.startsWith('.oxlint-layout-'))).toEqual([]);
   }
 }, 30000);
+
+function report(code) {
+  const diagnostics = code ? [{ code, severity: 'error' }] : [];
+  return { status: diagnostics.length, stdout: JSON.stringify({ number_of_files: 1, diagnostics }) };
+}
+
+test.each([
+  ['clean', ['a'], true],
+  ['multiple passes', ['b', 'c', 'c'], true],
+  ['no progress', ['a'], false],
+  ['cycle', ['b', 'a'], false],
+  ['pass limit', ['b', 'c', 'd', 'e', 'f'], false],
+])('fix runner handles %s', (name, states, clean) => {
+  const { dir, write } = fixture();
+  const path = 'packages/example/src/__tests__/unit.test.ts';
+  write(path, 'a');
+  const calls = [];
+  let passes = 0;
+  const run = () => fix(dir, (command, args) => {
+    expect(command).toBe('pnpm');
+    if (args[0] === 'run') {
+      calls.push(args[1]);
+      return { status: 0 };
+    }
+    const selected = JSON.parse(readFileSync(args[args.indexOf('-c') + 1], 'utf8'));
+    expect(selected.ignorePatterns).toEqual(config.ignorePatterns);
+    expect(selected.jsPlugins).toEqual(config.jsPlugins);
+    expect(selected.categories).toEqual({ correctness: 'off' });
+    expect(selected.overrides.flatMap(o => Object.keys(o.rules)).sort())
+      .toEqual(['eslint/curly', 'gqqql/structured-paragraphs']);
+    expect(args).not.toContain('--type-aware');
+    if (args.includes('--fix')) {
+      calls.push('fix');
+      write(path, states[passes++]);
+      return report();
+    }
+    calls.push('lint');
+    return report(clean && passes === states.length ? null : 'eslint(curly)');
+  });
+  if (clean) run();
+  else expect(run).toThrow(name);
+  expect(calls).toEqual(states.flatMap(() => ['format', 'fix', 'format', 'format:check', 'lint']));
+  expect(readdirSync(dir).filter(name => name.startsWith('.oxlint-layout-'))).toEqual([]);
+});
+
+test.each([
+  ['parse error', report('parse')],
+  ['unrelated rule', report('eslint(no-eval)')],
+  ['bad JSON', { status: 1, stdout: 'invalid configuration' }],
+  ['bad shape', { status: 0, stdout: '{}' }],
+  ['plugin failure', { status: 2 }],
+  ['signal', { status: null }],
+  ['spawn failure', { error: new Error('spawn failed') }],
+])('fix stops immediately and cleans up after %s', (_, failure) => {
+  const { dir, write } = fixture();
+  write(file, 'f();');
+  let calls = 0;
+  expect(() => fix(dir, () => ++calls === 1 ? { status: 0 } : failure)).toThrow();
+  expect(calls).toBe(2);
+  expect(readdirSync(dir).filter(name => name.startsWith('.oxlint-layout-'))).toEqual([]);
+});
