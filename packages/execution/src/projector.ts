@@ -1,7 +1,7 @@
 // @ref LLP 0009#projector-module
 import type { Enum } from '@gqqql/schema/internal';
 import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
-import { isFieldFailure, isLazy, pending } from './resolver-values';
+import { isFieldFailure, isLazy, pending, quiet } from './resolver-values';
 
 export const enum OutputKind {
   List,
@@ -79,6 +79,7 @@ export function project(
       pending(value) ||
       (returnedErrors && value instanceof Error)
     ) {
+      quiet(value, 0);
       return bail;
     }
     if (kind === OutputKind.List) {

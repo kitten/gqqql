@@ -12,7 +12,7 @@ import {
   iterableDeadlineStride,
   operationDeadline,
 } from '../deadline';
-import { execute, executeIncrementally } from '../index';
+import { createLoader, execute, executeIncrementally } from '../index';
 import { operationCost } from '../internal';
 
 const mutationSchema = buildTestSchema(
@@ -601,5 +601,228 @@ describe('async timeout signal and ExecutionDeadline', () => {
       errors: [{ ...deadlineError, path: ['nodes'] }],
     });
     expect(readValue).not.toHaveBeenCalled();
+  });
+
+  it('bounds Proxy arrays with Infinity length via iterableDeadlineStride on leaf and object arrays', () => {
+    const leafSchema = buildTestSchema('type Query { numbers: [Int] }');
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let leafReads = 0;
+    const infiniteLeaf = new Proxy([] as number[], {
+      get(target, prop, receiver) {
+        if (prop === 'length') return Infinity;
+        if (prop === '0' || (typeof prop === 'string' && /^\d+$/.test(prop))) {
+          if (++leafReads === 1) now = 10;
+          if (leafReads > iterableDeadlineStride + 16) throw new Error('Exceeded stride.');
+          return leafReads;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    expect(
+      execute({
+        schema: leafSchema,
+        document: parse('{ numbers }'),
+        root: { numbers: infiniteLeaf },
+        ...{ [operationDeadline]: 10 },
+      }),
+    ).toEqual({
+      data: { numbers: null },
+      errors: [{ ...deadlineError, path: ['numbers'] }],
+    });
+    expect(leafReads).toBe(iterableDeadlineStride);
+
+    now = 0;
+    let objectReads = 0;
+    const infiniteObjects = new Proxy([] as { value: number }[], {
+      get(target, prop, receiver) {
+        if (prop === 'length') return Infinity;
+        if (prop === '0' || (typeof prop === 'string' && /^\d+$/.test(prop))) {
+          if (++objectReads === 1) now = 10;
+          if (objectReads > iterableDeadlineStride + 16) throw new Error('Exceeded stride.');
+          return { value: objectReads };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    expect(
+      execute({
+        schema: nodesSchema,
+        document: parse('{ nodes { value } }'),
+        root: { nodes: infiniteObjects },
+        ...{ [operationDeadline]: 10 },
+      }),
+    ).toEqual({
+      data: { nodes: null },
+      errors: [{ ...deadlineError, path: ['nodes'] }],
+    });
+    expect(objectReads).toBe(iterableDeadlineStride);
+  });
+
+  it('carries admitted row count through ColumnBatch materialization for growing Proxy arrays', () => {
+    let reads = 0;
+    const growing = new Proxy([{ value: 1 }, { value: 2 }], {
+      get(target, prop, receiver) {
+        if (prop === 'length') return 2 + reads++;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const batchResolver = vi.fn((_field: unknown, parents: readonly unknown[]) =>
+      parents.map(parent => (parent as { value: number }).value * 10),
+    );
+    const result = execute({
+      schema: nodesSchema,
+      document: parse('{ nodes { value } }'),
+      root: { nodes: growing },
+      batchResolvers: { 'Node.value': batchResolver },
+      ...{ [operationDeadline]: performance.now() + 60_000 },
+    });
+
+    expect(result).toEqual({ data: { nodes: [{ value: 10 }, { value: 20 }] } });
+    expect(batchResolver).toHaveBeenCalledTimes(1);
+    expect(batchResolver.mock.calls[0]![1]).toHaveLength(2);
+  });
+
+  it('expires and closes a pending cursor when next() synchronously expires the watched deadline', async () => {
+    vi.useFakeTimers();
+    const deadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
+    const pending = deferredPromise<unknown>();
+    let closed = false;
+    const execution = execute({
+      schema: incrementalNodesSchema,
+      document: parse('{ nodes { value } }'),
+      resolvers: { 'Query.nodes': () => pending.promise },
+      ...{ [operationDeadline]: deadline },
+    });
+    pending.resolve({
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            deadline.expire();
+            return new Promise<IteratorResult<{ value: number }>>(() => {});
+          },
+          return() {
+            closed = true;
+            return { done: true as const, value: undefined };
+          },
+        };
+      },
+    });
+
+    expect(await execution).toEqual({
+      data: { nodes: null },
+      errors: [{ ...deadlineError, path: ['nodes'] }],
+    });
+    expect(closed).toBe(true);
+  });
+
+  it('quiets a rejecting promise pulled from an indexed getter that expires the watched deadline', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const leafSchema = buildTestSchema('type Query { numbers: [Int] }');
+      const leafDeadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
+      const leafPending = deferredPromise<unknown[]>();
+      const leafExecution = execute({
+        schema: leafSchema,
+        document: parse('{ numbers }'),
+        resolvers: { 'Query.numbers': () => leafPending.promise },
+        ...{ [operationDeadline]: leafDeadline },
+      });
+      const leafArray: unknown[] = new Array(1);
+      Object.defineProperty(leafArray, '0', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          leafDeadline.expire();
+          return Promise.reject(new Error('leaf-rejected'));
+        },
+      });
+      leafPending.resolve(leafArray);
+      expect(await leafExecution).toEqual({
+        data: { numbers: null },
+        errors: [{ ...deadlineError, path: ['numbers'] }],
+      });
+
+      const objectDeadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
+      const objectPending = deferredPromise<unknown[]>();
+      const objectExecution = execute({
+        schema: nodesSchema,
+        document: parse('{ nodes { value } }'),
+        resolvers: { 'Query.nodes': () => objectPending.promise },
+        ...{ [operationDeadline]: objectDeadline },
+      });
+      const objectArray: unknown[] = new Array(1);
+      Object.defineProperty(objectArray, '0', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          objectDeadline.expire();
+          return Promise.reject(new Error('object-rejected'));
+        },
+      });
+      objectPending.resolve(objectArray);
+      expect(await objectExecution).toEqual({
+        data: { nodes: null },
+        errors: [{ ...deadlineError, path: ['nodes'] }],
+      });
+
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('checks deadline after cacheKey normalization on cache-only loader flushes', () => {
+    const schema = buildTestSchema('type Query { first: Node } type Node { second: String }');
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let keyCalls = 0;
+    const select = vi.fn((loaded: { label: string }) => loaded.label);
+    const loader = createLoader({
+      cache: true,
+      cacheKey(key: string) {
+        if (++keyCalls >= 2) now = 10;
+        return key;
+      },
+      batch(keys: readonly string[]) {
+        return keys.map(key => ({ label: `loaded-${key}` }));
+      },
+    });
+    const result = execute({
+      schema,
+      document: parse('{ first { second } }'),
+      resolvers: {
+        'Query.first': () => loader.load('k'),
+        'Node.second': () => loader.load('k', select),
+      },
+      ...{ [operationDeadline]: 10 },
+    });
+
+    expect(select).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      data: { first: { second: null } },
+      errors: [{ ...deadlineError, path: ['first', 'second'] }],
+    });
+  });
+
+  it('supports iterables whose Symbol.iterator function has a non-callable call property', () => {
+    const schema = buildTestSchema('type Query { numbers: [Int] }');
+    const iterFn = function* () {
+      yield 1;
+      yield 2;
+    };
+    Object.defineProperty(iterFn, 'call', { value: null });
+    const result = execute({
+      schema,
+      document: parse('{ numbers }'),
+      root: { numbers: { [Symbol.iterator]: iterFn } },
+    });
+
+    expect(result).toEqual({ data: { numbers: [1, 2] } });
   });
 });

@@ -159,7 +159,7 @@ function batchPosition(batch: ColumnBatch, i: number): Position {
       ? (batch.targets as readonly Data[])[slot]
       : (batch.targets as unknown[]);
   const pos = createPosition(parentPos, key, batch.required, target, key);
-  (batch.positions ??= new Array<Position | undefined>(batch.sources.length))[i] = pos;
+  (batch.positions ??= new Array<Position | undefined>(batch.datas.length))[i] = pos;
   return pos;
 }
 
@@ -174,8 +174,9 @@ function isBatchAlive(batch: ColumnBatch, i: number): boolean {
 
 function materializeBatch(batch: ColumnBatch): Target[] {
   const { sources, datas } = batch;
-  const records = new Array<Target>(sources.length);
-  for (let i = 0; i < sources.length; i++) {
+  const length = datas.length;
+  const records = new Array<Target>(length);
+  for (let i = 0; i < length; i++) {
     records[i] = { position: batchPosition(batch, i), source: sources[i], data: datas[i] };
   }
   return records;
@@ -784,6 +785,10 @@ class AbstractResolverView implements ResolverField {
   }
 }
 
+function isArrayLength(length: number): boolean {
+  return typeof length === 'number' && length >>> 0 === length;
+}
+
 function arrayCapacity(length: number): number {
   return Number.isSafeInteger(length) && length > 0 ? Math.min(length, 65536) : 0;
 }
@@ -806,7 +811,7 @@ function boundedArray(entries: readonly unknown[], length: number): Iterable<unk
 function boundIterable(value: object, iterator: () => Iterator<unknown>): Iterable<unknown> {
   return {
     [Symbol.iterator]() {
-      return iterator.call(value);
+      return Reflect.apply(iterator, value, []);
     },
   };
 }
@@ -1853,9 +1858,8 @@ export class Engine<Context> {
   }
 
   protected resolveBatchField(field: FieldPlan, batch: ColumnBatch): void {
-    const sources = batch.sources;
     const datas = batch.datas;
-    const length = sources.length;
+    const length = datas.length;
     if (this.errors !== undefined) {
       let alive = false;
       for (let i = 0; i < length; i++) {
@@ -2013,7 +2017,7 @@ export class Engine<Context> {
     const state = this.resolverState();
     const sources = batch.sources;
     const datas = batch.datas;
-    const length = sources.length;
+    const length = datas.length;
     const access = new DirectColumnAccess(field, batch, state);
     const invoke = binder(this.context, access);
     for (let i = 0; i < length; i++) {
@@ -2065,7 +2069,7 @@ export class Engine<Context> {
     const required = !field.nullable;
     const sources = batch.sources;
     const datas = batch.datas;
-    const length = sources.length;
+    const length = datas.length;
     const context = this.context;
     for (let i = 0; i < length; i++) {
       if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
@@ -2112,7 +2116,7 @@ export class Engine<Context> {
     const state = this.resolverState();
     const sources = batch.sources;
     const datas = batch.datas;
-    const length = sources.length;
+    const length = datas.length;
     const context = this.context;
     for (let i = 0; i < length; i++) {
       if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
@@ -2182,7 +2186,7 @@ export class Engine<Context> {
     const state = this.resolverState();
     const sources = batch.sources;
     const datas = batch.datas;
-    const length = sources.length;
+    const length = datas.length;
     const childSources = new Array<unknown>(length);
     const childDatas = new Array<Data>(length);
     let indices: number[] | undefined;
@@ -2304,7 +2308,7 @@ export class Engine<Context> {
     const state = rich ? this.resolverState() : undefined;
     const sources = batch.sources;
     const datas = batch.datas;
-    const length = sources.length;
+    const length = datas.length;
     const context = this.context;
     const childSources = new Array<unknown>(length);
     const childDatas = new Array<Data>(length);
@@ -2742,8 +2746,11 @@ export class Engine<Context> {
             }
           }
           if (named.kind === Kind.ScalarType || named.kind === Kind.EnumType) {
-            if (iterator === arrayIterator && canProjectArrays()) {
-              this.completeLeafArray(itemType, required, position, value, field, args, named);
+            if (
+              iterator === arrayIterator &&
+              canProjectArrays() &&
+              this.completeLeafArray(itemType, required, position, value, field, args, named)
+            ) {
               return;
             }
             leaf = named;
@@ -3050,12 +3057,13 @@ export class Engine<Context> {
     const scope = field.children;
     if (typeof object !== 'string' && scope && this.projectRoot(position, field, entries)) return;
 
-    const standardIterator = iterator === arrayIterator;
+    const rawLength = iterator === arrayIterator ? entries.length : 0;
+    const standardIterator = iterator === arrayIterator && isArrayLength(rawLength);
     const isFailedEntry = isFieldFailure;
     const isLazyEntry = isLazy<Context>;
     const isPendingEntry = pending;
     const returnedErrors = this.returnedErrors;
-    const length = standardIterator ? entries.length : 0;
+    const length = standardIterator ? rawLength : 0;
     if (this.errors !== undefined && !isAlive(position)) {
       quiet(entries);
       return;
@@ -3087,12 +3095,14 @@ export class Engine<Context> {
           (returnedErrors && entry instanceof Error)
         ) {
           if (this.deadlineMisses) {
+            quiet(entry);
             this.expireList(position, entries);
             return;
           }
           break;
         }
         if (this.deadlineMisses) {
+          quiet(entry);
           this.expireList(position, entries);
           return;
         }
@@ -3288,16 +3298,18 @@ export class Engine<Context> {
     field: FieldPlan,
     args: Arguments,
     leaf: Leaf,
-  ): void {
+  ): boolean {
     const length = entries.length;
     if (this.errors !== undefined && !isAlive(position)) {
       quiet(entries);
-      return;
+      return true;
     }
     if (this.deadlineMisses) {
       this.expireList(position, entries);
-      return;
+      return true;
     }
+    if (!isArrayLength(length)) return false;
+
     const result = new Array<unknown>(arrayCapacity(length));
     write(position, result);
     const builtin = primitive(leaf);
@@ -3306,15 +3318,16 @@ export class Engine<Context> {
     for (; index < length; index++) {
       const entry = entries[index];
       if (this.deadlineMisses) {
+        quiet(entry);
         this.expireList(position, entries);
-        return;
+        return true;
       }
       if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
         try {
           const output = (coerce ??= this.coercion.leafCoercer(leaf))(entry);
           if (this.deadlineMisses) {
             this.expireList(position, entries);
-            return;
+            return true;
           }
           result[index] = output;
         } catch (cause) {
@@ -3335,11 +3348,12 @@ export class Engine<Context> {
       }
       if (this.errors !== undefined && !isAlive(position)) {
         quiet(entries);
-        return;
+        return true;
       }
     }
 
     result.length = index;
+    return true;
   }
 
   private completeCursor(
@@ -3453,6 +3467,11 @@ export class Engine<Context> {
         } else {
           finish();
         }
+        return true;
+      }
+      if (this.deadlineMisses) {
+        this.expireList(position, work);
+        cursor.close();
         return true;
       }
       if (!isAlive(position)) {
@@ -3934,12 +3953,12 @@ export class Engine<Context> {
         }
       }
 
+      if (!this.rootPosition.dead && (this.deadlineMisses || deadlinePassed(this.deadline))) {
+        for (const [key, slot] of misses) if (cache?.get(key) === slot) cache.delete(key);
+        this.missDeadline(alive.map(entry => entry.position));
+        continue;
+      }
       if (misses.size && !this.rootPosition.dead) {
-        if (this.deadlineMisses || deadlinePassed(this.deadline)) {
-          for (const [key, slot] of misses) if (cache?.get(key) === slot) cache.delete(key);
-          this.missDeadline(alive.map(entry => entry.position));
-          continue;
-        }
         const positions: Position[] = [];
         for (const slot of misses.values()) {
           for (const position of slot.positions) positions.push(position);

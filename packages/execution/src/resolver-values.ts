@@ -281,8 +281,11 @@ export function quiet(value: unknown, depth = 1): void {
   try {
     if (value instanceof MappedList) value = value.source;
     if (depth > 0 && Array.isArray(value)) {
-      for (let index = 0, length = value.length; index < length; index++) {
-        quietEntry(value, index, depth - 1);
+      const length = value.length;
+      if (typeof length === 'number' && length >>> 0 === length) {
+        for (let index = 0; index < length; index++) {
+          quietEntry(value, index, depth - 1);
+        }
       }
     } else if (value instanceof Promise) {
       void Promise.prototype.then.call(
