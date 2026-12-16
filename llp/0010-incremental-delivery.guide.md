@@ -71,9 +71,12 @@ Expose the incremental directives on the enabled schema and omit them
 from the ordinary transport view. Use incremental delivery for documents
 with `@defer` or `@stream` selections, including conditional directives and
 fragment selections. Complete them inline for ordinary execution and for
-hosts requesting `{ inline: true }`. Preserve ordinary execution's validation
-default. Validate explicit `executeIncrementally` requests by default and
-accept `validate: false` for prevalidated requests.
+hosts requesting `{ inline: true }`. Accept optional `maxPending` (non-negative
+safe integer or `Infinity`, defaulting to `Infinity` for standalone execution)
+and `flushWindowMs` (non-negative finite number, defaulting to `undefined`) on
+`executeIncrementally` and runner `incremental` settings. Preserve ordinary
+execution's validation default. Validate explicit `executeIncrementally`
+requests by default and accept `validate: false` for prevalidated requests.
 
 On enabled schemas accept asynchronous lists even without delivery
 directives. Prefer the asynchronous iterator when a list offers both,
@@ -94,18 +97,59 @@ Root mutation and subscription selections disallow both directives. Nested subsc
 directives must be disableable, including via `if: false` or a variable. See the
 [delivery checks](references.md#incremental-delivery).
 
-Isolate each deferred group or stream item in its own stage. Apply ordinary
+Isolate each deferred group or streamed batch in its own stage `Engine` so
+configured loader caches remain scoped to each stage without leaking across
+initial, deferred, or subsequent streamed payloads (LLP 0019). Apply ordinary
 leaf coercion, null propagation and deadline checks, including the distinction
 between item completion and publication. Schedule descendants in breadth
-order. Serialize consumer reads and admit one stage per read. Settle synchronous stages without waiting for a later
-event-loop task.
-Cancellation must release blocked reads and queued demand. Preserve the
+order. Serialize consumer reads. Do not start subsequent stages before the
+consumer requests the first subsequent payload. Once subsequent delivery starts,
+allow sibling deferred stages and independent streams to make progress
+concurrently up to a bounded concurrency cap while holding back any stream
+that sits beneath an unsettled earlier deferred boundary so a deferred parent
+failure still prunes the sibling stream without pulling from it again.
+
+Drain contiguous synchronous stream items (such as arrays and synchronous
+iterators) into multi-item `items` patches up to a bounded batch size (64 items
+per patch) instead of emitting one item per payload. Attach `completed` to the
+same payload when exhaustion, a non-null item failure, or a source failure is
+already known, preserving any valid completed prefix items. Coalesce ready
+`incremental` patches, newly discovered `pending` notices, and `completed`
+entries that settle together into one `SubsequentIncrementalPayload`. Keep
+newly discovered child work staged inside its owning stage until that stage
+publishes, so child IDs are never announced before their parent data or when
+their stage fails or is pruned. Settle synchronous stages without waiting for
+a later event-loop task.
+
+While the consumer is busy between pulls (such as writing an earlier chunk to
+an HTTP socket), schedule a cancellable host-turn lookahead via the shared
+turn-scheduling primitive (`setImmediate`/`clearImmediate` with
+`setTimeout`/`clearTimeout` fallback) so concurrent `@defer` branches and
+bounded async `@stream` lookahead (up to the 64-item stream batch cap)
+accumulate across event-loop ticks and flush together on the next pull with no
+artificial delay. When `flushWindowMs` is configured (`0` for a host-turn yield
+or a positive finite millisecond window), coalesce staggered async `@defer` and
+`@stream` completions before flushing to the wire. Always flush immediately —
+cancelling any open yield or flush timer — when no other pending work remains
+unsettled, when a batch reaches its size bound, or on abort or deadline expiry.
+Cancellation must release blocked reads, cancel open flush and lookahead
+timers without dangling handles, and release queued demand. Preserve the
 delivery lifetime and abort reason of resolver signals, including signals
 first accessed after stage detachment.
+
+Dynamically inline over-budget `@defer` branches (and bounded-array `@stream`
+fields) into the enclosing stage when active pending deliveries reach
+`maxPending` (defaulting to `Infinity` in standalone execution and
+`maxPendingIncremental` on open runners under LLP 0018), preserving non-null
+error propagation and valid GraphQL responses. Do not blindly drain unbounded
+non-array iterables inline when `maxPending` is exhausted; report an
+`OPERATION_LIMIT_EXCEEDED` field error and close the cursor.
+
 Detached items receive the coerced arguments captured at the original field.
-Rotate a stream to the back of the pending queue after each item. Inline
-overlapping groups at that position to preserve merged field semantics.
-Inline nested mutation work to preserve serial root completion.
+Rotate an active stream to the back of the pending queue after publishing a
+non-terminal batch. Inline overlapping groups at that position to preserve
+merged field semantics. Inline nested mutation work to preserve serial root
+completion.
 
 Fixed selection partitions may be reused across untimed requests through
 bounded operation recipes (LLP 0009); otherwise, later stages reuse
@@ -134,11 +178,14 @@ ancestor failure prunes sibling work and closes its iterators.
 Each stage owns its projected data and error containers. Resolver-owned
 opaque scalar values and original causes retain their existing identity.
 
-Each stage drains and detaches its engine before publication. Keep the
-stage’s new work in registration order and check only those entries for
-ordinary announcements. A failure crossing a published path can invalidate
-older work. In that case scan the full ledger once to prune and announce in
-order. Clear the new entries after publication or cancellation. This preserves the publication and cancel
+Each stage drains and detaches its engine before publication. Keep each
+stage’s newly discovered work staged locally in registration order until that
+stage publishes, checking live entries and filtering against any invalidations
+produced in the same coalesced payload before announcing `pending` IDs. A
+failure crossing a published path scans the remaining active ledger once to
+prune invalidated work, close abandoned iterators, discard any buffered stage
+work, and emit `completed` entries without announcing pruned children. This
+preserves the publication, batching, coalescing, inlining and cancel
 transitions of [the incremental schedule model](../packages/execution/tla/IncrementalSchedule.tla).
 
 When a deadline ends staged delivery, complete announced IDs in ledger order.
@@ -151,23 +198,27 @@ path covering the root. Process each path in work proportional to its depth.
 The [differential profile fixtures](../bench/differential/__tests__/profiles.test.ts)
 observe that GraphQL.js 17.1 uses implicit append for the contiguous
 stream items in those fixtures. Its patches omit `subPath`. The native
-and shim cases assert an explicit index for each patch. The comparison
+and shim cases assert an explicit starting index `subPath: [startIndex]` for
+each single- or multi-item stream patch, which urql's `makeFetchSource`
+requires to place streamed items into the target list. The comparison
 checks placement before joining adjacent items and accepts distinct
 payload batching. The indexed delivery contract stays as described
 above.
 
 The [seeded delivery comparison](../bench/differential/__tests__/incremental.test.ts)
-also verifies pending-ID lifetimes, nested groups, terminal errors and
-pruning, source rejection, and return before or during a blocked pull.
-It checks native and shim frame sequences against each other and applies
-the same authored data, error path and completion expectations to the
-GraphQL.js 17.1 comparison where the delivery contracts agree. The comparison engine can batch
-adjacent items and begin one pull ahead. Native and shim require a
-consumer read for each stage and report explicit item indices. If a
-deferred non-null failure crosses a shared published parent, gqqql
-completes an already announced sibling stream without pulling from it
-again. Use the mixed-delivery model and its defer and stream checks to
-verify pruning and preservation of published data.
+also verifies pending-ID lifetimes, nested groups, coalesced sibling patches,
+multi-item stream patches, terminal errors and pruning, source rejection, and
+return before or during a blocked pull. It checks native and shim frame
+sequences against each other and applies the same authored data, error path
+and completion expectations to the GraphQL.js 17.1 comparison where the
+delivery contracts agree. Native and shim wait for consumer demand before
+starting subsequent work, coalesce ready synchronous and settled concurrent
+work, batch contiguous stream items with explicit starting `subPath` indices,
+and combine final items with `completed`. If a deferred non-null failure
+crosses a shared published parent, gqqql completes an already announced
+sibling stream without pulling from it again. Use the mixed-delivery model
+and its defer and stream checks to verify pruning, batching, coalescing,
+inlining and preservation of published data.
 
 Serialize concurrent pulls in both response encoders. Emit one frame per
 payload and include the next multipart boundary with the current part.

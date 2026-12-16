@@ -337,7 +337,9 @@ fail.
 | `maxAliasesPerOperation` | 30 expanded aliases |
 | `maxDirectivesPerDocument` | 50 AST directive occurrences |
 | `maxDirectivesPerLocation` | 8 at one attachment site |
+| `maxIncrementalDirectives` | 16 expanded `@defer` or `@stream` directives per operation with incremental delivery enabled (`0` forbids) |
 | `maxIncrementalLabelCodeUnits` | 256 UTF-16 code units per `@defer` or `@stream` label with incremental delivery enabled |
+| `maxPendingIncremental` | 256 active pending incremental deliveries before dynamic inlining (`0` inlines all) |
 | `maxQueryRootKeys` | 50 distinct response keys |
 | `maxMutationRootKeys` | 10 distinct response keys |
 | `maxExpandedSelections` | 100,000 per operation |

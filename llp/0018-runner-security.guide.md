@@ -26,9 +26,9 @@ to `Infinity` across `createRunner`, HTTP, decoded `runOperation` and
 `Infinity` disables a deadline: no timer is armed and no deadline
 `performance.now()` sampling runs. Passing a positive safe integer enables the
 deadline. Within `limits`, zero forbids aliases,
-directives or field re-entry at the corresponding ceiling, including
-coordinate overrides for self-reference. Reject zero on all other numeric
-settings, and reject
+directives, incremental directives, pending incremental deliveries or field
+re-entry at the corresponding ceiling, including coordinate overrides for
+self-reference. Reject zero on all other numeric settings, and reject
 negative, fractional and non-numeric values at construction. An
 infinite ceiling disables its policy check. The parser’s stack ceiling still applies. For
 a pagination default, infinity means supply no runner default and requires
@@ -189,10 +189,31 @@ walker visits them. Keep standard diagnostics for cycles, missing targets and
 independent validation errors within the cap. Skip document-wide merging when the
 spread graph contains a cycle or missing target.
 
+Under an incremental profile, bound expanded `@defer` and `@stream` directive
+occurrences per operation (and per unselected fragment definition) by
+`maxIncrementalDirectives` (default 16; `0` forbids incremental directives on
+an open runner sharing an incremental-enabled schema; `Infinity` disables the
+check). Count every `@defer` and `@stream` directive on fields, inline
+fragments and fragment spreads statically, including conditional or disabled
+directives, using the same bottom-up saturated DAG sum on named fragment
+spreads as `maxExpandedSelections` so fragment reuse cannot bypass the ceiling.
+On runner-owned fragment-free parses without `@defer` or `@stream`, discharge
+this check using the parser's incremental-delivery flag before the validation
+walk; when incremental directives are present without spreads, the token upper
+bound (`tokens >>> 1`) still discharges counts below the ceiling. Leave custom
+directives of the same name outside an incremental profile untouched.
+
+Also bound live pending incremental deliveries on open runners with
+`maxPendingIncremental` (default 256; `0` inlines all eligible deliveries;
+`Infinity` disables the ceiling). When reached during execution, dynamically
+inline excess `@defer` branches and bounded-array `@stream` fields into their
+enclosing payload, and reject excess unbounded non-array `@stream` cursors
+with `OPERATION_LIMIT_EXCEEDED` instead of draining them inline (LLP 0010).
+
 Under an incremental profile, bound every `@defer` and `@stream` label
 literal by the label ceiling in the public contract. Delivery repeats a
 label in one `pending` entry for each live position its directive reaches,
-so label size multiplies with result size while the directive ceilings
+so label size multiplies with result size while the general directive ceilings
 count only authored occurrences. Measure the decoded string value of a
 quoted or block string in UTF-16 code units. Cover the source document,
 including disabled directives, unselected operations and unused fragments.
@@ -681,7 +702,9 @@ native AST provenance.
 | Alias ceiling | `maxAliasesPerOperation` · 30 expanded alias occurrences |
 | Document directive ceiling | `maxDirectivesPerDocument` · 50 AST directive occurrences |
 | Site directive ceiling | `maxDirectivesPerLocation` · 8 occurrences at one attachment site |
+| Incremental directive ceiling | `maxIncrementalDirectives` · 16 expanded `@defer`/`@stream` occurrences per operation under an incremental profile (`0` forbids) |
 | Incremental label ceiling | `maxIncrementalLabelCodeUnits` · 256 UTF-16 code units in one `@defer` or `@stream` label |
+| Runtime pending incremental ceiling | `maxPendingIncremental` · 256 active pending incremental deliveries before dynamic inlining (`0` inlines all) |
 | Query root ceiling | `maxQueryRootKeys` · 50 distinct response keys |
 | Mutation root ceiling | `maxMutationRootKeys` · 10 distinct response keys |
 | Expansion ceiling | `maxExpandedSelections` · 100,000 occurrences per operation |
