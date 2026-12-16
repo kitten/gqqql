@@ -492,7 +492,11 @@ safe error and `hasNext: false` (LLP 0010).
 See LLP 0009 and LLP 0010.
 
 Classify errors where they enter the runner. Engine-controlled syntax,
-validation and input diagnostics can be sent to clients. An unexpected
+validation, input and runtime limit diagnostics can be sent to clients,
+including field-argument coercion failures (such as a null variable supplied to
+a non-null or `@oneOf` input field), `@stream` directive argument and negative
+`initialCount` failures, and `OPERATION_LIMIT_EXCEEDED` rejections when excess
+unbounded `@stream` cursors exhaust `maxPendingIncremental`. An unexpected
 resolver, scalar hook, context or downstream failure gets a generic
 message when masking is enabled. For example, an invalid scalar literal
 retains its validation phase. Keep supplied locations and use coordinates

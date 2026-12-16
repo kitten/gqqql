@@ -1,6 +1,6 @@
 // @ref LLP 0010#scope
 import { Kind, type Directive, type TypeRef } from '@gqqql/ast';
-import { formatError, type ResponseError } from '@gqqql/errors';
+import { formatError, type ErrorRecord, type ResponseError } from '@gqqql/errors';
 import type { Object as ObjectType } from '@gqqql/schema/internal';
 import type { ArgumentCoercionPlan } from '@gqqql/values';
 import { compileArgumentCoercion } from '@gqqql/values/internal';
@@ -141,6 +141,7 @@ function streamPatch(
 interface Work {
   readonly kind: 'defer' | 'stream';
   id: string;
+  queueOrder: number;
   readonly path: ResponsePath;
   readonly label: string | undefined;
   readonly boundary: ResponsePath;
@@ -154,6 +155,7 @@ interface Work {
 class DeferWork<Context> implements Work, StageCollector {
   readonly kind = 'defer';
   id = '';
+  queueOrder = 0;
   inFlight = false;
   settled = false;
   result?: ExecutionResult;
@@ -207,6 +209,7 @@ class DeferWork<Context> implements Work, StageCollector {
 class StreamWork<Context> implements Work {
   readonly kind = 'stream';
   id = '';
+  queueOrder = 0;
   inFlight = false;
   queued = false;
   index: number;
@@ -769,8 +772,10 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private directivePlans?: WeakMap<Directive, ArgumentCoercionPlan>;
   private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
+  private queueSeq = 0;
   private reservedPending = 0;
-  private deferCount = 0;
+  private unsettledDefers?: Set<DeferWork<Context>>;
+  private hasSettledInvalidation = false;
   private started = false;
   private asyncActivity = false;
   private lookaheadArmed = false;
@@ -946,7 +951,12 @@ export class IncrementalDelivery<Context> implements StageCollector {
     }
   }
 
-  streamOptions(field: FieldPlan): { initialCount: number; label?: string } | undefined {
+  streamOptions(
+    field: FieldPlan,
+  ):
+    | { readonly initialCount: number; readonly label?: string }
+    | { readonly error: ErrorRecord }
+    | undefined {
     if (!field.node.directives.length) return;
 
     const directive = field.node.directives.find(value => value.name === 'stream');
@@ -960,11 +970,13 @@ export class IncrementalDelivery<Context> implements StageCollector {
       plans.set(directive, plan);
     }
     const result = plan.coerce(scopedVariables(this.plan, field, this.variables));
-    if (!result.ok) throw result.error;
+    if (!result.ok) return { error: result.error };
     if (result.value.if === false) return undefined;
 
     const initialCount = result.value.initialCount as number;
-    if (initialCount < 0) throw new Error('The @stream initialCount must be non-negative.');
+    if (initialCount < 0) {
+      return { error: { message: 'The @stream initialCount must be non-negative.' } };
+    }
     if (!this.partition || streamSuppressed(field)) return undefined;
     return {
       initialCount,
@@ -1072,8 +1084,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private register(work: DeferWork<Context> | StreamWork<Context>): PendingResult {
     const id = String(this.nextId++);
     work.id = id;
+    work.queueOrder = this.queueSeq++;
     this.work.set(id, work);
-    if (work.kind === 'defer') this.deferCount++;
+    if (work.kind === 'defer') (this.unsettledDefers ??= new Set()).add(work);
     const { path, label } = work;
     return label === undefined ? { id, path } : { id, path, label };
   }
@@ -1082,7 +1095,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
     const deleted = this.work.delete(id);
     if (deleted) {
       if (this.boundedPending) this.releasePending();
-      if (work.kind === 'defer') this.deferCount--;
+      if (work.kind === 'defer') this.unsettledDefers?.delete(work);
     }
     if (work.kind === 'stream') work.pruned = true;
     if (work.inFlight) {
@@ -1393,7 +1406,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
 
   private settledInvalidations(): Invalidations | undefined {
     const settled = this.settled;
-    if (!settled?.length) return undefined;
+    if (!this.hasSettledInvalidation || !settled?.length) return undefined;
     let invalidations: Invalidations | undefined;
     for (let i = 0; i < settled.length; i++) {
       const entry = settled[i];
@@ -1409,22 +1422,21 @@ export class IncrementalDelivery<Context> implements StageCollector {
   }
 
   private blockedByDefer(stream: StreamWork<Context>): boolean {
-    if (this.deferCount === 0) return false;
-    for (const work of this.work.values()) {
-      if (work === stream) break;
-      if (
-        work.kind === 'defer' &&
-        (!work.settled || work.result?.data === null) &&
-        byPath(work.boundary, stream.path)
-      ) {
-        return true;
-      }
+    const defers = this.unsettledDefers;
+    if (!defers?.size) return false;
+    const streamOrder = stream.queueOrder;
+    for (const defer of defers) {
+      if (defer.queueOrder > streamOrder) break;
+      if (byPath(defer.boundary, stream.path)) return true;
     }
     return false;
   }
 
   private enqueueSettled(work: DeferWork<Context> | StreamWork<Context>): void {
-    if (work.kind === 'stream') {
+    if (work.kind === 'defer') {
+      if (work.result?.data === null) this.hasSettledInvalidation = true;
+    } else {
+      if (work.bufferedInvalidate) this.hasSettledInvalidation = true;
       if (work.queued) return;
       work.queued = true;
     }
@@ -1534,6 +1546,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
       return;
     }
     work.settled = true;
+    this.unsettledDefers?.delete(work);
     work.result = result;
     this.enqueueSettled(work);
     if (this.head) this.scheduleDelivery();
@@ -1608,6 +1621,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
           this.trackAsyncDefer(work, result);
         } else {
           work.settled = true;
+          this.unsettledDefers?.delete(work);
           work.result = result;
           this.enqueueSettled(work);
           if (this.fieldErrorLimitExceeded) return;
@@ -1677,13 +1691,16 @@ export class IncrementalDelivery<Context> implements StageCollector {
             this.trackAsyncDefer(work, result);
           } else {
             work.settled = true;
+            this.unsettledDefers?.delete(work);
             work.result = result;
             this.finishRead(this.publishSingleDefer(work), onAdvance);
           }
           return;
         }
       }
-      this.pump(false);
+      if (!this.settled || this.settled.length < maxPayloadEntries) {
+        this.pump(false);
+      }
       this.drainOrWait(onAdvance);
     } catch (cause) {
       this.rejectRead(cause);
@@ -1830,18 +1847,22 @@ export class IncrementalDelivery<Context> implements StageCollector {
       for (let i = 0; i < count; i++) {
         const work = entries[i];
         const { id } = work;
+        if (!this.work.has(id)) {
+          if (work.kind === 'defer') this.discardStage(work);
+          else work.discardBuffered();
+          continue;
+        }
+        if (invalidations && (!work.alive() || invalidated(invalidations, work.path))) {
+          continue;
+        }
         if (work.kind === 'defer') {
-          if (!this.remove(id, work)) {
-            this.discardStage(work);
-            continue;
-          }
+          this.remove(id, work);
           const result = work.result!;
           const { data, errors } = result;
           if (data === null) {
             this.discardStage(work);
             (completed ??= []).push(errors?.length ? { id, errors } : { id });
             invalidations = invalidatePath(invalidations, work.boundary);
-            this.pruneInvalidated(invalidations, completed);
           } else {
             const patchIndex =
               (patches ??= []).push(errors ? { id, data, errors } : { id, data }) - 1;
@@ -1855,10 +1876,6 @@ export class IncrementalDelivery<Context> implements StageCollector {
             break;
           }
         } else {
-          if (!this.work.has(id)) {
-            work.discardBuffered();
-            continue;
-          }
           const drained = work.drain();
           let patchIndex = -1;
           if (drained.items.length > 0) {
@@ -1877,10 +1894,10 @@ export class IncrementalDelivery<Context> implements StageCollector {
               ) - 1;
             if (drained.invalidate) {
               invalidations = invalidatePath(invalidations, drained.invalidate);
-              this.pruneInvalidated(invalidations, completed);
             }
           } else if (this.work.size > 1) {
             this.work.delete(id);
+            work.queueOrder = this.queueSeq++;
             this.work.set(id, work);
           }
           if (patchIndex >= 0 && drained.stages) {
@@ -1901,7 +1918,10 @@ export class IncrementalDelivery<Context> implements StageCollector {
         }
       }
 
-      if (entries === settled) settled.length = 0;
+      if (entries === settled) {
+        settled.length = 0;
+        this.hasSettledInvalidation = false;
+      }
 
       if (timedOut) {
         const finalPatches = patches ?? [];
@@ -1988,6 +2008,10 @@ export class IncrementalDelivery<Context> implements StageCollector {
           done: false,
           value: this.completeTimedOut(finalCompleted, finalPatches, invalidations),
         };
+      }
+
+      if (invalidations) {
+        this.pruneInvalidated(invalidations, (completed ??= []));
       }
 
       let pendingResults: PendingResult[] | undefined;
@@ -2177,8 +2201,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
     this.work.clear();
     this.inFlightCount = 0;
     if (this.settled) this.settled.length = 0;
+    this.hasSettledInvalidation = false;
     this.reservedPending = 0;
-    this.deferCount = 0;
+    this.unsettledDefers?.clear();
     if (!this.activeSources) return;
     for (const source of this.activeSources) this.release(source);
   }

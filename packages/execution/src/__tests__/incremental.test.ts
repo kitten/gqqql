@@ -2249,3 +2249,253 @@ it('aborts suffix items immediately when an earlier item fails non-null asynchro
     if (suffixTimer) clearTimeout(suffixTimer);
   }
 });
+
+it('coalesces invalidations across a batch and prunes later settled entries and staged children once', async () => {
+  const closed = vi.fn(async () => ({ done: true, value: undefined }));
+  const unsettledClosed = vi.fn(async () => ({ done: true, value: undefined }));
+  const dFail = deferredPromise<number | null>();
+  const dSibling = deferredPromise<string>();
+  const dOther = deferredPromise<string>();
+  const sWait = deferredPromise<IteratorResult<{ name: string }>>();
+  const uWait = deferredPromise<IteratorResult<{ name: string }>>();
+
+  const out = stream(
+    await executeIncrementally({
+      schema,
+      document: parse(`{
+        viewer {
+          ... @defer(label: "fail") { required }
+          ... @defer(label: "sibling") { name ... @defer(label: "nested") { bio } }
+          a: friends @stream(initialCount: 0, label: "s1") { name ... @defer(label: "itemChild") { bio } }
+          b: friends @stream(initialCount: 0, label: "s2") { name }
+        }
+        ... @defer(label: "other") { health }
+      }`),
+      root: {
+        viewer: {
+          name: 'Ada',
+          bio: 'Bio',
+          friends: {
+            [Symbol.asyncIterator]: () => {
+              let first = true;
+              return {
+                next: () => {
+                  if (first) {
+                    first = false;
+                    return sWait.promise;
+                  }
+                  return uWait.promise;
+                },
+                return: closed,
+              };
+            },
+          },
+        },
+        health: 'ok',
+      },
+      resolvers: {
+        'Person.required': () => dFail.promise,
+        'Person.name': (parent: { name: string }) =>
+          parent.name === 'Ada' ? dSibling.promise : parent.name,
+        'Person.friends': (_parent, _args, _ctx, info) => {
+          if (info.responseKey === 'b') {
+            return {
+              [Symbol.asyncIterator]: () => ({
+                next: () => uWait.promise,
+                return: unsettledClosed,
+              }),
+            };
+          }
+          let step = 0;
+          return {
+            [Symbol.asyncIterator]: () => ({
+              next: () => (step++ === 0 ? sWait.promise : uWait.promise),
+              return: closed,
+            }),
+          };
+        },
+        'Query.health': () => dOther.promise,
+      },
+    }),
+  );
+
+  const initial = await out.next();
+  expect(initial.done).toBe(false);
+  expect(initial.value).toMatchObject({
+    hasNext: true,
+    pending: [
+      { id: '0', path: [], label: 'other' },
+      { id: '1', path: ['viewer'], label: 'fail' },
+      { id: '2', path: ['viewer'], label: 'sibling' },
+      { id: '3', path: ['viewer', 'a'], label: 's1' },
+      { id: '4', path: ['viewer', 'b'], label: 's2' },
+    ],
+  });
+
+  const nextRead = out.next();
+  await Promise.resolve();
+  dFail.resolve(null);
+  dSibling.resolve('Ada');
+  dOther.resolve('ok');
+  sWait.resolve({ done: false, value: { name: 'Grace' } });
+
+  const second = await nextRead;
+  expect(second.done).toBe(false);
+  const payload = second.value as SubsequentIncrementalPayload;
+  expect(payload.hasNext).toBe(false);
+  expect(payload.pending).toBeUndefined();
+  expect(payload.incremental).toEqual([{ id: '0', data: { health: 'ok' } }]);
+  expect(payload.completed).toMatchObject([
+    { id: '1', errors: [{ path: ['viewer', 'required'] }] },
+    { id: '0' },
+    { id: '2' },
+    { id: '3' },
+    { id: '4' },
+  ]);
+  expect(closed).toHaveBeenCalledTimes(1);
+  expect(unsettledClosed).toHaveBeenCalledTimes(1);
+});
+
+it('tracks unsettled defers separately so unrelated defers do not slow streams while sibling defers still block', async () => {
+  const rotateSchema = withIncrementalDirectives(
+    buildTestSchema(`
+      type Inner { req: Int! }
+      type Box { friends: [Int] inner: Inner! }
+      type Other { health: String }
+      type Query { box: Box other: Other }
+    `),
+  );
+  const slowOther = deferredPromise<string>();
+  const innerDefer = deferredPromise<number | null>();
+  const streamPull = vi.fn(() => ({ done: false as const, value: 1 }));
+  const streamClose = vi.fn(() => ({ done: true as const, value: undefined }));
+
+  const blockedOut = stream(
+    await executeIncrementally({
+      schema: rotateSchema,
+      document: parse(`{
+        other { ... @defer(label: "other") { health } }
+        box {
+          friends @stream(initialCount: 0, label: "s")
+          inner { ... @defer(label: "d") { req } }
+        }
+      }`),
+      root: {
+        other: {},
+        box: {
+          friends: {
+            [Symbol.iterator]: () => ({
+              next: streamPull,
+              return: streamClose,
+            }),
+          },
+          inner: {},
+        },
+      },
+      resolvers: {
+        'Inner.req': () => innerDefer.promise,
+        'Other.health': () => slowOther.promise,
+      },
+    }),
+  );
+
+  expect((await blockedOut.next()).value).toMatchObject({
+    hasNext: true,
+    pending: [
+      { id: '0', path: ['other'], label: 'other' },
+      { id: '1', path: ['box', 'friends'], label: 's' },
+      { id: '2', path: ['box', 'inner'], label: 'd' },
+    ],
+  });
+  const firstBatch = await blockedOut.next();
+  expect(firstBatch.value).toMatchObject({
+    hasNext: true,
+    incremental: [{ id: '1', subPath: [0] }],
+  });
+  expect(streamPull).toHaveBeenCalledTimes(64);
+
+  const secondPull = blockedOut.next();
+  await Promise.resolve();
+  expect(streamPull).toHaveBeenCalledTimes(64);
+  innerDefer.resolve(null);
+  const pruned = await secondPull;
+  expect(pruned.value).toMatchObject({
+    hasNext: true,
+    completed: [{ id: '2', errors: [{ path: ['box', 'inner', 'req'] }] }, { id: '1' }],
+  });
+  expect(streamClose).toHaveBeenCalledTimes(1);
+  slowOther.resolve('ok');
+  expect((await blockedOut.next()).value).toEqual({
+    hasNext: false,
+    incremental: [{ id: '0', data: { health: 'ok' } }],
+    completed: [{ id: '0' }],
+  });
+
+  const scaleSchema = withIncrementalDirectives(
+    buildTestSchema(`
+      type Item { a: Int req: Int! nums: [Int] }
+      type Other { slow: Int }
+      type Query { items: [Item] other: Other }
+    `),
+  );
+  const failingCount = 2_000;
+  const failingOut = await payloads(
+    await executeIncrementally(
+      {
+        schema: scaleSchema,
+        document: parse('{ items { a ... @defer { req } } }'),
+        root: { items: Array.from({ length: failingCount }, (_, a) => ({ a })) },
+        resolvers: {
+          'Item.req': () => {
+            throw new Error('boom');
+          },
+        },
+      },
+      { maxPending: Infinity },
+    ),
+  );
+  const completedCount = failingOut
+    .slice(1)
+    .reduce(
+      (sum, part) => sum + ((part as SubsequentIncrementalPayload).completed?.length ?? 0),
+      0,
+    );
+  expect(completedCount).toBe(failingCount);
+
+  const otherReady = deferredPromise<number>();
+  const streamCount = 2_000;
+  const streamOut = stream(
+    await executeIncrementally(
+      {
+        schema: scaleSchema,
+        document: parse(
+          '{ other { ... @defer { slow } } items { a nums @stream(initialCount: 0) } }',
+        ),
+        root: {
+          other: {},
+          items: Array.from({ length: streamCount }, (_, a) => ({ a, nums: [a] })),
+        },
+        resolvers: { 'Other.slow': () => otherReady.promise },
+      },
+      { maxPending: Infinity },
+    ),
+  );
+  const initStream = await streamOut.next();
+  expect((initStream.value as { pending: unknown[] }).pending).toHaveLength(streamCount + 1);
+  let streamedItems = 0;
+  let completedStreams = 0;
+  for (let i = 0; i < 2; i++) {
+    const part = (await streamOut.next()).value as SubsequentIncrementalPayload;
+    streamedItems += part.incremental?.length ?? 0;
+    completedStreams += part.completed?.length ?? 0;
+  }
+  expect(streamedItems).toBe(streamCount);
+  expect(completedStreams).toBe(streamCount);
+  otherReady.resolve(42);
+  const last = (await streamOut.next()).value as SubsequentIncrementalPayload;
+  expect(last).toEqual({
+    hasNext: false,
+    incremental: [{ id: '0', data: { slow: 42 } }],
+    completed: [{ id: '0' }],
+  });
+});

@@ -145,7 +145,10 @@ fields) into the enclosing stage when active pending deliveries reach
 `maxPendingIncremental` on open runners under LLP 0018), preserving non-null
 error propagation and valid GraphQL responses. Do not blindly drain unbounded
 non-array iterables inline when `maxPending` is exhausted; report an
-`OPERATION_LIMIT_EXCEEDED` field error and close the cursor.
+engine-controlled `OPERATION_LIMIT_EXCEEDED` field error (kept unmasked on
+default runners under LLP 0018) and close the cursor. Keep `@stream` directive
+coercion and negative `initialCount` failures as engine-controlled input errors
+so default masking preserves them alongside their field coordinate and path.
 
 Detached items receive the coerced arguments captured at the original field.
 Rotate an active stream to the back of the pending queue after publishing a
@@ -183,12 +186,16 @@ opaque scalar values and original causes retain their existing identity.
 Each stage drains and detaches its engine before publication. Keep each
 stage’s newly discovered work staged locally in registration order until that
 stage publishes, checking live entries and filtering against any invalidations
-produced in the same coalesced payload before announcing `pending` IDs. A
-failure crossing a published path scans the remaining active ledger once to
-prune invalidated work, close abandoned iterators, discard any buffered stage
-work, and emit `completed` entries without announcing pruned children. This
-preserves the publication, batching, coalescing, inlining and cancel
-transitions of [the incremental schedule model](../packages/execution/tla/IncrementalSchedule.tla).
+produced in the same coalesced payload before announcing `pending` IDs. Failures
+crossing published paths within a coalesced payload accumulate their invalidated
+boundaries across the batch, skip later invalidated entries in the same batch,
+and scan the remaining active ledger once after the batch loop to prune
+invalidated work, close abandoned iterators, discard any buffered stage work,
+and emit `completed` entries without announcing pruned children. Track unsettled
+deferred stages separately from streamed work in queue order so stream-blocking
+checks never scan active streams. This preserves the publication, batching,
+coalescing, inlining and cancel transitions of
+[the incremental schedule model](../packages/execution/tla/IncrementalSchedule.tla).
 
 When a deadline ends staged delivery, complete announced IDs in ledger order.
 A timed-out non-null field invalidates its nullable boundary. Skip later work

@@ -1839,7 +1839,7 @@ export class Engine<Context> {
       for (const record of records) {
         if (this.rootPosition.dead) break;
         if (isAlive(record.position)) {
-          this.fail(this.fieldPosition(field, record), field, args.error, args.error.extensions);
+          this.failRecord(this.fieldPosition(field, record), field, args.error);
         }
       }
       return;
@@ -2227,11 +2227,10 @@ export class Engine<Context> {
         if (this.rootPosition.dead) break;
         if (isBatchAlive(batch, i)) {
           datas[i][field.responseKey] = null;
-          this.fail(
+          this.failRecord(
             createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]),
             field,
             args.error,
-            args.error.extensions,
           );
         }
       }
@@ -3695,6 +3694,11 @@ export class Engine<Context> {
   ): boolean {
     const delivery = this.delivery;
     const stream = fieldValue ? delivery?.streamOptions(field) : undefined;
+    if (stream && 'error' in stream) {
+      quiet(value);
+      this.failRecord(position, field, stream.error);
+      return true;
+    }
     const cursor = ListCursor.open(value, stream !== undefined, position);
     if (!cursor) return false;
 
@@ -3754,8 +3758,9 @@ export class Engine<Context> {
           return;
         }
         cursor.close();
-        this.fail(position, field, 'GraphQL operation exceeds maxPendingIncremental.', {
-          code: 'OPERATION_LIMIT_EXCEEDED',
+        this.failRecord(position, field, {
+          message: 'GraphQL operation exceeds maxPendingIncremental.',
+          extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
         });
         return;
       }
@@ -4049,6 +4054,17 @@ export class Engine<Context> {
       ...failure.error,
       coordinate,
       ...(errorPath.length ? { path: errorPath } : {}),
+    });
+    this.nullPosition(position);
+  }
+
+  private failRecord(position: Position, field: FieldPlan, error: ErrorRecord): void {
+    if (!isAlive(position)) return;
+    if (!this.recordFieldError()) return;
+    (this.errors ??= []).push({
+      ...error,
+      path: this.responsePath(position),
+      coordinate: field.coordinate,
     });
     this.nullPosition(position);
   }

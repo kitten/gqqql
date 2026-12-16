@@ -3385,6 +3385,439 @@ describe('incremental directive and pending ceilings', () => {
       ).toThrow(RangeError);
     }
   });
+
+  test('preserves maxPendingIncremental OPERATION_LIMIT_EXCEEDED on excess unbounded @stream cursors under default masking', async () => {
+    const streamSchema = withIncrementalDirectives(
+      buildTestSchema(`
+        type Box { s2: [Int] s3: [Int]! }
+        type Query { s1: [Int] s2: [Int] box: Box }
+      `),
+    );
+    const makeSync = (onClose?: () => void) => ({
+      [Symbol.iterator]() {
+        let i = 0;
+        return {
+          next: () =>
+            i < 2
+              ? { done: false as const, value: i++ }
+              : { done: true as const, value: undefined },
+          return: () => {
+            onClose?.();
+            return { done: true as const, value: undefined };
+          },
+        };
+      },
+    });
+    const makeAsync = (onClose?: () => void) => ({
+      [Symbol.asyncIterator]() {
+        let i = 0;
+        return {
+          next: async () =>
+            i < 2
+              ? { done: false as const, value: i++ }
+              : { done: true as const, value: undefined },
+          return: async () => {
+            onClose?.();
+            return { done: true as const, value: undefined };
+          },
+        };
+      },
+    });
+
+    for (const make of [makeSync, makeAsync]) {
+      const closed = vi.fn();
+      const query = '{ s1 @stream(initialCount: 1) s2 @stream(initialCount: 1) }';
+      const expectedError = {
+        message: 'GraphQL operation exceeds maxPendingIncremental.',
+        path: ['s2'],
+        extensions: { code: limitCode, coordinate: 'Query.s2' },
+      };
+      const options = {
+        schema: streamSchema,
+        resolvers: {
+          'Query.s1': () => make(),
+          'Query.s2': () => make(closed),
+        },
+        security: { limits: { maxPendingIncremental: 1 } },
+      };
+      const run = createRunner(options);
+
+      const multipartRes = await run(post(query, 'multipart/mixed'));
+      expect(multipartRes.status).toBe(294);
+      const multipartParts = (await multipartRes.text())
+        .split(/\r\n\r\n/)
+        .slice(1)
+        .map(chunk => JSON.parse(chunk.split('\r\n--')[0]));
+      expect(multipartParts[0]).toMatchObject({
+        data: { s1: [0], s2: null },
+        errors: [expectedError],
+        hasNext: true,
+      });
+
+      const sseRes = await run(post(query, 'text/event-stream'));
+      expect(sseRes.status).toBe(294);
+      const ssePayloads = (await sseRes.text())
+        .trim()
+        .split('\n\n')
+        .map(frame => JSON.parse(frame.replace(/^data: /, '')));
+      expect(ssePayloads[0]).toMatchObject({
+        data: { s1: [0], s2: null },
+        errors: [expectedError],
+        hasNext: true,
+      });
+
+      const frames: unknown[] = [];
+      const finished = deferredPromise<void>();
+      const connection = createWebSocketRunner(options)({
+        protocol: graphqlTransportWs,
+        close() {
+          finished.reject(new Error('Unexpected protocol close'));
+        },
+        send(text) {
+          const frame = JSON.parse(text);
+          frames.push(frame);
+          if (frame.type === 'complete' || frame.type === 'error') finished.resolve();
+        },
+      });
+      await connection.receive('{"type":"connection_init"}');
+      await connection.receive(JSON.stringify({ type: 'subscribe', id: 's', payload: { query } }));
+      await finished.promise;
+      expect(frames[1]).toMatchObject({
+        type: 'next',
+        id: 's',
+        payload: { data: { s1: [0], s2: null }, errors: [expectedError], hasNext: true },
+      });
+      connection.closed();
+      expect(closed).toHaveBeenCalledTimes(3);
+    }
+
+    const nestedQuery =
+      '{ s1 @stream(initialCount: 1) box { ... @defer { s2 @stream(initialCount: 1) } ... @defer { s3 @stream(initialCount: 1) } } }';
+    const nestedRun = createRunner({
+      schema: streamSchema,
+      resolvers: {
+        'Query.s1': () => makeSync(),
+        'Query.box': () => ({}),
+        'Box.s2': () => makeSync(),
+        'Box.s3': () => makeSync(),
+      },
+      security: { limits: { maxPendingIncremental: 3 } },
+    });
+    const nestedRes = await nestedRun(post(nestedQuery, 'multipart/mixed'));
+    expect(nestedRes.status).toBe(200);
+    const nestedParts = (await nestedRes.text())
+      .split(/\r\n\r\n/)
+      .slice(1)
+      .map(chunk => JSON.parse(chunk.split('\r\n--')[0]));
+    expect(nestedParts[1]).toMatchObject({
+      incremental: expect.arrayContaining([
+        {
+          id: '1',
+          data: { s2: null },
+          errors: [
+            {
+              message: 'GraphQL operation exceeds maxPendingIncremental.',
+              path: ['box', 's2'],
+              extensions: { code: limitCode, coordinate: 'Box.s2' },
+            },
+          ],
+        },
+      ]),
+      completed: expect.arrayContaining([
+        {
+          id: '2',
+          errors: [
+            {
+              message: 'GraphQL operation exceeds maxPendingIncremental.',
+              path: ['box', 's3'],
+              extensions: { code: limitCode, coordinate: 'Box.s3' },
+            },
+          ],
+        },
+      ]),
+    });
+  });
+
+  test('keeps client input coercion and negative @stream(initialCount) errors unmasked while masking resolver and unmarked scalar hook throws', async () => {
+    const inputSchema = withIncrementalDirectives(
+      buildTestSchema(`
+        scalar Custom
+        input P { a: Int! }
+        input Choice @oneOf { a: Int b: Int }
+        type Row { p(p: P): Int }
+        type Query {
+          p(p: P): Int
+          direct(a: Int!): Int
+          oneOf(p: Choice): Int
+          rows: [Row]
+          list: [Int]
+          custom(x: Custom): String
+          broken: Int
+        }
+      `),
+    );
+    const safeHookErr = markSafeError(new Error('Safe scalar error.'), { code: 'SAFE_SCALAR' });
+    const run = createRunner({
+      schema: inputSchema,
+      scalars: new Map([
+        [
+          'Custom',
+          {
+            coerceLiteral(node, vars) {
+              if (vars.mode === 'safe') throw safeHookErr;
+              if (vars.mode === 'secret') throw new Error('private hook leak');
+              return node.kind;
+            },
+          },
+        ],
+      ]),
+      resolvers: {
+        'Query.p': () => 1,
+        'Query.direct': () => 1,
+        'Query.oneOf': () => 1,
+        'Query.rows': () => [{}, {}],
+        'Row.p': () => 1,
+        'Query.list': () => [1, 2, 3],
+        'Query.custom': () => 'ok',
+        'Query.broken': () => {
+          throw new Error('private resolver leak');
+        },
+      },
+    });
+
+    const nullFieldRes = await run(
+      new Request(endpoint, {
+        method: 'POST',
+        headers: bodyHeaders,
+        body: JSON.stringify({
+          query: 'query($n: Int = 1) { p(p: { a: $n }) }',
+          variables: { n: null },
+        }),
+      }),
+    );
+    expect(nullFieldRes.status).toBe(294);
+    expect(await nullFieldRes.json()).toEqual({
+      data: { p: null },
+      errors: [
+        {
+          message: 'Expected a non-null input value.',
+          path: ['p'],
+          extensions: { inputPath: ['p', 'a'], coordinate: 'Query.p' },
+        },
+      ],
+    });
+
+    const batchNullField = await run.runOperation(
+      {
+        query: 'query($n: Int = 1) { rows { p(p: { a: $n }) } }',
+        variables: { n: null },
+      },
+      host,
+    );
+    expect(batchNullField.result).toEqual({
+      data: { rows: [{ p: null }, { p: null }] },
+      errors: [
+        {
+          message: 'Expected a non-null input value.',
+          path: ['rows', 0, 'p'],
+          extensions: { inputPath: ['p', 'a'], coordinate: 'Row.p' },
+        },
+        {
+          message: 'Expected a non-null input value.',
+          path: ['rows', 1, 'p'],
+          extensions: { inputPath: ['p', 'a'], coordinate: 'Row.p' },
+        },
+      ],
+    });
+
+    const directArgNull = await run.runOperation(
+      {
+        query: 'query($n: Int = 1) { direct(a: $n) }',
+        variables: { n: null },
+      },
+      host,
+    );
+    expect(directArgNull.result).toEqual({
+      data: { direct: null },
+      errors: [
+        {
+          message: 'Expected a non-null input value.',
+          path: ['direct'],
+          extensions: { inputPath: ['a'], coordinate: 'Query.direct' },
+        },
+      ],
+    });
+
+    const oneOfNull = await run.runOperation(
+      {
+        query: 'query($n: Int = 1) { oneOf(p: { a: $n }) }',
+        variables: { n: null },
+      },
+      host,
+    );
+    expect(oneOfNull.result).toEqual({
+      data: { oneOf: null },
+      errors: [
+        {
+          message: 'Expected exactly one non-null field of OneOf input "Choice".',
+          path: ['oneOf'],
+          extensions: { inputPath: ['p', 'a'], coordinate: 'Query.oneOf' },
+        },
+      ],
+    });
+
+    const negStreamRes = await run(
+      new Request(endpoint, {
+        method: 'POST',
+        headers: bodyHeaders,
+        body: JSON.stringify({
+          query: 'query($n: Int!) { list @stream(initialCount: $n) }',
+          variables: { n: -1 },
+        }),
+      }),
+    );
+    expect(negStreamRes.status).toBe(294);
+    expect(await negStreamRes.json()).toEqual({
+      data: { list: null },
+      errors: [
+        {
+          message: 'The @stream initialCount must be non-negative.',
+          path: ['list'],
+          extensions: { coordinate: 'Query.list' },
+        },
+      ],
+    });
+
+    const nullStreamCount = await run.runOperation(
+      {
+        query: 'query($n: Int = 1) { list @stream(initialCount: $n) }',
+        variables: { n: null },
+      },
+      host,
+    );
+    expect(nullStreamCount.result).toEqual({
+      data: { list: null },
+      errors: [
+        {
+          message: 'Expected a non-null input value.',
+          path: ['list'],
+          extensions: { inputPath: ['initialCount'], coordinate: 'Query.list' },
+        },
+      ],
+    });
+
+    const secretScalar = await run.runOperation(
+      {
+        query: 'query($mode: String) { custom(x: { a: $mode }) }',
+        variables: { mode: 'secret' },
+      },
+      host,
+    );
+    expect(secretScalar.result).toEqual({
+      data: { custom: null },
+      errors: [{ ...masked, path: ['custom'] }],
+    });
+
+    const safeScalar = await run.runOperation(
+      {
+        query: 'query($mode: String) { custom(x: { a: $mode }) }',
+        variables: { mode: 'safe' },
+      },
+      host,
+    );
+    expect(safeScalar.result).toEqual({
+      data: { custom: null },
+      errors: [
+        { message: 'Safe scalar error.', path: ['custom'], extensions: { code: 'SAFE_SCALAR' } },
+      ],
+    });
+
+    const resolverThrow = await run.runOperation({ query: '{ broken }' }, host);
+    expect(resolverThrow.result).toEqual({
+      data: { broken: null },
+      errors: [{ ...masked, path: ['broken'] }],
+    });
+
+    const cappedRun = createRunner({
+      schema: inputSchema,
+      resolvers: {
+        'Query.rows': () => [{}, {}, {}, {}, {}],
+        'Row.p': () => 1,
+      },
+      security: { limits: { maxFieldErrors: 2 } },
+    });
+    const cappedInputErrors = await cappedRun.runOperation(
+      {
+        query: 'query($n: Int = 1) { rows { p(p: { a: $n }) } }',
+        variables: { n: null },
+      },
+      host,
+    );
+    expect(cappedInputErrors.result).toEqual({
+      data: null,
+      errors: [
+        {
+          message: 'GraphQL operation exceeds maxFieldErrors.',
+          extensions: { code: limitCode },
+        },
+      ],
+    });
+
+    const cappedStreamSchema = withIncrementalDirectives(
+      buildTestSchema('type Row { list: [Int] } type Query { rows: [Row] }'),
+    );
+    const makeStream = () => ({
+      [Symbol.iterator]() {
+        let i = 0;
+        return {
+          next: () =>
+            i < 2
+              ? { done: false as const, value: i++ }
+              : { done: true as const, value: undefined },
+        };
+      },
+    });
+    const cappedStreamRun = createRunner({
+      schema: cappedStreamSchema,
+      resolvers: {
+        'Query.rows': () => [{}, {}, {}, {}],
+        'Row.list': () => makeStream(),
+      },
+      security: { limits: { maxFieldErrors: 2, maxPendingIncremental: 0 } },
+    });
+    const cappedNegStream = await cappedStreamRun.runOperation(
+      {
+        query: 'query($n: Int!) { rows { list @stream(initialCount: $n) } }',
+        variables: { n: -1 },
+      },
+      host,
+    );
+    expect(cappedNegStream.result).toEqual({
+      data: null,
+      errors: [
+        {
+          message: 'GraphQL operation exceeds maxFieldErrors.',
+          extensions: { code: limitCode },
+        },
+      ],
+    });
+    const cappedPendingStream = await cappedStreamRun(
+      post(
+        '{ rows { list @stream(initialCount: 1) } }',
+        'multipart/mixed, application/graphql-response+json',
+      ),
+    );
+    expect(cappedPendingStream.status).toBe(294);
+    expect(await cappedPendingStream.json()).toEqual({
+      data: null,
+      errors: [
+        {
+          message: 'GraphQL operation exceeds maxFieldErrors.',
+          extensions: { code: limitCode },
+        },
+      ],
+    });
+  });
 });
 
 test('an unresolved root starts its own admission path after a resolved sibling', async () => {
