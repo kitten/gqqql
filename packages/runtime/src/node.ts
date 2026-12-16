@@ -14,8 +14,10 @@ import {
   PayloadTooLarge,
   transportFor,
   yieldToHost,
+  type AbortWatcher,
   type Reply,
   type RunnerBody,
+  type RunnerRequest,
 } from './transport';
 
 const empty = new Uint8Array(0);
@@ -163,13 +165,17 @@ class NodeHeaders {
   }
 }
 
-class NodeRunnerRequest {
+class NodeRunnerRequest implements RunnerRequest, AbortWatcher {
   readonly headers: NodeHeaders;
+  private controller?: AbortController;
+  private closeListener?: () => void;
+  private abortListeners?: (() => void) | Set<() => void>;
+  private abortedState = false;
 
   constructor(
     private readonly incoming: IncomingMessage,
+    private readonly outgoing: ServerResponse,
     readonly method: string,
-    readonly signal: AbortSignal,
     readonly bodyBytes: number,
     private readonly framedBody: boolean,
     private readonly target: string | URL,
@@ -178,6 +184,80 @@ class NodeRunnerRequest {
     readonly targetBytes: number,
   ) {
     this.headers = new NodeHeaders(incoming.headers);
+  }
+
+  get cancellation(): AbortWatcher {
+    return this;
+  }
+
+  get aborted(): boolean {
+    return this.abortedState || this.outgoing.destroyed;
+  }
+
+  get reason(): unknown {
+    return this.aborted ? this.signal.reason : undefined;
+  }
+
+  get signal(): AbortSignal {
+    this.watchClose();
+    return this.executionSignal();
+  }
+
+  executionSignal(): AbortSignal {
+    if (!this.controller) {
+      this.controller = new AbortController();
+      if (this.aborted) this.controller.abort();
+    }
+    return this.controller.signal;
+  }
+
+  watchClose(): void {
+    if (this.abortedState) return;
+    if (this.outgoing.destroyed) {
+      this.triggerAbort();
+      return;
+    }
+    if (this.closeListener) return;
+
+    const abortIfIncomplete = () => this.abortIfIncomplete();
+    this.closeListener = abortIfIncomplete;
+    this.outgoing.once('close', abortIfIncomplete);
+  }
+
+  abortIfIncomplete(): void {
+    if (!this.outgoing.writableEnded || !this.outgoing.writableFinished) {
+      this.triggerAbort();
+    }
+  }
+
+  unwatchClose(): void {
+    if (this.closeListener && this.outgoing.writableFinished) {
+      this.outgoing.off('close', this.closeListener);
+      this.closeListener = undefined;
+    }
+  }
+
+  addEventListener(_type: 'abort', abort: () => void): void {
+    const listeners = this.abortListeners;
+    if (!listeners) this.abortListeners = abort;
+    else if (typeof listeners !== 'function') listeners.add(abort);
+    else if (listeners !== abort) this.abortListeners = new Set([listeners, abort]);
+  }
+
+  removeEventListener(_type: 'abort', abort: () => void): void {
+    const listeners = this.abortListeners;
+    if (listeners === abort) this.abortListeners = undefined;
+    else if (listeners && typeof listeners !== 'function') listeners.delete(abort);
+  }
+
+  private triggerAbort(): void {
+    if (this.abortedState) return;
+    this.abortedState = true;
+    this.controller?.abort();
+    const listeners = this.abortListeners;
+    this.abortListeners = undefined;
+    if (typeof listeners === 'function') listeners();
+    else if (listeners) for (const listener of listeners) listener();
   }
 
   get url(): string | URL {
@@ -480,13 +560,18 @@ export function createNodeHandler(
       incoming.httpVersionMajor === 2
         ? (incoming as IncomingMessage & Http2ServerRequest)
         : undefined;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const abortIfIncomplete = () => {
-      if (!outgoing.writableEnded || !outgoing.writableFinished) controller.abort();
-    };
-    outgoing.once('close', abortIfIncomplete);
+    let controller: AbortController | undefined;
+    let abortIfIncomplete: (() => void) | undefined;
+    if (!direct) {
+      const owned = new AbortController();
+      controller = owned;
+      abortIfIncomplete = () => {
+        if (!outgoing.writableEnded || !outgoing.writableFinished) owned.abort();
+      };
+      outgoing.once('close', abortIfIncomplete);
+    }
 
+    let native: NodeRunnerRequest | undefined;
     let body: NodeReply['body'] = null;
     let errorStatus = 400;
     let method = incoming.method ?? 'GET';
@@ -536,10 +621,10 @@ export function createNodeHandler(
         }
         method = nativeMethod(method, hasBody);
         errorStatus = 500;
-        const native = new NodeRunnerRequest(
+        native = new NodeRunnerRequest(
           incoming,
+          outgoing,
           method,
-          signal,
           bodyBytes,
           framedBody,
           url,
@@ -547,13 +632,22 @@ export function createNodeHandler(
           simpleHostName,
           targetBytes(rawTarget),
         );
-        response = await direct.run(native, nodeReply, async () => {
+        const current = native;
+        response = await direct.run(current, nodeReply, async () => {
           const consumed = hasBody && method === 'POST';
-          const request = fetchRequest(incoming, native.url, method, signal, hasBody, consumed);
+          const request = fetchRequest(
+            incoming,
+            current.url,
+            method,
+            current.signal,
+            hasBody,
+            consumed,
+          );
           if (consumed) await request.arrayBuffer();
           return request;
         });
       } else {
+        const signal = controller!.signal;
         const request = fetchRequest(
           incoming,
           prefix === undefined
@@ -569,14 +663,17 @@ export function createNodeHandler(
         const result = await handle(request);
         const fetchBody = result.body;
         body = fetchBody;
-        if (outgoing.destroyed) abortIfIncomplete();
+        if (outgoing.destroyed) abortIfIncomplete!();
         if (signal.aborted || outgoing.destroyed) return;
         response = fetchReply(result, fetchBody);
       }
 
       body = response.body;
-      if (outgoing.destroyed) abortIfIncomplete();
-      if (signal.aborted || outgoing.destroyed) return;
+      if (outgoing.destroyed) {
+        if (native) native.abortIfIncomplete();
+        else abortIfIncomplete!();
+      }
+      if ((native ? native.aborted : controller!.signal.aborted) || outgoing.destroyed) return;
 
       if (!http2) outgoing.statusMessage = response.statusText;
       outgoing.writeHead(response.status, response.fields as OutgoingHttpHeader[]);
@@ -586,7 +683,7 @@ export function createNodeHandler(
       else {
         const stream = body;
         body = null;
-        await writeStream(outgoing, stream, signal);
+        await writeStream(outgoing, stream, native ? native.signal : controller!.signal);
       }
     } catch (cause) {
       if (!outgoing.destroyed) {
@@ -596,7 +693,6 @@ export function createNodeHandler(
             413,
             'text/plain; charset=utf-8',
             'The request body is too large.',
-            signal,
           );
           outgoing.writeHead(response.status, response.fields as OutgoingHttpHeader[]);
           outgoing.end(method === 'HEAD' ? undefined : (response.body as string));
@@ -606,8 +702,13 @@ export function createNodeHandler(
         }
       }
     } finally {
-      if (outgoing.writableFinished) outgoing.off('close', abortIfIncomplete);
-      discard(body, signal.reason);
+      if (native) native.unwatchClose();
+      else if (abortIfIncomplete && outgoing.writableFinished) {
+        outgoing.off('close', abortIfIncomplete);
+      }
+      if (body && typeof body !== 'string') {
+        discard(body, native ? native.reason : controller!.signal.reason);
+      }
       incoming.resume();
     }
   };

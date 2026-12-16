@@ -1274,6 +1274,105 @@ test('accepts simple IPv4, loopback IPv6 and 5-digit ports without URL parsing a
   }
 });
 
+test('aborts an async native resolver on disconnect without context or streaming', async () => {
+  const started = deferredPromise<void>();
+  const aborted = deferredPromise<unknown>();
+  const base = await listen(
+    createNodeHandler(
+      createRunner({
+        schema,
+        resolvers: {
+          'Query.greeting': (_root, _args, _context, field) => {
+            field.signal.addEventListener('abort', () => aborted.resolve(field.signal.reason), {
+              once: true,
+            });
+            started.resolve();
+            return new Promise<string>(() => {});
+          },
+        },
+      }),
+    ),
+  );
+  const body = JSON.stringify({ query: '{ greeting }' });
+  const client = send(base, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+  });
+  client.on('error', () => {});
+  client.end(body);
+  await started.promise;
+  client.destroy();
+  expect(await aborted.promise).toMatchObject({ name: 'AbortError' });
+});
+
+test('aborts a pending async plain leaf query on disconnect', async () => {
+  const started = deferredPromise<void>();
+  const settled = deferredPromise<void>();
+  const handler = createNodeHandler(
+    createRunner({
+      schema,
+      plainResolvers: {
+        'Query.greeting': () => {
+          started.resolve();
+          return new Promise<string>(() => {});
+        },
+      },
+    }),
+  );
+  const base = await listen((incoming, outgoing) => {
+    void Promise.resolve(handler(incoming, outgoing)).then(() => settled.resolve());
+  });
+  const body = JSON.stringify({ query: '{ greeting }' });
+  const client = send(base, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+  });
+  client.on('error', () => {});
+  client.end(body);
+  await started.promise;
+  client.destroy();
+  await settled.promise;
+});
+
+test('defers close listeners and AbortController on synchronous direct Node requests', async () => {
+  const handler = createNodeHandler(createRunner({ schema, root }));
+  const closeListeners: string[] = [];
+  const base = await listen((incoming, outgoing) => {
+    const originalOnce = outgoing.once.bind(outgoing);
+    outgoing.once = ((event: string | symbol, listener: (...args: unknown[]) => void) => {
+      if (event === 'close') closeListeners.push('close');
+      return originalOnce(event, listener);
+    }) as typeof outgoing.once;
+    handler(incoming, outgoing);
+  });
+  const NativeAbortController = globalThis.AbortController;
+  const constructed = vi.fn();
+  class SpyAbortController extends NativeAbortController {
+    constructor() {
+      constructed();
+      super();
+    }
+  }
+  vi.stubGlobal('AbortController', SpyAbortController);
+  try {
+    const body = JSON.stringify({ query: '{ greeting }' });
+    const response = await read(
+      base,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+      },
+      body,
+    );
+    expect(response.status).toBe(200);
+    expect(response.body.toString()).toBe('{"data":{"greeting":"Olá 🚀"}}');
+    expect(closeListeners).toEqual([]);
+    expect(constructed).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test('accepts a mock request without a socket', async () => {
   const { incoming, outgoing, socket } = pendingResponse();
   Object.defineProperty(incoming, 'socket', { value: undefined });

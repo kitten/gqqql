@@ -1,5 +1,5 @@
 // @ref LLP 0016#shape
-import type { Operation } from '@gqqql/ast';
+import { Kind, type Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { getOperation, isRequestProblem } from '@gqqql/execution';
 import {
@@ -145,7 +145,7 @@ const okJSON = { status: 200, headers: headers(modernContentType) };
 
 const fetchReply: Reply<Response> = (status, type, body, signal, allowed) =>
   new Response(
-    typeof body === 'string' ? body : streamBody(body, signal),
+    typeof body === 'string' ? body : streamBody(body, signal!),
     status === 200 && type === modernContentType && allowed === undefined
       ? okJSON
       : status === 200 && type === legacyContentType && allowed === undefined
@@ -157,7 +157,7 @@ function plain<Output>(
   reply: Reply<Output>,
   status: number,
   message: string,
-  signal: AbortSignal,
+  signal?: AbortSignal,
   allowed?: string,
 ): Output {
   return reply(status, 'text/plain; charset=utf-8', message, signal, allowed);
@@ -170,15 +170,24 @@ async function rejectPost<Output>(
   status: number,
   message: string,
 ): Promise<Output> {
+  const signal = 'readBody' in request ? undefined : request.signal;
   try {
     await checkRequestBody(request, maxBytes);
   } catch (cause) {
     if (isPayloadTooLarge(cause)) {
-      return plain(reply, 413, 'The request body is too large.', request.signal);
+      return plain(reply, 413, 'The request body is too large.', signal);
     }
-    return plain(reply, 400, 'Unable to read the request body.', request.signal);
+    return plain(reply, 400, 'Unable to read the request body.', signal);
   }
-  return plain(reply, status, message, request.signal);
+  return plain(reply, status, message, signal);
+}
+
+function isPlainLeafQuery(operation: Operation): boolean {
+  if (operation.operation !== 'query') return false;
+  const selections = operation.selectionSet.selections;
+  if (selections.length !== 1) return false;
+  const first = selections[0];
+  return first.kind === Kind.Field && first.selectionSet === null && first.arguments.length === 0;
 }
 
 function errorResult(message: string): GraphQLResult {
@@ -400,20 +409,22 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     reply: Reply<Output>,
     fetchRequest?: () => Promise<Request>,
   ): Promise<Output> {
-    const { method, signal } = request;
-    if (method !== 'POST' && !('readBody' in request)) {
+    const { method } = request;
+    const direct = 'readBody' in request;
+    const plainSignal = direct ? undefined : request.signal;
+    if (method !== 'POST' && !direct) {
       try {
         const checked = checkRequestBody(request, security.http.maxBodyBytes);
         if (checked) await checked;
       } catch (cause) {
         if (isPayloadTooLarge(cause)) {
-          return plain(reply, 413, 'The request body is too large.', signal);
+          return plain(reply, 413, 'The request body is too large.', plainSignal);
         }
-        return plain(reply, 400, 'Unable to read the request body.', signal);
+        return plain(reply, 400, 'Unable to read the request body.', plainSignal);
       }
     }
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
-      return plain(reply, 405, 'Method not allowed.', signal, allow);
+      return plain(reply, 405, 'Method not allowed.', plainSignal, allow);
     }
 
     const targetBytes = requestTargetBytes(request);
@@ -421,20 +432,20 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const message = 'Invalid request URL.';
       return method === 'POST'
         ? rejectPost(request, reply, security.http.maxBodyBytes, 400, message)
-        : plain(reply, 400, message, signal);
+        : plain(reply, 400, message, plainSignal);
     }
     if (targetBytes > security.http.maxRequestTargetBytes) {
       const message = 'The request target is too large.';
       return method === 'POST'
         ? rejectPost(request, reply, security.http.maxBodyBytes, 414, message)
-        : plain(reply, 414, message, signal);
+        : plain(reply, 414, message, plainSignal);
     }
     if (method !== 'POST' && !request.headers.get(security.http.preflightHeader)?.trim()) {
       return plain(
         reply,
         400,
         'The ' + security.http.preflightHeader + ' preflight header is required.',
-        signal,
+        plainSignal,
       );
     }
 
@@ -444,7 +455,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const message = 'No acceptable GraphQL response media type.';
       return method === 'POST'
         ? rejectPost(request, reply, security.http.maxBodyBytes, 406, message)
-        : plain(reply, 406, message, signal);
+        : plain(reply, 406, message, plainSignal);
     }
     let selected: Representation = choice;
 
@@ -457,14 +468,19 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         raw.errors?.length && security.maskErrors && !formatResult ? maskResult(raw, phase) : raw;
       return measured('serialize', () => {
         if (media === sse && (status < 300 || status === 400 || status === 422)) {
-          return reply(200, sse + '; charset=utf-8', subscriptionEvents(prepend(result)), signal);
+          return reply(
+            200,
+            sse + '; charset=utf-8',
+            subscriptionEvents(prepend(result)),
+            request.signal,
+          );
         }
         if (media === multipart) {
           return reply(
             status,
             multipart + '; boundary="' + boundary + '"',
             encodeMultipart(prepend(result), boundary),
-            signal,
+            request.signal,
             allowed,
           );
         }
@@ -473,7 +489,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
             reply,
             status,
             result.errors?.[0]?.message ?? 'Request failed.',
-            signal,
+            plainSignal,
             allowed,
           );
         }
@@ -483,7 +499,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
           status,
           (legacyFailure ? modern : media) + '; charset=utf-8',
           serialize(result),
-          signal,
+          plainSignal,
           allowed,
         );
       });
@@ -518,7 +534,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const subscription = operation.operation === 'subscription';
       if (subscription) {
         if (method === 'HEAD' || (choice !== sse && !selectMediaType(accept, sseOffers))) {
-          return plain(reply, 406, 'Subscriptions require Accept: text/event-stream.', signal);
+          return plain(reply, 406, 'Subscriptions require Accept: text/event-stream.', plainSignal);
         }
         selected = sse;
       }
@@ -533,15 +549,21 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
             fetchRequest,
             reply,
             { phase, operation, result },
-            subscription ? formatted => events(reply, signal, prepend(formatted), phase) : single,
+            subscription
+              ? formatted => events(reply, request.signal, prepend(formatted), phase)
+              : single,
           );
         }
-        return subscription ? events(reply, signal, prepend(result), phase) : single(result);
+        return subscription
+          ? events(reply, request.signal, prepend(result), phase)
+          : single(result);
       }
 
       phase = 'input';
       const expires = deadlineAt(operation);
-      if (expires !== undefined && context) deadline = new ExecutionDeadline(signal, expires);
+      if (expires !== undefined && context) {
+        deadline = new ExecutionDeadline(request.signal, expires);
+      }
       if (onPhase) callHost(() => onPhase('plan', selection));
       let value: Context | undefined;
       if (context) {
@@ -549,22 +571,41 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         try {
           value = await (deadline ? deadline.wait(pending) : pending);
         } catch (cause) {
-          const failure = contextFailure(cause, operation, signal);
+          const failure = contextFailure(cause, operation, request.signal);
           phase = 'request';
-          return subscription ? events(reply, signal, prepend(failure), phase) : single(failure);
+          return subscription
+            ? events(reply, request.signal, prepend(failure), phase)
+            : single(failure);
         }
       }
       const controller = subscription ? new AbortController() : undefined;
+      const stream =
+        !subscription && (selected === sse || selected === multipart) ? selected : undefined;
+      const needsSignal =
+        !direct ||
+        context !== undefined ||
+        formatResult !== undefined ||
+        subscription ||
+        stream !== undefined;
+      const plainLeaf =
+        !needsSignal && options.plainResolvers !== undefined && isPlainLeafQuery(operation);
       const execution = executionRequest(
         activeSchema,
         document,
         parameters,
         value,
-        controller?.signal ?? signal,
+        controller
+          ? controller.signal
+          : needsSignal
+            ? request.signal
+            : plainLeaf
+              ? (request.executionSignal?.() ?? request.signal)
+              : undefined,
         deadline ?? expires,
       );
       const executeStart = onPhase ? performance.now() : 0;
       if (controller) {
+        const signal = request.signal;
         const abort = () => controller.abort(signal.reason);
         if (signal.aborted) abort();
         else signal.addEventListener('abort', abort, { once: true });
@@ -587,12 +628,15 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
 
       phase = 'execution';
-      const stream = selected === sse || selected === multipart ? selected : undefined;
-      const work = (stream ? streaming : inline)(
-        execution,
-        canReuse(document, parameters, issues),
-        operation,
-      );
+      const work = stream
+        ? streaming(execution, canReuse(document, parameters, issues), operation)
+        : inline(
+            execution,
+            canReuse(document, parameters, issues),
+            operation,
+            needsSignal || plainLeaf ? undefined : request.cancellation,
+          );
+      if ('then' in work && direct && !needsSignal) request.watchClose?.();
       const result = 'then' in work ? await work : work;
       onPhase?.('execute', performance.now() - executeStart);
       if (!('next' in result)) {
@@ -600,7 +644,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
           return single(
             formatOutcome(
               { phase: resultPhase(result), operation, result },
-              { context: value, signal },
+              { context: value, signal: request.signal },
             ),
           );
         }
@@ -614,7 +658,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
             200,
             selected === modern ? modernContentType : legacyContentType,
             serialize(result),
-            signal,
+            plainSignal,
           );
         }
         if (result.errors?.length) phase = resultPhase(result);
@@ -623,12 +667,12 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const initial = await result.next();
       if (initial.done || !initial.value.hasNext || !('data' in initial.value)) {
         await result.return?.();
-        return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
+        return plain(reply, 500, 'Unable to produce a GraphQL response.', plainSignal);
       }
       let payload = initial.value as InitialIncrementalPayload;
       let subsequent = result;
       if (formatResult) {
-        const format = executionFormatter(operation, value, signal);
+        const format = executionFormatter(operation, value, request.signal);
         const { pending, hasNext, ...initialResult } = payload;
         let formatted: GraphQLResult;
         try {
@@ -655,7 +699,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         await chunks.return?.();
         throw error;
       }
-      if (first.done) return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
+      if (first.done) {
+        return plain(reply, 500, 'Unable to produce a GraphQL response.', plainSignal);
+      }
 
       const response = reply(
         httpStatus(payload),
@@ -663,14 +709,14 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
           ? multipart + '; boundary="' + boundary + '"'
           : sse + '; charset=utf-8',
         prepend(first.value, chunks),
-        signal,
+        request.signal,
       );
       streamOwnsDeadline = deadline !== undefined;
       onPhase?.('serialize', performance.now() - serializeStart);
       return response;
     } catch (cause) {
       if (phase === 'request' && isPayloadTooLarge(cause)) {
-        return plain(reply, 413, 'The request body is too large.', signal);
+        return plain(reply, 413, 'The request body is too large.', plainSignal);
       }
       if (cause === inputDeadlineExceeded || cause === deadlineExceeded) {
         phase = 'input';
@@ -691,7 +737,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
             )
           : single(result, status);
       }
-      return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
+      return plain(reply, 500, 'Unable to produce a GraphQL response.', plainSignal);
     } finally {
       if (!streamOwnsDeadline) deadline?.stop();
     }

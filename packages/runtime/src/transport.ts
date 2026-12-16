@@ -8,15 +8,25 @@ export function yieldToHost(): Promise<void> {
   return new Promise(resolve => (globalThis.setImmediate ?? setTimeout)(resolve));
 }
 
+export interface AbortWatcher {
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  addEventListener(type: 'abort', abort: () => void, options?: { once?: boolean }): void;
+  removeEventListener(type: 'abort', abort: () => void): void;
+}
+
 export interface RunnerRequest {
   readonly method: string;
   readonly url: string | URL;
   readonly headers: Pick<Headers, 'get'>;
   readonly signal: AbortSignal;
+  readonly cancellation?: AbortWatcher;
   readonly targetBytes?: number;
   readonly bodyBytes?: number;
   readBody(maxBytes: number): Promise<AllowSharedBufferSource>;
   checkBody(maxBytes: number): void | Promise<void>;
+  executionSignal?(): AbortSignal;
+  watchClose?(): void;
 }
 
 const bodyLimitTag = Symbol.for('@gqqql/runtime/bodyLimit');
@@ -37,7 +47,7 @@ export type Reply<Output> = (
   status: number,
   contentType: string,
   body: RunnerBody,
-  signal: AbortSignal,
+  signal?: AbortSignal,
   allowed?: string,
 ) => Output;
 
