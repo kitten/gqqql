@@ -349,3 +349,76 @@ test('uses the selected parent for conflicting aliases in unchecked execution', 
     });
   }
 });
+
+test('preserves sparse paths, returned errors, signals and retained info in direct columnar batches', () => {
+  const schema = buildSchema(`
+    scalar Tag
+    type Query { items: [Item!]! }
+    type Item { id: Int! next: Node }
+    type Node { label: Tag! }
+  `);
+  const tag = schema.getType('Tag') as { coerceOutputValue?: (value: unknown) => unknown };
+  tag.coerceOutputValue = value => {
+    if (value === 'bad') throw new Error('bad tag');
+    return '#' + String(value);
+  };
+  const retained: { info: Record<string, unknown>; path: unknown }[] = [];
+  const itemFields = (schema.getType('Item') as GraphQLObjectType).getFields();
+  itemFields.id.resolve = (row: { id: number }) => row.id;
+  itemFields.next.resolve = (row: { next: unknown }) => row.next;
+  const nodeFields = (schema.getType('Node') as GraphQLObjectType).getFields();
+  nodeFields.label.resolve = (row: { label: unknown }, args, _ctx, info) => {
+    (args as Record<string, unknown>).mutated = true;
+    if (row.label === 'err') return new Error('returned boom');
+    if (row.label === 'throw') throw new Error('thrown boom');
+    const signal = info.getAbortSignal?.();
+    expect(signal?.aborted).toBe(false);
+    retained.push({ info: info as unknown as Record<string, unknown>, path: info.path });
+    return row.label;
+  };
+
+  const document = parse('{ items { id next { label } } }');
+  const rootValue = {
+    items: [
+      { id: 0, next: { label: 'a' } },
+      { id: 1, next: null },
+      { id: 2, next: { label: 'bad' } },
+      { id: 3, next: { label: 'err' } },
+      { id: 4, next: { label: 'throw' } },
+      { id: 5, next: { label: 'z' } },
+    ],
+  };
+
+  const result = executeSync({ schema, document, rootValue });
+  expect(result.data).toEqual({
+    items: [
+      { id: 0, next: { label: '#a' } },
+      { id: 1, next: null },
+      { id: 2, next: null },
+      { id: 3, next: null },
+      { id: 4, next: null },
+      { id: 5, next: { label: '#z' } },
+    ],
+  });
+  expect(result.errors?.map(e => ({ message: e.message, path: e.path }))).toEqual([
+    { message: 'Scalar "Tag" rejected the value.', path: ['items', 2, 'next', 'label'] },
+    { message: 'returned boom', path: ['items', 3, 'next', 'label'] },
+    { message: 'thrown boom', path: ['items', 4, 'next', 'label'] },
+  ]);
+  expect((result.errors?.[0].cause as { cause?: Error } | undefined)?.cause?.message).toBe('bad tag');
+
+  expect(retained).toHaveLength(3);
+  const pathList = (p: any) => {
+    const out = [];
+    for (let cur = p; cur; cur = cur.prev) out.push(cur.key);
+    return out.reverse();
+  };
+  expect(pathList(retained[0].path)).toEqual(['items', 0, 'next', 'label']);
+  expect(pathList(retained[2].path)).toEqual(['items', 5, 'next', 'label']);
+
+  const spread = { ...retained[2].info };
+  expect(spread.fieldName).toBe('label');
+  expect(Object.hasOwn(retained[2].info, 'fieldName')).toBe(true);
+  retained[2].info.fieldName = 'changed';
+  expect(retained[2].info.fieldName).toBe('changed');
+});

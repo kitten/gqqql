@@ -3,7 +3,10 @@ import { compileVariableArguments as compileArgumentRecipe, coerceVariableArgume
 import { Kind, type Field, type Operation, type SelectionSet } from '@gqqql/ast';
 import type { InputType, Object as ObjectType, Schema } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type CoercionResult, type ValueMap } from '@gqqql/values';
-import type { appliesTo as acceptsTypeCondition, collectFields, FieldPlan, OperationPlan, ScopeIndex, SelectionScope } from './plan';
+import type {
+  appliesTo as acceptsTypeCondition, collectFields, collectIncrementalFields, DeferredSelection, FieldPlan,
+  OperationPlan, ScopeIndex, SelectionScope,
+} from './plan';
 import type { DepthPlan } from './depth-plan';
 import type { ValidationDocument } from '@gqqql/validation';
 
@@ -20,8 +23,15 @@ function step(field: FieldPlan): DispatchField[typeof dispatchStep] {
   if (named?.kind === Kind.ScalarType || named?.kind === Kind.EnumType) return named;
 }
 
+export interface IncrementalGroup {
+  readonly type: ObjectType;
+  readonly fields: readonly FieldPlan[];
+  readonly deferred: readonly DeferredSelection[];
+}
+
 export class RecipeScope implements SelectionScope {
   readonly groups: { readonly type: ObjectType; readonly fields: readonly FieldPlan[] }[] = [];
+  incrementalGroups?: IncrementalGroup[];
 
   constructor(readonly sets: readonly SelectionSet[]) {}
 
@@ -34,6 +44,15 @@ export class RecipeScope implements SelectionScope {
     for (let i = 0; i < groups.length; i++) {
       const group = groups[i];
       if (group.type === type) return group.fields;
+    }
+  }
+
+  incremental(type: ObjectType): IncrementalGroup | undefined {
+    const groups = this.incrementalGroups;
+    if (!groups) return;
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      if (group.type === type) return group;
     }
   }
 }
@@ -64,6 +83,7 @@ export interface CompiledRecipe {
 
 interface Program extends CompiledRecipe {
   readonly asyncLists: boolean;
+  readonly delivery: boolean;
   projection?: DepthPlan | null;
   readonly cursorTarget: ObjectType | undefined;
   readonly operation: Operation;
@@ -93,23 +113,26 @@ export function findOperationRecipe(
 
 export function rememberOperationRecipe(
   template: OperationPlan, selector: string | null, asyncLists: boolean, compiled: CompiledRecipe | undefined,
+  delivery = false,
 ): Program | undefined {
   const root = compiled?.read(template.root.sets);
   let program: Program | undefined;
   if (root && compiled) {
-    const fields = root.fields(template.rootType);
     let cursorTarget: ObjectType | undefined;
-    if (fields) {
-      for (const { namedReturnType: type } of fields) {
-        if (type?.kind === Kind.InterfaceType || type?.kind === Kind.UnionType ||
-            type?.kind === Kind.ObjectType && cursorTarget) {
-          cursorTarget = undefined;
-          break;
+    if (!delivery) {
+      const fields = root.fields(template.rootType);
+      if (fields) {
+        for (const { namedReturnType: type } of fields) {
+          if (type?.kind === Kind.InterfaceType || type?.kind === Kind.UnionType ||
+              type?.kind === Kind.ObjectType && cursorTarget) {
+            cursorTarget = undefined;
+            break;
+          }
+          if (type?.kind === Kind.ObjectType) cursorTarget = type;
         }
-        if (type?.kind === Kind.ObjectType) cursorTarget = type;
       }
     }
-    program = { ...compiled, asyncLists, projection: undefined, operation: template.operation, root, rootType: template.rootType,
+    program = { ...compiled, asyncLists, delivery, projection: undefined, operation: template.operation, root, rootType: template.rootType,
       fragments: template.fragments, cursorTarget };
   }
   programs.set(template.document, { schema: new WeakRef(template.schema), selector, operation: template.operation, program });
@@ -199,17 +222,22 @@ function lookupRecipe(index: RecipeIndex): OperationRecipe {
   };
 }
 
-function hasVariableInclusion(node: SelectionSet['selections'][number]): boolean {
-  return node.directives.some(directive => (directive.name === 'include' || directive.name === 'skip') &&
-    directive.arguments.some(argument => argument.name === 'if' && argument.value.kind === Kind.Variable));
+function hasVariableDirective(node: SelectionSet['selections'][number], delivery: boolean): boolean {
+  return node.directives.some(directive =>
+    (directive.name === 'include' || directive.name === 'skip') &&
+      directive.arguments.some(argument => argument.name === 'if' && argument.value.kind === Kind.Variable) ||
+    delivery && directive.name === 'defer' &&
+      directive.arguments.some(argument => argument.value.kind === Kind.Variable));
 }
 
 const recipeUnitLimit = 256;
 
 export function buildOperationRecipe(
   operation: OperationPlan, collect: typeof collectFields, appliesTo: typeof acceptsTypeCondition,
+  collectIncremental?: typeof collectIncrementalFields,
 ): CompiledRecipe | undefined {
   if (operation.hasFragmentArguments) return;
+  const delivery = collectIncremental !== undefined;
   let units = operation.document.definitions.length;
   const authored = [operation.operation.selectionSet];
   for (const fragment of operation.fragments.values()) authored.push(fragment.selectionSet);
@@ -235,12 +263,36 @@ export function buildOperationRecipe(
     return baked;
   }
   let policyFree = true;
-  let policyScopes: number | undefined = 0;
+  let policyScopes: number | undefined = delivery ? undefined : 0;
   const policies = operation.schema.fieldPolicies;
   const queue = [{ scope: operation.root, type: operation.rootType }];
   const visited = new Map<SelectionScope, Set<ObjectType>>();
   const setsSeen = new Set<SelectionSet>();
   const inspection: SelectionSet[] = [];
+  function bakeFields(source: readonly FieldPlan[]): DispatchField[] | undefined {
+    const fields: DispatchField[] = [];
+    for (const shape of source) {
+      const { children, coordinate } = shape;
+      const policy = coordinate && policies?.[coordinate];
+      if (policy && (policy.pagination || policy.bulkIds)) policyFree = false;
+      remaining -= 264 + (shape.coordinate?.length ?? 0) * 2 +
+        ((shape.mergedNodes?.length ?? 0) + (children?.sets.length ?? 0)) * 8;
+      if (remaining < 0) return;
+      fields.push({ ...shape, children: children && bake(children), [dispatchStep]: step(shape) });
+      const result = shape.namedReturnType;
+      if (!children || !result) continue;
+      if (result.kind === Kind.ObjectType) queue.push({ scope: children, type: result });
+      else if (result.kind === Kind.InterfaceType || result.kind === Kind.UnionType) {
+        const possibilities = operation.schema.possibleTypes.get(result.name);
+        if (possibilities) {
+          remaining -= possibilities.length * 32;
+          if (remaining < 0) return;
+          for (const candidate of possibilities) queue.push({ scope: children, type: candidate });
+        }
+      }
+    }
+    return fields;
+  }
   while (queue.length) {
     const { scope, type } = queue.pop()!;
     remaining -= 96 + scope.sets.length * 8;
@@ -261,7 +313,7 @@ export function buildOperationRecipe(
       remaining -= 40 * set.selections.length;
       if (remaining < 0) return;
       for (const node of set.selections) {
-        if (hasVariableInclusion(node)) fixed = false;
+        if (hasVariableDirective(node, delivery)) fixed = false;
         if (node.kind === Kind.InlineFragment && appliesTo(operation.schema, type, node.typeCondition)) {
           inspection.push(node.selectionSet);
         } else if (node.kind === Kind.FragmentSpread) {
@@ -274,40 +326,44 @@ export function buildOperationRecipe(
       policyFree = false;
       continue;
     }
-    const fields: DispatchField[] = [];
-    for (const shape of collect(operation, scope, type, EMPTY_VALUES)) {
-      const { children, coordinate } = shape;
-      const policy = coordinate && policies?.[coordinate];
-      if (policy && (policy.pagination || policy.bulkIds)) policyFree = false;
-      remaining -= 264 + (shape.coordinate?.length ?? 0) * 2 +
-        ((shape.mergedNodes?.length ?? 0) + (children?.sets.length ?? 0)) * 8;
-      if (remaining < 0) return;
-      fields.push({ ...shape, children: children && bake(children), [dispatchStep]: step(shape) });
-      const result = shape.namedReturnType;
-      if (!children || !result) continue;
-      if (result.kind === Kind.ObjectType) queue.push({ scope: children, type: result });
-      else if (result.kind === Kind.InterfaceType || result.kind === Kind.UnionType) {
-        const possibilities = operation.schema.possibleTypes.get(result.name);
-        if (possibilities) {
-          remaining -= possibilities.length * 32;
-          if (remaining < 0) return;
-          for (const type of possibilities) queue.push({ scope: children, type });
-        }
+    if (collectIncremental) {
+      const partitioned = collectIncremental(operation, scope, type, EMPTY_VALUES);
+      const incFields = bakeFields(partitioned.fields);
+      if (!incFields) return;
+      const bakedDeferred: DeferredSelection[] = [];
+      for (const selection of partitioned.deferred) {
+        remaining -= 64 + (selection.label?.length ?? 0) * 2 + selection.scope.sets.length * 8;
+        if (remaining < 0) return;
+        bakedDeferred.push({ scope: bake(selection.scope), label: selection.label });
+        queue.push({ scope: selection.scope, type });
       }
+      const target = bake(scope);
+      (target.incrementalGroups ??= []).push({ type, fields: incFields, deferred: bakedDeferred });
+      if (bakedDeferred.length === 0) target.groups.push({ type, fields: incFields });
+    } else {
+      const fields = bakeFields(collect(operation, scope, type, EMPTY_VALUES));
+      if (!fields) return;
+      bake(scope).groups.push({ type, fields });
     }
-    bake(scope).groups.push({ type, fields });
   }
   if (!scopes.size) return;
   let fieldInputs: Map<FieldPlan, VariableArguments> | undefined;
-  if (operation.operation.variables.length) for (const scope of scopes.values()) {
-    for (const group of scope.groups) for (const field of group.fields) {
-      const definitions = field.definition.arguments;
-      const bytes = (fieldInputs ? 0 : 96) + 64 + definitions.length * 64;
-      if (!definitions.length || remaining < bytes) continue;
-      const compiled = compileArgumentRecipe(operation.schema, definitions, field.node.arguments);
-      if (!compiled) continue;
-      (fieldInputs ??= new Map()).set(field, compiled);
-      remaining -= bytes;
+  if (operation.operation.variables.length) {
+    const compileFields = (fields: readonly FieldPlan[]) => {
+      for (const field of fields) {
+        if (fieldInputs?.has(field)) continue;
+        const definitions = field.definition.arguments;
+        const bytes = (fieldInputs ? 0 : 96) + 64 + definitions.length * 64;
+        if (!definitions.length || remaining < bytes) continue;
+        const compiled = compileArgumentRecipe(operation.schema, definitions, field.node.arguments);
+        if (!compiled) continue;
+        (fieldInputs ??= new Map()).set(field, compiled);
+        remaining -= bytes;
+      }
+    };
+    for (const scope of scopes.values()) {
+      for (const group of scope.groups) compileFields(group.fields);
+      if (scope.incrementalGroups) for (const group of scope.incrementalGroups) compileFields(group.fields);
     }
   }
   return { read: lookupRecipe(index), fieldInputs, policyFree, policyScopes, projectionBudget: remaining };

@@ -244,6 +244,8 @@
             "packages/execution/src/engine.ts": {
               "Engine.constructor/data/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.dispatchPreparedStep/data/leading-spread": "@ref LLP 0009#result-representation",
+              "Engine.completeDirectObjectBatch/childData/leading-spread": "@ref LLP 0009#result-representation",
+              "Engine.completeObjectPrefixBatch/childData/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.completeObjectArray/data/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.completeObject/data/leading-spread": "@ref LLP 0009#result-representation"
             },
@@ -260,6 +262,7 @@
               "bindScalarRoot/resolvers": "@ref LLP 0011#execution-dictionaries",
               "bindScalarRoot/plainResolvers": "@ref LLP 0011#execution-dictionaries",
               "bindResolvers/resolvers": "@ref LLP 0011#execution-dictionaries",
+              "bindResolvers/directResolvers": "@ref LLP 0011#execution-dictionaries",
               "bindResolvers/subscribeResolvers": "@ref LLP 0011#execution-dictionaries",
               "ExecutionAdapter.variableInfo/sources": "@ref LLP 0011#execution-dictionaries",
               "ExecutionAdapter.variableInfo/coerced": "@ref LLP 0011#execution-dictionaries",

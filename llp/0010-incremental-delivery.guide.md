@@ -105,8 +105,10 @@ Rotate a stream to the back of the pending queue after each item. Inline
 overlapping groups at that position to preserve merged field semantics.
 Inline nested mutation work to preserve serial root completion.
 
-Later stages reuse selection partitions by scope and resolved concrete type
-within the same delivery. The initial stage collects directly. Request
+Fixed selection partitions may be reused across untimed requests through
+bounded operation recipes (LLP 0009); otherwise, later stages reuse
+selection partitions by scope and resolved concrete type within the same
+delivery while the initial stage collects directly. Request
 variables and arguments belong to that delivery. Reuse coerced arguments
 only for the same field plan and binding. Keep positions, scheduled work
 and ID announcements local to each stage.

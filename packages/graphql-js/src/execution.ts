@@ -1,4 +1,4 @@
-import { defaultMethod, MappedList, pending, preparedVariables, returnedErrors } from '@gqqql/execution/internal';
+import { defaultMethod, directResolver, MappedList, pending, preparedVariables, returnedErrors, type DirectColumnBinder } from '@gqqql/execution/internal';
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { Kind, type Fragment, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
 import { rootType, unwrapType, type ObjectType as NativeObject, type Schema } from '@gqqql/schema';
@@ -266,6 +266,7 @@ interface ResolverBindings {
   readonly fields: readonly BoundField[];
   readonly subscriptionType: GraphQLObjectType | undefined;
   readonly resolvers?: Record<string, FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter>>;
+  readonly directResolvers?: Record<string, DirectColumnBinder<ExecutionAdapter>>;
   readonly subscribeResolvers?: Record<string, FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter>>;
 }
 
@@ -419,16 +420,23 @@ function bindResolvers(
   if (!fields) return prior!;
 
   let resolvers: ResolverBindings['resolvers'];
+  let directResolvers: ResolverBindings['directResolvers'];
   let subscribeResolvers: ResolverBindings['subscribeResolvers'];
   for (const binding of fields) {
     const { route, definition } = binding;
     const adapt = binding.check || route.enumOutput || plan.dynamic?.has(route);
     if (binding.hook || adapt) {
       const hook = binding.hook;
-      const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = hook && hook !== defaultFieldResolver && !adapt
+      const isDirect = hook && hook !== defaultFieldResolver && !adapt;
+      const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = isDirect
         ? (source, args, resolve, field) => resolve.resolveDirect(source, args, field, route, definition, hook)
         : (source, args, resolve, field) => resolve.resolve(source, args, field, binding);
       (resolvers ??= Object.create(null))[route.coordinate] = bound;
+      if (isDirect && definition.args.length === 0) {
+        const boundDirect: DirectColumnBinder<ExecutionAdapter> = (resolve, materialize) =>
+          resolve.bindDirectBatch(materialize, route, definition, hook);
+        (directResolvers ??= Object.create(null))[route.coordinate] = boundDirect;
+      }
     }
     if (route.parent === subscriptionType) {
       const bound: FieldResolver<unknown, Record<string, unknown>, ExecutionAdapter> = (source, args, resolve, field) =>
@@ -436,56 +444,85 @@ function bindResolvers(
       (subscribeResolvers ??= Object.create(null))[route.coordinate] = bound;
     }
   }
-  const bindings = { fields, subscriptionType, resolvers, subscribeResolvers };
+  const bindings = { fields, subscriptionType, resolvers, directResolvers, subscribeResolvers };
   if (reusable) plan.bindings = bindings;
   return bindings;
 }
 
-// @ref LLP 0011#lazy-resolver-info
-class LazyResolverInfo implements GraphQLResolveInfo {
-  readonly #adapter: ExecutionAdapter;
-  readonly #source: ResolverField;
-  #path: ResponsePath | PathScope | undefined;
-  #nodes: readonly FieldNode[] | undefined;
-  #signal: GraphQLResolveInfo['getAbortSignal'] | undefined;
-  #descriptors?: Record<PropertyKey, PropertyDescriptor>;
+interface InfoTemplate {
+  readonly adapter: ExecutionAdapter;
   readonly fieldName: string;
+  readonly parentType: GraphQLObjectType;
+  readonly returnType: GraphQLOutputType;
   readonly schema: GraphQLSchema;
   readonly rootValue: unknown;
+  readonly pathScope: PathScope | undefined;
+}
+
+interface LazyInfoExtra {
+  path?: ResponsePath;
+  nodes?: readonly FieldNode[];
+  signal?: GraphQLResolveInfo['getAbortSignal'];
+  descriptors?: Record<PropertyKey, PropertyDescriptor>;
+}
+
+// @ref LLP 0011#lazy-resolver-info
+class LazyResolverInfo implements GraphQLResolveInfo {
+  readonly #template: InfoTemplate;
+  #source: ResolverField | ((index: number) => ResolverField);
+  readonly #index: number;
+  #extra?: LazyInfoExtra;
 
   constructor(
-    adapter: ExecutionAdapter, source: ResolverField, readonly parentType: GraphQLObjectType,
-    readonly returnType: GraphQLOutputType, path?: ResponsePath | PathScope,
+    template: InfoTemplate, source: ResolverField | ((index: number) => ResolverField), index = -1, path?: ResponsePath,
   ) {
-    this.#adapter = adapter;
+    this.#template = template;
     this.#source = source;
-    this.#path = path;
-    this.fieldName = source.node.name;
-    this.schema = adapter.schema;
-    this.rootValue = adapter.rootValue;
+    this.#index = index;
+    if (path) this.#extra = { path };
     return new Proxy(this, LazyResolverInfo.#handler);
   }
 
-  get fieldNodes() { return this.#nodes ??= publicFieldNodes(this.#source); }
-  get path() {
-    const path = this.#path;
-    if (path && !(path instanceof PathScope)) return path;
-    return this.#path = this.#adapter.recordPath(this.#source, this.parentType, path);
-  }
-  get fragments() { return this.#adapter.readFragments(); }
-  get operation() { return this.#adapter.readOperation(); }
-  get variableValues() { return this.#adapter.variableInfo(this.operation, this.#source.variables); }
-  get getAbortSignal() {
+  #resolveSource(): ResolverField {
     const source = this.#source;
-    return this.#signal ??= () => source.signal;
+    if (typeof source === 'function') return this.#source = source(this.#index);
+    return source;
   }
-  get getAsyncHelpers() { return this.#adapter.readAsyncHelpers(); }
+
+  get fieldName() { return this.#template.fieldName; }
+  get parentType() { return this.#template.parentType; }
+  get returnType() { return this.#template.returnType; }
+  get schema() { return this.#template.schema; }
+  get rootValue() { return this.#template.rootValue; }
+
+  get fieldNodes() {
+    const extra = this.#extra ??= {};
+    return extra.nodes ??= publicFieldNodes(this.#resolveSource());
+  }
+  get path() {
+    const extra = this.#extra ??= {};
+    if (extra.path) return extra.path;
+    const template = this.#template;
+    return extra.path = template.adapter.recordPath(this.#resolveSource(), template.parentType, template.pathScope);
+  }
+  get fragments() { return this.#template.adapter.readFragments(); }
+  get operation() { return this.#template.adapter.readOperation(); }
+  get variableValues() {
+    const template = this.#template;
+    return template.adapter.variableInfo(this.operation, this.#resolveSource().variables);
+  }
+  get getAbortSignal() {
+    const extra = this.#extra ??= {};
+    if (extra.signal) return extra.signal;
+    const source = this.#resolveSource();
+    return extra.signal = () => source.signal;
+  }
+  get getAsyncHelpers() { return this.#template.adapter.readAsyncHelpers(); }
 
   static #materialize(target: LazyResolverInfo) {
     if (!(target instanceof LazyResolverInfo)) return;
     for (const key of infoKeys) {
       const descriptor = LazyResolverInfo.#handler.getOwnPropertyDescriptor!(target, key)!;
-      Reflect.deleteProperty(target, key);
       Object.defineProperty(target, key, descriptor);
     }
     Object.setPrototypeOf(target, Object.prototype);
@@ -495,15 +532,23 @@ class LazyResolverInfo implements GraphQLResolveInfo {
     get: (target, key) => Reflect.get(target, key),
     ownKeys: target => target instanceof LazyResolverInfo ? infoKeys : Reflect.ownKeys(target),
     getOwnPropertyDescriptor(target, key) {
-      const own = Reflect.getOwnPropertyDescriptor(target, key);
-      if (own || !(target instanceof LazyResolverInfo)) return own;
+      if (!(target instanceof LazyResolverInfo)) {
+        const own = Reflect.getOwnPropertyDescriptor(target, key);
+        return own;
+      }
+      if (key === 'fieldName') return { configurable: true, enumerable: true, writable: true, value: target.#template.fieldName };
+      if (key === 'returnType') return { configurable: true, enumerable: true, writable: true, value: target.#template.returnType };
+      if (key === 'parentType') return { configurable: true, enumerable: true, writable: true, value: target.#template.parentType };
+      if (key === 'schema') return { configurable: true, enumerable: true, writable: true, value: target.#template.schema };
+      if (key === 'rootValue') return { configurable: true, enumerable: true, writable: true, value: target.#template.rootValue };
       if (!Object.hasOwn(infoDescriptors, key)) return;
       const getter = infoDescriptors[key].get;
       if (!getter) return;
       if (key === 'getAbortSignal') {
         return { configurable: true, enumerable: true, writable: true, value: target.getAbortSignal };
       }
-      const descriptors = target.#descriptors ??= {};
+      const extra = target.#extra ??= {};
+      const descriptors = extra.descriptors ??= {};
       return descriptors[key] ??= { configurable: true, enumerable: true, get: getter.bind(target) };
     },
     set(target, key, value, receiver) {
@@ -556,6 +601,9 @@ class ExecutionAdapter {
   private tracked: Set<Promise<unknown>> | undefined;
   private helpers: GraphQLResolveInfoHelpers | undefined;
   private asyncHelpers: GraphQLResolveInfo['getAsyncHelpers'] | undefined;
+  private lastRoute?: FieldRouting;
+  private lastTemplate?: InfoTemplate;
+  private infoTemplates?: Map<FieldRouting, InfoTemplate>;
 
   constructor(
     private readonly args: ExecutionArgs,
@@ -654,6 +702,36 @@ class ExecutionAdapter {
     return method.call(source, args, adapter.contextValue, adapter.info(field, route.parent, definition.type, undefined));
   }
 
+  private templateFor(route: FieldRouting, type: GraphQLOutputType): InfoTemplate {
+    if (this.lastRoute === route && this.lastTemplate!.returnType === type &&
+        this.lastTemplate!.pathScope === this.subscriptionPaths) {
+      return this.lastTemplate!;
+    }
+    let template = this.infoTemplates?.get(route);
+    if (!template || template.returnType !== type || template.pathScope !== this.subscriptionPaths) {
+      template = {
+        adapter: this, fieldName: route.name, parentType: route.parent, returnType: type,
+        schema: this.schema, rootValue: this.rootValue, pathScope: this.subscriptionPaths,
+      };
+      if (!this.lastRoute || this.lastRoute === route) {
+        this.lastRoute = route;
+        this.lastTemplate = template;
+      } else {
+        (this.infoTemplates ??= new Map()).set(route, template);
+      }
+    }
+    return template;
+  }
+
+  bindDirectBatch(
+    materialize: (index: number) => ResolverField,
+    route: FieldRouting, definition: GraphQLField, hook: GraphQLFieldResolver<unknown, unknown>,
+  ): (source: unknown, index: number) => unknown {
+    const template = this.templateFor(route, definition.type);
+    const contextValue = this.contextValue;
+    return (source, index) => hook(source, createValueMap(), contextValue, new LazyResolverInfo(template, materialize, index));
+  }
+
   resolveDirect(
     source: unknown, coerced: ValueMap, field: ResolverField, route: FieldRouting, definition: GraphQLField,
     hook: GraphQLFieldResolver<unknown, unknown>,
@@ -661,13 +739,16 @@ class ExecutionAdapter {
     const type = definition.type;
     const args = field.definition.arguments.length ? this.adaptArguments(definition.args, coerced, field)
       : createValueMap();
-    return hook(source, args, this.contextValue, this.info(field, route.parent, type, undefined));
+    return hook(source, args, this.contextValue, new LazyResolverInfo(this.templateFor(route, type), field));
   }
 
   info(
     field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath | undefined,
   ): GraphQLResolveInfo {
-    return new LazyResolverInfo(this, field, parent, type, path ?? this.subscriptionPaths);
+    return new LazyResolverInfo({
+      adapter: this, fieldName: field.node.name, parentType: parent, returnType: type,
+      schema: this.schema, rootValue: this.rootValue, pathScope: this.subscriptionPaths,
+    }, field, -1, path);
   }
 
   resolve(
@@ -824,7 +905,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     : undefined;
   const plan = args[inputPlan];
   const scalars = plan?.scalars ?? scalarHooks(schema);
-  const { resolvers, subscribeResolvers } = bindResolvers(planned,
+  const { resolvers, directResolvers, subscribeResolvers } = bindResolvers(planned,
     mode === 'subscribe' ? schema.getSubscriptionType() : undefined, args.fieldResolver,
     mode === 'subscribe' ? args.subscribeFieldResolver : undefined);
   const abstractResolvers: Record<string, NonNullable<ExecutionRequest<ExecutionAdapter>['abstractResolvers']>[string]> | undefined =
@@ -853,6 +934,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
       resolvers, subscribeResolvers, abstractResolvers,
       validate: false,
       [defaultMethod]: ExecutionAdapter.adaptMethod,
+      [directResolver]: directResolvers,
       [returnedErrors]: true,
       [preparedVariables]: onPrepared,
     } as ExecutionRequest<ExecutionAdapter>,

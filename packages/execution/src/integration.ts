@@ -11,6 +11,11 @@ export const operationCost = Symbol.for('gqqql.execution.operationCost');
 export const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
 export const returnedErrors = Symbol.for('gqqql.execution.returnedErrors');
 export const validatedDocument = Symbol.for('gqqql.execution.validatedDocument');
+export const directResolver = Symbol.for('gqqql.execution.directResolver');
+export type DirectColumnBinder<Context> = (
+  context: Context,
+  materialize: (index: number) => ResolverField,
+) => (source: unknown, index: number) => unknown;
 export type MethodAdapter<Context> = (method: Function, source: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
 export interface ExecutionIntegrationOptions<Context = unknown> extends ExecutionRequest<Context>, DeadlineOptions {
   readonly [inputPlan]?: InputPlan;
@@ -18,6 +23,7 @@ export interface ExecutionIntegrationOptions<Context = unknown> extends Executio
   readonly [subscriptionEventDeadline]?: number;
   [operationCost]?: number;
   readonly [defaultMethod]?: MethodAdapter<Context>;
+  readonly [directResolver]?: Readonly<Record<string, DirectColumnBinder<Context>>>;
   readonly [returnedErrors]?: boolean;
   readonly [validatedDocument]?: boolean;
 }

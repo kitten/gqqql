@@ -1,11 +1,11 @@
-import { defaultMethod, returnedErrors, type ExecutionIntegrationOptions } from './integration';
+import { defaultMethod, directResolver, returnedErrors, type DirectColumnBinder, type ExecutionIntegrationOptions } from './integration';
 // @ref LLP 0009#executor
 import { Kind, type SelectionSet, type TypeRef } from '@gqqql/ast';
 import { formatError, markSafeError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from './response';
 import { hasPossibleType, introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema/internal';
-import { compileLeafResultCoercion, type LeafResultCoercionPlan, type ScalarHooks, EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
-import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
+import { type ScalarHooks, EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
+import { builtinPropertyResultCoercers, directScalarResult } from '@gqqql/values/internal';
 import { collectFields, collectIncrementalFields, streamSuppressed, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import { onAbort, type AbortSource, StreamCancellation } from './stream';
 import type { IncrementalDelivery } from './incremental';
@@ -44,7 +44,7 @@ const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 
 type Data = Record<string, unknown>;
 type Key = string | number;
-interface Position {
+export interface Position {
   readonly parent: Position | undefined;
   readonly key: Key;
   readonly depth: number;
@@ -62,6 +62,57 @@ interface Target {
   readonly position: Position;
   readonly source: unknown;
   readonly data: Data;
+}
+
+interface ColumnBatch {
+  readonly depth: number;
+  readonly parent: Position | ColumnBatch;
+  readonly key: Key | undefined;
+  readonly required: boolean;
+  readonly targets: readonly Data[] | unknown[];
+  readonly indices?: readonly number[];
+  readonly sources: readonly unknown[];
+  readonly datas: readonly Data[];
+  positions?: (Position | undefined)[];
+}
+
+const emptyTargets: Target[] = [];
+
+function batchPosition(batch: ColumnBatch, i: number): Position {
+  const existing = batch.positions?.[i];
+  if (existing) return existing;
+  const parent = batch.parent;
+  const slot = batch.indices ? batch.indices[i] : i;
+  const parentPos = 'sources' in parent ? batchPosition(parent, slot) : parent;
+  const key = batch.key !== undefined ? batch.key : slot;
+  const target = batch.key !== undefined ? (batch.targets as readonly Data[])[slot] : batch.targets as unknown[];
+  const pos = createPosition(parentPos, key, batch.required, target, key);
+  (batch.positions ??= new Array<Position | undefined>(batch.sources.length))[i] = pos;
+  return pos;
+}
+
+function isBatchAlive(batch: ColumnBatch, i: number): boolean {
+  const pos = batch.positions?.[i];
+  if (pos) return isAlive(pos);
+  const parent = batch.parent;
+  return 'sources' in parent ? isBatchAlive(parent, batch.indices ? batch.indices[i] : i) : isAlive(parent);
+}
+
+function materializeBatch(batch: ColumnBatch): Target[] {
+  const { sources, datas } = batch;
+  const records = new Array<Target>(sources.length);
+  for (let i = 0; i < sources.length; i++) {
+    records[i] = { position: batchPosition(batch, i), source: sources[i], data: datas[i] };
+  }
+  return records;
+}
+
+function flushWorkBatch(work: Work): Target[] {
+  if (work.batch) {
+    work.records = materializeBatch(work.batch);
+    work.batch = undefined;
+  }
+  return work.records;
 }
 
 function selectsTypename(set: SelectionSet): boolean {
@@ -90,7 +141,8 @@ interface Work {
   readonly depth: number;
   readonly scope: SelectionScope;
   readonly type: ObjectType;
-  readonly records: Target[];
+  records: Target[];
+  batch?: ColumnBatch;
 }
 
 const shallowQueueLimit = 32;
@@ -159,9 +211,11 @@ interface LoaderQueue<Context> {
 
 type Leaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>;
 
+export type LeafCoercer = (value: unknown) => unknown;
+
 export interface Coercion {
   rootFields?: readonly FieldPlan[];
-  leafPlan(type: Leaf): LeafResultCoercionPlan;
+  leafCoercer(type: Leaf): LeafCoercer;
   arguments(field: FieldPlan): CoercionResult<Arguments>;
   leaf(type: Leaf, value: unknown): unknown;
 }
@@ -178,33 +232,39 @@ function primitive(type: Leaf) {
 
 interface LeafState {
   readonly scalars: ReadonlyMap<string, ScalarHooks> | undefined;
-  plans: Map<Leaf, LeafResultCoercionPlan> | undefined;
+  coercers: Map<Leaf, LeafCoercer> | undefined;
 }
 
-function leafPlan(this: LeafState, type: Leaf): LeafResultCoercionPlan {
-  const plans = this.plans ??= new Map();
-  let plan = plans.get(type);
-  if (!plan) plans.set(type, plan = compileLeafResultCoercion(type, this));
-  return plan;
+function compileDirectLeaf(type: Leaf, scalars: LeafState['scalars']): LeafCoercer {
+  if (type.kind === Kind.EnumType) {
+    const name = type.name;
+    const values = type.valueMap;
+    return value => {
+      if (typeof value === 'string' && values.has(value)) return value;
+      throw { message: `Expected a result enum value of type "${name}".` };
+    };
+  }
+  return primitive(type) ?? directScalarResult(type.name, scalars?.get(type.name));
 }
 
-function coerceResult(plan: LeafResultCoercionPlan, value: unknown): unknown {
-  const result = plan.coerce(value);
-  if (!result.ok) throw result.error;
-  return result.value;
+function leafCoercer(this: LeafState, type: Leaf): LeafCoercer {
+  const coercers = this.coercers ??= new Map();
+  let coercer = coercers.get(type);
+  if (!coercer) coercers.set(type, coercer = compileDirectLeaf(type, this.scalars));
+  return coercer;
 }
 
 function leaf(this: Coercion, type: Leaf, value: unknown): unknown {
   const builtin = primitive(type);
-  return builtin ? builtin(value) : coerceResult(this.leafPlan(type), value);
+  return builtin ? builtin(value) : this.leafCoercer(type)(value);
 }
 
 export function createCoercion(scalars: LeafState['scalars'], bind: Coercion['arguments']): Coercion {
-  const coercion: Coercion & LeafState = { scalars, arguments: bind, leaf, leafPlan, rootFields: undefined, plans: undefined };
+  const coercion: Coercion & LeafState = { scalars, arguments: bind, leaf, leafCoercer, rootFields: undefined, coercers: undefined };
   return coercion;
 }
 
-function isAlive(position: Position): boolean {
+export function isAlive(position: Position): boolean {
   for (let current: Position | undefined = position; current; current = current.parent) {
     if (current.dead) return false;
   }
@@ -334,12 +394,12 @@ class LazyPositionResolverView implements ResolverField {
   readonly #plan: FieldPlan;
   readonly #args: Arguments;
   readonly #state: ResolverState;
-  #position: Position;
-  #data?: Data;
+  #position: Position | ColumnBatch;
+  #data?: Data | number;
   #signal: AbortSignal | undefined;
   #otherSignals: Map<number, AbortSignal> | undefined;
 
-  constructor(plan: FieldPlan, args: Arguments, state: ResolverState, position: Position, data?: Data) {
+  constructor(plan: FieldPlan, args: Arguments, state: ResolverState, position: Position | ColumnBatch, data?: Data | number) {
     this.#plan = plan;
     this.#args = args;
     this.#state = state;
@@ -349,12 +409,18 @@ class LazyPositionResolverView implements ResolverField {
 
   static {
     viewPosition = (view, materialize) => {
-      if (view.#data) {
+      if (view.#data !== undefined) {
         if (!materialize) return;
-        view.#position = createPosition(view.#position, view.#plan.responseKey, !view.#plan.nullable, view.#data);
+        if (typeof view.#data === 'number') {
+          const batch = view.#position as ColumnBatch;
+          const index = view.#data;
+          view.#position = createPosition(batchPosition(batch, index), view.#plan.responseKey, !view.#plan.nullable, batch.datas[index]);
+        } else {
+          view.#position = createPosition(view.#position as Position, view.#plan.responseKey, !view.#plan.nullable, view.#data);
+        }
         view.#data = undefined;
       }
-      return view.#position;
+      return view.#position as Position;
     };
   }
 
@@ -856,7 +922,7 @@ export class Engine<Context> {
         const entry = wave[i];
         if (entry.scope !== scope) continue;
         if (entry.type === type) {
-          appendRecords(entry.records, target);
+          appendRecords(flushWorkBatch(entry), target);
           this.lastEnqueued = entry;
           return wave;
         }
@@ -883,7 +949,7 @@ export class Engine<Context> {
     }
     if (!(wave instanceof Map)) {
       if (wave.scope === scope && wave.type === type) {
-        appendRecords(wave.records, target);
+        appendRecords(flushWorkBatch(wave), target);
         this.lastEnqueued = wave;
         return wave;
       }
@@ -896,7 +962,7 @@ export class Engine<Context> {
     let entry = concrete.get(type);
     if (!entry) concrete.set(type, entry = { depth, scope, type, records: [] });
     this.lastEnqueued = entry;
-    appendRecords(entry.records, target);
+    appendRecords(flushWorkBatch(entry), target);
     return wave;
   }
 
@@ -904,7 +970,7 @@ export class Engine<Context> {
     const depth = (Array.isArray(target) ? target[0] : target).position.depth;
     const last = this.lastEnqueued;
     if (last && last.depth === depth && last.scope === scope && last.type === type) {
-      appendRecords(last.records, target);
+      appendRecords(flushWorkBatch(last), target);
       return last.records;
     }
     if (depth < shallowQueueLimit) {
@@ -934,6 +1000,31 @@ export class Engine<Context> {
     const updated = this.insertIntoWave(wave, depth, scope, type, target);
     if (updated !== wave) queue.set(depth, updated);
     return this.lastEnqueued!.records;
+  }
+
+  protected enqueueBatch(scope: SelectionScope, type: ObjectType, batch: ColumnBatch): void {
+    const depth = batch.depth;
+    if (depth < shallowQueueLimit) {
+      const waves = this.waves ??= [];
+      if (!waves[depth]) {
+        const entry: Work = { depth, scope, type, records: emptyTargets, batch };
+        waves[depth] = entry;
+        this.waveCount++;
+        if (depth < this.minDepth) this.minDepth = depth;
+        if (depth > this.maxDepth) this.maxDepth = depth;
+        this.lastEnqueued = entry;
+        return;
+      }
+    } else {
+      const queue = this.overflowQueue ??= new Map();
+      if (!queue.has(depth)) {
+        const entry: Work = { depth, scope, type, records: emptyTargets, batch };
+        queue.set(depth, entry);
+        this.lastEnqueued = entry;
+        return;
+      }
+    }
+    this.enqueueRecords(scope, type, materializeBatch(batch));
   }
 
   protected fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
@@ -968,24 +1059,36 @@ export class Engine<Context> {
       resolve.call(this, work);
     } catch (error) {
       if (!(error instanceof FragmentArgumentError)) throw error;
-      for (const record of work.records) this.failCollection(record.position, error, work.scope.coordinate);
+      for (const record of flushWorkBatch(work)) this.failCollection(record.position, error, work.scope.coordinate);
     }
   }
 
   protected resolveRecord(work: Work): void {
     if (this.delivery?.partition && !this.deadlineMisses && deadlinePassed(this.deadline)) this.missDeadline();
     if (this.delivery?.partition && !this.deadlineMisses) {
-      const { fields, deferred } = this.basePath
-        ? this.delivery.collect(work.scope, work.type)
-        : collectIncrementalFields(this.plan, work.scope, work.type, this.variables);
+      const { fields, deferred } = work.scope instanceof RecipeScope && work.scope.incremental(work.type)
+        || (this.basePath
+          ? this.delivery.collect(work.scope, work.type)
+          : collectIncrementalFields(this.plan, work.scope, work.type, this.variables));
+      if (deferred.length === 0 && work.batch) {
+        const batch = work.batch;
+        for (const field of fields) this.resolveBatchField(field, batch);
+        return;
+      }
+      const records = flushWorkBatch(work);
       for (const selection of deferred) {
-        for (const record of work.records) {
+        for (const record of records) {
           if (!isAlive(record.position)) continue;
-          this.delivery.defer(selection, work.type, record.source, () => isAlive(record.position),
+          this.delivery.defer(selection, work.type, record.source, record.position,
             this.responsePath(record.position), this.boundaryPath(record.position));
         }
       }
-      for (const field of fields) this.resolveField(field, work.records);
+      for (const field of fields) this.resolveField(field, records);
+      return;
+    }
+    if (work.batch) {
+      const batch = work.batch;
+      for (const field of this.fieldsFor(work.scope, work.type)) this.resolveBatchField(field, batch);
       return;
     }
     const root = work.records.length === 1 && work.records[0].position === this.rootPosition;
@@ -1079,6 +1182,11 @@ export class Engine<Context> {
   }
 
   protected resolvePreparedColumns(work: Work, fields: readonly FieldPlan[]): void {
+    if (work.batch) {
+      const batch = work.batch;
+      for (let i = 0; i < fields.length; i++) this.resolveBatchField(fields[i], batch);
+      return;
+    }
     const { records } = work;
     const root = records.length === 1 && records[0].position === this.rootPosition;
     const options = this.options;
@@ -1207,7 +1315,7 @@ export class Engine<Context> {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
         }
         const builtin = primitive(step);
-        value = builtin ? builtin(value) : coerceResult(this.coercion.leafPlan(step), value);
+        value = builtin ? builtin(value) : this.coercion.leafCoercer(step)(value);
       }
       if (deadline !== undefined && deadlinePassed(deadline)) {
         this.missDeadline([position ?? createPosition(record.position, key, required, record.data)]);
@@ -1256,13 +1364,489 @@ export class Engine<Context> {
     return new LazyPositionResolverView(plan, args, this.resolverState(), position);
   }
 
+  protected resolveBatchField(field: FieldPlan, batch: ColumnBatch): void {
+    const sources = batch.sources;
+    const datas = batch.datas;
+    const length = sources.length;
+    if (this.errors !== undefined) {
+      let alive = false;
+      for (let i = 0; i < length; i++) {
+        if (isBatchAlive(batch, i)) { alive = true; break; }
+      }
+      if (!alive) return;
+    }
+    const deadline = this.deadline;
+    if (this.deadlineMisses || deadlinePassed(deadline)) {
+      const positions = new Array<Position>(length);
+      for (let i = 0; i < length; i++) {
+        datas[i][field.responseKey] = null;
+        positions[i] = createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]);
+      }
+      this.missDeadline(positions);
+      return;
+    }
+
+    let args: ReturnType<Coercion['arguments']> = emptyArguments;
+    if (field.definition.arguments.length !== 0) {
+      const cache = this.delivery
+        ? this.delivery.argumentsCache ??= new Map()
+        : this.argumentsCache ??= new Map();
+      const cached = cache.get(field);
+      if (cached) args = cached;
+      else cache.set(field, args = this.coercion.arguments(field));
+      if (deadlinePassed(deadline)) {
+        const positions = new Array<Position>(length);
+        for (let i = 0; i < length; i++) {
+          datas[i][field.responseKey] = null;
+          positions[i] = createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]);
+        }
+        this.missDeadline(positions);
+        return;
+      }
+    }
+    if (!args.ok) {
+      for (let i = 0; i < length; i++) {
+        if (isBatchAlive(batch, i)) {
+          datas[i][field.responseKey] = null;
+          this.fail(createPosition(batchPosition(batch, i), field.responseKey, !field.nullable, datas[i]), field, args.error, args.error.extensions);
+        }
+      }
+      return;
+    }
+
+    const coordinates = field.coordinate;
+    if (coordinates === undefined && field.name === '__typename') {
+      const key = field.responseKey;
+      const typeName = field.parentType.name;
+      for (let i = 0; i < length; i++) {
+        if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
+        if (deadline !== undefined && deadlinePassed(deadline)) {
+          datas[i][key] = null;
+          this.missDeadline([createPosition(batchPosition(batch, i), key, !field.nullable, datas[i])]);
+        } else {
+          datas[i][key] = typeName;
+        }
+      }
+      return;
+    }
+
+    const batchResolver = coordinates && lookup(this.options.batchResolvers, coordinates);
+    if (batchResolver) {
+      this.resolveBatch(batchResolver, field, materializeBatch(batch), args.value);
+      return;
+    }
+
+    const explicit = coordinates ? lookup(this.options.resolvers, coordinates) : undefined;
+    const direct = explicit && coordinates ? lookup((this.options as ExecutionIntegrationOptions<Context>)[directResolver], coordinates) : undefined;
+    const plain = !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
+    const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
+    const resolve = explicit ?? (useProperty && !plain ? this.options.fallbackResolver : undefined);
+    const type = field.definition.type;
+    const namedType = field.namedReturnType;
+    const isNamed = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType;
+    const leaf = isNamed && (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
+
+    if (leaf && (plain || (useProperty ? !resolve || length > 1 : !resolve && deadline === undefined))) {
+      const prefetched = direct
+        ? this.completeDirectScalarBatch(field, batch, leaf, args.value, direct)
+        : resolve
+          ? this.completeRichScalarBatch(field, batch, leaf, args.value, resolve)
+          : this.completePlainScalarBatch(field, batch, leaf, plain, args.value, useProperty);
+      if (!prefetched) return;
+      this.resolveRows(field, materializeBatch(batch), args.value, plain, resolve, leaf, prefetched, useProperty);
+      return;
+    }
+
+    if (isNamed && namedType?.kind === Kind.ObjectType && field.children && useProperty &&
+        !hasObjectLoader(this.options.objectLoaders, namedType)) {
+      const prefetched = direct
+        ? this.completeDirectObjectBatch(field, batch, namedType, args.value, direct)
+        : this.completeObjectPrefixBatch(field, batch, namedType, plain, args.value, resolve);
+      if (!prefetched) return;
+      this.resolveRows(field, materializeBatch(batch), args.value, plain, resolve, undefined, prefetched, true);
+      return;
+    }
+
+    this.resolvePerObject(field, materializeBatch(batch), args.value, explicit);
+  }
+
+  private completeDirectScalarBatch(
+    field: FieldPlan, batch: ColumnBatch, leaf: Leaf, args: Arguments, binder: DirectColumnBinder<Context>,
+  ): ScalarResume | undefined {
+    const builtin = primitive(leaf);
+    const coerce: LeafCoercer = builtin ?? this.coercion.leafCoercer(leaf);
+    const key = field.responseKey;
+    const required = !field.nullable;
+    const deadline = this.deadline;
+    const state = this.resolverState();
+    const sources = batch.sources;
+    const datas = batch.datas;
+    const length = sources.length;
+    const slot = { index: -1, view: undefined as LazyPositionResolverView | undefined };
+    const invoke = binder(this.context, rowIndex => {
+      const view = new LazyPositionResolverView(field, args, state, batch, rowIndex);
+      if (rowIndex === slot.index) slot.view = view;
+      return view;
+    });
+    for (let i = 0; i < length; i++) {
+      if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
+      if (deadline !== undefined && deadlinePassed(deadline)) return [i, undefined];
+      const data = datas[i];
+      slot.index = i;
+      slot.view = undefined;
+      try {
+        const value = invoke(sources[i], i);
+        if (this.rootPosition.dead) { quiet(value); return; }
+        const view = slot.view;
+        const owned = view && viewPosition(view, false)?.ownedSignals;
+        if ((value == null ? required : typeof value === 'object' || typeof value === 'function') ||
+            deadline !== undefined && (!builtin || builtin === canonicalFloatResult || owned) && deadlinePassed(deadline)) {
+          return [i, value, view && viewPosition(view, true)];
+        }
+        if (owned) this.releaseSignals(owned);
+        const output = value == null ? null : coerce(value);
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, view && viewPosition(view, true)];
+        data[key] = output;
+      } catch (cause) {
+        const view = slot.view;
+        const failed = view ? viewPosition(view, true)! : createPosition(batchPosition(batch, i), key, required, data);
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause), failed];
+        if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
+        this.fail(failed, field, cause);
+      }
+    }
+  }
+
+  private completePlainScalarBatch(
+    field: FieldPlan, batch: ColumnBatch, leaf: Leaf,
+    resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined, args: Arguments, useProperty: boolean,
+  ): ScalarResume | undefined {
+    const builtin = primitive(leaf);
+    let coerce: LeafCoercer | undefined = builtin;
+    const key = field.responseKey;
+    const name = field.name;
+    const required = !field.nullable;
+    const deadline = this.deadline;
+    const sources = batch.sources;
+    const datas = batch.datas;
+    const length = sources.length;
+    const context = this.context;
+    for (let i = 0; i < length; i++) {
+      if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
+      const source = sources[i];
+      const data = datas[i];
+      try {
+        const value = resolve ? resolve(source, args, context) : useProperty ? readFieldProperty(source, name) : this.metaField(field, source, args);
+        if (this.rootPosition.dead) { quiet(value); return; }
+        if (value == null ? required : typeof value === 'object' || typeof value === 'function') {
+          return [i, value, undefined];
+        }
+        const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, undefined];
+        data[key] = output;
+      } catch (cause) {
+        const failed = createPosition(batchPosition(batch, i), key, required, data);
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause), failed];
+        this.fail(failed, field, cause);
+      }
+    }
+  }
+
+  private completeRichScalarBatch(
+    field: FieldPlan, batch: ColumnBatch, leaf: Leaf, args: Arguments, rich: FieldResolver<unknown, Arguments, Context>,
+  ): ScalarResume | undefined {
+    const builtin = primitive(leaf);
+    let coerce: LeafCoercer | undefined = builtin;
+    const key = field.responseKey;
+    const required = !field.nullable;
+    const deadline = this.deadline;
+    const state = this.resolverState();
+    const sources = batch.sources;
+    const datas = batch.datas;
+    const length = sources.length;
+    const context = this.context;
+    for (let i = 0; i < length; i++) {
+      if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
+      if (deadline !== undefined && deadlinePassed(deadline)) return [i, undefined];
+      const data = datas[i];
+      const view = new LazyPositionResolverView(field, args, state, batch, i);
+      try {
+        const value = rich(sources[i], args, context, view);
+        if (this.rootPosition.dead) { quiet(value); return; }
+        const owned = viewPosition(view, false)?.ownedSignals;
+        if ((value == null ? required : typeof value === 'object' || typeof value === 'function') ||
+            deadline !== undefined && (!builtin || builtin === canonicalFloatResult || owned) && deadlinePassed(deadline)) {
+          return [i, value, viewPosition(view, true)];
+        }
+        if (owned) this.releaseSignals(owned);
+        const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, viewPosition(view, true)];
+        data[key] = output;
+      } catch (cause) {
+        const failed = viewPosition(view, true)!;
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause), failed];
+        if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
+        this.fail(failed, field, cause);
+      }
+    }
+  }
+
+  private completeDirectObjectBatch(
+    field: FieldPlan, batch: ColumnBatch, objectType: ObjectType, args: Arguments, binder: DirectColumnBinder<Context>,
+  ): ScalarResume | undefined {
+    const key = field.responseKey;
+    const required = !field.nullable;
+    const deadline = this.deadline;
+    const returnedErrors = this.returnedErrors;
+    const state = this.resolverState();
+    const sources = batch.sources;
+    const datas = batch.datas;
+    const length = sources.length;
+    const childSources = new Array<unknown>(length);
+    const childDatas = new Array<Data>(length);
+    let indices: number[] | undefined;
+    let count = 0;
+    const slot = { index: -1, view: undefined as LazyPositionResolverView | undefined };
+    const invoke = binder(this.context, rowIndex => {
+      const view = new LazyPositionResolverView(field, args, state, batch, rowIndex);
+      if (rowIndex === slot.index) slot.view = view;
+      return view;
+    });
+    for (let i = 0; i < length; i++) {
+      if (this.errors !== undefined && !isBatchAlive(batch, i)) {
+        if (!indices) {
+          indices = new Array<number>(count);
+          for (let k = 0; k < count; k++) indices[k] = k;
+        }
+        continue;
+      }
+      if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (count) {
+          childSources.length = count;
+          childDatas.length = count;
+          this.enqueueBatch(field.children!, objectType, {
+            depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+          });
+        }
+        return [i, undefined];
+      }
+      const data = datas[i];
+      slot.index = i;
+      slot.view = undefined;
+      try {
+        const value = invoke(sources[i], i);
+        if (this.rootPosition.dead) { quiet(value); return; }
+        const view = slot.view;
+        const owned = view && viewPosition(view, false)?.ownedSignals;
+        if (deadline !== undefined && deadlinePassed(deadline)) {
+          if (count) {
+            childSources.length = count;
+            childDatas.length = count;
+            this.enqueueBatch(field.children!, objectType, {
+              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+            });
+          }
+          return [i, value, view && viewPosition(view, true)];
+        }
+        if (value == null) {
+          if (required) {
+            if (count) {
+              childSources.length = count;
+              childDatas.length = count;
+              this.enqueueBatch(field.children!, objectType, {
+                depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+              });
+            }
+            return [i, value, view && viewPosition(view, true)];
+          }
+          if (owned) this.releaseSignals(owned);
+          data[key] = null;
+          if (!indices) {
+            indices = new Array<number>(count);
+            for (let k = 0; k < count; k++) indices[k] = k;
+          }
+          continue;
+        }
+        if (typeof value !== 'object' || isFieldFailure(value) || isLazy(value) || pending(value) ||
+            (returnedErrors && value instanceof Error)) {
+          if (count) {
+            childSources.length = count;
+            childDatas.length = count;
+            this.enqueueBatch(field.children!, objectType, {
+              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+            });
+          }
+          return [i, value, view && viewPosition(view, true)];
+        }
+        if (owned) this.releaseSignals(owned);
+        const childData: Data = { ...emptyResponse, __proto__: null };
+        data[key] = childData;
+        childSources[count] = value;
+        childDatas[count] = childData;
+        if (indices) indices.push(i);
+        count++;
+      } catch (cause) {
+        const view = slot.view;
+        const failed = view ? viewPosition(view, true)! : createPosition(batchPosition(batch, i), key, required, data);
+        if (deadline !== undefined && deadlinePassed(deadline)) {
+          if (count) {
+            childSources.length = count;
+            childDatas.length = count;
+            this.enqueueBatch(field.children!, objectType, {
+              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+            });
+          }
+          return [i, fieldFailure(cause), failed];
+        }
+        if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
+        this.fail(failed, field, cause);
+        if (!indices) {
+          indices = new Array<number>(count);
+          for (let k = 0; k < count; k++) indices[k] = k;
+        }
+      }
+    }
+    if (count) {
+      childSources.length = count;
+      childDatas.length = count;
+      this.enqueueBatch(field.children!, objectType, {
+        depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+      });
+    }
+  }
+
+  private completeObjectPrefixBatch(
+    field: FieldPlan, batch: ColumnBatch, objectType: ObjectType,
+    resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined, args: Arguments,
+    rich?: FieldResolver<unknown, Arguments, Context>,
+  ): ScalarResume | undefined {
+    const key = field.responseKey;
+    const name = field.name;
+    const required = !field.nullable;
+    const deadline = this.deadline;
+    const returnedErrors = this.returnedErrors;
+    const state = rich ? this.resolverState() : undefined;
+    const sources = batch.sources;
+    const datas = batch.datas;
+    const length = sources.length;
+    const context = this.context;
+    const childSources = new Array<unknown>(length);
+    const childDatas = new Array<Data>(length);
+    let indices: number[] | undefined;
+    let count = 0;
+    for (let i = 0; i < length; i++) {
+      if (this.errors !== undefined && !isBatchAlive(batch, i)) {
+        if (!indices) {
+          indices = new Array<number>(count);
+          for (let k = 0; k < count; k++) indices[k] = k;
+        }
+        continue;
+      }
+      if (deadline !== undefined && deadlinePassed(deadline)) {
+        if (count) {
+          childSources.length = count;
+          childDatas.length = count;
+          this.enqueueBatch(field.children!, objectType, {
+            depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+          });
+        }
+        return [i, undefined];
+      }
+      const source = sources[i];
+      const data = datas[i];
+      let view: LazyPositionResolverView | undefined;
+      try {
+        let value: unknown;
+        if (rich) {
+          view = new LazyPositionResolverView(field, args, state!, batch, i);
+          value = rich(source, args, context, view);
+        } else if (resolve) value = resolve(source, args, context);
+        else value = readFieldProperty(source, name);
+        if (this.rootPosition.dead) { quiet(value); return; }
+        const owned = view && viewPosition(view, false)?.ownedSignals;
+        if (deadline !== undefined && deadlinePassed(deadline)) {
+          if (count) {
+            childSources.length = count;
+            childDatas.length = count;
+            this.enqueueBatch(field.children!, objectType, {
+              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+            });
+          }
+          return [i, value, view && viewPosition(view, true)];
+        }
+        if (value == null) {
+          if (required) {
+            if (count) {
+              childSources.length = count;
+              childDatas.length = count;
+              this.enqueueBatch(field.children!, objectType, {
+                depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+              });
+            }
+            return [i, value, view && viewPosition(view, true)];
+          }
+          if (owned) this.releaseSignals(owned);
+          data[key] = null;
+          if (!indices) {
+            indices = new Array<number>(count);
+            for (let k = 0; k < count; k++) indices[k] = k;
+          }
+          continue;
+        }
+        if (typeof value !== 'object' || isFieldFailure(value) || isLazy(value) || pending(value) ||
+            (returnedErrors && value instanceof Error)) {
+          if (count) {
+            childSources.length = count;
+            childDatas.length = count;
+            this.enqueueBatch(field.children!, objectType, {
+              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+            });
+          }
+          return [i, value, view && viewPosition(view, true)];
+        }
+        if (owned) this.releaseSignals(owned);
+        const childData: Data = { ...emptyResponse, __proto__: null };
+        data[key] = childData;
+        childSources[count] = value;
+        childDatas[count] = childData;
+        if (indices) indices.push(i);
+        count++;
+      } catch (cause) {
+        const failed = view ? viewPosition(view, true)! : createPosition(batchPosition(batch, i), key, required, data);
+        if (deadline !== undefined && deadlinePassed(deadline)) {
+          if (count) {
+            childSources.length = count;
+            childDatas.length = count;
+            this.enqueueBatch(field.children!, objectType, {
+              depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+            });
+          }
+          return [i, fieldFailure(cause), failed];
+        }
+        if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
+        this.fail(failed, field, cause);
+        if (!indices) {
+          indices = new Array<number>(count);
+          for (let k = 0; k < count; k++) indices[k] = k;
+        }
+      }
+    }
+    if (count) {
+      childSources.length = count;
+      childDatas.length = count;
+      this.enqueueBatch(field.children!, objectType, {
+        depth: batch.depth + 1, parent: batch, key, required, targets: datas, indices, sources: childSources, datas: childDatas,
+      });
+    }
+  }
+
   private completeScalarPrefix(
     field: FieldPlan, records: readonly Target[], leaf: Leaf,
     resolve: PlainFieldResolver<unknown, Arguments, Context> | undefined, args: Arguments, rich?: FieldResolver<unknown, Arguments, Context>,
     useProperty = true,
   ): ScalarResume | undefined {
     const builtin = primitive(leaf);
-    let plan: LeafResultCoercionPlan | undefined;
+    let coerce: LeafCoercer | undefined = builtin;
     const key = field.responseKey;
     const required = !field.nullable;
     const deadline = this.deadline;
@@ -1287,8 +1871,7 @@ export class Engine<Context> {
           return [i, value, view && viewPosition(view, true)];
         }
         if (owned) this.releaseSignals(owned);
-        const output = value == null ? null : builtin ? builtin(value)
-          : coerceResult(plan ??= this.coercion.leafPlan(leaf), value);
+        const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
         if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, view && viewPosition(view, true)];
         data[key] = output;
       } catch (cause) {
@@ -1336,7 +1919,7 @@ export class Engine<Context> {
     const responseKey = field.responseKey;
     const required = !field.nullable;
     const builtin = leaf && primitive(leaf);
-    let plan: LeafResultCoercionPlan | undefined;
+    let coerce: LeafCoercer | undefined = builtin;
     let pendingCount = 0;
     let column: PendingColumn | undefined;
     for (let index = prefetched?.[0] ?? 0; index < records.length; index++) {
@@ -1376,7 +1959,7 @@ export class Engine<Context> {
         if (timed) write(position, null);
         if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-          const output = builtin ? builtin(value) : coerceResult(plan ??= this.coercion.leafPlan(leaf), value);
+          const output = (coerce ??= this.coercion.leafCoercer(leaf))(value);
           if (!timed || !this.fieldExpired(position)) write(position, output);
           continue;
         }
@@ -1642,11 +2225,94 @@ export class Engine<Context> {
     const capacity = standardIterator ? arrayCapacity(entries.length) : 0;
     const result = new Array<unknown>(capacity);
     const groups = typeof object === 'string' ? new Map<string, { type: ObjectType; records: Target[] }>() : undefined;
-    const records = !groups && scope ? new Array<Target>(capacity) : undefined;
     let count = 0;
     let size = 0;
     write(position, result);
     const timed = this.deadline !== undefined;
+    if (typeof object !== 'string' && scope && standardIterator && !resolve) {
+      const length = entries.length;
+      let i = 0;
+      for (; i < length; i++) {
+        const entry = entries[i];
+        if (timed && this.listExpired(position)) {
+          quiet(entry);
+          quiet(entries);
+          result.length = i;
+          return;
+        }
+        if (entry == null || typeof entry !== 'object' || isFailedEntry(entry) || isLazyEntry(entry) ||
+            isPendingEntry(entry) || (returnedErrors && entry instanceof Error)) break;
+        const data: Data = { ...emptyResponse, __proto__: null };
+        result[i] = data;
+      }
+      if (i === length) {
+        result.length = length;
+        if (length && (this.errors === undefined || isAlive(position))) {
+          this.enqueueBatch(scope, object, {
+            depth: position.depth + 1,
+            parent: position,
+            key: undefined,
+            required,
+            targets: result,
+            sources: entries,
+            datas: result as Data[],
+          });
+        }
+        return;
+      }
+      const records = new Array<Target>(capacity);
+      for (let k = 0; k < i; k++) {
+        const data = result[k] as Data;
+        records[count++] = { position: createPosition(position, k, required, result), source: entries[k], data };
+      }
+      size = i;
+      for (; i < length; i++) {
+        const entry = entries[i];
+        if (timed && this.listExpired(position)) {
+          quiet(entry);
+          quiet(entries);
+          break;
+        }
+        const index = size++;
+        const child = createPosition(position, index, required, result);
+        try {
+          if (entry == null) {
+            result[index] = null;
+            if (required) this.failNull(child, field);
+          } else if (isFailedEntry(entry)) {
+            result[index] = null;
+            this.fail(child, field, failureCause(entry));
+          } else if (isLazyEntry(entry)) {
+            result[index] = null;
+            this.completeLazy(type, child, entry, field, args, false);
+          } else if (isPendingEntry(entry)) {
+            result[index] = null;
+            this.completePending(type, child, entry, field, args, false);
+          } else if (returnedErrors && entry instanceof Error) {
+            result[index] = null;
+            this.fail(child, field, this.returnedErrorCause(entry));
+          } else {
+            const data: Data = { ...emptyResponse, __proto__: null };
+            result[index] = data;
+            records[count++] = { position: child, source: entry, data };
+          }
+        } catch (cause) {
+          result[index] = null;
+          if (!timed || !this.fieldExpired(child)) this.fail(child, field, cause);
+        }
+        if (this.errors !== undefined && !isAlive(position)) {
+          quiet(entries);
+          break;
+        }
+      }
+      result.length = size;
+      if (count && (this.errors === undefined || isAlive(position))) {
+        records.length = count;
+        this.enqueueRecords(scope, object, records);
+      }
+      return;
+    }
+    const records = !groups && scope ? new Array<Target>(capacity) : undefined;
     for (const entry of entries) {
       if ((timed && this.listExpired(position)) || (resolve && this.errors !== undefined && !isAlive(position))) {
         quiet(entry);
@@ -1735,7 +2401,7 @@ export class Engine<Context> {
     write(position, result);
     const timed = this.deadline !== undefined;
     const builtin = primitive(leaf);
-    let plan: LeafResultCoercionPlan | undefined;
+    let coerce: LeafCoercer | undefined = builtin;
     let index = 0;
     for (; index < entries.length; index++) {
       const entry = entries[index];
@@ -1746,7 +2412,7 @@ export class Engine<Context> {
       }
       if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
         try {
-          const output = builtin ? builtin(entry) : coerceResult(plan ??= this.coercion.leafPlan(leaf), entry);
+          const output = (coerce ??= this.coercion.leafCoercer(leaf))(entry);
           if (timed && this.listExpired(position)) {
             quiet(entries);
             return;
@@ -2354,7 +3020,7 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
       const depth = (Array.isArray(target) ? target[0] : target).position.depth;
       if (ready) {
         if (ready.depth === depth && ready.scope === scope && ready.type === type) {
-          appendRecords(ready.records, target);
+          appendRecords(flushWorkBatch(ready), target);
           return ready.records;
         }
       } else {
@@ -2369,11 +3035,29 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
     return super.enqueueRecords(scope, type, target);
   }
 
+  protected override enqueueBatch(scope: SelectionScope, type: ObjectType, batch: ColumnBatch): void {
+    if (!this.queued && !this.ready) {
+      const fields = scope instanceof RecipeScope ? scope.fields(type) : undefined;
+      if (fields) {
+        this.ready = { depth: batch.depth, scope, type, fields, records: emptyTargets, batch };
+        return;
+      }
+      this.useQueue();
+    } else if (!this.queued) {
+      this.useQueue();
+    }
+    super.enqueueBatch(scope, type, batch);
+  }
+
   protected override drain(): ExecutionResult | undefined {
     while (this.ready) {
-      const { fields, records } = this.ready;
+      const { fields, records, batch } = this.ready;
       this.ready = undefined;
-      for (let i = 0; i < fields.length; i++) this.dispatchPreparedStep(fields[i], records);
+      if (batch) {
+        for (let i = 0; i < fields.length; i++) this.resolveBatchField(fields[i], batch);
+      } else {
+        for (let i = 0; i < fields.length; i++) this.dispatchPreparedStep(fields[i], records);
+      }
       if (this.lazyQueue?.pending) this.drainLoaders();
     }
     return super.drain();
@@ -2384,6 +3068,7 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
     const ready = this.ready;
     if (!ready) return;
     this.ready = undefined;
-    super.enqueueRecords(ready.scope, ready.type, ready.records);
+    if (ready.batch) super.enqueueBatch(ready.scope, ready.type, ready.batch);
+    else super.enqueueRecords(ready.scope, ready.type, ready.records);
   }
 }

@@ -63,12 +63,13 @@ the parser-owned document at construction. Set it on the first direct
 execution without touching the WeakMap or attaching a separate mark.
 Keep caller-supplied structural roots request-local. Attempt bounded admission
 on repeated direct execution or repeated requests with an eligible HTTP reuse proof.
-Apply the same admission rules on incremental-enabled schemas when the
-document contains no `@defer` or `@stream` selections, including untimed
-requests for staged delivery. Keep timed staged requests on the delivery
-path so every collection scope checks the deadline. Preserve the exact
-selected operation and the schema's list semantics on every hit. Keep
-documents containing delivery directives on the delivery path (LLP 0010).
+Apply the same admission rules on incremental-enabled schemas for untimed
+requests, including documents with `@defer` or `@stream` selections. Keep
+timed staged requests on the ordinary delivery path so every collection
+scope checks the deadline. Preserve the exact selected operation, delivery
+routing and the schema's list semantics on every hit. Route documents
+containing delivery directives through `IncrementalDelivery` on both hits
+and misses (LLP 0010).
 
 Direct execution borrows readonly documents by identity (LLP 0003).
 Replace a changed document with a new identity. Require complete standard
@@ -101,8 +102,11 @@ Share readonly selection-set lists and merge arrays with resolver views.
 Create child scope views and their concrete maps lazily per request.
 Keep execution caches private. Recompute variables, arguments, conditional inclusion,
 abstract-type resolution, deadlines, cancellation and response state.
-Use the ordinary collector for variable-dependent scopes and ordinary
-planning for fragment-argument and incremental operations.
+For incremental documents, recipes may additionally retain fixed
+incremental field partitions and deferred scopes (when neither inclusion
+nor `@defer` directives depend on variables) within the same per-document
+byte budget. Use the ordinary collector for variable-dependent scopes and
+ordinary planning for fragment-argument operations.
 
 For a fixed field whose built-in scalar arguments all bind directly to
 variables, a recipe can retain the argument names, variable names,

@@ -177,6 +177,22 @@ export const builtinPropertyResultCoercers = {
   canonicalBooleanResult, canonicalFloatResult, canonicalIDResult, canonicalIntResult, canonicalStringResult,
 } as const;
 
+export function directScalarResult(name: string, hooks: ScalarHooks | undefined): (raw: unknown) => unknown {
+  const coerce = hooks?.coerceResult;
+  if (!coerce) return () => { throw { message: `Scalar "${name}" has no result coercion hook.` }; };
+  return raw => {
+    let value: unknown;
+    try {
+      value = coerce(raw);
+    } catch (cause) {
+      throw { message: `Scalar "${name}" rejected the value.`, cause };
+    }
+    if (value === null) throw { message: invalidResult(name) };
+    if (value === undefined) throw { message: `Scalar "${name}" rejected the value.` };
+    return value;
+  };
+}
+
 export function scalarResult(name: string, hooks: ScalarHooks | undefined, raw: unknown): CoercionResult {
   switch (name) {
     case 'Int':

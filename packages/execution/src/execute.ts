@@ -10,7 +10,7 @@ import { compileFieldInputs, coerceVariables, finishInput, inputPlan, InputPlan 
 import { createCoercion, Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
 import { prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
-import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, getOperation, isRequestProblem, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
+import { appliesTo, bindFragmentArguments, collectFields, collectIncrementalFields, FragmentArgumentError, getOperation, isRequestProblem, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
 import { bindArgumentRecipes, buildOperationRecipe, findOperationRecipe, rememberOperationRecipe, useOperationRecipe, type CompiledRecipe } from './operation-recipe';
 import {
   defaultField, fieldFailure, hasObjectLoader, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
@@ -215,6 +215,13 @@ export function executeValidated<Context>(
     const checked = (validated || prior) && !request.validate ? true : checkRequest(request, inputs);
     if (typeof checked !== 'boolean') return checked;
     if (prior) {
+      if (prior.delivery) {
+        const prepared = prepareOperation(request, useOperationRecipe(schema, document, prior), inputs, prior);
+        if ('errors' in prepared) return prepared;
+        if (prior.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
+        return new IncrementalDelivery(prepared.operation, request, prepared.variables, prepared.coercion, inline,
+          (request as DeadlineOptions)[operationDeadline], cancellation).run(request.root);
+      }
       const cursor = !!prior.cursorTarget && !hasObjectLoader(request.objectLoaders, prior.cursorTarget);
       return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, cancellation, asyncLists, prior, cursor);
     }
@@ -222,7 +229,18 @@ export function executeValidated<Context>(
     const delivery = asyncLists && (timedStaged || requiresIncrementalDelivery(document));
     const template = planOperation(schema, document, operation, validated, !delivery && prior === undefined);
     if (delivery) {
-      const prepared = prepareOperation(request, template, inputs);
+      let plan = template;
+      let recipe: CompiledRecipe | undefined;
+      if (prior === null && !timedStaged && operation.operation !== 'subscription') {
+        const valid = checked || !validate(schema, document).length;
+        const admitted = rememberOperationRecipe(template, selector, asyncLists,
+          valid ? buildOperationRecipe(template, collectFields, appliesTo, collectIncrementalFields) : undefined, true);
+        if (admitted) {
+          recipe = admitted;
+          plan = useOperationRecipe(schema, document, admitted);
+        }
+      }
+      const prepared = prepareOperation(request, plan, inputs, recipe);
       if ('errors' in prepared) return prepared;
       if (operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
       return new IncrementalDelivery(prepared.operation, request, prepared.variables, prepared.coercion, inline,

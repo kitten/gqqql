@@ -231,12 +231,13 @@ it('closes pending lists at the nullable ancestor while keeping sibling data', a
 
 it('keeps delivery directives in fragments active across repeated inline and staged calls', async () => {
   const parsed = parse('{ viewer { id ...More @defer } } fragment More on Viewer { values @stream(initialCount: 1) }');
-  for (const document of [parsed, { ...parsed }]) {
+  for (const [document, admits] of [[parsed, true], [{ ...parsed }, false]] as const) {
     const request = { schema: enabled, document, root: { viewer: { id: 7, values } } };
     for (let i = 0; i < 3; i++) {
       expect(await execute(request)).toEqual({ data: { viewer: { id: 7, values: [1, 2] } } });
       const result = await executeIncrementally(request);
-      expect(findOperationRecipe(document, enabled, null)).toBeFalsy();
+      if (admits) expect(findOperationRecipe(document, enabled, null)).toBeTruthy();
+      else expect(findOperationRecipe(document, enabled, null)).toBeFalsy();
       if (!('next' in result)) throw new Error('Expected staged delivery');
       const payloads = [];
       for await (const payload of result) payloads.push(payload);
@@ -244,6 +245,51 @@ it('keeps delivery directives in fragments active across repeated inline and sta
         { data: { viewer: { id: 7 } }, pending: [{ id: '0', path: ['viewer'] }], hasNext: true },
         { incremental: [{ id: '0', data: { values: [1] } }], completed: [{ id: '0' }],
           pending: [{ id: '1', path: ['viewer', 'values'] }], hasNext: true },
+        { incremental: [{ id: '1', subPath: [1], items: [2] }], hasNext: true },
+        { completed: [{ id: '1' }], hasNext: false },
+      ]);
+    }
+  }
+});
+
+it('keeps variable @defer and @stream directives live across repeated incremental recipe hits', async () => {
+  const document = parse(`query($deferOn: Boolean!, $streamOn: Boolean!, $count: Int!) {
+    viewer { id ... @defer(if: $deferOn) { values @stream(if: $streamOn, initialCount: $count) } }
+  }`);
+  const root = { viewer: { id: 7, values } };
+  for (const variables of [
+    { deferOn: true, streamOn: true, count: 1 },
+    { deferOn: false, streamOn: false, count: 0 },
+    { deferOn: true, streamOn: false, count: 0 },
+    { deferOn: true, streamOn: true, count: 0 },
+  ]) {
+    const result = await executeIncrementally({ schema: enabled, document, root, variables });
+    if (!variables.deferOn && !variables.streamOn) {
+      expect(result).toEqual({ data: { viewer: { id: 7, values: [1, 2] } } });
+      continue;
+    }
+    if (!('next' in result)) throw new Error('Expected staged delivery');
+    const payloads = [];
+    for await (const payload of result) payloads.push(payload);
+    if (!variables.streamOn) {
+      expect(payloads).toEqual([
+        { data: { viewer: { id: 7 } }, pending: [{ id: '0', path: ['viewer'] }], hasNext: true },
+        { incremental: [{ id: '0', data: { values: [1, 2] } }], completed: [{ id: '0' }], hasNext: false },
+      ]);
+    } else if (variables.count === 1) {
+      expect(payloads).toEqual([
+        { data: { viewer: { id: 7 } }, pending: [{ id: '0', path: ['viewer'] }], hasNext: true },
+        { incremental: [{ id: '0', data: { values: [1] } }], completed: [{ id: '0' }],
+          pending: [{ id: '1', path: ['viewer', 'values'] }], hasNext: true },
+        { incremental: [{ id: '1', subPath: [1], items: [2] }], hasNext: true },
+        { completed: [{ id: '1' }], hasNext: false },
+      ]);
+    } else {
+      expect(payloads).toEqual([
+        { data: { viewer: { id: 7 } }, pending: [{ id: '0', path: ['viewer'] }], hasNext: true },
+        { incremental: [{ id: '0', data: { values: [] } }], completed: [{ id: '0' }],
+          pending: [{ id: '1', path: ['viewer', 'values'] }], hasNext: true },
+        { incremental: [{ id: '1', subPath: [0], items: [1] }], hasNext: true },
         { incremental: [{ id: '1', subPath: [1], items: [2] }], hasNext: true },
         { completed: [{ id: '1' }], hasNext: false },
       ]);
