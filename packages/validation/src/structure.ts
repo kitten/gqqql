@@ -1,3 +1,4 @@
+import { replay, summarize, type Summary } from './selection-errors';
 import { EMPTY, Kind, type Node } from '@gqqql/ast';
 import {
   isCompositeType,
@@ -46,17 +47,15 @@ export const loneAnonymousOperation = on([Kind.Document], context => () => {
   }
 });
 
-interface RootSummary {
+interface RootSummary extends Summary<string> {
   key?: string | null;
-  errors?: string[];
-  replay?: boolean;
-  parents?: RootSummary[];
-  children?: Set<RootSummary>;
 }
 
 function addRootKey(summary: RootSummary, key: string | null | undefined) {
-  if (summary.key === undefined) summary.key = key;
-  else if (key !== undefined && summary.key !== key) summary.key = null;
+  const previous = summary.key;
+  if (previous === undefined) summary.key = key;
+  else if (key !== undefined && previous !== key) summary.key = null;
+  return previous !== summary.key;
 }
 
 export const singleRootField = on([Kind.Operation], context => {
@@ -67,31 +66,34 @@ export const singleRootField = on([Kind.Operation], context => {
     const root = rootType(context.schema, 'subscription');
     if (!root) return;
 
-    const operation: RootSummary = {};
-    const sets = [{ set: node.selectionSet, summary: operation }];
-    const changed = new Set<RootSummary>();
-    for (const { set, summary } of sets) {
-      for (const selection of set.selections) {
-        if (
-          selection.directives.some(
-            directive => directive.name === 'skip' || directive.name === 'include',
-          )
-        ) {
-          (summary.errors ??= []).push(
-            'A subscription root selection cannot use @skip or @include.',
-          );
-        }
-        if (selection.kind === Kind.Field) {
-          addRootKey(summary, selection.alias ?? selection.name);
-          if (selection.name.startsWith('__')) {
-            (summary.errors ??= []).push('A subscription root field cannot be a meta-field.');
+    const operation: RootSummary = { steps: [] };
+    summarize(
+      node.selectionSet,
+      operation,
+      (set, summary, inline, spread, error) => {
+        for (const selection of set.selections) {
+          if (
+            selection.directives.some(
+              directive => directive.name === 'skip' || directive.name === 'include',
+            )
+          ) {
+            error('A subscription root selection cannot use @skip or @include.');
           }
-          continue;
-        }
+          if (selection.kind === Kind.Field) {
+            addRootKey(summary, selection.alias ?? selection.name);
+            if (selection.name.startsWith('__')) {
+              error('A subscription root field cannot be a meta-field.');
+            }
+            continue;
+          }
 
-        const name = selection.kind === Kind.FragmentSpread ? selection.name : undefined;
-        let child = name === undefined ? undefined : fragments?.get(name);
-        if (!child) {
+          if (selection.kind === Kind.FragmentSpread) {
+            const child = fragments?.get(selection.name);
+            if (child) {
+              spread(child);
+              continue;
+            }
+          }
           const fragment =
             selection.kind === Kind.FragmentSpread
               ? context.fragments.get(selection.name)
@@ -105,53 +107,18 @@ export const singleRootField = on([Kind.Operation], context => {
           ) {
             continue;
           }
-
-          child = {};
-          if (name !== undefined) (fragments ??= new Map()).set(name, child);
-          sets.push({ set: fragment.selectionSet, summary: child });
+          if (fragment.kind === Kind.InlineFragment) inline(fragment.selectionSet);
+          else {
+            const child: RootSummary = { steps: [] };
+            (fragments ??= new Map()).set(fragment.name, child);
+            spread(child, fragment.selectionSet);
+          }
         }
-        if (!summary.children?.has(child)) {
-          (summary.children ??= new Set()).add(child);
-          (child.parents ??= []).push(summary);
-          changed.add(child);
-        }
-      }
-      if (summary.errors) summary.replay = true;
-    }
+      },
+      (parent, child) => addRootKey(parent, child.key),
+    );
 
-    // NOTE(@kitten): A key can change only from absent to one to many, even around cycles.
-    for (const child of changed) {
-      changed.delete(child);
-      for (const parent of child.parents ?? EMPTY) {
-        const { key, replay } = parent;
-        addRootKey(parent, child.key);
-        if (child.replay) parent.replay = true;
-        if (key !== parent.key || replay !== parent.replay) changed.add(parent);
-      }
-    }
-
-    for (const { summary } of sets) {
-      if (!summary.children) continue;
-      for (const child of summary.children) {
-        child.parents = undefined;
-        if (!child.replay) summary.children.delete(child);
-      }
-      if (!summary.replay) summary.children = undefined;
-    }
-
-    if (operation.replay) {
-      const pending = [operation];
-      const visited = new Set<RootSummary>();
-      while (pending.length) {
-        const summary = pending.pop()!;
-        for (const message of summary.errors ?? EMPTY) context.report(message);
-        for (const child of summary.children ?? EMPTY) {
-          if (visited.has(child)) continue;
-          visited.add(child);
-          pending.push(child);
-        }
-      }
-    }
+    replay(operation, message => context.report(message));
     if (typeof operation.key !== 'string') {
       context.report('A subscription must select exactly one root response field.');
     }

@@ -2,7 +2,7 @@ import { Kind } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { specifiedRules, validate } from '../index';
 
 const schema = schemaFromSDL(parseSchema('type Query { q: Int } type Subscription { t: Int }'));
@@ -60,4 +60,30 @@ test('replays subscription diagnostics in stack order once per named fragment an
   expect(validate(schema, document, { rules, maxErrors: 7 }).map(error => error.message)).toEqual(
     expected.slice(0, 7),
   );
+});
+
+test('collapses repeated inline paths to a shared subscription error', () => {
+  const operations = Array.from({ length: 48 }, (_, i) => 'subscription S' + i + '{...G}');
+  const path = '...{'.repeat(12) + '...Z' + '}'.repeat(12);
+  const document = parse(
+    operations.join(' ') +
+      ' fragment G on Subscription {' +
+      path.repeat(16) +
+      '} fragment Z on Subscription {t @skip(if:true)}',
+  );
+  const lookups = vi.spyOn(Set.prototype, 'has');
+  const claims = vi.spyOn(Map.prototype, 'has');
+  try {
+    const errors = validate(schema, document, { rules });
+    const count = lookups.mock.calls.length + claims.mock.calls.length;
+    expect(errors).toEqual(
+      operations.map(() => ({
+        message: 'A subscription root selection cannot use @skip or @include.',
+      })),
+    );
+    expect(count).toBeLessThan(2000);
+  } finally {
+    claims.mockRestore();
+    lookups.mockRestore();
+  }
 });

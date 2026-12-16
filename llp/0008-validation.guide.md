@@ -138,8 +138,11 @@ Use native indexed membership for subscription root fragment conditions.
 Within one validation, summarize shared subscription selections once.
 Keep only whether they contribute no response key, one particular key or
 multiple keys. Propagate key changes and the presence of diagnostics
-back to callers until stable, including around cycles. Retain child
-links only for diagnostic replay in the original stack order.
+back to callers until stable, including around cycles. Flatten inline
+selections into the enclosing operation or named fragment’s diagnostic
+sequence. Keep only local failures and the first spread of each reporting
+target. Reserve targets in encounter order and expand them in stack order.
+Stream failures directly to the reporter so the error cap ends replay.
 Merge aliases by response key and stop at fields. Check
 directives on spreads even when the target was already visited. Preserve
 the order and multiplicity of directive and meta-field errors for each
