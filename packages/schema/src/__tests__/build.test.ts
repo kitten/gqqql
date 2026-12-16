@@ -427,6 +427,27 @@ it('§4 keeps introspection order, filters deprecation, and distinguishes wrappe
   expect(names(meta.read('directives'))).toContain('label');
 });
 
+it('reads __typename directly on every lazy introspection view', () => {
+  const meta = introspectSchema(schemaFromSDL(parseSchema(`
+    directive @tag on ENUM_VALUE
+    enum Status { OLD @tag @deprecated(reason: "retired") }
+    type Query { search(status: Status): [Status] }
+  `)));
+  const query = object(meta.read('queryType'));
+  const [field] = items(query.read('fields'));
+  const [input] = items(field.read('args'));
+  const list = object(field.read('type'));
+  const status = object(list.read('ofType'));
+  const [value] = items(status.read('enumValues', true));
+  const [directive] = items(meta.read('directives'));
+  expect([meta, query, field, input, list, status, value, directive].map(view => view.read('__typename'))).toEqual([
+    '__Schema', '__Type', '__Field', '__InputValue', '__Type', '__Type', '__EnumValue', '__Directive',
+  ]);
+  expect(field.read('type')).toBe(list);
+  expect(input.read('type')).toBe(status);
+  expect(value.read('deprecationReason')).toBe('retired');
+});
+
 it('bounds lazy introspection views by schema members across recursive paths', () => {
   const schema = schemaFromSDL(parseSchema(`
     type Query { left(status: Status): Query right(status: Status): Query }

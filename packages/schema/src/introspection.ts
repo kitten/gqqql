@@ -7,7 +7,7 @@ import { schemaProfile } from './definitions';
 import type {
   IntrospectionDirective, IntrospectionField, IntrospectionInput, IntrospectionNamedType, IntrospectionResult, IntrospectionTypeRef,
 } from './from-introspection';
-import { possibleTypes, unwrapType, type NamedType, type Schema } from './model';
+import { possibleTypes, unwrapType, type Directive, type NamedType, type Schema } from './model';
 
 export type IntrospectionValue = string | boolean | null | IntrospectionObject | readonly IntrospectionValue[];
 export interface IntrospectionObject {
@@ -27,11 +27,17 @@ type Described = { readonly name: string; readonly description: { readonly value
 type Deprecatable = { readonly directives: readonly AppliedDirective[] };
 
 function stringArgument({ directives }: Deprecatable, directive: string, name: string, fallback: string | null = null): string | null {
-  if (!directives.length) return null;
-  const application = directives.find(item => item.name === directive);
-  if (!application) return null;
-  const value = application.arguments.find(arg => arg.name === name)?.value;
-  return value?.kind === Kind.String ? value.value : fallback;
+  for (let i = 0; i < directives.length; i++) {
+    const application = directives[i];
+    if (application.name !== directive) continue;
+    const args = application.arguments;
+    for (let j = 0; j < args.length; j++) {
+      const arg = args[j];
+      if (arg.name === name) return arg.value.kind === Kind.String ? arg.value.value : fallback;
+    }
+    return fallback;
+  }
+  return null;
 }
 
 const defaultText = (node: InputValueDefinition) => node.defaultValue === null ? null : print(node.defaultValue);
@@ -269,17 +275,15 @@ function context(schema: Schema) {
   const views = new Map<Subject, IntrospectionObject>();
 
   function view(node: Subject, typeName: string, read: IntrospectionObject['read']): IntrospectionObject {
-    let value = views.get(node);
-    if (!value) {
-      value = { typeName, read: (field, includeDeprecated) => field === '__typename' ? typeName : read(field, includeDeprecated) };
-      views.set(node, value);
-    }
+    const value = { typeName, read };
+    views.set(node, value);
     return value;
   }
 
   function ref(typeRef: TypeRef): IntrospectionObject | null {
     if (typeRef.kind === Kind.NamedType) return named(schema, typeRef.name, type);
-    return view(typeRef, '__Type', field => {
+    return views.get(typeRef) ?? view(typeRef, '__Type', field => {
+      if (field === '__typename') return '__Type';
       if (field === 'kind') return wrappingKind(typeRef);
       if (field === 'ofType') return ref(typeRef.type);
       if (field === 'isOneOf' && !oneOf) return undefined;
@@ -287,29 +291,59 @@ function context(schema: Schema) {
     });
   }
 
-  function described(typeName: string, node: Described & Deprecatable, extra?: IntrospectionObject['read']): IntrospectionObject {
-    return view(node, typeName, (field, includeDeprecated) => {
+  function described(node: Described & Deprecatable, field: string) {
+    switch (field) {
+      case 'name': return node.name;
+      case 'description': return node.description?.value ?? null;
+      case 'isDeprecated': return hasDirective(node, 'deprecated');
+      case 'deprecationReason': return stringArgument(node, 'deprecated', 'reason', reason);
+      default: return undefined;
+    }
+  }
+
+  function input(node: InputValueDefinition) {
+    return views.get(node) ?? view(node, '__InputValue', field => {
       switch (field) {
-        case 'name': return node.name;
-        case 'description': return node.description?.value ?? null;
-        case 'isDeprecated': return hasDirective(node, 'deprecated');
-        case 'deprecationReason': return stringArgument(node, 'deprecated', 'reason', reason);
-        default: return extra?.(field, includeDeprecated);
+        case '__typename': return '__InputValue';
+        case 'type': return ref(node.type);
+        case 'defaultValue': return defaultText(node);
+        default: return described(node, field);
       }
     });
   }
 
-  const input = (node: InputValueDefinition) => described('__InputValue', node, field => {
-    switch (field) {
-      case 'type': return ref(node.type);
-      case 'defaultValue': return defaultText(node);
-      default: return undefined;
-    }
-  });
+  function fieldView(node: FieldDefinition) {
+    return views.get(node) ?? view(node, '__Field', (field, includeDeprecated) => {
+      switch (field) {
+        case '__typename': return '__Field';
+        case 'type': return ref(node.type);
+        case 'args': return visible(node.arguments, includeDeprecated, input);
+        default: return described(node, field);
+      }
+    });
+  }
+
+  function enumView(node: EnumValueDefinition) {
+    return views.get(node) ?? view(node, '__EnumValue', field =>
+      field === '__typename' ? '__EnumValue' : described(node, field));
+  }
+
+  function directiveView(node: Directive) {
+    return views.get(node) ?? view(node, '__Directive', (field, includeDeprecated) => {
+      switch (field) {
+        case '__typename': return '__Directive';
+        case 'isRepeatable': return node.repeatable;
+        case 'locations': return node.locations;
+        case 'args': return visible(node.arguments, includeDeprecated, input);
+        default: return described(node, field);
+      }
+    });
+  }
 
   function type(record: NamedType): IntrospectionObject {
-    return view(record, '__Type', (field, includeDeprecated) => {
+    return views.get(record) ?? view(record, '__Type', (field, includeDeprecated) => {
       switch (field) {
+        case '__typename': return '__Type';
         case 'kind': return typeKinds[record.kind];
         case 'name': return record.name;
         case 'description': return record.description?.value ?? null;
@@ -318,14 +352,9 @@ function context(schema: Schema) {
         case 'ofType': return null;
         case 'interfaces': return interfaces(record)?.map(name => named(schema, name, type)) ?? null;
         case 'possibleTypes': return possible(schema, record)?.map(type) ?? null;
-        case 'enumValues': return enums(record, includeDeprecated, node => described('__EnumValue', node));
+        case 'enumValues': return enums(record, includeDeprecated, enumView);
         case 'inputFields': return inputs(record, includeDeprecated, input);
-        case 'fields': return composite(record) ? visible(record.fields, includeDeprecated, node =>
-          described('__Field', node, (field, showDeprecated) => {
-            if (field === 'type') return ref(node.type);
-            if (field === 'args') return visible(node.arguments, showDeprecated, input);
-            return undefined;
-          })) : null;
+        case 'fields': return composite(record) ? visible(record.fields, includeDeprecated, fieldView) : null;
         default: return undefined;
       }
     });
@@ -333,20 +362,15 @@ function context(schema: Schema) {
 
   return {
     type,
-    schema: () => view(schema, '__Schema', (field, includeDeprecated) => {
+    schema: () => views.get(schema) ?? view(schema, '__Schema', (field, includeDeprecated) => {
       switch (field) {
+        case '__typename': return '__Schema';
         case 'description': return schema.description;
         case 'queryType': return named(schema, schema.roots.query, type);
         case 'mutationType': return named(schema, schema.roots.mutation, type);
         case 'subscriptionType': return named(schema, schema.roots.subscription, type);
         case 'types': return types(schema, type);
-        case 'directives':
-          return visible(schema.directives.values(), includeDeprecated, node => described('__Directive', node, (field, showDeprecated) => {
-            if (field === 'isRepeatable') return node.repeatable;
-            if (field === 'locations') return node.locations;
-            if (field === 'args') return visible(node.arguments, showDeprecated, input);
-            return undefined;
-          }));
+        case 'directives': return visible(schema.directives.values(), includeDeprecated, directiveView);
         default: return undefined;
       }
     }),
