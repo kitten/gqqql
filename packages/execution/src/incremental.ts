@@ -1879,8 +1879,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
                   finalCompleted[completedIndex] = combined.length
                     ? { id: work.id, errors: combined }
                     : { id: work.id };
-                } else {
-                  this.remove(work.id, work);
+                } else if (this.remove(work.id, work)) {
                   finalCompleted.push(
                     mergedErrors.length ? { id: work.id, errors: mergedErrors } : { id: work.id },
                   );
@@ -1960,6 +1959,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
       if (work.kind === 'stream') {
         if (work.hasBuffered()) {
           const drained = work.drain();
+          if (drained.complete && drained.invalidate) {
+            invalidations = invalidatePath(invalidations, drained.invalidate);
+          }
           let bubbledInvalidate: ResponsePath | undefined;
           let streamErrors = drained.errors ? [...drained.errors] : undefined;
           if (drained.items.length > 0 && drained.stages) {
@@ -1989,9 +1991,6 @@ export class IncrementalDelivery<Context> implements StageCollector {
             patches.push(streamPatch(work.id, drained.start, drained.items, streamErrors));
           }
           if (drained.complete) {
-            if (drained.invalidate) {
-              invalidations = invalidatePath(invalidations, drained.invalidate);
-            }
             completed.push(
               drained.terminalErrors?.length
                 ? { id: work.id, errors: drained.terminalErrors }
