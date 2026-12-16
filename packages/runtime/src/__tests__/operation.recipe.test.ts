@@ -233,64 +233,83 @@ test('prepared trusted queries share field groups from the first request and bin
 });
 
 test('prepares trusted mutations and additional-rule documents from the first request', async () => {
-  const mutationSchema = buildTestSchema(`
+  const baseSchema = buildTestSchema(`
     type Query { row: Row }
     type Mutation { update(id: Int!): Row }
     type Row { id: Int label: String }
   `);
-  const rule = vi.fn(() => ({}));
-  const merges: object[] = [];
-  const run = createRunner({
-    schema: mutationSchema,
-    additionalRules: [rule],
-    trustedDocuments: new Map([
-      [
-        'write',
-        `mutation Write($id: Int!, $show: Boolean!) {
-          update(id: $id) { id }
-          update(id: $id) { label @include(if: $show) }
-        }`,
-      ],
-    ]),
-    resolvers: {
-      'Mutation.update': (_, args, __, field) => {
-        merges.push(field.mergedNodes!);
-        return { id: args.id, label: 'saved' };
+  for (const mutationSchema of [baseSchema, withIncrementalDirectives(baseSchema)]) {
+    const rule = vi.fn(() => ({}));
+    const merges: object[] = [];
+    const run = createRunner({
+      schema: mutationSchema,
+      additionalRules: [rule],
+      trustedDocuments: new Map([
+        [
+          'write',
+          `mutation Write($id: Int!, $show: Boolean!) {
+            update(id: $id) { id }
+            update(id: $id) { label @include(if: $show) }
+          }`,
+        ],
+      ]),
+      resolvers: {
+        'Mutation.update': (_, args, __, field) => {
+          merges.push(field.mergedNodes!);
+          return { id: args.id, label: 'saved' };
+        },
       },
-    },
-  });
-  expect(rule).toHaveBeenCalledTimes(1);
-  for (const id of [1, 2]) {
-    const { result } = await run.runOperation(
-      { documentId: 'write', variables: { id, show: id === 1 } },
-      host,
-    );
-    expect(result).toEqual({ data: { update: id === 1 ? { id, label: 'saved' } : { id } } });
+    });
+    expect(rule).toHaveBeenCalledTimes(1);
+    for (const id of [1, 2]) {
+      const { result } = await run.runOperation(
+        { documentId: 'write', variables: { id, show: id === 1 } },
+        host,
+      );
+      expect(result).toEqual({ data: { update: id === 1 ? { id, label: 'saved' } : { id } } });
+    }
+    expect(rule).toHaveBeenCalledTimes(1);
+    expect(merges).toHaveLength(2);
+    expect(merges[0]).toHaveLength(2);
+    expect(merges[1]).toBe(merges[0]);
   }
-  expect(rule).toHaveBeenCalledTimes(1);
-  expect(merges).toHaveLength(2);
-  expect(merges[0]).toHaveLength(2);
-  expect(merges[1]).toBe(merges[0]);
 });
 
-test('prepares trusted queries and @defer documents on incremental-enabled schemas from the first request', async () => {
-  const active = withIncrementalDirectives(schema);
+test('prepares trusted queries, @defer and @stream documents on incremental-enabled schemas from the first request', async () => {
+  const active = withIncrementalDirectives(
+    buildTestSchema(`
+      type Query { row: Row items: [Row] }
+      type Row { id: Int label: String child: Row }
+    `),
+  );
   const plainMerges: object[] = [];
-  const deferMerges: object[] = [];
+  const childMerges: object[] = [];
+  const streamMerges: object[] = [];
   const deferQuery =
-    '{ row { id } row { id } ... @defer { other: row { label } other: row { label } } }';
+    '{ row { child { id } child { label } } ... @defer { other: row { label } other: row { label } } }';
+  const streamQuery =
+    'query Stream($initial: Int!) { items @stream(initialCount: $initial) { child { id } child { label } } }';
   const run = createRunner({
     schema: active,
     context: () => 'plain',
     trustedDocuments: new Map([
       ['plain', '{ row { id } row { label } }'],
       ['defer', deferQuery],
+      ['stream', streamQuery],
     ]),
     resolvers: {
       'Query.row': (_, __, context: string, field) => {
         if (context === 'plain') plainMerges.push(field.mergedNodes!);
-        else deferMerges.push(field.mergedNodes!);
-        return { id: 1, label: 'ok' };
+        return { id: 1, label: 'ok', child: { id: 2, label: 'nested' } };
+      },
+      'Query.items': () => [
+        { id: 1, label: 'a', child: { id: 10, label: 'x' } },
+        { id: 2, label: 'b', child: { id: 20, label: 'y' } },
+      ],
+      'Row.child': (parent: { child: unknown }, _, context: string, field) => {
+        if (context === 'defer') childMerges.push(field.mergedNodes!);
+        else if (context === 'stream') streamMerges.push(field.mergedNodes!);
+        return parent.child;
       },
     },
   });
@@ -299,17 +318,36 @@ test('prepares trusted queries and @defer documents on incremental-enabled schem
       data: { row: { id: 1, label: 'ok' } },
     });
     expect((await run.runOperation({ documentId: 'defer' }, { context: 'defer' })).result).toEqual({
-      data: { row: { id: 1 }, other: { label: 'ok' } },
+      data: { row: { child: { id: 2, label: 'nested' } }, other: { label: 'ok' } },
+    });
+    expect(
+      (
+        await run.runOperation(
+          { documentId: 'stream', variables: { initial: i } },
+          { context: 'stream' },
+        )
+      ).result,
+    ).toEqual({
+      data: {
+        items: [{ child: { id: 10, label: 'x' } }, { child: { id: 20, label: 'y' } }],
+      },
     });
   }
   expect(plainMerges).toHaveLength(2);
   expect(plainMerges[1]).toBe(plainMerges[0]);
-  expect(deferMerges).toHaveLength(4);
+  expect(childMerges).toHaveLength(2);
+  expect(childMerges[0]).toHaveLength(2);
+  expect(childMerges[1]).toBe(childMerges[0]);
+  expect(streamMerges).toHaveLength(4);
+  expect(streamMerges[0]).toHaveLength(2);
+  expect(streamMerges[2]).toBe(streamMerges[0]);
 
+  const stagedDeferQuery =
+    '{ row { id } row { id } ... @defer { other: row { label } other: row { label } } }';
   const stagedMerges: object[] = [];
   const staged = createRunner({
     schema: active,
-    trustedDocuments: new Map([['defer', deferQuery]]),
+    trustedDocuments: new Map([['defer', stagedDeferQuery]]),
     resolvers: {
       'Query.row': async (_, __, ___, field) => {
         stagedMerges.push(field.mergedNodes!);
@@ -333,9 +371,49 @@ test('prepares trusted queries and @defer documents on incremental-enabled schem
   expect(stagedMerges[1]).toHaveLength(2);
   expect(stagedMerges[2]).toBe(stagedMerges[0]);
   expect(stagedMerges[3]).toBe(stagedMerges[1]);
+
+  const timedMerges: object[] = [];
+  const timedChildMerges: object[] = [];
+  const timed = createRunner({
+    schema: active,
+    security: { deadlines: { queryMs: 5000 } },
+    trustedDocuments: new Map([['defer', deferQuery]]),
+    resolvers: {
+      'Query.row': async (_, __, ___, field) => {
+        if (field.mergedNodes) timedMerges.push(field.mergedNodes);
+        return { id: 1, label: 'ok', child: { id: 2, label: 'nested' } };
+      },
+      'Row.child': (parent: { child: unknown }, _, __, field) => {
+        timedChildMerges.push(field.mergedNodes!);
+        return parent.child;
+      },
+    },
+  });
+  for (let i = 0; i < 2; i++) {
+    const response = await timed(
+      new Request('http://localhost/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'multipart/mixed' },
+        body: JSON.stringify({ documentId: 'defer' }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"other":{"label":"ok"}');
+  }
+  expect(timedMerges).toHaveLength(2);
+  expect(timedMerges[1]).not.toBe(timedMerges[0]);
+  expect(timedChildMerges).toHaveLength(2);
+  expect(timedChildMerges[1]).not.toBe(timedChildMerges[0]);
+  for (let i = 0; i < 2; i++) {
+    expect((await timed.runOperation({ documentId: 'defer' }, host)).result).toEqual({
+      data: { row: { child: { id: 2, label: 'nested' } }, other: { label: 'ok' } },
+    });
+  }
+  expect(timedChildMerges).toHaveLength(4);
+  expect(timedChildMerges[3]).toBe(timedChildMerges[2]);
 });
 
-test('prepares trusted WebSocket queries from the first subscribe message', async () => {
+test('prepares trusted WebSocket queries and @defer documents from the first subscribe message', async () => {
   const merges: object[] = [];
   const frames: string[] = [];
   const connection = createWebSocketRunner({
@@ -364,24 +442,69 @@ test('prepares trusted WebSocket queries from the first subscribe message', asyn
   expect(frames.filter(frame => frame.includes('"label":"ws"'))).toHaveLength(2);
   expect(merges).toHaveLength(2);
   expect(merges[1]).toBe(merges[0]);
+
+  const deferMerges: object[] = [];
+  const deferFrames: string[] = [];
+  const deferConnection = createWebSocketRunner({
+    schema: withIncrementalDirectives(schema),
+    trustedDocuments: new Map([
+      [
+        'defer',
+        '{ row { id } row { id } ... @defer { other: row { label } other: row { label } } }',
+      ],
+    ]),
+    resolvers: {
+      'Query.row': async (_, __, ___, field) => {
+        deferMerges.push(field.mergedNodes!);
+        return { id: 1, label: 'ws' };
+      },
+    },
+  })({
+    protocol: graphqlTransportWs,
+    send(text) {
+      deferFrames.push(text);
+    },
+    close: vi.fn(),
+  });
+  await deferConnection.receive('{"type":"connection_init"}');
+  for (const [index, id] of ['1', '2'].entries()) {
+    await deferConnection.receive(
+      JSON.stringify({ type: 'subscribe', id, payload: { documentId: 'defer' } }),
+    );
+    await vi.waitFor(() => {
+      expect(deferFrames.filter(frame => frame.includes('"type":"complete"'))).toHaveLength(
+        index + 1,
+      );
+    });
+  }
+  deferConnection.closed();
+  expect(deferMerges).toHaveLength(4);
+  expect(deferMerges[2]).toBe(deferMerges[0]);
+  expect(deferMerges[3]).toBe(deferMerges[1]);
 });
 
 test('retains ASTs and falls back cleanly for non-preparable trusted documents', async () => {
   const fragmentRuntime = createGraphQL({ features: { fragmentArguments: true } });
   const fragmentSchema = fragmentRuntime.schemaFromSDL(sdl);
   const wide =
-    '{ row { ' + Array.from({ length: 512 }, (_, i) => 'field' + i + ': id').join(' ') + ' } }';
+    '{ row { id } row { ' +
+    Array.from({ length: 512 }, (_, i) => 'field' + i + ': id').join(' ') +
+    ' } }';
   const trustedDocuments = new Map([
     ['args', '{ ...Pick(n: 5) } fragment Pick($n: Int!) on Query { echo(value: $n) }'],
     ['rootVar', 'query($show: Boolean!) { row @include(if: $show) { id } }'],
     ['wide', wide],
   ]);
+  const wideMerges: object[] = [];
   const run = fragmentRuntime.createRunner({
     schema: fragmentSchema,
     trustedDocuments,
     resolvers: {
       'Query.echo': (_, args) => args.value,
-      'Query.row': () => ({ id: 7 }),
+      'Query.row': (_, __, ___, field) => {
+        if (field.mergedNodes) wideMerges.push(field.mergedNodes);
+        return { id: 7 };
+      },
     },
   });
   const firstArgs = await run.runOperation({ documentId: 'args' }, host);
@@ -403,6 +526,8 @@ test('retains ASTs and falls back cleanly for non-preparable trusted documents',
 
   const firstWide = await run.runOperation({ documentId: 'wide' }, host);
   const secondWide = await run.runOperation({ documentId: 'wide' }, host);
-  expect(firstWide.result.data?.row).toMatchObject({ field0: 7, field511: 7 });
+  expect(firstWide.result.data?.row).toMatchObject({ id: 7, field0: 7, field511: 7 });
   expect(secondWide.operation).toBe(firstWide.operation);
+  expect(wideMerges).toHaveLength(2);
+  expect(wideMerges[1]).not.toBe(wideMerges[0]);
 });

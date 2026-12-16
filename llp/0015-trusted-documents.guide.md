@@ -60,9 +60,11 @@ there are no digests. Stop awaiting it on requests after successful verification
 ## Verification and completion
 
 The [trusted-document tests](../packages/runtime/src/__tests__/trusted-documents.test.ts),
-[document cache tests](../packages/runtime/src/__tests__/document.test.ts),
-[recipe tests](../packages/runtime/src/__tests__/operation.recipe.test.ts) and
-[Registration model](../packages/runtime/tla/registration.ts)
-cover registration validity, SHA-256 verification, startup FIFO seeding and
-recipe preparation, eviction, profile isolation and HTTP/WebSocket admission.
-Run the trusted verification profile and `Registration` model for registry changes.
+[document cache tests](../packages/runtime/src/__tests__/document.test.ts) and
+[recipe tests](../packages/runtime/src/__tests__/operation.recipe.test.ts)
+cover registration validity, SHA-256 verification, FIFO caps and startup
+seeding, recipe preparation, eviction, profile isolation and HTTP/WebSocket
+admission; the [Registration model](../packages/runtime/tla/registration.ts)
+covers registration readiness, startup cache/recipe gating and post-publish
+eviction. Run the trusted verification profile and `Registration` model for
+registry changes.
