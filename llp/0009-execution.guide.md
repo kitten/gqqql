@@ -239,11 +239,13 @@ reading callbacks, then apply batch, rich, plain and fallback precedence
 at the field’s turn. Preserve default methods, live registry reads and
 the same deadline, error and suspension boundaries as ordinary dispatch.
 Complete the synchronous scalar prefix directly to avoid allocating a
-position for each simple result. Bind built-in introspection reads as plain
-resolvers. Use scalar prefix completion for their leaf fields while preserving
-per-position deadline checks on timed requests. Resume ordinary completion
-at the first row that needs it, reusing the value and any position already
-obtained.
+position for each simple result. Read built-in introspection fields directly.
+For `__typename`, write the concrete parent type name. On timed requests,
+check the deadline before writing each live row and create a field position
+only on expiry. For other introspection leaves, use scalar prefix completion
+on untimed requests and check deadlines per position on timed requests.
+Resume ordinary completion at the first row that needs it, reusing the
+value and any position already obtained.
 
 A response position carries its enclosing write target and ancestry.
 Preserve response order across suspension, timeouts and null propagation.
