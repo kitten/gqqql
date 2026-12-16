@@ -1351,57 +1351,23 @@ class ExecutionAdapter {
     if (tracked?.size) void Promise.allSettled([...tracked]).then(notify);
     else queueMicrotask(notify);
   }
-}
 
-function adapt(
-  args: ExecutionArgs,
-  mode: 'execute' | 'subscribe' | 'incremental' = 'execute',
-): Adapted {
-  const { schema, document, contextValue, rootValue, variableValues } = args;
-  const abortSignal = args.abortSignal ?? undefined;
-  const parsed = parsedDocument(document);
-  const nativeDocument = parsed ?? toNativeDocument(document);
-  const native = toNativeSchema(schema);
-  const routes = routing(schema);
-  const existing = parsed && routes.authored.get(parsed);
-  const owner: DocumentRouting = existing ?? { operations: new Map() };
-  if (!existing && parsed) routes.authored.set(parsed, owner);
-  const nativeSchema =
-    mode === 'incremental'
-      ? (owner.incremental ??= compatibilitySchema(native, nativeDocument, true))
-      : (owner.ordinary ??= compatibilitySchema(native, nativeDocument));
-  const name = args.operationName ?? null;
-  const planned =
-    owner.operations.get(name) ??
-    operationRouting(schema, native, nativeDocument, routes, owner, name);
-  const adapter = new ExecutionAdapter(
-    args,
-    routes,
-    planned,
-    mode === 'execute',
-    mode === 'subscribe' ? new PathScope() : undefined,
-    schema,
-    document,
-    contextValue,
-    rootValue,
-    variableValues,
-  );
-  const onPrepared = args.hooks?.asyncWorkFinished
-    ? (values: ValueMap) => {
-        adapter.preparedInputs = values;
-      }
-    : undefined;
-  const plan = args[inputPlan];
-  const scalars = plan?.scalars ?? scalarHooks(schema);
-  const subscriptionType = mode === 'subscribe' ? schema.getSubscriptionType() : undefined;
-  const fallback = args.fieldResolver;
-  const subscribeFallback = mode === 'subscribe' ? args.subscribeFieldResolver : undefined;
-  const bindings = bindResolvers(planned, subscriptionType, fallback, subscribeFallback);
-  const { resolvers, directResolvers, subscribeResolvers } = bindings;
-  const abstractResolvers:
-    | Record<string, NonNullable<ExecutionRequest<ExecutionAdapter>['abstractResolvers']>[string]>
-    | undefined = planned.abstract ? Object.create(null) : undefined;
-  if (abstractResolvers) {
+  bindAbstractResolvers(
+    abstractTypes: Set<GraphQLAbstractType>,
+    native: Schema,
+    nativeDocument: NativeDocument,
+    owner: DocumentRouting,
+    bindings: ResolverBindings,
+    fallback: ExecutionArgs['fieldResolver'],
+    subscribeFallback: ExecutionArgs['subscribeFieldResolver'],
+  ) {
+    const adapter = this;
+    const { args, routes, plan: planned, schema, contextValue } = this;
+    const { resolvers, directResolvers, subscriptionType } = bindings;
+    const abstractResolvers: Record<
+      string,
+      NonNullable<ExecutionRequest<ExecutionAdapter>['abstractResolvers']>[string]
+    > = Object.create(null);
     let registeredAbstract = 0;
 
     function ensureConcrete(abstractName: string, concreteName: string, field: ResolverField) {
@@ -1436,7 +1402,7 @@ function adapt(
       if (work) {
         const priorFields = planned.fields.length;
         const priorDynamic = planned.dynamicRoutes?.length ?? 0;
-        const priorAbstract = planned.abstract!.size;
+        const priorAbstract = abstractTypes.size;
         try {
           expandRouting(schema, native, nativeDocument, routes, owner, planned, work, journal);
         } catch (error) {
@@ -1462,10 +1428,10 @@ function adapt(
             }
             planned.dynamicRoutes.length = priorDynamic;
           }
-          if (planned.abstract!.size > priorAbstract) {
+          if (abstractTypes.size > priorAbstract) {
             let index = 0;
-            for (const entry of planned.abstract!) {
-              if (index++ >= priorAbstract) planned.abstract!.delete(entry);
+            for (const entry of abstractTypes) {
+              if (index++ >= priorAbstract) abstractTypes.delete(entry);
             }
           }
           throw error;
@@ -1508,9 +1474,9 @@ function adapt(
           bindField(binding, !!planned.dynamic?.has(binding.route), resolvers, directResolvers);
         }
       }
-      if (registeredAbstract < planned.abstract!.size) {
-        for (const next of planned.abstract!) {
-          if (!Object.hasOwn(abstractResolvers!, next.name)) register(next);
+      if (registeredAbstract < abstractTypes.size) {
+        for (const next of abstractTypes) {
+          if (!Object.hasOwn(abstractResolvers, next.name)) register(next);
         }
       }
     }
@@ -1574,8 +1540,67 @@ function adapt(
       registeredAbstract++;
     };
 
-    for (const type of planned.abstract!) register(type);
+    for (const type of abstractTypes) register(type);
+    return abstractResolvers;
   }
+}
+
+function adapt(
+  args: ExecutionArgs,
+  mode: 'execute' | 'subscribe' | 'incremental' = 'execute',
+): Adapted {
+  const { schema, document, contextValue, rootValue, variableValues } = args;
+  const abortSignal = args.abortSignal ?? undefined;
+  const parsed = parsedDocument(document);
+  const nativeDocument = parsed ?? toNativeDocument(document);
+  const native = toNativeSchema(schema);
+  const routes = routing(schema);
+  const existing = parsed && routes.authored.get(parsed);
+  const owner: DocumentRouting = existing ?? { operations: new Map() };
+  if (!existing && parsed) routes.authored.set(parsed, owner);
+  const nativeSchema =
+    mode === 'incremental'
+      ? (owner.incremental ??= compatibilitySchema(native, nativeDocument, true))
+      : (owner.ordinary ??= compatibilitySchema(native, nativeDocument));
+  const name = args.operationName ?? null;
+  const planned =
+    owner.operations.get(name) ??
+    operationRouting(schema, native, nativeDocument, routes, owner, name);
+  const adapter = new ExecutionAdapter(
+    args,
+    routes,
+    planned,
+    mode === 'execute',
+    mode === 'subscribe' ? new PathScope() : undefined,
+    schema,
+    document,
+    contextValue,
+    rootValue,
+    variableValues,
+  );
+  const onPrepared = args.hooks?.asyncWorkFinished
+    ? (values: ValueMap) => {
+        adapter.preparedInputs = values;
+      }
+    : undefined;
+  const plan = args[inputPlan];
+  const scalars = plan?.scalars ?? scalarHooks(schema);
+  const subscriptionType = mode === 'subscribe' ? schema.getSubscriptionType() : undefined;
+  const fallback = args.fieldResolver;
+  const subscribeFallback = mode === 'subscribe' ? args.subscribeFieldResolver : undefined;
+  const bindings = bindResolvers(planned, subscriptionType, fallback, subscribeFallback);
+  const { resolvers, directResolvers, subscribeResolvers } = bindings;
+  const abstractResolvers = planned.abstract
+    ? adapter.bindAbstractResolvers(
+        planned.abstract,
+        native,
+        nativeDocument,
+        owner,
+        bindings,
+        fallback,
+        subscribeFallback,
+      )
+    : undefined;
 
   return {
     adapter,

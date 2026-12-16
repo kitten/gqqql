@@ -383,6 +383,8 @@ routing provides a runner admission proof.
 Store structural routing with the schema and document. Retain only selectors
 that identify a real operation. Share the reachable coordinates across
 execution modes and select the ordinary or incremental schema separately.
+Keep abstract resolver binding in a separate helper so concrete operations
+can skip creating the closures and captured state for abstract expansion.
 Follow reachable fragments and expand abstract results lazily as execution
 resolves each concrete parent type, caching expanded selection sets per
 concrete parent on the operation route. Bound repeated traversal by selection

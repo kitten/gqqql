@@ -110,8 +110,7 @@
             },
             "packages/graphql-js/src/execution.ts": {
               "routingBySchema": "@ref LLP 0011#resolver-routing-by-coordinate",
-              "routing/authored": "@ref LLP 0011#resolver-routing-by-coordinate",
-              "adapt/operations": "@ref LLP 0011#resolver-routing-by-coordinate"
+              "routing/authored": "@ref LLP 0011#resolver-routing-by-coordinate"
             },
             "packages/graphql-js/src/feature-schema.ts": {
               "fragmentSchemas": "@ref LLP 0017#profile-boundaries",
@@ -383,7 +382,7 @@
             },
             "packages/graphql-js/src/execution.ts": {
               "resolveByPredicate/possible.for": "@ref LLP 0011#resolver-routing-by-coordinate",
-              "adapt/possible": "@ref LLP 0011#resolver-routing-by-coordinate"
+              "ExecutionAdapter.bindAbstractResolvers/possible": "@ref LLP 0011#resolver-routing-by-coordinate"
             },
             "packages/graphql-js/src/schema/schema.ts": {
               "GraphQLSchema.getPossibleTypes/toNativeSchema(this).possibleTypes.get(type.name)??[].map": "@ref LLP 0011#shapes-at-the-boundary-decided",
@@ -426,8 +425,8 @@
               "bindResolvers/directResolvers": "@ref LLP 0011#execution-dictionaries",
               "bindResolvers/subscribeResolvers": "@ref LLP 0011#execution-dictionaries",
               "ExecutionAdapter.variableInfo/sources": "@ref LLP 0011#execution-dictionaries",
-              "adapt/checks": "@ref LLP 0011#execution-dictionaries",
-              "adapt/abstractResolvers": "@ref LLP 0011#execution-dictionaries"
+              "ExecutionAdapter.bindAbstractResolvers/checks": "@ref LLP 0011#execution-dictionaries",
+              "ExecutionAdapter.bindAbstractResolvers/abstractResolvers": "@ref LLP 0011#execution-dictionaries"
             },
             "packages/graphql-js/src/value.ts": {
               "getArgumentValues/args": "@ref LLP 0011#execution-dictionaries"
