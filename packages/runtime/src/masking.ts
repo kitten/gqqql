@@ -20,7 +20,15 @@ export function maskResult<Result extends GraphQLResult>(
     const error = errors[index];
     const hasCause = hasResponseErrorCause(error);
     const cause = hasCause ? responseErrorCause(error) : undefined;
-    const safe = safeError(error) ?? safeError(cause);
+    const fresh =
+      original &&
+      prior !== errors &&
+      prior?.[index] !== error &&
+      !(
+        prior &&
+        (prior.length < 16 ? prior.includes(error) : (identities ??= new Set(prior)).has(error))
+      );
+    const safe = safeError(error) ?? (fresh ? undefined : safeError(cause));
     if (safe) {
       (replaced ??= errors.slice())[index] = formatError({
         message: safe.message,
@@ -29,16 +37,7 @@ export function maskResult<Result extends GraphQLResult>(
         extensions: safe.extensions,
         ...(hasCause && { cause }),
       });
-    } else if (
-      hasCause ||
-      (original &&
-        prior !== errors &&
-        prior?.[index] !== error &&
-        !(
-          prior &&
-          (prior.length < 16 ? prior.includes(error) : (identities ??= new Set(prior)).has(error))
-        ))
-    ) {
+    } else if (hasCause || fresh) {
       (replaced ??= errors.slice())[index] = formatError({
         message:
           phase === 'validation' || phase === 'input'

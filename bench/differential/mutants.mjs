@@ -234,13 +234,11 @@ export const deliveryProtocolMutants = [
     id: 'http-wrong-get-mutation-status',
     suite: 'http.test.ts',
     file: 'packages/runtime/src/runner.ts',
-    find: `        return formatResult
-          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted =>
-              single(formatted, 405, 'POST'),
+    find: `single(formatted, 405, 'POST'),
             )
           : single(result, 405, 'POST');`,
-    replace: `        return formatResult
-          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, 400, 'POST'))
+    replace: `single(formatted, 400, 'POST'),
+            )
           : single(result, 400, 'POST');`,
   },
   {

@@ -33,7 +33,12 @@ import {
 } from './operation';
 import { resolveBatching, runBatch, type Batching } from './batching';
 import type { RunnerSettings } from './options';
-import { formatIncremental, type ResultFormatter } from './format';
+import {
+  errorFormatter,
+  formatIncremental,
+  type ErrorFormatter,
+  type ResultFormatter,
+} from './format';
 import { encodeFrames } from './encode-incremental';
 import { maskResult } from './masking';
 import { assertParameters, checkRequestBody, HTTPRequestError, readParameters } from './request';
@@ -111,6 +116,8 @@ export interface OperationResult {
 interface HTTPSettings<Context> extends RunnerSettings<Context> {
   // @ref LLP 0016#http-batching
   readonly batching?: Batching;
+  // @ref LLP 0016#decoded-operations
+  readonly formatError?: ErrorFormatter<Context>;
   readonly formatResult?: (
     outcome: OperationResult,
     host: OperationContext<Context | undefined>,
@@ -225,7 +232,11 @@ function requestProblem(phase: OperationPhase, cause: unknown): cause is ErrorRe
 
 /** Creates a runner for Fetch requests and decoded GraphQL operations. */
 export function createRunner<Context = unknown>(options: RunnerOptions<Context>): Runner<Context> {
-  const { context, onPhase, formatResult } = options;
+  const { context, onPhase, formatError: formatOne, formatResult: formatWhole } = options;
+  if (formatOne && formatWhole) {
+    throw new TypeError('Configure only one of formatError and formatResult.');
+  }
+
   const batching = options.batching === undefined ? undefined : resolveBatching(options.batching);
   const {
     active,
@@ -242,7 +253,10 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     canReuse,
     inline,
     streaming,
-  } = prepareRunner<Context>(options, !!formatResult);
+  } = prepareRunner<Context>(options, !!(formatOne || formatWhole));
+  const formatResult = formatOne
+    ? errorFormatter<Context>(formatOne, security.maskErrors)
+    : formatWhole;
   const offers: readonly MediaOffer<Representation>[] = incremental
     ? incrementalOffers
     : ordinaryOffers;
@@ -629,7 +643,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const selection = onPhase ? performance.now() - start : 0;
       if (operation.operation === 'mutation' && method !== 'POST') {
         const result = errorResult('A mutation requires POST.');
-        return formatResult
+        return formatWhole
           ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted =>
               single(formatted, 405, 'POST'),
             )
@@ -833,7 +847,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
               : undefined;
         const result =
           phase === 'request' ? errorResult(cause.message) : { errors: [formatError(cause)] };
-        return formatResult
+        const transportFailure = phase === 'request' && (status === 400 || status === 415);
+        return (transportFailure ? formatWhole : formatResult)
           ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted =>
               single(formatted, status),
             )

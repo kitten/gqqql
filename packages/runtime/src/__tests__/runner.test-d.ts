@@ -88,3 +88,23 @@ test('both runners accept readonly string enum mappings', () => {
   expectTypeOf<RunnerOptions['enumValues']>().toEqualTypeOf<Values | Compiled | undefined>();
   expectTypeOf<WebSocketOptions['enumValues']>().toEqualTypeOf<Values | Compiled | undefined>();
 });
+
+test('formatError receives a readonly response error and optional host context', () => {
+  const graphql = createGraphQL();
+  const schema = graphql.schemaFromSDL('type Query { value: Int }');
+  expectTypeOf<'formatError'>().not.toExtend<keyof WebSocketOptions>();
+  graphql.createRunner({
+    schema,
+    context: () => ({ id: 1 }),
+    formatError(error, info) {
+      expectTypeOf(info.context).toEqualTypeOf<{ id: number } | undefined>();
+      expectTypeOf(info.cause).toBeUnknown();
+      expectTypeOf(info.signal).toEqualTypeOf<AbortSignal | undefined>();
+      // @ts-expect-error
+      error.message = 'changed';
+      return error;
+    },
+  });
+  // @ts-expect-error
+  createRunner({ schema, formatError: async error => error });
+});

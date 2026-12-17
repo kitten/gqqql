@@ -17,7 +17,7 @@
   Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
   schema, `context` factory, `batching`, `parseCache`, `onPhase`, `onOperation`,
-  `trustedDocuments`, `additionalRules`, `validateSchema`, `formatResult`, `security` and
+  `trustedDocuments`, `additionalRules`, `validateSchema`, `formatError`, `formatResult`, `security` and
   execution options, including native objectLoaders. Forward the same loader
   sources/classifiers through Fetch, decoded execution and WebSocket requests;
   introduce no field wrappers or runner-owned loader caches (LLP 0019).
@@ -180,12 +180,32 @@ Node calls share this policy. Trusted registration runs checks before serving.
 
 Read `OperationResult.phase` as `request`, `parse`, `operation`,
 `validation`, `input`, or `execution`. An execute result without data is
-classified as `input`. Supply synchronous `formatResult(outcome, host)`
+classified as `input`. For whole-result policies such as reporting only the
+first error, supply synchronous `formatResult(outcome, host)`
 at construction to replace the result. It receives the phase, selected
 operation when known, original result, context and signal. Read original
 causes with `responseErrorCause` before replacing an error object
 (LLP 0003). The decoded call rejects if execution or formatting throws
 unexpectedly.
+
+For individual errors, supply synchronous `formatError(error, info)`.
+Reject configuration of both callbacks at construction. Adapt the per-error
+callback once at startup, leaving the unconfigured request path unchanged.
+Call it once per readonly response error in order, including in each batch
+member and delivery below. Skip successes and transport rejections,
+including invalid body encoding or JSON, unsupported media types and
+mutations over GET or HEAD. Preserve existing whole-result handling. Pass
+the private `cause`, `phase`, selected `operation`, `context` and `signal`
+when available. Logging and status policy belong to the host.
+
+Returning the same error preserves normal masking. For a replacement,
+copy only response fields, supplying the original path and locations when
+omitted. Keep result data, extensions and delivery placement. Retain the
+original private cause, even when the replacement has its own. Never modify
+a shared replacement or use a cause's marker to authorize a new error.
+Carry only the replacement's own disclosure decision through the copy.
+Keep an abort reason private even if returned by identity. Correctness
+decides this boundary. See the [formatter tests](../packages/runtime/src/__tests__/runner.format-error.test.ts).
 
 Fetch and Node use the same formatter before default masking and serialization.
 Decoded results apply the same mask (LLP 0018). The HTTP
@@ -347,7 +367,7 @@ connection context for subsequent operations in place of the attach value.
 On throw or rejection close as Forbidden without sending the cause. Keep
 the attach signature and its context requirement independent of the hook.
 Share `parseCache`, `additionalRules`, `onPhase` and `onOperation` with the HTTP options.
-Measure serialization of outgoing result frames. Keep `formatResult` off
+Measure serialization of outgoing result frames. Keep both formatters off
 the WebSocket options.
 The adapter owns connection initialisation, ping/pong, operation IDs,
 result framing and cancellation. It supports query, mutation, subscription

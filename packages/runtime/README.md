@@ -323,12 +323,52 @@ Other runner options include the following.
 - `additionalRules` adds static checks to the standard validation walk.
   These checks can encounter invalid fields. The runner can reuse successful
   checks for the same document and rule functions across requests.
+- `formatError(error, info)` maps each error synchronously in response order.
+  Choose it or `formatResult`. Configuring both throws at startup.
 - `formatResult` can replace a result synchronously. It receives the operation
   phase and result along with the host context and signal. It runs before
   masking for decoded, Fetch and Node results, including streamed results.
 - `parseCache` controls [document reuse](#caching-queries).
 - `incremental` configures incremental flush batching (`flushWindowMs`).
 - `security` configures [limits and masking](#interface-runnersecuritypolicy).
+
+### Formatting individual errors
+
+The formatter receives a readonly response error and its phase. It also
+receives the private cause, selected operation, context and signal when
+available. Return the original error for ordinary handling or return a
+replacement. With default masking, mark a replacement explicitly to expose
+its message and selected extensions.
+
+```ts
+import { createGraphQL, markSafeError } from '@gqqql/runtime';
+
+class SignInRequired extends Error {}
+const graphql = createGraphQL();
+const schema = graphql.schemaFromSDL('type Query { account: String }');
+const runner = graphql.createRunner({
+  schema,
+  resolvers: { 'Query.account': () => { throw new SignInRequired(); } },
+  formatError(error, { cause }) {
+    if (cause instanceof SignInRequired) {
+      return markSafeError({ message: 'Sign in to continue.' }, { code: 'SIGN_IN' });
+    }
+    return error;
+  },
+});
+
+const { result } = await runner.runOperation({ query: '{ me: account }' }, {});
+console.log(result.errors?.[0].path); // ['me']
+```
+
+Omitted paths and locations carry over. The original cause stays available
+through `responseErrorCause` on the decoded error. Data, result extensions
+and delivery metadata stay in place. The hook runs before masking on
+decoded, Fetch and Node errors, including batch members, subscription events
+and incremental patches. Successes and transport rejections skip it.
+A throw rejects a decoded call, produces a generic HTTP 500 before output
+starts or ends an open stream. Use `formatResult` when you need the entire
+error list. Keep logging and status decisions in the host.
 
 ### HTTP batching
 
@@ -511,14 +551,14 @@ checks and each subscription event.
 ### `markSafeError<ErrorValue extends { readonly message: string; }>(error: ErrorValue, extensions?: ResponseError['extensions']): ErrorValue`
 
 For example, `throw markSafeError(new Error('Sign in.'), { code: 'SIGN_IN' })`
-exposes the message and code to the client. Masking runs after `formatResult`.
+exposes the message and code to the client. Masking runs after either formatter.
 Copying an error with `{ ...error }` loses its safe marker. You can return
 the original error or mark a replacement with `markSafeError`.
 
 ### `responseErrorCause(error: ResponseError): unknown`
 
 If `context(request)` fails, the formatter receives `phase: 'request'` and
-an undefined `host.context`. `responseErrorCause(result.errors[0])` returns
+an undefined context. `responseErrorCause(result.errors[0])` returns
 the original error. Cancellation and deadlines take precedence. If the
 factory throws the request's abort reason, the runner skips formatting even
 when that reason is marked safe.
