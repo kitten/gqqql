@@ -315,6 +315,81 @@ async function read(url: string, options?: Parameters<typeof send>[1], body?: st
   };
 }
 
+test('shares a consumed Node request across batch contexts and checks envelopes before writes', async () => {
+  const inputs: Request[] = [];
+  const write = vi.fn(() => 'updated');
+  const run = createRunner<number>({
+    schema,
+    batching: { maxOperations: 3, maxConcurrency: 2 },
+    security: { http: { maxBodyBytes: 128 } },
+    context(request, index) {
+      inputs.push(request);
+      return index!;
+    },
+    resolvers: {
+      'Query.greeting': (_, _args, index) => 'hello ' + index,
+      'Mutation.greet': write,
+    },
+  });
+  const base = await listen(createNodeHandler(run));
+  const post = (body: unknown, accept = 'application/json', media = 'application/json') =>
+    read(
+      base,
+      { method: 'POST', headers: { accept, 'content-type': media } },
+      JSON.stringify(body),
+    );
+  const change = { query: 'mutation { greet }' };
+  const hello = { query: '{ greeting }' };
+  expect((await post([change, null])).status).toBe(400);
+  expect((await post([change], json)).status).toBe(406);
+  expect((await post([change], 'application/json', 'text/plain')).status).toBe(415);
+  expect((await post([change, { query: ' '.repeat(128) }])).status).toBe(413);
+  expect(inputs).toHaveLength(0);
+  expect(write).not.toHaveBeenCalled();
+  const response = await post([hello, { query: '{' }, hello]);
+  expect(response.status).toBe(200);
+  expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
+  expect(JSON.parse(response.body.toString())).toMatchObject([
+    { data: { greeting: 'hello 0' } },
+    { errors: [expect.anything()] },
+    { data: { greeting: 'hello 2' } },
+  ]);
+  expect(inputs).toHaveLength(2);
+  expect(inputs[0]).toBe(inputs[1]);
+  expect(inputs[0].bodyUsed).toBe(true);
+});
+
+test('Node disconnect stops queued batch members and cancels every active resolver', async () => {
+  const active: AbortSignal[] = [];
+  const started = deferredPromise<void>();
+  const finished = deferredPromise<void>();
+  const handle = createNodeHandler(
+    createRunner({
+      schema,
+      batching: { maxOperations: 3, maxConcurrency: 2 },
+      resolvers: {
+        'Query.greeting': (_, _args, _context, { signal }) => {
+          active.push(signal);
+          if (active.length === 2) started.resolve();
+          return new Promise<string>(() => {});
+        },
+      },
+    }),
+  );
+  const base = await listen(async (incoming, outgoing) => {
+    await handle(incoming, outgoing);
+    finished.resolve();
+  });
+  const client = send(base, { method: 'POST', headers: { 'content-type': 'application/json' } });
+  client.on('error', () => {});
+  client.end(JSON.stringify(Array(3).fill({ query: '{ greeting }' })));
+  await started.promise;
+  client.destroy();
+  await finished.promise;
+  expect(active).toHaveLength(2);
+  expect(active.every(signal => signal.aborted)).toBe(true);
+});
+
 test('decodes native GET targets with the same query boundaries as Fetch', async () => {
   const run = createRunner({ schema, root });
   const direct = createNodeHandler(run);
