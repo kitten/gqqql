@@ -275,13 +275,33 @@ test('a referenced fragment variable carries the whole invoking substitution', (
   ]);
 });
 
-test('recursive forwarding under merged child fields terminates independently of the cycle rule', () => {
+test.each([
+  'fragment A($n: Int) on Query { value(n: $n) ...A(n: 2) }',
+  `fragment A($n: Int) on Query { value(n: $n) ...B(n: $n) }
+   fragment B($n: Int) on Query { ...A(n: 2) }`,
+])('aborts a standalone check that cannot bind a recursive spread in %s', definitions => {
+  const document = parseWithFragmentArguments(definitions + ' query { value }');
+  expect(validate(schema, document, mergeOnly)).toEqual([{ message: 'Validation aborted.' }]);
+});
+
+test('allows an acyclic invocation at the last available binding depth', () => {
+  const document = parseWithFragmentArguments(`
+    query ($n: Int) { ...A(n: $n) }
+    fragment A($n: Int) on Query { ...B(n: $n) }
+    fragment B($n: Int) on Query { value(n: $n) }
+  `);
+  expect(validate(schema, document, mergeOnly)).toEqual([]);
+});
+
+test('aborts recursive forwarding under merged child fields when a new binding is refused', () => {
   const source = `
     { ...A(n: 1) ...B(n: 1) }
     fragment A($n: Int) on Query { child { ...A(n: $n) } }
     fragment B($n: Int) on Query { child { ...B(n: $n) } }
   `;
-  expect(validate(schema, parseWithFragmentArguments(source), mergeOnly)).toEqual([]);
+  expect(validate(schema, parseWithFragmentArguments(source), mergeOnly)).toEqual([
+    { message: 'Validation aborted.' },
+  ]);
 });
 
 test('a spread conflict ends this walk but leaves an independent response set intact', () => {

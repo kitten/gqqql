@@ -229,8 +229,9 @@ distinct variable identities. Forwarding a local retains the caller's
 identity. Repeating the same substitution reuses the binding across paths.
 A fragment without parameters shares its authored binding with its
 argument-free spreads. An acyclic call chain cannot be longer than the
-number of named fragments. Stop creating new substitutions beyond that
-bound on cyclic input.
+number of named fragments. Reuse a known substitution at the bound. If a
+known fragment needs a new substitution beyond it, abort validation without
+publishing a completion proof. A missing target belongs to the reference rule.
 
 Check spread arguments depth first before grouping fields in a response
 set. Visit a nested spread before its next sibling. Key merged visits by

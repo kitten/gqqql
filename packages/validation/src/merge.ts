@@ -657,7 +657,8 @@ function mergeSelections(
       if (!byValue) substitutions.set(spread.name, (byValue = new Map()));
       binding = byValue.get(intern);
       // NOTE(@kitten): A longer chain of new substitutions revisits a fragment.
-      if (!binding && caller.depth < fragments.size) {
+      if (!binding) {
+        if (caller.depth >= fragments.size) abort();
         binding = createBinding(target.home, caller.depth + 1);
         byValue.set(intern, binding);
       }

@@ -201,3 +201,21 @@ test('distinguishes guarded and unconditional visits to incremental fragment dir
   expect(validate(scoped, document)).toEqual([error, error]);
   expect(validate(scoped, document, { maxErrors: 1 })).toEqual([error]);
 });
+
+test('refusing a recursive substitution publishes no rule completion', () => {
+  const scoped = profileSchemaFromSDL(
+    parseSchema('type Query { value(n: Int): Int }'),
+    resolveFeatures({ fragmentArguments: true }),
+  );
+  const document = parseWithFragmentArguments(`
+    fragment A($n: Int) on Query { value(n: $n) ...A(n: 2) }
+    query { value }
+  `);
+  const completion = { standard: false, rules: new WeakSet<ValidationRule>() };
+  const extra: ValidationRule = () => ({});
+  expect(
+    validate(scoped, document, { [ruleCompletion]: completion, additionalRules: [extra] }),
+  ).toEqual([{ message: 'Validation aborted.' }]);
+  expect(completion.standard).toBe(false);
+  expect(completion.rules.has(extra)).toBe(false);
+});
