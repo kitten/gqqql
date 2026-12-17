@@ -14,11 +14,15 @@ export function assertRelativeTargets(packageName, name, source, present) {
 }
 
 export function assertPackedVersions(original, packed, versions, channel) {
+  const stable = /^\d+\.\d+\.\d+$/;
+  const canary = /^0\.0\.0-canary-\d{14}-[a-f0-9]{7}$/;
   if (channel === 'latest') {
-    assert.notEqual(original.version, '0.0.0', original.name + ': prepare a version before publishing');
-    assert.match(original.version, /^\d+\.\d+\.\d+$/, original.name + ': expected a stable version');
+    assert(stable.test(original.version), original.name + ': expected a stable version or the development placeholder');
   } else if (channel === 'canary') {
-    assert.match(original.version, /^0\.0\.0-canary-\d{14}-[a-f0-9]{7}$/, original.name + ': expected a canary snapshot');
+    assert(
+      stable.test(original.version) || canary.test(original.version),
+      original.name + ': expected a canary snapshot, a stable version, or the development placeholder',
+    );
   }
   assert.equal(packed.version, original.version, original.name);
   for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {

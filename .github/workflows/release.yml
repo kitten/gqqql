@@ -1,14 +1,9 @@
 name: Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: Canary snapshot or Changesets version/release flow
-        required: true
-        default: canary
-        type: choice
-        options: [canary, release]
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -39,11 +34,13 @@ jobs:
 
   release:
     needs: verify
+    if: github.repository == 'kitten/gqqql' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
-      id-token: write
+    outputs:
+      has_changesets: ${{ steps.changesets.outputs['has-changesets'] }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -54,19 +51,60 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      - name: Publish canary snapshot
-        if: inputs.mode == 'canary'
-        run: pnpm run release:publish:canary
-      - name: Create or update version pull request
-        if: inputs.mode == 'release'
-        id: changesets
+      - id: changesets
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           version-script: pnpm run release:version
           commit-message: Version packages
           pr-title: Version packages
           create-github-releases: false
-          push-git-tags: false
-      - name: Publish versioned packages
-        if: inputs.mode == 'release' && steps.changesets.outputs['has-changesets'] == 'false'
-        run: pnpm run release:publish
+
+  publish:
+    needs: [verify, release]
+    if: github.repository == 'kitten/gqqql' && github.ref == 'refs/heads/main' && needs.release.outputs.has_changesets == 'false'
+    runs-on: ubuntu-latest
+    environment: npm-stable
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          publish-script: pnpm run release:publish
+          create-github-releases: true
+        env:
+          NPM_CONFIG_PROVENANCE: true
+
+  canary:
+    needs: [verify, release]
+    if: github.repository == 'kitten/gqqql' && github.ref == 'refs/heads/main' && needs.release.outputs.has_changesets == 'true'
+    runs-on: ubuntu-latest
+    environment: npm-canary
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run release:publish:canary
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NPM_CONFIG_PROVENANCE: true

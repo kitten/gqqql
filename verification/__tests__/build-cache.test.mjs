@@ -63,11 +63,18 @@ test('only CI restores build artifacts and only main pushes save them', () => {
   const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.match(scripts['release:build'], /build --fresh && .*pack:audit$/);
   for (const [name, tag] of [['release:publish', 'latest'], ['release:publish:canary', 'canary']]) {
-    assert.match(scripts[name], new RegExp(`run release:build ${tag} && .* publish .* --tag ${tag} `));
+    const source = scripts[name];
+    const buildAt = source.search(new RegExp(`release:build ${tag}\\b`));
+    const publishAt = source.search(new RegExp(`changeset publish --tag ${tag}\\b`));
+    assert.notEqual(buildAt, -1, `${name} runs release:build ${tag}`);
+    assert.notEqual(publishAt, -1, `${name} publishes with changeset --tag ${tag}`);
+    assert.ok(buildAt < publishAt, `${name} builds before publishing`);
   }
   const release = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
+  assert.equal(release.match(/NPM_CONFIG_PROVENANCE: true/g)?.length, 2);
   assert.doesNotMatch(release, /actions\/cache|\.turbo\/cache/);
-  assert.equal(release.match(/package-manager-cache: false/g)?.length, 2);
+  assert.equal(release.match(/uses:\s*actions\/setup-node@/g)?.length, 4);
+  assert.equal(release.match(/package-manager-cache: false/g)?.length, 4);
   const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
   assert.match(ci, /actions\/cache\/restore@/);
   assert.match(ci, /actions\/cache\/save@[^\n]*\n\s+if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);

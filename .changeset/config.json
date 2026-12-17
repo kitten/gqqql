@@ -1,5 +1,5 @@
 {
-  "changelog": "@changesets/cli/changelog",
+  "changelog": "../scripts/changelog.js",
   "commit": false,
   "fixed": [],
   "linked": [],

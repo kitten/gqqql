@@ -25,7 +25,8 @@ This is not canonical printing or an AST hash.
 
 The [release workflow](../.github/workflows/release.yml) and
 [setup guide](0001-project-setup.guide.md#release-workflows) define versioning,
-publication, trusted-publisher configuration and provenance for this repository.
+publication, the `npm-stable` and `npm-canary` GitHub environments,
+trusted-publisher configuration and provenance for this repository.
 
 ## GraphQL section index
 

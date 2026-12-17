@@ -38,13 +38,21 @@ test('checks each publication channel and allows ordinary development packs', ()
   }
   const snapshot = '0.0.0-canary-20261214120000-abcdef0';
   audit('0.0.0');
-  audit(snapshot, 'canary');
+  audit('0.0.0', 'latest');
   audit('0.1.0', 'latest');
-  for (const version of ['0.0.0', snapshot, '0.1.0-rc.1']) {
+  audit(snapshot, 'canary');
+  audit('0.0.0', 'canary');
+  audit('0.1.0', 'canary');
+  for (const version of [snapshot, '0.1.0-rc.1']) {
     assert.throws(() => audit(version, 'latest'));
   }
-  for (const version of ['0.0.0', '0.1.0', '0.0.0-canary']) {
+  for (const version of ['0.1.0-rc.1', '0.0.0-canary']) {
     assert.throws(() => audit(version, 'canary'));
+  }
+  const workspace = new Map([['@gqqql/ast', snapshot], ['@gqqql/errors', '0.0.0']]);
+  for (const [name, version] of workspace) {
+    const manifest = { name, version };
+    assertPackedVersions(manifest, manifest, new Map(), 'canary');
   }
 });
 

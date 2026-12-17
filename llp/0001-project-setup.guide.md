@@ -218,21 +218,31 @@ runner imports with and without the builder under an SDL-parser rejection hook.
 ## Release workflows
 
 Changesets records version intent with public access, `main` as the base,
-`commit: false`, and patch updates for internal dependencies. Versioning and
-publication are separate explicit commands; adding tooling does not authorize
-running either. Package versions change only with maintainer authorization.
-`changeset` records intent; `release:version` and `release:version:canary`
-prepare versions and the lockfile without publishing. `release:publish`
-publishes prepared stable versions; `release:publish:canary` prepares and
-publishes a snapshot. Pass the publication tag through `release:build` to
-the pack audit. Require a stable version other than `0.0.0` for `latest`.
-For `canary`, require the configured snapshot format with the UTC timestamp
-and short commit. Leave the ordinary development audit usable at `0.0.0`.
+`commit: false`, and patch updates for internal dependencies. The changelog
+links pull requests and commits in `kitten/gqqql` and attributes the author.
+A patch summary that starts with "fix" is marked. Versioning and publication
+are separate explicit commands; adding tooling does not authorize running
+either. Package versions change only with maintainer authorization.
+`changeset` records intent. `release:version` runs `changeset version` and
+refreshes the lockfile without publishing. `release:version:canary` runs
+`changeset version --snapshot canary` and refreshes the lockfile without
+publishing. `release:publish` builds through `release:build latest`, then runs
+`changeset publish --tag latest`. `release:publish:canary` prepares that
+snapshot, builds through `release:build canary`, then runs
+`changeset publish --tag canary` without git tags. Changesets publishes each
+public package whose current version is not already on the registry, in
+dependency order, and skips versions that are already published. Pass the
+publication tag through `release:build` to the pack audit. For `latest`,
+allow `0.0.0` or a stable version and reject prereleases. For `canary`, allow
+`0.0.0`, a stable version, or the configured snapshot format with the UTC
+timestamp and short commit. Leave the ordinary development audit usable at
+`0.0.0`.
 
-Record the initial stable release intent for every publishable package in
-Changesets. Review the generated package changelogs and lockfile in the
-version update. Canary snapshots use a temporary all-package changeset
-and do not require committing a version change or a changelog.
+Record stable release intent with Changesets. Review the generated package
+changelogs and lockfile on the version pull request. Canary snapshots follow
+the pending changesets and the internal dependents those changesets bump.
+They do not add a synthetic changeset, and they do not require committing a
+version change or a changelog.
 
 The [CI workflow](../.github/workflows/ci.yml) installs with the frozen lockfile,
 generates the September 2026 fixture, then runs `verify` on main pushes and
@@ -250,17 +260,23 @@ lightweight tag. Compare with the published release, record the match in
 the review evidence and update all action subpaths together. The offline
 test checks syntax and agreement across workflows, not upstream provenance.
 
-The [release workflow](../.github/workflows/release.yml) is manually dispatched
-from `main`. Canary mode creates an all-package snapshot release plan and
-publishes its versioned artifacts under `canary`; the stable Changesets flow
-opens a version-update pull request; once no changesets remain, a separate
-pnpm step publishes prepared versions. Both routes build before pnpm
-publication, with OIDC and provenance. Keep permission
-to request an OIDC token confined to release jobs; no registry token is stored.
+The [release workflow](../.github/workflows/release.yml) runs on a push to
+`main`. It runs `verify` before the version job, the stable publish job, and
+the canary job. The version job opens or updates the version pull request
+when changesets are present. The stable publish job runs when no changesets
+remain. It is gated on the GitHub environment `npm-stable`, requests an OIDC
+token, and runs `changeset publish`. Changesets creates the git tags, and the
+release action creates the GitHub releases. The canary job runs when
+changesets are present. It is gated on the GitHub environment `npm-canary`,
+requests an OIDC token, and publishes the snapshot under the `canary` dist-tag
+without git tags. Both publication paths build before publication and set
+provenance for pnpm. Permission to request an OIDC token stays on the stable
+publish job and the canary job; no registry token is stored.
 
-Maintainers configure the npm trusted publisher for every package to the
-`kitten/gqqql` repository and `release.yml` workflow, with direct publication
-allowed. Enable GitHub Actions pull-request creation for the version-PR flow.
+Maintainers create the `npm-stable` and `npm-canary` GitHub environments and
+configure the npm trusted publisher for every package to the `kitten/gqqql`
+repository and `release.yml` workflow, with direct publication allowed.
+Enable GitHub Actions pull-request creation for the version-PR flow.
 Public repository visibility is required for this provenance route.
 A new package may need a maintainer's initial publication before its trusted
 publisher can be configured. These external steps are not performed by editing
