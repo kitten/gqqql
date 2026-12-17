@@ -3,6 +3,7 @@ import { functions, stable, unwrap, variable as resolveVariable } from './ast.mj
 import documentName from './document-name.mjs';
 import paragraphs from './paragraphs.mjs';
 import { scanRules } from './scans.mjs';
+import noUnsafeRegex from './unsafe-regex.mjs';
 import { acceptsSourceComment } from '../check-documentation.mjs';
 
 const collections = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
@@ -494,4 +495,5 @@ export default { rules: {
   'safe-engine-error': safeEngineError,
   'no-policy-comments': noPolicyComments,
   'no-legacy-fragment-option': noLegacyFragmentOption,
+  'no-unsafe-regex': noUnsafeRegex,
 } };

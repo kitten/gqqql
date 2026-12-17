@@ -356,6 +356,35 @@ const cases = [
       + 'options["experimentalFragmentArguments"];',
     count: 3,
   },
+  {
+    rule: 'no-unsafe-regex', file: 'packages/runtime/src/security.ts',
+    allowed: [
+      "const headerToken = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;",
+      'const simpleDomain = /^(?:[a-z0-9-]+\\.)*[a-z][a-z0-9-]*$/i;',
+      'const sha256Id = /^sha256:[0-9a-f]{64}$/;',
+      "const sha = new RegExp('^sha256:[0-9a-f]{64}$');",
+      'const preflight = /^(?:sec-|proxy-)/i;',
+      'const media = /\\s*;\\s*([!#$%&\'*+.^_`|~0-9a-z-]+)\\s*=\\s*(?:"((?:[^"\\\\]|\\\\.)*)"|([!#$%&\'*+.^_`|~0-9a-z-]+))/iy;',
+      'const separated = /^(?:[a-z]+x,)*$/;',
+      'const anchored = /^(?:(?:a|aa)b)*$/;',
+      'const once = /^(?:(?:a|aa),)*$/;',
+    ].join('\n'),
+    forbidden: [
+      '/(a+)+$/;',
+      '/(a|ab)+/;',
+      '/^(\\s*:\\s*)*\\s*$/;',
+      '/^(\\s*,\\s*)*\\s*$/;',
+      '/^(?:a{1,2})+$/;',
+      '/^(?:a?a?,)*$/;',
+      '/^(?:a?b?a?,)*$/;',
+      '/^(?:(?:a|aa)b?)*$/;',
+      '/^(?:(?:a|aa)a)*$/;',
+      '/^(?:(?:a|aa)(?:a|aa),)*$/;',
+      '/^(?:a?(?:a|aa),)*$/;',
+      'new RegExp(input);',
+    ].join('\n'),
+    count: 12,
+  },
 ];
 
 test.each(cases)('lint policy $rule accepts its boundary and rejects the recurring pattern', ({ rule, file, allowed, forbidden, count = 1 }) => {

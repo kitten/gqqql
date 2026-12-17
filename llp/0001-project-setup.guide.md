@@ -67,7 +67,11 @@ Never commit credentials, tokens or machine-local paths.
   reserved for untrusted causes and requiring `this.failRecord(...)` or
   `markSafeError(...)` for limit and input records (LLP 0018). Lint unused
   bindings across library source, excluding intentional omissions in object rest
-  destructuring.
+  destructuring. Reject catastrophic backtracking in library source with
+  `gqqql/no-unsafe-regex`: nested quantifiers that can split the same input,
+  overlapping alternations under repetition, repeated optional whitespace
+  around `:` or `,` followed by another whitespace quantifier, and `RegExp`
+  constructors whose pattern is not a static string.
 
 ## Root layout
 

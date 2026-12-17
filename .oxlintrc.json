@@ -21,6 +21,7 @@
       ],
       "rules": {
         "gqqql/structured-paragraphs": "error",
+        "gqqql/no-unsafe-regex": "error",
         "eslint/curly": [
           "error",
           "multi-line"
