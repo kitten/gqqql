@@ -31,7 +31,7 @@ export interface GraphQLWebSocket {
 /** Execution, timeout and connection initialization settings for the WebSocket runner. */
 export type WebSocketOptions<Context = unknown> = Omit<
   RunnerOptions<Context>,
-  'context' | 'formatResult'
+  'context' | 'formatResult' | 'batching'
 > & {
   readonly connectionInitWaitTimeout?: number;
   readonly onConnectionInit?: (

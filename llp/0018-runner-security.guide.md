@@ -77,6 +77,16 @@ on the first chunk that crosses the ceiling. Cancel the Fetch reader or
 discard unread Node data while preserving the reply. Check the ceiling
 before decoding JSON.
 
+For [HTTP batching](0016-runner.guide.md#http-batching), count the whole
+upload once. Apply the configured GraphQL limits independently to each
+member. Aggregate cost and buffered output can grow with the member count
+even at concurrency one. Operation deadlines start after selection and
+validation for each dispatched member, excluding queue time. Hosts must
+budget aggregate work and response bytes, enforce endpoint and principal
+quotas across requests, and propagate a request-wide deadline as cancellation.
+Count operations when rate limiting. Cancellation cannot undo writes or
+preempt synchronous host code.
+
 Apply the Node runner's body ceiling before admitting the operation for
 every method, including GET and HEAD. Count unproved framing as bytes
 arrive even if the method will not use the body. Do not decode an ignored

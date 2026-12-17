@@ -31,6 +31,7 @@ import {
   prepareRunner,
   type OperationParameters,
 } from './operation';
+import { resolveBatching, runBatch, type Batching } from './batching';
 import type { RunnerSettings } from './options';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeFrames } from './encode-incremental';
@@ -108,6 +109,8 @@ export interface OperationResult {
 }
 
 interface HTTPSettings<Context> extends RunnerSettings<Context> {
+  // @ref LLP 0016#http-batching
+  readonly batching?: Batching;
   readonly formatResult?: (
     outcome: OperationResult,
     host: OperationContext<Context | undefined>,
@@ -116,12 +119,13 @@ interface HTTPSettings<Context> extends RunnerSettings<Context> {
 
 /** Schema, execution settings and request handling options for a runner. */
 export type RunnerOptions<Context = unknown> = HTTPSettings<Context> &
-  ContextOption<Context, (request: Request) => PromiseOrValue<Context>>;
+  ContextOption<Context, (request: Request, batchIndex?: number) => PromiseOrValue<Context>>;
 
 const sse = 'text/event-stream';
 const multipart = 'multipart/mixed';
 const boundary = 'gqqql';
 const modernOffers = [jsonOffers[0]];
+const legacyOffers = [jsonOffers[1]];
 const sseOffers = [{ mediaType: sse, parameters: { charset: 'utf-8' }, explicit: true }] as const;
 const multipartOffer = { mediaType: multipart, parameters: { boundary }, explicit: true } as const;
 const ordinaryOffers = [...jsonOffers, ...sseOffers];
@@ -222,6 +226,7 @@ function requestProblem(phase: OperationPhase, cause: unknown): cause is ErrorRe
 /** Creates a runner for Fetch requests and decoded GraphQL operations. */
 export function createRunner<Context = unknown>(options: RunnerOptions<Context>): Runner<Context> {
   const { context, onPhase, formatResult } = options;
+  const batching = options.batching === undefined ? undefined : resolveBatching(options.batching);
   const {
     active,
     schema,
@@ -267,11 +272,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     }
   }
 
-  function contextFailure(
-    cause: unknown,
-    operation: Operation | undefined,
-    signal: AbortSignal,
-  ): GraphQLResult {
+  function contextError(cause: unknown, signal: AbortSignal): GraphQLResult {
     if (
       cause instanceof HostCallbackFailure ||
       cause === deadlineExceeded ||
@@ -280,7 +281,15 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       throw cause;
     }
     const message = cause instanceof Error ? cause.message : 'Request context creation failed.';
-    const result = { errors: [formatError({ message, cause })] };
+    return { errors: [formatError({ message, cause })] };
+  }
+
+  function contextFailure(
+    cause: unknown,
+    operation: Operation | undefined,
+    signal: AbortSignal,
+  ): GraphQLResult {
+    const result = contextError(cause, signal);
     return formatResult
       ? formatOutcome({ phase: 'request', operation, result }, { signal })
       : result;
@@ -305,14 +314,25 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     return result => formatOutcome({ phase: 'execution', operation, result }, host);
   }
 
-  async function runOperation(
+  interface BatchMember {
+    readonly parameters: OperationParameters;
+    readonly request: Request | RunnerRequest;
+    readonly index: number;
+    readonly host: { readonly signal: AbortSignal; context?: Context };
+    deadline?: ExecutionDeadline;
+    contextStarted: boolean;
+  }
+
+  async function runInline(
     parsedBody: unknown,
-    host: OperationContext<Context>,
+    host: OperationContext<Context | undefined>,
+    member?: BatchMember,
   ): Promise<OperationResult> {
     let phase: OperationPhase = 'request';
     let operation: Operation | undefined;
     try {
-      const parameters: OperationParameters = assertParameters(parsedBody, trusted !== undefined);
+      const parameters: OperationParameters =
+        member?.parameters ?? assertParameters(parsedBody, trusted !== undefined);
       if (trusted?.ready) await trusted.ready;
       phase = trusted ? 'request' : 'parse';
       const document = readDocument(parameters.documentKey);
@@ -341,13 +361,17 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const expires = deadlineAt(operation);
       if (onPhase) callHost(() => onPhase('plan', selection));
       notifyOperation?.(operation);
+      if (member && context) {
+        const failure = await prepareBatchContext(member, expires);
+        if (failure) return { phase: 'request', operation, result: failure };
+      }
       const execution = executionRequest(
         active,
         document,
         parameters,
         host.context,
         host.signal,
-        expires,
+        member?.deadline ?? expires,
       );
       const executeStart = onPhase ? performance.now() : 0;
       phase = 'execution';
@@ -373,10 +397,87 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     }
   }
 
+  async function handleBatch<Output>(
+    values: unknown[],
+    limits: Required<Batching>,
+    request: RunnerRequest | Request,
+    reply: Reply<Output>,
+    fetchRequest?: () => Promise<Request>,
+  ): Promise<Output> {
+    if (!values.length || values.length > limits.maxOperations) {
+      return plain(reply, 400, 'Invalid GraphQL batch size.');
+    }
+
+    let members: OperationParameters[];
+    try {
+      members = values.map(value => assertParameters(value, trusted !== undefined));
+    } catch (cause) {
+      if (cause instanceof HTTPRequestError) return plain(reply, 400, cause.message);
+      throw cause;
+    }
+    try {
+      if (trusted?.ready) await trusted.ready;
+      const input = fetchRequest ? await fetchRequest() : request;
+      const results = await runBatch(
+        members,
+        limits.maxConcurrency,
+        request.signal,
+        (member, index, signal) => batchMember(member, input, index, signal),
+      );
+      return measured('serialize', () => reply(200, legacyContentType, JSON.stringify(results)));
+    } catch {
+      return plain(reply, 500, 'Unable to produce a GraphQL response.');
+    }
+  }
+
+  async function prepareBatchContext(member: BatchMember, expires?: number) {
+    const { host, request, index } = member;
+    const { signal } = host;
+    member.contextStarted = true;
+    signal.throwIfAborted();
+    const deadline = new ExecutionDeadline(signal, expires ?? Infinity);
+    if (expires !== undefined) member.deadline = deadline;
+    try {
+      host.context = await deadline.wait(produceContext(request, undefined, index));
+    } catch (cause) {
+      const result = contextError(cause, signal);
+      return security.maskErrors && !formatResult ? maskResult(result, 'request') : result;
+    }
+  }
+
+  async function batchMember(
+    parameters: OperationParameters,
+    request: Request | RunnerRequest,
+    index: number,
+    signal: AbortSignal,
+  ): Promise<GraphQLResult> {
+    const host = { signal };
+    const member: BatchMember = { parameters, request, index, host, contextStarted: false };
+    try {
+      const outcome = await runInline(undefined, host, member);
+      signal.throwIfAborted();
+      if (!formatResult) return outcome.result;
+      if (context && !member.contextStarted) {
+        const failure = await prepareBatchContext(member);
+        if (failure) {
+          return formatOutcome(
+            { phase: 'request', operation: outcome.operation, result: failure },
+            { signal },
+          );
+        }
+      }
+      return formatOutcome(outcome, host);
+    } finally {
+      member.deadline?.stop();
+    }
+  }
+
   async function produceContext(
     request: RunnerRequest | Request,
     fetchRequest?: () => Promise<Request>,
+    batchIndex?: number,
   ) {
+    if (batchIndex !== undefined) return context!(request as Request, batchIndex);
     if (!fetchRequest) return context!(request as Request);
     let input: Request;
     try {
@@ -506,12 +607,19 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     let streamOwnsDeadline = false;
 
     try {
-      const parameters: OperationParameters = await readParameters(
+      const parameters = await readParameters(
         request,
         trusted !== undefined,
         security.http.maxBodyBytes,
         host,
+        batching !== undefined,
       );
+      if (Array.isArray(parameters)) {
+        if (!selectMediaType(accept, legacyOffers)) {
+          return plain(reply, 406, 'Batches require an application/json response.');
+        }
+        return handleBatch(parameters, batching!, request, reply, fetchRequest);
+      }
       if (trusted?.ready) await trusted.ready;
       phase = trusted ? 'request' : 'parse';
       const document = readDocument(parameters.documentKey);
@@ -755,10 +863,10 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     ready: trusted?.ready ?? Promise.resolve(),
     runOperation: formatResult
       ? async (parsedBody: unknown, host: OperationContext<Context>) => {
-          const outcome = await runOperation(parsedBody, host);
+          const outcome = await runInline(parsedBody, host);
           return { ...outcome, result: formatOutcome(outcome, host) };
         }
-      : runOperation,
+      : (parsedBody: unknown, host: OperationContext<Context>) => runInline(parsedBody, host),
   });
 }
 

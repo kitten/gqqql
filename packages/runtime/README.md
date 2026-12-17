@@ -234,7 +234,7 @@ See [pagination, bulk IDs and cost](https://github.com/kitten/gqqql/blob/main/pa
 ### `createRunner<Context = unknown>(options: RunnerOptions<Context>): Runner<Context>`
 
 The returned handler accepts a Fetch `Request` and resolves to a `Response`.
-Without an `Accept` header, the response uses `application/graphql-response+json`.
+Without an `Accept` header, a single operation uses `application/graphql-response+json`.
 If no response format matches, the handler returns 406. HEAD processes the
 query and omits the body.
 
@@ -269,7 +269,8 @@ The runner accepts the schema and resolver settings from `ExecutionRequest`.
 It reads custom scalars from a `Map` that stays fixed for the runner's lifetime.
 
 - `validateSchema` controls the startup check and defaults to `true`.
-- `context(request)` supplies the Fetch context directly or by promise.
+- `batching` enables [JSON POST arrays](#http-batching) on Fetch and Node.
+- `context(request, batchIndex?)` supplies the Fetch context directly or by promise.
   It's required when `Context` excludes `undefined`. It may also run to
   supply context for formatting an early GraphQL error.
 - `trustedDocuments` maps IDs to query text. The runner checks the documents
@@ -295,6 +296,31 @@ It reads custom scalars from a `Map` that stays fixed for the runner's lifetime.
 - `parseCache` controls [document reuse](#caching-queries).
 - `incremental` configures incremental flush batching (`flushWindowMs`).
 - `security` configures [limits and masking](#interface-runnersecuritypolicy).
+
+### HTTP batching
+
+Set `batching: { maxOperations: 20, maxConcurrency: 4 }` on `createRunner`
+to allow up to 20 operations per JSON POST with at most four running at
+once. Both values must be positive safe integers. Only `maxOperations` is
+required. Concurrency defaults to one. Omit `batching` to disable arrays.
+
+Send an array of ordinary request objects with `Content-Type: application/json`.
+Allow `application/json` in `Accept` or omit the header. An incompatible
+`Accept` returns 406. Empty, oversized or malformed arrays return 400
+before any operation runs. The upload byte ceiling applies to the whole
+array. With trusted documents, use `documentId` in each object.
+
+An accepted batch returns HTTP 200 with one result per member in input
+order. Inspect each result for errors. Subscriptions produce an error in
+their own slot. Enabled incremental queries complete inline. The context
+factory receives the shared Request and a zero-based index for each member
+that needs context. Single requests omit the index.
+
+Mutation fields run serially within one operation. Concurrent members may
+overlap and writes cannot be rolled back. GraphQL limits and deadlines
+apply per operation. Budget total cost and buffered output across members,
+enforce host quotas and set a deadline on the whole request including queue
+time. Aborting the request cancels active work and stops queued operations.
 
 ### `type Runner<Context = unknown>`
 

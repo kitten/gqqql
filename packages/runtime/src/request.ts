@@ -209,7 +209,8 @@ export async function readParameters(
   trusted: boolean,
   maxBodyBytes: number,
   host?: unknown,
-): Promise<RequestParameters> {
+  batching = false,
+): Promise<RequestParameters | unknown[]> {
   if (request.method !== 'POST') {
     const search = searchParams(request.url);
     if (trusted && (search.has('query') || search.getAll('documentId').length !== 1)) {
@@ -264,5 +265,5 @@ export async function readParameters(
     if (isPayloadTooLarge(cause)) throw cause;
     throw new HTTPRequestError(400, 'The request body is not valid UTF-8 JSON.');
   }
-  return assertParameters(value, trusted);
+  return batching && Array.isArray(value) ? value : assertParameters(value, trusted);
 }

@@ -16,7 +16,7 @@
   can invoke its shared processing directly. Node-only APIs stay in the
   Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
-  schema, `context` factory, `parseCache`, `onPhase`, `onOperation`,
+  schema, `context` factory, `batching`, `parseCache`, `onPhase`, `onOperation`,
   `trustedDocuments`, `additionalRules`, `validateSchema`, `formatResult`, `security` and
   execution options, including native objectLoaders. Forward the same loader
   sources/classifiers through Fetch, decoded execution and WebSocket requests;
@@ -112,6 +112,42 @@ labels, correlate requests and track completion. Ignore the return value.
 Treat a throw as a host failure before execution. Reject decoded calls with
 the cause, return a generic HTTP 500 or send a generic terminal WebSocket
 operation error. Keep the cause private on the wire (LLP 0018).
+
+## HTTP batching
+
+Batching is a native extension for JSON POST on Fetch and Node. Omit
+`batching` to keep the ordinary single-object contract (422 for an array
+with JSON negotiation). At construction, snapshot a required positive safe
+integer `batching.maxOperations` and optional positive safe integer
+`maxConcurrency` (default 1). Reject unknown keys. Leave single objects,
+GET, HEAD, decoded calls, streaming transports and WebSockets unchanged.
+
+Apply normal body framing, byte, UTF-8 and media checks once, including
+413 and 415. Require an acceptable `application/json` response for an
+array, including absent Accept or a matching wildcard. Return 406 when
+excluded, even when modern GraphQL JSON or streaming is acceptable.
+Before any GraphQL work, require one through `maxOperations` members
+and check every envelope with the runner's ordinary parameter rules.
+Return 400 for a bad size, nested array or malformed member. This prevents
+a later envelope error from following a mutation write. Tie-breaker: correctness.
+
+Await registry readiness before dispatch. An unknown, well-formed ID is
+a member request error. Share the decoded inline path for selection,
+validation and execution. Reject subscriptions at selection and complete
+enabled incremental queries inline. Return HTTP 200 and a JSON array of
+GraphQL results in input order, including errors at any GraphQL phase.
+Apply formatting and masking per member, preserving its own causes. Time
+serialization of the array once. Registry, formatter and other unexpected
+host failures retain the generic HTTP 500 contract.
+
+Start members in index order with at most `maxConcurrency` active per
+request. Invoke `context(request, batchIndex)` separately with the same
+consumed Request and the zero-based member index. Use ordinary HTTP
+context timing, including early errors when formatting. Each member owns
+its execution, signals, loader state, budgets and deadline (LLP 0018).
+On disconnect stop dispatch and propagate cancellation to active work.
+Mutation root fields remain serial within their operation. Separate members
+can overlap and finish in any order. There is no transaction or rollback.
 
 ## Decoded operations
 

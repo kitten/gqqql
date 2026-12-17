@@ -1,14 +1,15 @@
 # Request admission models
 
 These TLA+ models check when a [runner](../README.md) can reuse a validation
-result or serve a registered operation.
+result, serve a registered operation or dispatch an HTTP batch.
 
-After [installation](../../../README.md#building-from-source), run either check from
+After [installation](../../../README.md#building-from-source), run the relevant check from
 the repository root.
 
 ```sh
 pnpm --filter ./verification run models Registration
 pnpm --filter ./verification run models AdmissionProof
+pnpm --filter ./verification run models HttpBatch
 ```
 
 ## When is a document ready?
@@ -42,3 +43,13 @@ checks the values themselves.
 
 The [model guide](../../../llp/0012-tla-verification.guide.md#model-runner)
 covers the separate checks for schema provenance and parser bounds.
+
+## When can a batch member start?
+
+[HttpBatch](HttpBatch.tla) checks three envelope positions, one through
+three workers, arbitrary completion order and optional disconnect. A bad
+envelope at any position prevents all dispatch. A disconnect cancels the
+active set and freezes the queue. Under fair scheduling and eventual member
+settlement, a connected valid request fills every result slot in input order.
+The [HTTP contract](../../../llp/0016-runner.guide.md#http-batching) covers
+the preceding media and size checks.
