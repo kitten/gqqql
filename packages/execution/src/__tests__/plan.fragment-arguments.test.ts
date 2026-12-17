@@ -5,9 +5,9 @@ import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { InputPlan } from '@gqqql/values/internal';
 import { expect, it, vi } from 'vitest';
-import { execute, executeIncrementally, subscribe } from '../index';
+import { execute, executeIncrementally, getSelection, subscribe } from '../index';
 import { bindFragmentArguments, collectFields, plan, scopedVariables } from '../plan';
-import type { Arguments } from '../resolvers';
+import type { Arguments, ResolverField } from '../resolvers';
 
 const schema = profileSchemaFromSDL(
   parseSchema(`
@@ -272,4 +272,186 @@ it('binds a spread argument and a fragment default to their own validated scalar
     data: { item: { a: 'a', b: 'b' } },
   });
   expect(coerceLiteral).toHaveBeenCalledTimes(2);
+});
+
+it('inspects bound directives across merged scopes without evaluating spread or child inputs', async () => {
+  const document = parse(`
+    query($enabled: Boolean = false, $missing: Boolean) {
+      ...Left(enabled: true)
+      ...Right
+    }
+    fragment Left($enabled: Boolean!) on Query {
+      item { ...Branch(t: "token", show: $enabled) }
+    }
+    fragment Right on Query {
+      item { ...Other(show: $missing) }
+    }
+    fragment Branch($t: Token, $show: Boolean!) on Item {
+      echo @include(if: $show)
+      token(value: $t) @skip(if: $enabled)
+    }
+    fragment Other($show: Boolean! = true) on Item {
+      extra: token(value: "child") @include(if: $show)
+    }
+  `);
+  for (const present of [false, true]) {
+    const coerceLiteral = vi.fn(() => 'ok');
+    const token = vi.fn((_source: unknown, args: Arguments) => args.value);
+    const result = await execute({
+      schema,
+      document,
+      scalars: new Map([['Token', { coerceLiteral }]]),
+      resolvers: {
+        'Query.item': (_parent, _args, _context, field) => {
+          const selection = getSelection(field);
+          expect(selection.names()).toEqual(['echo', 'token']);
+          expect(selection.has('token')).toBe(true);
+          expect(coerceLiteral).not.toHaveBeenCalled();
+          expect(token).not.toHaveBeenCalled();
+          return present ? { echo: 1 } : null;
+        },
+        'Item.token': token,
+      },
+    });
+    expect(result).toEqual({
+      data: { item: present ? { echo: 1, token: 'ok', extra: 'ok' } : null },
+    });
+    expect(coerceLiteral).toHaveBeenCalledTimes(present ? 2 : 0);
+    expect(token).toHaveBeenCalledTimes(present ? 2 : 0);
+  }
+});
+
+it('leaves failing spread arguments to live completion and never warms them from inspection', async () => {
+  const document = parse(`
+    query($n: Int = 1) { a: item { ...F(n: $n) } b: item { ...F(n: $n) } }
+    fragment F($n: Int!) on Item { echo(n: $n) }
+  `);
+  const echo = vi.fn();
+  expect(
+    await execute({
+      schema,
+      document,
+      variables: { n: null },
+      validate: true,
+      resolvers: {
+        'Query.item': (_parent, _args, _context, field) => {
+          expect(getSelection(field).has('echo')).toBe(true);
+          return field.responseKey === 'a' ? null : {};
+        },
+        'Item.echo': echo,
+      },
+    }),
+  ).toEqual({
+    data: { a: null, b: null },
+    errors: [
+      { ...failure, path: ['b'], extensions: { ...failure.extensions, coordinate: 'Query.item' } },
+    ],
+  });
+  expect(echo).not.toHaveBeenCalled();
+});
+
+it('uses a separate directive scope for each alias, including forwarded defaults and shadowing', async () => {
+  const document = parse(`
+    query($show: Boolean = false, $omitted: Boolean) {
+      a: item { ...Outer(show: true) }
+      b: item { ...Outer(show: false) }
+      c: item { ...Outer(show: $omitted) }
+    }
+    fragment Outer($show: Boolean = true) on Item {
+      ...Inner(yes: $show)
+    }
+    fragment Inner($yes: Boolean!) on Item {
+      echo @include(if: $yes)
+      token @skip(if: $yes)
+    }
+  `);
+  const calls: string[][] = [];
+  expect(
+    await execute({
+      schema,
+      document,
+      resolvers: {
+        'Query.item': (_parent, _args, _context, field) => {
+          calls.push([field.responseKey, ...getSelection(field).names()]);
+          return { echo: 1, token: 'ok' };
+        },
+      },
+    }),
+  ).toEqual({ data: { a: { echo: 1 }, b: { token: 'ok' }, c: { echo: 1 } } });
+  expect(calls).toEqual([
+    ['a', 'echo'],
+    ['b', 'token'],
+    ['c', 'echo'],
+  ]);
+});
+
+it('includes deferred children without registering extra deliveries or resolving null children', async () => {
+  const document = parse(`
+    { item { ...Outer(show: true) } }
+    fragment Outer($show: Boolean!) on Item { ... @defer { echo @include(if: $show) } }
+  `);
+  const echo = vi.fn(() => 1);
+  for (const present of [false, true]) {
+    const result = await executeIncrementally({
+      schema,
+      document,
+      resolvers: {
+        'Query.item': (_parent, _args, _context, field) => {
+          const selection = getSelection(field);
+          expect(selection.names()).toEqual(['echo']);
+          expect(echo).not.toHaveBeenCalled();
+          return present ? {} : null;
+        },
+        'Item.echo': echo,
+      },
+    });
+    if (!present) {
+      expect(result).toEqual({ data: { item: null } });
+      continue;
+    }
+    if (!('next' in result)) throw Error(JSON.stringify(result));
+    expect((await result.next()).value).toMatchObject({
+      data: { item: {} },
+      pending: [{ path: ['item'] }],
+    });
+    expect((await result.next()).value).toEqual({
+      incremental: [{ id: '0', data: { echo: 1 } }],
+      completed: [{ id: '0' }],
+      hasNext: false,
+    });
+  }
+  expect(echo).toHaveBeenCalledTimes(1);
+});
+
+it('preserves source and retained event selections after releasing event bindings', async () => {
+  const eventSchema = profileSchemaFromSDL(
+    parseSchema(`
+      type Query { item: Item }
+      type Subscription { item: Item }
+      type Item { nested: Item, value: Int }
+    `),
+    resolveFeatures({ fragmentArguments: true }),
+  );
+  const events: ResolverField[] = [];
+  const stream = await subscribe({
+    schema: eventSchema,
+    document: parse(`
+      subscription { item { ...Part(show: true) } }
+      fragment Part($show: Boolean!) on Item { nested { value @include(if: $show) } }
+    `),
+    async *fallbackSubscribeResolver(_parent, _args, _context, field) {
+      expect(getSelection(field).has('nested', 'value')).toBe(true);
+      yield { item: {} };
+      yield { item: {} };
+    },
+    resolvers: {
+      'Item.nested': (_parent, _args, _context, field) => {
+        events.push(field);
+        return null;
+      },
+    },
+  });
+  if (!('next' in stream)) throw Error(JSON.stringify(stream));
+  for await (const event of stream) expect(event).toEqual({ data: { item: { nested: null } } });
+  expect(events.map(field => getSelection(field).names())).toEqual([['value'], ['value']]);
 });
