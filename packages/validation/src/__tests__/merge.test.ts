@@ -744,3 +744,93 @@ describe('field merge work on shared selections', () => {
     }
   });
 });
+
+describe('reuse within the field merge budget', () => {
+  it('shares deep wrapper shapes across repeated concrete and abstract fields', () => {
+    const depth = 64;
+    const wrap = (type: string) => '['.repeat(depth) + type + ']'.repeat(depth);
+    const against = schemaFromSDL(
+      parseSchema(`
+      type Query { pet: Pet }
+      interface Pet { f: ${wrap('Pet')} }
+      type Dog implements Pet { f: ${wrap('Dog')} }
+      type Cat implements Pet { f: ${wrap('Cat')} g: ${wrap('Int')} }
+    `),
+    );
+    const fields = Array.from({ length: 4_000 }, (_, i) => `x${i}: f { __typename }`).join(' ');
+    expect(conflicts(`{ pet { ${fields} ... on Dog { ${fields} } } }`, against)).toEqual([]);
+    expect(
+      conflicts('{ pet { ... on Dog { f { __typename } } ... on Cat { f: g } } }', against),
+    ).toEqual([
+      {
+        message:
+          'Fields with response name "f" conflict because they have incompatible return types.',
+        coordinate: 'Dog.f',
+      },
+    ]);
+  });
+
+  it('keeps wide lists and objects distinct and reusable when their hashes coincide', () => {
+    const list = (i: number) => '[' + '0 '.repeat(32) + i + ' 0]';
+    const object = (i: number) =>
+      '{ ' + Array.from({ length: 32 }, (_, n) => `a${n}: 0`).join(' ') + ` b: ${i} c: 0 }`;
+    const fields = Array.from(
+      { length: 64 },
+      (_, i) => `v${i}: echo(nums: ${list(i)}, filter: ${object(i)})`,
+    );
+    const doc = parse(`{ ${fields.join(' ')} ${fields.slice().reverse().join(' ')}
+      list: echo(nums: ${list(2)}) list: echo(nums: ${list(3)})
+      obj: echo(filter: ${object(4)}) obj: echo(filter: ${object(5)}) }`);
+    const hash = vi.spyOn(Math, 'imul').mockReturnValue(0);
+    const writes = vi.spyOn(Map.prototype, 'set');
+    try {
+      const errors = validate(schema, doc, { rules: [specifiedRules.fieldSelectionMerging] });
+      expect(errors.map(error => error.message)).toEqual([
+        'Fields with response name "list" conflict because they have different arguments.',
+        'Fields with response name "obj" conflict because they have different arguments.',
+      ]);
+      const buckets = writes.mock.calls.filter(
+        ([, value]) => Array.isArray(value) && value.length > 1 && value[0]?.key && value[0]?.id,
+      );
+      expect(buckets).toHaveLength(0);
+    } finally {
+      writes.mockRestore();
+      hash.mockRestore();
+    }
+  });
+
+  it('looks up only affected names on repeated mixed parents with wide fragments', () => {
+    const fragments = ['F', 'G'].map(name => {
+      const fields = Array.from({ length: 400 }, (_, i) => `${name}${i}: name`);
+      return `fragment ${name} on Box { ${fields.join(' ')} }`;
+    });
+    const parents = Array.from({ length: 800 }, (_, i) => `b${i}: box { ...F ...G own${i}: name }`);
+    const source = (extra = '') => `{ ${parents.join(' ')} ${extra} } ${fragments.join(' ')}`;
+    const doc = parse(source());
+    expect(validate(schema, doc)).toEqual([]);
+    expect(
+      validate(schema, doc, {
+        rules: [specifiedRules.fieldSelectionMerging],
+        admission: policy(Infinity, 0),
+      }),
+    ).toEqual([]);
+    const issues = conflicts(source('last: box { ...F G1: label ...G F12: label F2: label }'));
+    expect(issues.map(error => error.coordinate)).toEqual(['Box.name', 'Box.name', 'Box.label']);
+    expect(issues[0].message).toContain('"F2"');
+    expect(issues[1].message).toContain('"F12"');
+    expect(issues[2].message).toContain('"G1"');
+  });
+
+  it('keeps child-only conflicts in order after a parent first supplied their name', () => {
+    const padding = Array.from({ length: 40 }, (_, i) => `p${i}: name`).join(' ');
+    const issues = conflicts(`
+      query A { box { x: label ...F ...G } }
+      query B { box { ...F y: label ...G } }
+      fragment F on Box { y: name x: name ${padding} }
+      fragment G on Box { x: count ${padding} }
+    `);
+    expect(issues.map(error => error.coordinate)).toEqual(['Box.label', 'Box.name', 'Box.name']);
+    expect(issues[1].message).toContain('"y"');
+    expect(issues[2].message).toContain('"x"');
+  });
+});

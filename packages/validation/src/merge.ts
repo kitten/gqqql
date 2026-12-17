@@ -382,7 +382,7 @@ function mergeSelections(
   const leaves = new Map<number, Map<string | boolean, Intern>>();
   const wideRecords = new Map<
     number,
-    { readonly key: readonly (string | Intern)[]; readonly id: Intern }[]
+    { readonly key: readonly (string | Intern)[]; readonly id: Intern }
   >();
   const internIds = new WeakMap<Intern, number>();
   let nextInternId = 1;
@@ -405,8 +405,11 @@ function mergeSelections(
     return hash;
   }
 
-  function internWide(kind: number, entries: readonly (string | Intern)[]): Intern {
-    let hash = kind;
+  function internWide(
+    kind: typeof Kind.List | typeof Kind.Object,
+    entries: readonly (string | Intern)[],
+  ): Intern {
+    let hash: number = kind;
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       hash =
@@ -414,20 +417,24 @@ function mergeSelections(
         (typeof entry === 'string' ? hashName(entry) : identity(entry));
     }
 
-    let bucket = wideRecords.get(hash);
-    if (!bucket) wideRecords.set(hash, (bucket = []));
-    outer: for (const found of bucket) {
-      const key = found.key;
-      if (key.length !== entries.length) continue;
-      for (let index = 0; index < key.length; index++) {
-        if (key[index] !== entries[index]) continue outer;
-      }
+    const found = wideRecords.get(hash);
+    if (!found) {
+      const id: Intern = {};
+      wideRecords.set(hash, { key: entries, id });
+      return id;
+    }
 
+    // NOTE(@kitten): Compare one candidate at most. A collision uses the exact structural trie.
+    if (
+      found.key.length === entries.length &&
+      found.key.every((entry, i) => entry === entries[i])
+    ) {
       return found.id;
     }
-    const id: Intern = {};
-    bucket.push({ key: entries, id });
-    return id;
+
+    return kind === Kind.List
+      ? sequence(listRoot, entries, LIST_END)
+      : sequence(objectRoot, entries, OBJECT_END);
   }
 
   function sequence(root: Map<unknown, unknown>, steps: readonly unknown[], end: object): Intern {
@@ -476,7 +483,10 @@ function mergeSelections(
         if (frame.index === entries.length) {
           const parts = frame.parts;
           if (value.kind === Kind.List) {
-            result = parts.length < 32 ? sequence(listRoot, parts, LIST_END) : internWide(1, parts);
+            result =
+              parts.length < 32
+                ? sequence(listRoot, parts, LIST_END)
+                : internWide(Kind.List, parts);
           } else {
             const paired = orderNamed(
               value.fields.map((field, index) => ({
@@ -491,7 +501,7 @@ function mergeSelections(
             } else {
               const entries: (string | Intern)[] = [];
               for (const field of paired) entries.push(field.name, field.value);
-              result = internWide(2, entries);
+              result = internWide(Kind.Object, entries);
             }
           }
           stack.pop();
@@ -535,22 +545,43 @@ function mergeSelections(
     return sequence(argumentRoot, steps, ARGUMENT_END);
   }
 
-  function shapesDiffer(left: TypeRef, right: TypeRef): boolean {
-    let a: TypeRef | undefined = left;
-    let b: TypeRef | undefined = right;
-    while (a && b) {
-      if (a.kind !== b.kind) return true;
-      if (a.kind === Kind.NamedType && b.kind === Kind.NamedType) {
-        if (a.name === b.name) return false;
-        return !(
-          isCompositeType(schema.types.get(a.name)) && isCompositeType(schema.types.get(b.name))
-        );
-      }
-      if (a.kind === Kind.NamedType || b.kind === Kind.NamedType) return true;
-      a = a.type;
-      b = b.type;
+  const shapeRoot = new Map<unknown, unknown>();
+  const shapes = new Map<TypeRef, Intern>();
+  const compositeShape = {};
+  const shapeEnd = {};
+
+  function wrappedShape(type: TypeRef): Intern {
+    const cached = shapes.get(type);
+    if (cached) return cached;
+
+    const steps: unknown[] = [];
+    let inner = type;
+    while (inner.kind !== Kind.NamedType) {
+      spend(1);
+      steps.push(inner.kind);
+      inner = inner.type;
     }
-    return false;
+
+    steps.push(isCompositeType(schema.types.get(inner.name)) ? compositeShape : inner.name);
+    const shape = sequence(shapeRoot, steps, shapeEnd);
+    shapes.set(type, shape);
+    return shape;
+  }
+
+  function shapesDiffer(left: TypeRef, right: TypeRef): boolean {
+    if (left === right) return false;
+    if (left.kind !== right.kind) return true;
+    if (left.kind !== Kind.NamedType || right.kind !== Kind.NamedType) {
+      return wrappedShape(left) !== wrappedShape(right);
+    }
+
+    return (
+      left.name !== right.name &&
+      !(
+        isCompositeType(schema.types.get(left.name)) &&
+        isCompositeType(schema.types.get(right.name))
+      )
+    );
   }
 
   const plain: Binding = { id: 0, depth: 0, locals: new Map() };
@@ -1075,7 +1106,7 @@ function mergeSelections(
     type Source = Summary | Item;
     interface Contributors {
       first: Source;
-      branch: Source;
+      branch?: Summary;
       others?: Source[];
       shared?: boolean;
     }
@@ -1093,12 +1124,45 @@ function mergeSelections(
         return;
       }
 
+      const child = 'occurrence' in branch ? undefined : branch;
       const group = groups.get(name);
-      if (!group) groups.set(name, { first: source, branch });
+      if (!group) groups.set(name, { first: source, branch: child });
       else {
-        if (group.branch !== branch) group.shared = true;
+        if (child) {
+          group.branch ??= child;
+          if (group.branch !== child) group.shared = true;
+        }
         (group.others ??= []).push(source);
       }
+    }
+
+    function probeLeaves(current: Summary, branch: Source): boolean {
+      const direct = parent?.scope.direct;
+      const count = (direct?.size ?? 0) + deferred!.size;
+      const work = count * Math.ceil(Math.log2(count + 1));
+      if (work >= current.scope.selections) return false;
+
+      spend(1 + work);
+      const index = leafIndex(current.scope);
+      const matches: number[] = [];
+      for (const name of direct?.keys() ?? []) {
+        const slot = index.get(name);
+        if (slot !== undefined) matches.push(slot);
+      }
+
+      for (const name of deferred!) {
+        if (direct?.has(name)) continue;
+        const slot = index.get(name);
+        if (slot !== undefined) matches.push(slot);
+      }
+
+      matches.sort((a, b) => a - b);
+      for (const slot of matches) {
+        const field = current.scope.leaves!.fields[slot];
+        add(field.alias ?? field.name, current, branch);
+      }
+
+      return true;
     }
 
     function pushMixed(summary: Summary, into: Source[]) {
@@ -1127,6 +1191,7 @@ function mergeSelections(
 
         if (seen.has(current)) continue;
         seen.add(current);
+        if (reuse && current.scope.leaves && probeLeaves(current, branch)) continue;
         if (current.collected) spend(1 + current.scope.selections);
         current.collected = true;
         if (current.positions) {
@@ -1143,7 +1208,7 @@ function mergeSelections(
     for (const [name, group] of groups) {
       if (!group.others) continue;
       if (parent && directHas(parent.scope, name)) {
-        if (!reuse) deferred?.add(name);
+        if (!reuse && group.shared) deferred?.add(name);
       } else {
         if (!group.shared || (reuse && !deferred?.delete(name))) continue;
       }

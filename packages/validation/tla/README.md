@@ -44,15 +44,18 @@ give the limits used for real requests.
 [MergeReuse](merge-reuse.ts) explores up to three visits to two authored
 scopes with identical two-spread lists. Each distinct scope costs three
 units against five available, even on a grouping hit. Revisiting that same
-scope is free. A separate three-visit schedule chooses between two orders
+scope is free. Each visit chooses one of two substitution identities.
+The checker compares actual grouping counts with the distinct identities
+requested before cutoff. Mutants repeat a grouping and conflate the two
+bindings. A separate three-visit schedule chooses between two orders
 of the same merged roots, each with a different first conflict. The model
 compares the reported names with the orders visited.
 
-A two-visit schedule checks the transition from full buckets to exclusive
-shape checks. One bucket fails its spread check and the other succeeds.
-Revisiting the failed bucket must still stop before the shape check.
-The successful bucket must reach it. The mutants drop a cached failure
-or skip a required shape check.
+A two-visit schedule compares the same roots in full and shape-only modes.
+Their spread arguments disagree across roots but agree within each root.
+Full comparison stops at that conflict, including on reuse. Exclusive
+comparison checks shapes independently. Mutants share both modes, drop
+a cached failure or skip a required shape check.
 
 The conflict witnesses are fixed inputs, not a model of GraphQL validity.
 The model excludes argument interning, type resolution, traversal cost

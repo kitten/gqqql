@@ -1,19 +1,21 @@
 /*
  * packages/validation/src/merge.ts, LLP 0008. Cache keys around Spec §5.3.2,
  * not field validity. Two authored scopes each contain the same two spreads.
+ * A scope may be visited with either of two distinct substitution identities.
  * Merged children [Early, Late] and [Late, Early] have fixed first conflicts
  * G and F respectively. Explore three visits, including repeated scopes.
- * For exclusive shapes, site 1 conflicts in its full bucket and site 2
- * passes. Only site 2 may continue to the shape-only walk, even on reuse.
+ * The same pair of roots has an inter-root spread mismatch in full mode
+ * and compatible shapes in exclusive mode. Check both orders of reuse.
  */
 type Site = 1 | 2;
 let visits: Site[] = [];
 let accounted: Site[] = [];
-let grouped = false;
+let requested: Site[] = [];
+let grouped: Site[] = [];
 let work = 0;
 let stopped = false;
 
-export const group = (site: Site) => {
+export const group = (site: Site, binding: Site) => {
   if (visits.length === 3 || stopped) return;
   visits = [...visits, site];
   if (!accounted.includes(site)) {
@@ -21,7 +23,11 @@ export const group = (site: Site) => {
     work += 3;
     if (work > 5) stopped = true;
   }
-  if (!grouped && !stopped) grouped = true;
+  if (!stopped) {
+    requested = [...requested, binding];
+    const bindingKey = binding;
+    if (!grouped.includes(bindingKey)) grouped = [...grouped, bindingKey];
+  }
 };
 
 let orders: Site[] = [];
@@ -46,16 +52,18 @@ let checked: Site[] = [];
 let blocked: Site[] = [];
 let shapes: Site[] = [];
 
-export const exclusive = (site: Site) => {
+export const exclusive = (shapeOnly: boolean) => {
   if (buckets.length === 2) return;
-  buckets = [...buckets, site];
-  let conflict = blocked.includes(site);
-  if (!checked.includes(site)) {
-    checked = [...checked, site];
-    conflict = site === 1;
-    if (conflict) blocked = [...blocked, site];
+  const mode = shapeOnly ? 2 : 1;
+  buckets = [...buckets, mode];
+  const modeKey = mode;
+  let conflict = blocked.includes(modeKey);
+  if (!checked.includes(modeKey)) {
+    checked = [...checked, modeKey];
+    conflict = !shapeOnly;
+    if (conflict) blocked = [...blocked, modeKey];
   }
-  if (!conflict) shapes = [...shapes, site];
+  if (!conflict) shapes = [...shapes, mode];
 };
 
 /** @terminating */
@@ -63,7 +71,12 @@ export const finished = () => (visits.length === 3 || stopped) && orders.length 
 
 export const selectionChargesAgree = () =>
   visits.length === 0 || (visits.includes(1) && visits.includes(2)
-    ? stopped : !stopped && work === 3 && grouped);
+    ? stopped : !stopped && work === 3);
+
+export const groupingCountsAgree = () =>
+  grouped.includes(1) === requested.includes(1) &&
+  grouped.includes(2) === requested.includes(2) &&
+  grouped.length === (requested.includes(1) ? 1 : 0) + (requested.includes(2) ? 1 : 0);
 
 export const orderedConflictsAgree = () =>
   reportedG === orders.includes(1) && reportedF === orders.includes(2);

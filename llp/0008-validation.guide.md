@@ -130,7 +130,9 @@ Keep its child set because a descendant type condition can resolve known
 shapes again. The same named type matches. Two different composite named
 types match.
 Scalars and enums match only when their names match. List and non-null
-wrappers stay in order.
+wrappers stay in order. Identical type references match immediately. For
+distinct wrapped references, intern the wrapper sequence and leaf shape
+once per reference and charge each wrapper on that first walk.
 
 Classify leaves in a single pass over the buckets. For nested fields,
 retain each child root's encounter position and merge each object's roots
@@ -147,8 +149,10 @@ interned without sorting. For wide unordered field lists, use an explicit
 work list to order the names by UTF-16 code unit in linear time over the
 name text. Preserve authored order for a malformed argument or object
 field list with duplicate names; sorting it can erase a conflict.
-A wide object or list is one record. Shorter values may share
-a structural trie. Lists keep item order. An omitted argument differs from an
+A wide object or list has one candidate per hash. Compare at most that
+one record within the charged input walk. On a mismatch, use the exact
+structural trie for that value kind, as for shorter values. No lookup
+scans a chain of candidates. Lists keep item order. An omitted argument differs from an
 explicit value. Each occurrence
 of argument text is charged, including a repeated copy of the same text.
 
@@ -175,7 +179,11 @@ A repeated spread of the same fragment and substitution is one child.
 Without fragment arguments, another selection with the same spread list
 and no fields of its own reuses that grouping after paying its own
 selection charge. Names shared only by the same children are grouped
-once, even if an earlier parent declared that name itself. The signature
+once, even if an earlier parent declared that name itself. Record a name
+for a later child-only check only if two child branches supplied it.
+When a later parent adds direct fields to the same spread list, probe
+the leaf indexes for those direct and outstanding child names. Process
+matches in the fragment's order. The signature
 budget does not count reused lookups. A scope with no
 spread and no repeated response name needs no independent grouping.
 Materialize distinct leaf records only for compared names. Once a leaf in a
@@ -198,7 +206,10 @@ conflicting response keys.
 Bound additional traversal with the same native fuse. Charge one unit per
 root of each new merged visit and per new scope indexed for path equality.
 A repeated spread scan costs one plus its spread count. Collecting a
-summary's contributors again costs one plus its selection count. These
+summary's contributors again costs one plus its selection count. For
+indexed leaves, reserve one plus `k × ceil(log2(k + 1))` for the `k`
+candidate names and ordering the matches. Use the full scan when it
+costs less or the same. These
 charges leave the runner's signature count unchanged. A memo hit skips the
 walk. Every descent into merged children on an acyclic path consumes a
 distinct authored scope. Abort a fresh visit deeper than the number of
@@ -378,6 +389,6 @@ share it (LLP 0011, LLP 0018). Preserve the original cause.
 The strict kit checks rule verdicts. The
 [validation models](../packages/validation/tla/README.md) cover shared
 traversal, independent rule control, ordered merge keys, authored spread-list
-charges and the effect of a cached conflict on shape checks. Source and
+charges, grouping counts by binding and separate full and shape-only visits. Source and
 published-example tests cover error caps, merging, reference checks and
 experimental scopes.
