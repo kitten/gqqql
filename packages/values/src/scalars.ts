@@ -1,4 +1,5 @@
 import { Kind, type ConstValue, type ObjectField, type Value } from '@gqqql/ast';
+import { wrapErrorPreservingDisclosure } from '@gqqql/errors/internal';
 import { EMPTY_VALUES, failure, success, type CoercionResult, type ValueMap } from './result';
 
 /** Custom conversions for scalar inputs, literals and results. */
@@ -219,7 +220,7 @@ export function directScalarResult(
     try {
       value = coerce(raw);
     } catch (cause) {
-      throw { message: `Scalar "${name}" rejected the value.`, cause };
+      throw wrapErrorPreservingDisclosure(`Scalar "${name}" rejected the value.`, cause);
     }
     if (value === null) throw { message: invalidResult(name) };
     if (value === undefined) throw { message: `Scalar "${name}" rejected the value.` };

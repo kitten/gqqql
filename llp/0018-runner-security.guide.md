@@ -553,6 +553,14 @@ extension code conveys no permission. Mark only the individual error with
 `markSafeError(error)` and authorize its message and deliberately safe
 extensions. With `markSafeError(error, extensions)`, expose only the supplied
 extensions alongside the message. Preserve the original object's identity.
+When a custom scalar's `coerceResult` throws, carry the thrown object's
+disclosure decision privately on the rejection record created by the
+[output coercer](../packages/values/src/scalars.ts). Keep the scalar
+diagnostic and coordinate for formatters and unmasked results.
+`responseErrorCause` still returns the rejection record with the original
+thrown value as its cause. Never follow application-supplied `cause` links
+or infer permission from the shape of a rejection record.
+
 Keep the engine's fixed `Execution was aborted.` diagnostic through masking.
 An abort reason stays private even when it carries a safe marker. Keep raw
 causes, stack traces and arbitrary extensions out of default wire errors.
