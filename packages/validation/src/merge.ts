@@ -70,6 +70,7 @@ interface Scope {
   readonly home: Fragment | undefined;
   collision?: boolean;
   forwarding?: boolean;
+  forwardingResult?: string | null | false;
   leafIndex?: Map<string, number>;
   leafCache?: Occurrence[];
   leaves?: {
@@ -1551,6 +1552,46 @@ function mergeSelections(
     return true;
   }
 
+  // NOTE(@kitten): An acyclic chain has distinct targets. Only sibling calls can disagree.
+  function checkForwardingChain(scope: Scope): boolean {
+    const pending: Scope[] = [];
+    let current = scope;
+    while (current.spreads.length && current.forwardingResult === undefined) {
+      // NOTE(@kitten): A revisit during descent or after an ineligible tail uses the general walk.
+      current.forwardingResult = false;
+      const first = current.spreads[0];
+      if (current.direct || !current.home?.variables.length || !('kind' in first)) return false;
+
+      const target = fragments.get(first.name);
+      if (!target || fragments.get(current.home.name) !== current) return false;
+      for (const spread of current.spreads) {
+        if (!('kind' in spread) || spread.name !== first.name) return false;
+      }
+
+      account(current);
+      pending.push(current);
+      current = target;
+    }
+
+    if (current.forwardingResult === false) return false;
+
+    let conflict = current.forwardingResult ?? null;
+    while (pending.length) {
+      const caller = pending.pop()!;
+      const locals = rootBinding(caller.home).locals;
+      const spreads = caller.spreads as readonly FragmentSpread[];
+      const first = internArguments(spreads[0].arguments, locals);
+      for (let i = 1; !conflict && i < spreads.length; i++) {
+        if (internArguments(spreads[i].arguments, locals) !== first) conflict = spreads[i].name;
+      }
+
+      caller.forwardingResult = conflict;
+    }
+
+    if (conflict) emitSpread(conflict);
+    return true;
+  }
+
   function* standaloneScopes(): Generator<Scope> {
     const suffixes = new Set<Scope>();
     for (const scope of scopes) {
@@ -1576,6 +1617,16 @@ function mergeSelections(
   for (const scope of standaloneScopes()) {
     if (!groupable(scope)) continue;
     account(scope);
+    if (
+      useArguments &&
+      !scope.enclosing &&
+      !scope.direct &&
+      scope.home?.variables.length &&
+      checkForwardingChain(scope)
+    ) {
+      continue;
+    }
+
     const spreadKey = pureSpreadKey(scope);
     if (spreadKey) {
       if (seenSpreadLists.has(spreadKey)) continue;

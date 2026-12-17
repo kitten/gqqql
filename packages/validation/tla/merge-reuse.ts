@@ -6,6 +6,10 @@
  * G and F respectively. Explore three visits, including repeated scopes.
  * The same pair of roots has an inter-root spread mismatch in full mode
  * and compatible shapes in exclusive mode. Check both orders of reuse.
+ * With one named fragment, an operation starts at depth zero and a
+ * definition starts at depth one. Only a new binding consumes depth.
+ * Two standalone forwarders each call their target twice. Both sibling
+ * pairs disagree. The tail's mismatch is encountered first from either root.
  */
 type Site = 1 | 2;
 let visits: Site[] = [];
@@ -21,13 +25,14 @@ export const group = (site: Site, binding: Site) => {
   if (!accounted.includes(site)) {
     accounted = [...accounted, site];
     work += 3;
-    if (work > 5) stopped = true;
+    if (work > 5) {
+      stopped = true;
+      return;
+    }
   }
-  if (!stopped) {
-    requested = [...requested, binding];
-    const bindingKey = binding;
-    if (!grouped.includes(bindingKey)) grouped = [...grouped, bindingKey];
-  }
+  requested = [...requested, binding];
+  const bindingKey = binding;
+  if (!grouped.includes(bindingKey)) grouped = [...grouped, bindingKey];
 };
 
 let orders: Site[] = [];
@@ -66,8 +71,37 @@ export const exclusive = (shapeOnly: boolean) => {
   if (!conflict) shapes = [...shapes, mode];
 };
 
+let definitionRoot = false;
+let knownBinding = false;
+let resolution: 'pending' | 'bound' | 'aborted' | 'skipped' = 'pending';
+
+export const bind = (definition: boolean, cached: boolean) => {
+  if (resolution !== 'pending') return;
+  definitionRoot = definition;
+  knownBinding = cached;
+  const depth = definition ? 1 : 0;
+  if (!cached && depth >= 1) resolution = 'aborted';
+  else resolution = 'bound';
+};
+
+let forwarders: Site[] = [];
+let tailConflict: 0 | 2 = 0;
+let tailChecks = 0;
+let firstConflict: 0 | 1 | 2 = 0;
+
+export const forward = (root: Site) => {
+  if (forwarders.includes(root)) return;
+  forwarders = [...forwarders, root];
+  if (tailConflict === 0) {
+    tailChecks += 1;
+    tailConflict = 2;
+  }
+  firstConflict = tailConflict;
+};
+
 /** @terminating */
-export const finished = () => (visits.length === 3 || stopped) && orders.length === 3 && buckets.length === 2;
+export const finished = () => (visits.length === 3 || stopped) && orders.length === 3 && buckets.length === 2 &&
+  resolution !== 'pending' && forwarders.length === 2;
 
 export const selectionChargesAgree = () =>
   visits.length === 0 || (visits.includes(1) && visits.includes(2)
@@ -83,3 +117,10 @@ export const orderedConflictsAgree = () =>
 
 export const shapeReplayAgrees = () =>
   !shapes.includes(1) && shapes.includes(2) === buckets.includes(2);
+
+export const substitutionResolved = () =>
+  resolution === 'pending' ||
+  (definitionRoot && !knownBinding ? resolution === 'aborted' : resolution === 'bound');
+
+export const forwardingAgrees = () =>
+  forwarders.length === 0 || (tailChecks === 1 && firstConflict === 2);

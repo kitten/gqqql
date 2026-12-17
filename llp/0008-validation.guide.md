@@ -233,6 +233,16 @@ number of named fragments. Reuse a known substitution at the bound. If a
 known fragment needs a new substitution beyond it, abort validation without
 publishing a completion proof. A missing target belongs to the reference rule.
 
+For a standalone parameterized fragment made entirely of calls to one
+named fragment, follow the chain while each caller has that form. If the
+chain ends in a selection set without spreads, every level targets a
+different fragment. Only calls at the same level can disagree. Renaming
+the caller's distinct lexical variables preserves that equality. Compare
+those calls once per definition and reuse the suffix's first conflict or
+success. A deeper disagreement precedes a later sibling. Check the
+terminal fields separately. Cycles and branching chains use the general
+walk. Operations and merged parents still use the actual substitutions.
+
 Check spread arguments depth first before grouping fields in a response
 set. Visit a nested spread before its next sibling. Key merged visits by
 mode and the ordered sequence of scope and binding identities.
@@ -390,6 +400,7 @@ share it (LLP 0011, LLP 0018). Preserve the original cause.
 The strict kit checks rule verdicts. The
 [validation models](../packages/validation/tla/README.md) cover shared
 traversal, independent rule control, ordered merge keys, authored spread-list
-charges, grouping counts by binding and separate full and shape-only visits. Source and
+charges, grouping counts by binding, the substitution depth cutoff and
+separate full and shape-only visits. Source and
 published-example tests cover error caps, merging, reference checks and
 experimental scopes.

@@ -469,3 +469,72 @@ test('orders response names by the first field even when it comes from a spread'
     ]);
   }
 });
+
+function forwardingDocument(depth: number, repeated: boolean, reversed: boolean, used: boolean) {
+  const parts = [used ? 'query Q($n: Int) { ...T0(n: $n) }' : 'query Q { value }'];
+  for (let i = 0; i < depth; i++) {
+    const spread = `...T${i + 1}(n: $n)`;
+    const selection = i === depth - 1 ? 'value(n: $n)' : repeated ? spread + ' ' + spread : spread;
+    parts.push(`fragment T${i}($n: Int) on Query { ${selection} }`);
+  }
+  return parseWithFragmentArguments((reversed ? parts.reverse() : parts).join(' '));
+}
+
+test.each([
+  [false, false, true],
+  [true, false, true],
+  [false, true, true],
+  [true, true, false],
+])('bounds forwarded local bindings (twice %s, reversed %s, used %s)', (twice, reversed, used) => {
+  const depth = 80;
+  const document = forwardingDocument(depth, twice, reversed, used);
+  const writes = vi.spyOn(Map.prototype, 'set');
+  try {
+    expect(validate(schema, document, mergeOnly)).toEqual([]);
+    const bindings = writes.mock.calls.filter(([, value]) => value?.locals instanceof Map);
+    expect(bindings.length).toBeLessThanOrEqual(depth * 3);
+  } finally {
+    writes.mockRestore();
+  }
+});
+
+test('validates long parameterized forwarding chains within the native budget', () => {
+  for (const twice of [false, true]) {
+    expect(validate(schema, forwardingDocument(1_000, twice, true, true))).toEqual([]);
+  }
+});
+
+test('a pure forwarding chain still checks repeated calls and the terminal fields', () => {
+  const document = parseWithFragmentArguments(`
+    query Q { value }
+    fragment A($n: Int) on Query { ...B(n: $n) ...B(n: $n) }
+    fragment B($n: Int) on Query { ...C(n: $n) ...C(n: 2) }
+    fragment C($n: Int) on Query { value(n: $n) value(n: 3) }
+  `);
+  expect(validate(schema, document, mergeOnly)).toEqual([
+    { message: `Spreads of fragment C ${conflict}` },
+    { message: `Fields with response name "value" ${conflict}`, coordinate: 'Query.value' },
+  ]);
+});
+
+test('a pure forwarding cycle only reuses a substitution already known at the limit', () => {
+  const definition = 'fragment A($n: Int) on Query { ...A(n: 1) }';
+  expect(
+    validate(schema, parseWithFragmentArguments('{ ...A(n: 1) } ' + definition), mergeOnly),
+  ).toEqual([]);
+  expect(
+    validate(schema, parseWithFragmentArguments('{ value } ' + definition), mergeOnly),
+  ).toEqual([{ message: 'Validation aborted.' }]);
+});
+
+test('a forwarding suffix conflict precedes an expensive later sibling', () => {
+  const document = parseWithFragmentArguments(`
+    query Q { value }
+    fragment A($n: Int) on Query { ...B(n: $n) ...B(n: "${'x'.repeat(500_000)}") }
+    fragment B($n: Int) on Query { ...C(n: $n) ...C(n: 2) }
+    fragment C($n: Int) on Query { value(n: $n) }
+  `);
+  expect(validate(schema, document, mergeOnly)).toEqual([
+    { message: `Spreads of fragment C ${conflict}` },
+  ]);
+});

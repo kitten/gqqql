@@ -57,6 +57,17 @@ Full comparison stops at that conflict, including on reuse. Exclusive
 comparison checks shapes independently. Mutants share both modes, drop
 a cached failure or skip a required shape check.
 
+A one-fragment binding check starts at an operation or a definition.
+The definition already consumes the available depth. A previously interned
+substitution can be used from either root. A fresh one from the definition
+requires an abort. Mutants skip the unbound target or reject a cache hit.
+
+Two forwarding definitions each contain two differing calls to one target.
+The first call in the head encounters the tail's mismatch before the
+second call in the head. In either definition order the tail is checked
+once and its conflict wins. Mutants repeat the check or select the local
+mismatch first.
+
 The conflict witnesses are fixed inputs, not a model of GraphQL validity.
 The model excludes argument interning, type resolution, traversal cost
 and field signature construction. The [merge tests](../src/__tests__/merge.test.ts)

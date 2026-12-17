@@ -15,4 +15,12 @@ export default [
     find: 'let conflict = blocked.includes(modeKey);', replace: 'let conflict = false;' },
   { name: 'skip the shape check for a successful bucket', property: 'shapeReplayAgrees',
     find: 'if (!conflict) shapes', replace: 'if (!conflict && !shapeOnly) shapes' },
+  { name: 'skip an unbound target at the depth limit', property: 'substitutionResolved',
+    find: "resolution = 'aborted';", replace: "resolution = 'skipped';" },
+  { name: 'reject a known binding at the depth limit', property: 'substitutionResolved',
+    find: 'if (!cached && depth >= 1)', replace: 'if (depth >= 1)' },
+  { name: 'recheck the tail from each definition', property: 'forwardingAgrees',
+    find: 'if (tailConflict === 0)', replace: 'if (tailConflict === 0 || root === 1)' },
+  { name: 'prefer a local sibling mismatch over the tail', property: 'forwardingAgrees',
+    find: 'firstConflict = tailConflict;', replace: 'firstConflict = root;' },
 ];
