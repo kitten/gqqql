@@ -142,6 +142,26 @@ The shared empty map for calls without arguments or variables.
 The optional `scalars` map associates schema type names with `ScalarHooks`.
 By default there are no custom hooks.
 
+The optional `enumValues` accepts a map or a [compiled snapshot](#compileenumvaluesschema-values).
+The map type is `EnumValues`, an alias for
+`ReadonlyMap<string, ReadonlyMap<string, string>>`. It maps public members
+to internal strings by enum type. Each plan snapshots the maps when
+compiled. Members you leave out keep their public names.
+Use distinct internal strings within each type, including those unchanged
+names. A leaf result plan checks only the supplied type. Schema-based plans
+check every entry. Invalid mappings throw `TypeError`.
+
+Pass public names to `coerceInput` and the variable plan. Pass the resulting
+coerced variables to `coerceLiteral` or the argument plan. The result plan
+converts internal strings back to public names.
+
+### `compileEnumValues(schema, values)`
+
+Pass a native schema and an `EnumValues` map. The function validates all
+entries and returns a `CompiledEnumValues` snapshot. Use it as `enumValues`
+across plans and executions with the same schema. Later edits to either
+map have no effect. Recompile after changing the schema or mappings.
+
 ### `ScalarHooks`
 
 ```ts

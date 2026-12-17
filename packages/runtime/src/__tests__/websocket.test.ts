@@ -913,3 +913,32 @@ test.each([
   await connection.receive(frame);
   expect(close).toHaveBeenCalledWith(4400, expect.stringContaining(cause));
 });
+
+test('binds enum inputs and property results to the WebSocket runner snapshot', async () => {
+  const members = new Map([['OPEN', 'open']]);
+  const seen: unknown[] = [];
+  await withSocket(
+    {
+      schema: buildTestSchema('enum State { OPEN } type Query { echo(s:State!):State! }'),
+      enumValues: new Map([['State', members]]),
+      root: {
+        echo: ({ s }: { s: string }) => {
+          seen.push(s);
+          return s;
+        },
+      },
+    },
+    async client => {
+      members.clear();
+      const { send, read } = wire(client);
+      send({ type: 'connection_init' });
+      expect(await read()).toEqual({ type: 'connection_ack' });
+      for (const id of ['a', 'b']) {
+        send({ type: 'subscribe', id, payload: { query: '{ echo(s:OPEN) }' } });
+        expect(await read()).toEqual({ type: 'next', id, payload: { data: { echo: 'OPEN' } } });
+        expect(await read()).toEqual({ type: 'complete', id });
+      }
+    },
+  );
+  expect(seen).toEqual(['open', 'open']);
+});

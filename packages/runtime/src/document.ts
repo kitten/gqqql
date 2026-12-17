@@ -11,7 +11,7 @@ import {
   validate,
   type ValidationOptions,
 } from '@gqqql/validation/internal';
-import { InputPlan, inputPlan } from '@gqqql/values/internal';
+import { InputPlan, inputPlan, type EnumMappings } from '@gqqql/values/internal';
 import type { ResolvedSecurity } from './security';
 
 const scalarRules = [specifiedRules.valuesOfCorrectType];
@@ -129,21 +129,29 @@ export class CachedDocument extends Parsed {
     parameters?: { [inputPlan]?: InputPlan },
     scalars?: ValidationOptions['scalars'],
     maskLiteralErrors?: boolean,
+    enums?: EnumMappings,
   ): readonly ErrorRecord[] {
     const owned =
       #policy in document && document.#policy === policy.identity ? document : undefined;
-    const prior = owned && owned.#validatedSchema?.get(schema);
+    const proofs = owned && owned.#validatedSchema;
+    const prior = proofs?.get(schema);
     const standard = prior === true || prior?.standard === true;
     const previous = prior && prior !== true ? prior : undefined;
     const cached = previous?.inputs;
-    const prepare =
-      scalars?.size && cached?.scalars !== scalars ? new InputPlan(scalars) : undefined;
-    if (parameters && scalars?.size) parameters[inputPlan] = prepare ?? cached;
+    const inputs = cached?.scalars === scalars && cached?.enums === enums ? cached : undefined;
+    const prepare = scalars?.size && !inputs ? new InputPlan(scalars, enums) : undefined;
+    if (parameters && (prepare || inputs)) parameters[inputPlan] = prepare ?? inputs;
     if (
       standard &&
       !prepare &&
       (!additionalRules || (previous && additionalRules.every(rule => previous.rules.has(rule))))
     ) {
+      if (enums && !inputs && parameters) {
+        const plan = new InputPlan(scalars, enums);
+        parameters[inputPlan] = plan;
+        if (previous) previous.inputs = plan;
+        else proofs!.set(schema, { standard, rules: new WeakSet(), inputs: plan });
+      }
       return recipes ? standardValidationHit : EMPTY;
     }
     if (!additionalRules && !prepare) {

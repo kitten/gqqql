@@ -23,7 +23,7 @@ import {
   withoutIncrementalDirectives,
   type Schema,
 } from '@gqqql/schema/internal';
-import { inputPlan, type InputPlan } from '@gqqql/values/internal';
+import { resolveEnumValues, inputPlan, InputPlan } from '@gqqql/values/internal';
 import { CachedDocument, standardValidationHit } from './document';
 import { HTTPRequestError, type RequestParameters } from './request';
 import type { RunnerSettings } from './options';
@@ -62,6 +62,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     const errors = validateSchema(active);
     if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
   }
+  const enums = resolveEnumValues(active, options.enumValues);
   const schema = incremental ? withoutIncrementalDirectives(active) : active;
   const security = resolveSecurity(
     schema,
@@ -173,7 +174,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
       fallbackResolver: options.fallbackResolver,
       fallbackSubscribeResolver: options.fallbackSubscribeResolver,
       scalars: options.scalars,
-      [inputPlan]: parameters[inputPlan],
+      [inputPlan]: parameters[inputPlan] ?? (enums && new InputPlan(options.scalars, enums)),
       signal,
       [operationDeadline]: deadline,
       [subscriptionEventDeadline]: security.deadlines.subscriptionEventMs,
@@ -232,6 +233,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
       parameters,
       options.scalars,
       security.maskErrors && !formatting,
+      enums,
     );
   }
 

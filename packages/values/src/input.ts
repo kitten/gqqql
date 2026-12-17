@@ -15,6 +15,7 @@ import {
   type InputType,
   type Schema,
 } from '@gqqql/schema/internal';
+import type { EnumMappings } from './enums';
 import { builtinInput, isBuiltin, isConstant, scalarInput, type CoercionOptions } from './scalars';
 import {
   atInput,
@@ -28,6 +29,11 @@ import {
   type CoercionResult,
   type ValueMap,
 } from './result';
+
+interface InputOptions {
+  readonly scalars?: CoercionOptions['scalars'];
+  readonly enums?: EnumMappings;
+}
 
 type Coerce = (raw: unknown, variables?: ValueMap, slot?: InputSlot) => CoercionResult;
 type Step = (
@@ -168,18 +174,27 @@ export function coerceVariableArguments(
   return success(finishInput(values));
 }
 
-function enumInput(type: Enum, raw: unknown, literal?: Value): string | CoercionFailure {
+function enumInput(
+  type: Enum,
+  mapping: ReadonlyMap<string, string> | undefined,
+  raw: unknown,
+  literal?: Value,
+): string | CoercionFailure {
   const value = literal ? (literal.kind === Kind.Enum ? literal.value : undefined) : raw;
-  return typeof value === 'string' && type.valueMap.has(value)
-    ? value
-    : failure(`Expected an enum value of type "${type.name}".`);
+  if (typeof value === 'string') {
+    if (mapping) {
+      const internal = mapping.get(value);
+      if (internal !== undefined) return internal;
+    } else if (type.valueMap.has(value)) return value;
+  }
+  return failure(`Expected an enum value of type "${type.name}".`);
 }
 
 export function coerceVariablesDirect(
   schema: Schema,
   definitions: readonly VariableDefinition[],
   variables: ValueMap = EMPTY_VALUES,
-  options?: CoercionOptions,
+  options?: InputOptions,
 ): CoercionResult<ValueMap> {
   if (!definitions.length) return success(EMPTY_VALUES);
   const values = map();
@@ -202,7 +217,12 @@ export function coerceVariablesDirect(
           if (required) return atInput(nullError(), name);
           if (raw === null || literal) values[name] = null;
         } else if (named.kind === Kind.EnumType) {
-          const value = enumInput(named, raw, literal ?? undefined);
+          const value = enumInput(
+            named,
+            options?.enums?.get(named.valueMap)?.input,
+            raw,
+            literal ?? undefined,
+          );
           if (typeof value !== 'string') return atInput(value, name);
           values[name] = value;
         } else {
@@ -360,7 +380,10 @@ export class InputPlan {
   private programs?: WeakMap<Field | FragmentSpread | VariableDefinition, Program>;
   private declarations?: WeakMap<readonly VariableDefinition[], ReadonlySet<string>>;
 
-  constructor(readonly scalars?: CoercionOptions['scalars']) {}
+  constructor(
+    readonly scalars?: CoercionOptions['scalars'],
+    readonly enums?: EnumMappings,
+  ) {}
 
   fragmentScope(
     definitions: readonly VariableDefinition[],
@@ -409,7 +432,7 @@ export function compileArgumentCoercion(
   schema: Schema,
   definitions: readonly Definition[],
   args: readonly Argument[],
-  options: CoercionOptions = {},
+  options: InputOptions = {},
   program?: InputSlot,
 ): ArgumentCoercionPlan {
   if (!definitions.length) return { coerce: () => success(EMPTY_VALUES) };
@@ -443,8 +466,12 @@ export function compileArgumentCoercion(
   };
 }
 
-export function compileFieldInputs(schema: Schema, definitions: readonly Definition[]) {
-  const compiler = createInputCompiler(schema, {});
+export function compileFieldInputs(
+  schema: Schema,
+  definitions: readonly Definition[],
+  options: InputOptions = {},
+) {
+  const compiler = createInputCompiler(schema, options);
   const slots = definitions.map(compiler.slotStep);
   return (args: readonly Argument[], variables: ValueMap): CoercionResult<ValueMap> => {
     const state = new Coercion();
@@ -469,14 +496,16 @@ export function compileFieldInputs(schema: Schema, definitions: readonly Definit
 
 const defaultCompilers = new WeakMap<Schema, ReturnType<typeof inputCompiler>>();
 
-export function createInputCompiler(schema: Schema, options: CoercionOptions) {
-  if (options.scalars !== undefined) return inputCompiler(schema, options);
+export function createInputCompiler(schema: Schema, options: InputOptions) {
+  if (options.scalars !== undefined || options.enums !== undefined) {
+    return inputCompiler(schema, options);
+  }
   let compiler = defaultCompilers.get(schema);
   if (!compiler) defaultCompilers.set(schema, (compiler = inputCompiler(schema, {})));
   return compiler;
 }
 
-function inputCompiler(schema: Schema, options: CoercionOptions) {
+function inputCompiler(schema: Schema, options: InputOptions) {
   const objects = new Map<InputObject, Step>();
 
   type FieldSlots = {
@@ -651,8 +680,14 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       if (named?.kind === Kind.InputObjectType) {
         nonNull = compileObject(named);
       } else if (named?.kind === Kind.EnumType) {
+        const mapping = options.enums?.get(named.valueMap)?.input;
         nonNull = (state, _depth, raw, variables) => {
-          const value = enumInput(named, raw, variables === undefined ? undefined : (raw as Value));
+          const value = enumInput(
+            named,
+            mapping,
+            raw,
+            variables === undefined ? undefined : (raw as Value),
+          );
           return typeof value === 'string' ? value : state.fail(value);
         };
       } else if (named?.kind === Kind.ScalarType) {

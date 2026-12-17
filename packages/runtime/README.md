@@ -267,6 +267,39 @@ factories on `createGraphQL()` accept this option.
 
 The runner accepts the schema and resolver settings from `ExecutionRequest`.
 It reads custom scalars from a `Map` that stays fixed for the runner's lifetime.
+Both runners also accept [string enum mappings](https://github.com/kitten/gqqql/blob/main/packages/values/README.md#coercionoptions).
+They snapshot the maps at construction. Here the client sends and receives
+`IN_QUEUE`, and the resolver and stored job use `in-queue`. The omitted
+member `DONE` keeps its name.
+
+```ts
+import { createGraphQL } from '@gqqql/runtime';
+
+const api = createGraphQL();
+const schema = api.schemaFromSDL(`
+  enum State { IN_QUEUE DONE }
+  input Filter { state: State! }
+  type Query { jobs(filter: Filter!): [Job!]! }
+  type Job { state: State! }
+`);
+const jobs = [{ state: 'in-queue' }];
+const runner = api.createRunner({
+  schema,
+  enumValues: new Map([['State', new Map([['IN_QUEUE', 'in-queue']])]]),
+  resolvers: {
+    'Query.jobs': (_, { filter }: { filter: { state: string } }) =>
+      jobs.filter(job => job.state === filter.state),
+  },
+});
+await runner.runOperation({ query: '{ jobs(filter: { state: IN_QUEUE }) { state } }' }, {});
+```
+
+For repeated standalone calls to `api.execute`, use
+`const enumValues = api.compileEnumValues(schema, values)` once and pass
+`enumValues` on each request with that schema. Passing raw maps to standalone
+calls checks and copies them on every call. Runners already do this once.
+
+Other runner options include the following.
 
 - `validateSchema` controls the startup check and defaults to `true`.
 - `batching` enables [JSON POST arrays](#http-batching) on Fetch and Node.

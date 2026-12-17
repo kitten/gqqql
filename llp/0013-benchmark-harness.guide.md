@@ -99,6 +99,17 @@ mirrored measurements or gate confirmations. Report uncertainty directly.
 
 ## Timing boundaries
 
+After building, run `node bench/enum-values.mjs disabled`, then repeat with
+`identity` and `mapped` in independent processes and reverse the order.
+Compare the decoded runner on a plain scalar, property projection with
+and without enums, and a mixed literal and variable in a nested filter.
+Use one repeated source and a rotation of 512 sources. Append `execute`
+to measure synchronous standalone execution on a parsed document and
+include `compiled` alongside `mapped` to isolate mapping setup. Each row
+reports nanoseconds per call over 50 windows after warmup and throughput
+from the total operations and elapsed time across all windows. Profile allocation
+and GC separately with `node --expose-gc --trace-gc-nvp` and the same driver.
+
 Run `node bench/linear-scans.mjs` from a built checkout with an optional
 row-name regular expression. Use `GQQQL_SCAN_CHECK=1` for untimed assertions.
 Set `GQQQL_SCAN_WINDOWS` and `GQQQL_SCAN_MS` identically across revisions.

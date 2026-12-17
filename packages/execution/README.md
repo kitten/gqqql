@@ -120,6 +120,13 @@ multiple operations. `root` is the initial parent value. `variables` defaults
 to an empty map. Use `scalars` for [custom scalar hooks](https://github.com/kitten/gqqql/blob/main/packages/values/README.md)
 and `validate` for a boolean or [validation options](https://github.com/kitten/gqqql/blob/main/packages/validation/README.md).
 
+Use `enumValues` for [string enum mappings](https://github.com/kitten/gqqql/blob/main/packages/values/README.md#coercionoptions).
+Each execution snapshots raw maps once. For repeated calls, pass the
+result of `compileEnumValues(schema, values)` from `@gqqql/values` to
+reuse the checked maps. Resolvers receive internal strings
+in arguments and variables and return them for enum results, including
+properties read by the default resolver.
+
 For subscriptions, `subscribeResolvers` maps field coordinates to source
 resolvers. A missing entry falls back to `fallbackSubscribeResolver` or
 the default property lookup. See the [request declaration](https://github.com/kitten/gqqql/blob/main/packages/execution/src/execute.ts).

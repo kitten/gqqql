@@ -4,6 +4,7 @@ import type { Document } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { admissionBoundsOf, parseBounded } from '@gqqql/query-parser/internal';
+import { inputPlan } from '@gqqql/values/internal';
 import { CachedDocument } from '../document';
 import { prepareRunner } from '../operation';
 import { resolveSecurity } from '../security';
@@ -155,6 +156,30 @@ test('remembers individual passes by function across subsets, schema changes and
     );
   }
   expect(a).toHaveBeenCalledTimes(6);
+});
+
+test('reuses enum input programs only after a validation hit', () => {
+  const schema = buildTestSchema('enum State { A B } type Query { echo(s: State): State }');
+  const enumValues = new Map([['State', new Map([['A', 'a']])]]);
+  const query = '{ echo(s: A) }';
+  const rule = vi.fn(() => ({}));
+  for (const additionalRules of [undefined, [rule]]) {
+    const runner = prepareRunner({ schema, enumValues, additionalRules });
+    const prepare = () => {
+      const parameters = { documentKey: query };
+      const document = runner.readDocument(query);
+      expect(runner.checkDocument(schema, document, parameters)).toEqual([]);
+      return runner.executionRequest(schema, document, parameters, undefined)[inputPlan]!;
+    };
+    const first = prepare();
+    const reused = prepare();
+    expect(reused).not.toBe(first);
+    expect(reused.enums).toBeDefined();
+    expect(reused.enums).toBe(first.enums);
+    expect(prepare()).toBe(reused);
+  }
+  expect(validate).toHaveBeenCalledTimes(2);
+  expect(rule).toHaveBeenCalledOnce();
 });
 
 test('checks only scalar literals for a new registry and preserves an earlier success on rejection', () => {

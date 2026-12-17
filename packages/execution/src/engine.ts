@@ -19,7 +19,11 @@ import {
   type Object as ObjectType,
 } from '@gqqql/schema/internal';
 import { type ScalarHooks, EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
-import { builtinPropertyResultCoercers, directScalarResult } from '@gqqql/values/internal';
+import {
+  builtinPropertyResultCoercers,
+  directScalarResult,
+  type EnumMappings,
+} from '@gqqql/values/internal';
 import {
   collectFields,
   collectIncrementalFields,
@@ -346,6 +350,7 @@ type Leaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.Enum
 export type LeafCoercer = (value: unknown) => unknown;
 
 export interface Coercion {
+  readonly enums?: EnumMappings;
   rootFields?: readonly FieldPlan[];
   leafCoercer(type: Leaf): LeafCoercer;
   arguments(field: FieldPlan): CoercionResult<Arguments>;
@@ -369,27 +374,28 @@ function primitive(type: Leaf) {
   }
 }
 
-interface LeafState {
+interface LeafState extends Coercion {
   readonly scalars: ReadonlyMap<string, ScalarHooks> | undefined;
   coercers: Map<Leaf, LeafCoercer> | undefined;
 }
 
-function compileDirectLeaf(type: Leaf, scalars: LeafState['scalars']): LeafCoercer {
+function compileDirectLeaf(type: Leaf, state: LeafState): LeafCoercer {
   if (type.kind === Kind.EnumType) {
     const name = type.name;
-    const values = type.valueMap;
+    const values = state.enums?.get(type.valueMap)?.output ?? type.valueMap;
     return value => {
-      if (typeof value === 'string' && values.has(value)) return value;
+      const member = typeof value === 'string' ? values.get(value) : undefined;
+      if (member) return member.name;
       throw { message: `Expected a result enum value of type "${name}".` };
     };
   }
-  return primitive(type) ?? directScalarResult(type.name, scalars?.get(type.name));
+  return primitive(type) ?? directScalarResult(type.name, state.scalars?.get(type.name));
 }
 
 function leafCoercer(this: LeafState, type: Leaf): LeafCoercer {
   const coercers = (this.coercers ??= new Map());
   let coercer = coercers.get(type);
-  if (!coercer) coercers.set(type, (coercer = compileDirectLeaf(type, this.scalars)));
+  if (!coercer) coercers.set(type, (coercer = compileDirectLeaf(type, this)));
   return coercer;
 }
 
@@ -401,9 +407,11 @@ function leaf(this: Coercion, type: Leaf, value: unknown): unknown {
 export function createCoercion(
   scalars: LeafState['scalars'],
   bind: Coercion['arguments'],
+  enums?: EnumMappings,
 ): Coercion {
-  const coercion: Coercion & LeafState = {
+  const coercion: LeafState = {
     scalars,
+    enums,
     arguments: bind,
     leaf,
     leafCoercer,

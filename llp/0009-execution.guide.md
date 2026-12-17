@@ -223,6 +223,43 @@ Select accessor specialisation from general field-plan facts. Use fixed,
 handwritten accessors and price the work of choosing them on fresh requests
 (LLP 0005).
 
+## String enum mappings
+
+Accept optional `enumValues` on native coercion plans and execution requests,
+including subscriptions and incremental delivery. Accept a
+`ReadonlyMap<string, ReadonlyMap<string, string>>` or a compiled snapshot.
+The outer Map names application enum types. Each inner Map associates
+public members with resolver strings. Omitted entries keep their public
+name. Reject unknown types or members, non-Map registries,
+non-string values and duplicate internal strings with `TypeError` at setup.
+Check uniqueness after filling omitted members so swaps are valid and a
+collision with an unchanged member fails. A standalone leaf plan has only its
+supplied type and checks only that entry.
+
+For raw maps, snapshot both directions once per compiled plan, standalone
+execution or runner (LLP 0016). For repeated standalone execution,
+`compileEnumValues(schema, values)` in values and on the runtime facade
+returns a host-owned snapshot. Validate it at construction and require
+the same schema type index on reuse, or the same type definition for a
+leaf plan. Never memoize caller maps by identity. Drop identity-only
+tables. Keep mapped defaults and input programs within that configuration.
+Shared schema compilers and
+document recipes carry no host mappings. Keep SDL, introspection,
+printed defaults and validation in public names. The shim retains its own
+live value adaptation (LLP 0011).
+
+Translate public literals, raw variables and defaults at enum input slots,
+including nested lists and objects. Variable references already carry
+internal strings. Bind them unchanged, including through fragment arguments.
+Read internal results at enum completion and emit public names. Use the
+same reverse lookup for ordinary and projected leaves, including default
+property reads. Preserve inline membership checks on projected properties
+when mappings are absent. A failed projection resumes ordinary error handling.
+Keep scalar values opaque and avoid extra input or response walks.
+Exercise these boundaries with the [plan](../packages/values/src/__tests__/index.enum-values.test.ts),
+[execution](../packages/execution/src/__tests__/execute.enum-values.test.ts)
+and [runner](../packages/runtime/src/__tests__/runner.enum-values.test.ts) suites.
+
 ## Executor
 
 Take the shallowest ready wave. Below the fixed shallow depth table, index
@@ -527,6 +564,8 @@ runtime chunks in both ESM and CommonJS builds. The projector chunk must
 contain only the projector and resolver value checks, be reachable from
 an entry point and have no dynamic imports or local runtime imports.
 
+Pass returned-error and asynchronous-list handling as flags so projected
+fields carry the enum snapshot without an extra argument per property.
 Apply the same scalar, iterator and error semantics to projection and
 breadth completion. Fall back to ordinary completion when a projection
 cannot preserve them.

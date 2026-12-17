@@ -14,6 +14,7 @@ import {
 import { subscribeWithEventSchema } from '@gqqql/execution/internal';
 import { parse } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { compileEnumValues, type EnumValues } from '@gqqql/values';
 import { createRunner, type RunnerOptions } from './runner';
 import { createWebSocketRunner, type WebSocketOptions } from './websocket';
 import {
@@ -158,6 +159,9 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
     },
     plan(schema: Schema, document: ValidationDocument, operationName?: string | null) {
       return plan(bind(schema), document, operationName);
+    },
+    compileEnumValues(schema: Schema, values: EnumValues) {
+      return compileEnumValues(bind(schema), values);
     },
     execute: executeOrdinary,
     executeIncrementally: executeIncrementallyBound,

@@ -17,8 +17,9 @@ import {
 } from '@gqqql/schema/internal';
 import type { ValidationDocument, ValidationOptions } from '@gqqql/validation';
 import { standardPass, validate } from '@gqqql/validation/internal';
-import { EMPTY_VALUES, type ScalarHooks, type ValueMap } from '@gqqql/values';
+import { EMPTY_VALUES, type CoercionOptions, type ValueMap } from '@gqqql/values';
 import {
+  resolveEnumValues,
   compileFieldInputs,
   coerceVariables,
   finishInput,
@@ -94,13 +95,13 @@ import {
 } from './deadline';
 
 /** Schema, document, input values and resolver settings for an operation. */
-export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
+export interface ExecutionRequest<Context = unknown>
+  extends ResolverOptions<Context>, CoercionOptions {
   readonly schema: Schema;
   readonly document: ValidationDocument;
   readonly operationName?: string | null;
   readonly variables?: ValueMap;
   readonly root?: unknown;
-  readonly scalars?: ReadonlyMap<string, ScalarHooks>;
   readonly validate?: boolean | ValidationOptions;
   readonly maxFieldErrors?: number;
   readonly subscribeResolvers?: ResolverRegistry<FieldResolver<any, any, Context>>;
@@ -119,6 +120,11 @@ function normalizeMaxFieldErrors(value: number | undefined): number {
 }
 
 function inputsFor<Context>(request: ExecutionRequest<Context>) {
+  const { enumValues } = request;
+  if (enumValues !== undefined) {
+    const enums = resolveEnumValues(request.schema, enumValues);
+    if (enums) return new InputPlan(request.scalars, enums);
+  }
   if (!request.validate) return (request as ExecutionIntegrationOptions<Context>)[inputPlan];
   return request.scalars?.size ? new InputPlan(request.scalars) : undefined;
 }
@@ -147,7 +153,7 @@ function checkRequest<Context>(
   const errors = validate(
     schema,
     document,
-    inputs ? { ...options, scalars: inputs.scalars, [inputPlan]: inputs } : options,
+    inputs?.scalars?.size ? { ...options, scalars: inputs.scalars, [inputPlan]: inputs } : options,
   );
   return errors.length ? requestError(errors) : errors === standardPass;
 }
@@ -165,7 +171,7 @@ function prepareOperation<Context>(
         request.schema,
         template.operation.variables,
         request.variables,
-        inputs ?? request,
+        inputs ?? (scalars && { scalars }),
       )
     : emptyArguments;
   if (template.operation.variables.length && deadlinePassed(deadline)) throw inputDeadlineExceeded;
@@ -189,7 +195,7 @@ function prepareOperation<Context>(
       field.node.arguments.length <= 8
     ) {
       if (previous === field.definition) {
-        slots ??= compileFieldInputs(request.schema, previous.arguments);
+        slots ??= compileFieldInputs(request.schema, previous.arguments, inputs);
         return slots(field.node.arguments, values);
       }
       previous = field.definition;
@@ -206,6 +212,7 @@ function prepareOperation<Context>(
       : recipe?.fieldInputs
         ? bindArgumentRecipes(recipe.fieldInputs, variables, coerceArguments)
         : coerceArguments,
+    inputs?.enums,
   );
   if (cost === undefined) return { operation, variables, coercion };
   if (
@@ -266,6 +273,7 @@ function bindPlainRoot<Context>(
   operation: OperationPlan,
   cancellation: AbortSource | undefined,
   asyncLists: boolean,
+  inputs: InputPlan | undefined,
   prepared?: { readonly variables: Arguments; readonly coercion: Coercion },
 ): PromiseOrValue<GraphQLResult> | undefined {
   if (
@@ -312,7 +320,8 @@ function bindPlainRoot<Context>(
       errors: [formatError(fieldTimeout([responseKey]))],
     };
   }
-  const coercion = prepared?.coercion ?? createCoercion(request.scalars, noArguments);
+  const coercion =
+    prepared?.coercion ?? createCoercion(request.scalars, noArguments, inputs?.enums);
   let value: unknown;
   try {
     value = resolver(request.root, EMPTY_VALUES, request.context!);
@@ -362,7 +371,7 @@ function executeTemplate<Context>(
     template.operation.variables.length === 0 &&
     (cost === undefined || (cost === Infinity && recipe?.policyFree && deadline === undefined));
   if (direct) {
-    const result = bindPlainRoot(request, template, cancellation, asyncLists);
+    const result = bindPlainRoot(request, template, cancellation, asyncLists, inputs);
     if (result !== undefined) return result;
   }
   const prepared = prepareOperation(request, template, inputs, recipe);
@@ -381,7 +390,7 @@ function executeTemplate<Context>(
         : PreparedColumnEngine;
   return (
     (!direct && !operation.bindings
-      ? bindPlainRoot(request, operation, cancellation, asyncLists, prepared)
+      ? bindPlainRoot(request, operation, cancellation, asyncLists, inputs, prepared)
       : undefined) ??
     new Scheduler(operation, request, variables, coercion, deadline, cancellation, asyncLists).run(
       request.root,

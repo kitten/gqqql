@@ -24,9 +24,11 @@ import {
   type CoercionResult,
   type ValueMap,
 } from './result';
+import { resolveEnumValues, leafEnumMapping } from './enums';
 import { scalarResult, type CoercionOptions } from './scalars';
 
 export type { CoercionFailure, CoercionResult, ErrorRecord, ValueMap } from './result';
+export { compileEnumValues, type CompiledEnumValues, type EnumValues } from './enums';
 export { EMPTY_VALUES } from './result';
 export type { CoercionOptions, ScalarHooks } from './scalars';
 
@@ -48,13 +50,18 @@ export interface LeafResultCoercionPlan {
   coerce(value: unknown): CoercionResult;
 }
 
+function inputOptions(schema: Schema, options: CoercionOptions) {
+  return { scalars: options.scalars, enums: resolveEnumValues(schema, options.enumValues) };
+}
+
 /** Builds a plan for converting runtime values and literals to a schema input type. */
 export function compileInputCoercion(
   schema: Schema,
   type: TypeRef,
   options: CoercionOptions = {},
 ): InputCoercionPlan {
-  const coerce = createInputCompiler(schemaForUse(schema), options).compileType(type);
+  schema = schemaForUse(schema);
+  const coerce = createInputCompiler(schema, inputOptions(schema, options)).compileType(type);
   return {
     coerceInput: value => coerce(value),
     coerceLiteral: (value, variables = EMPTY_VALUES) => coerce(value, variables),
@@ -68,8 +75,11 @@ export function compileVariableCoercion(
   definitions: readonly VariableDefinition[],
   options: CoercionOptions = {},
 ): VariableCoercionPlan {
+  schema = schemaForUse(schema);
+  const inputs = inputOptions(schema, options);
   if (!definitions.length) return { coerce: () => success(EMPTY_VALUES) };
-  const compiler = createInputCompiler(schemaForUse(schema), options);
+
+  const compiler = createInputCompiler(schema, inputs);
   const slots = definitions.map(definition => ({
     name: definition.name,
     coerce: compiler.compileSlot(definition),
@@ -94,7 +104,8 @@ export function compileArgumentCoercion(
   args: readonly Argument[],
   options: CoercionOptions = {},
 ): ArgumentCoercionPlan {
-  return compileArguments(schemaForUse(schema), definitions, args, options);
+  schema = schemaForUse(schema);
+  return compileArguments(schema, definitions, args, inputOptions(schema, options));
 }
 
 /** Builds a plan for converting resolver results to scalar or enum values. */
@@ -103,12 +114,16 @@ export function compileLeafResultCoercion(
   options: CoercionOptions = {},
 ): LeafResultCoercionPlan {
   const name = type.name;
+  const mapping = leafEnumMapping(type, options.enumValues);
   if (type.kind === Kind.EnumType) {
+    const output = mapping?.output ?? type.valueMap;
     return {
-      coerce: value =>
-        typeof value === 'string' && type.valueMap.has(value)
-          ? success(value)
-          : failure(`Expected a result enum value of type "${name}".`),
+      coerce(value) {
+        const member = typeof value === 'string' ? output.get(value) : undefined;
+        return member
+          ? success(member.name)
+          : failure(`Expected a result enum value of type "${name}".`);
+      },
     };
   }
   const hooks = options.scalars?.get(name);

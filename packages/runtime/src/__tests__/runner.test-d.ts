@@ -80,3 +80,11 @@ test('only HTTP enables batch arrays and passes an optional context index', () =
   // @ts-expect-error
   handle.runOperation([{ query: '{ value }' }], { context: 0 });
 });
+
+test('both runners accept readonly string enum mappings', () => {
+  type Values = ReadonlyMap<string, ReadonlyMap<string, string>>;
+  type GraphQL = ReturnType<typeof createGraphQL>;
+  type Compiled = ReturnType<GraphQL['compileEnumValues']>;
+  expectTypeOf<RunnerOptions['enumValues']>().toEqualTypeOf<Values | Compiled | undefined>();
+  expectTypeOf<WebSocketOptions['enumValues']>().toEqualTypeOf<Values | Compiled | undefined>();
+});

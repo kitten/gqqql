@@ -1,6 +1,6 @@
 // @ref LLP 0009#projector-module
 import type { Enum } from '@gqqql/schema/internal';
-import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
+import { builtinPropertyResultCoercers, type EnumMappings } from '@gqqql/values/internal';
 import { isFieldFailure, isLazy, pending, quiet } from './resolver-values';
 
 export const enum OutputKind {
@@ -74,12 +74,17 @@ export interface ProjectionBudget {
   ordinary: number;
 }
 
+export const enum ProjectionFlags {
+  ReturnedErrors = 1,
+  AsyncLists = 2,
+}
+
 export function project(
   output: Output,
   value: unknown,
-  returnedErrors: boolean,
-  asyncLists: boolean,
+  flags: number,
   budget?: ProjectionBudget,
+  enums?: EnumMappings,
 ): unknown {
   if (value == null) return output.required ? bail : null;
   const kind = output.kind;
@@ -89,7 +94,7 @@ export function project(
       isFieldFailure(value) ||
       isLazy(value) ||
       pending(value) ||
-      (returnedErrors && value instanceof Error)
+      (flags & ProjectionFlags.ReturnedErrors && value instanceof Error)
     ) {
       quiet(value, 0);
       return bail;
@@ -97,7 +102,7 @@ export function project(
     if (kind === OutputKind.List) {
       if (
         !Array.isArray(value) ||
-        (asyncLists &&
+        (flags & ProjectionFlags.AsyncLists &&
           typeof (value as Partial<AsyncIterable<unknown>>)[Symbol.asyncIterator] === 'function') ||
         !(Symbol.iterator in value) ||
         value[Symbol.iterator] !== arrayIterator
@@ -117,7 +122,7 @@ export function project(
 
       const results = new Array<unknown>(Math.min(length, 65536));
       for (let i = 0; i < length; i++) {
-        const result = project(output.item, value[i], returnedErrors, asyncLists, budget);
+        const result = project(output.item, value[i], flags, budget, enums);
         if (result === bail) return bail;
         results[i] = result;
       }
@@ -143,7 +148,7 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+      } else if (!store(data, field, source[field.name], flags, budget, enums)) {
         return bail;
       }
       if (index === fields.length) break;
@@ -154,7 +159,7 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+      } else if (!store(data, field, source[field.name], flags, budget, enums)) {
         return bail;
       }
       if (index === fields.length) break;
@@ -165,7 +170,7 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+      } else if (!store(data, field, source[field.name], flags, budget, enums)) {
         return bail;
       }
       if (index === fields.length) break;
@@ -176,7 +181,7 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+      } else if (!store(data, field, source[field.name], flags, budget, enums)) {
         return bail;
       }
       if (index === fields.length) break;
@@ -187,7 +192,7 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+      } else if (!store(data, field, source[field.name], flags, budget, enums)) {
         return bail;
       }
       if (index === fields.length) break;
@@ -198,7 +203,7 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+      } else if (!store(data, field, source[field.name], flags, budget, enums)) {
         return bail;
       }
       if (index === fields.length) break;
@@ -209,7 +214,7 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+      } else if (!store(data, field, source[field.name], flags, budget, enums)) {
         return bail;
       }
       if (index === fields.length) break;
@@ -220,7 +225,7 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+      } else if (!store(data, field, source[field.name], flags, budget, enums)) {
         return bail;
       }
     }
@@ -240,7 +245,7 @@ export function project(
     case OutputKind.String:
       return canonicalStringResult(value);
     case OutputKind.Enum:
-      return typeof value === 'string' && output.values.has(value) ? value : bail;
+      return enumResult(output.values, value, enums);
     default:
       return bail;
   }
@@ -250,9 +255,9 @@ function store(
   data: Record<string, unknown>,
   field: Instruction,
   value: unknown,
-  returnedErrors: boolean,
-  asyncLists: boolean,
+  flags: number,
   budget: ProjectionBudget | undefined,
+  enums: EnumMappings | undefined,
 ): boolean {
   const { key, output } = field;
   if (value == null) {
@@ -263,7 +268,7 @@ function store(
   switch (output.kind) {
     case OutputKind.List:
     case OutputKind.Object: {
-      const result = project(output, value, returnedErrors, asyncLists, budget);
+      const result = project(output, value, flags, budget, enums);
       if (result === bail) return false;
       data[key] = result;
       break;
@@ -280,10 +285,24 @@ function store(
     case OutputKind.Int:
       data[key] = canonicalIntResult(value);
       break;
-    case OutputKind.Enum:
-      if (typeof value !== 'string' || !output.values.has(value)) return false;
-      data[key] = value;
+    case OutputKind.Enum: {
+      if (!enums) {
+        if (typeof value !== 'string' || !output.values.has(value)) return false;
+        data[key] = value;
+      } else {
+        const member = enumResult(output.values, value, enums);
+        if (member === bail) return false;
+        data[key] = member;
+      }
       break;
+    }
   }
   return true;
+}
+
+function enumResult(values: Enum['valueMap'], value: unknown, enums?: EnumMappings) {
+  if (typeof value !== 'string') return bail;
+  const output = enums?.get(values)?.output;
+  if (output) return output.get(value)?.name ?? bail;
+  return values.has(value) ? value : bail;
 }

@@ -155,6 +155,10 @@ Return a callable `Runner<Context>` with the digest readiness promise
 defined in LLP 0015. Require the Fetch context factory, decoded host context
 and WebSocket attach context in types when `Context` excludes `undefined`.
 A supplied scalar registry must be a Map. Treat it as readonly.
+Both runner factories validate and snapshot [string enum mappings](0009-execution.guide.md#string-enum-mappings)
+at construction, including when schema validation is disabled. Use that
+snapshot for decoded, Fetch, Node and WebSocket operations, including
+trusted documents and all subsequent deliveries.
 
 Call `handle.runOperation(parsedBody, { context, signal })` on the handler
 returned by `createRunner`. Pass decoded `{ query, operationName?, variables?,
@@ -277,9 +281,14 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   cancellation signal and absolute deadline (LLP 0009). Preserve that
   deadline across context preparation, execution and streamed results.
 
-  Treat native scalar registries as readonly and hooks as pure. Keep one
-  successful input plan with the cached document's schema proof. Require
-  the same registry for reuse and report rejected literals by input coordinate.
+  Treat native scalar registries as readonly and hooks as pure. Keep at
+  most one input plan with the cached document's schema proof. Save
+  successful scalar literal preparation during validation. With only enum
+  mappings, validate public names as usual and keep the first execution's
+  plan request-local. Retain a plan on the first validation hit to avoid
+  keeping programs for one-use documents. Require the same scalar
+  registry and enum snapshot for input plan reuse. Report
+  rejected literals by input coordinate.
   Without a retained document, limit reuse to the current request on either
   transport. Discard trusted registration values
   after admission. See LLP 0008 and the retention boundary in LLP 0005.

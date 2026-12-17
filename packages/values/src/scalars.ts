@@ -1,5 +1,6 @@
 import { Kind, type ConstValue, type ObjectField, type Value } from '@gqqql/ast';
 import { wrapErrorPreservingDisclosure } from '@gqqql/errors/internal';
+import type { CompiledEnumValues, EnumValues } from './enums';
 import { EMPTY_VALUES, failure, success, type CoercionResult, type ValueMap } from './result';
 
 /** Custom conversions for scalar inputs, literals and results. */
@@ -13,9 +14,10 @@ export interface InternalScalarHooks extends ScalarHooks {
   readonly coerceConstant?: (literal: ConstValue) => unknown;
 }
 
-/** Custom scalar hooks indexed by schema type name. */
+/** Custom scalar hooks and public-to-internal enum string maps indexed by type name. */
 export interface CoercionOptions {
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
+  readonly enumValues?: EnumValues | CompiledEnumValues;
 }
 
 export function isConstant(value: Value): value is ConstValue {
