@@ -61,3 +61,22 @@ test('context follows the declared type at construction and on decoded calls', (
   // @ts-expect-error
   createRunner({ schema, validationRules: [] });
 });
+
+test('only HTTP enables batch arrays and passes an optional context index', () => {
+  const graphql = createGraphQL();
+  const schema = graphql.schemaFromSDL('type Query { value: Int }');
+  // @ts-expect-error
+  createRunner({ schema, batching: { maxConcurrency: 2 } });
+  expectTypeOf<'batching'>().not.toExtend<keyof WebSocketOptions>();
+  const handle = graphql.createRunner({
+    schema,
+    batching: { maxOperations: 2 },
+    context(request, index) {
+      expectTypeOf(request).toEqualTypeOf<Request>();
+      expectTypeOf(index).toEqualTypeOf<number | undefined>();
+      return index ?? 0;
+    },
+  });
+  // @ts-expect-error
+  handle.runOperation([{ query: '{ value }' }], { context: 0 });
+});

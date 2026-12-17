@@ -1,0 +1,392 @@
+// @ref LLP 0016#http-batching
+import { responseErrorCause } from '@gqqql/errors';
+import { expect, test, vi } from 'vitest';
+import { deferredPromise } from '../../../../verification/helpers/deferred';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
+import { createGraphQL } from '../index';
+import { createRunner, markSafeError, type RunnerOptions } from '../runner';
+
+const schema = buildTestSchema(`
+  type Query { value: Int echo(n: Int!): Int failure: Int }
+  type Mutation { write: Int }
+  type Subscription { tick: Int }
+`);
+const json = 'application/json';
+const read = { query: '{ value }' };
+const write = { query: 'mutation { write }' };
+const batching = { maxOperations: 3 };
+
+function post(body: unknown, accept?: string, signal?: AbortSignal, media = json) {
+  const headers = new Headers({ 'content-type': media });
+  if (accept) headers.set('accept', accept);
+  return new Request('https://example.test/graphql', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers,
+    signal,
+  });
+}
+
+test('requires explicit bounded batching, snapshots limits and leaves single operations alone', async () => {
+  for (const value of [null, true, [], {}, { maxOperations: 1, concurrency: 2 }]) {
+    expect(() => createRunner({ schema, batching: value as RunnerOptions['batching'] })).toThrow();
+  }
+  for (const value of [0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1, null, '2']) {
+    const limit = value as number;
+    expect(() => createRunner({ schema, batching: { maxOperations: limit } })).toThrow(RangeError);
+    expect(() =>
+      createRunner({ schema, batching: { ...batching, maxConcurrency: limit } }),
+    ).toThrow(RangeError);
+  }
+  expect((await createRunner({ schema })(post([read]))).status).toBe(422);
+  const settings = { maxOperations: 1, maxConcurrency: Number.MAX_SAFE_INTEGER };
+  const context = vi.fn();
+  const run = createRunner({ schema, batching: settings, context });
+  settings.maxOperations = 2;
+  expect((await run(post([read, read]))).status).toBe(400);
+  expect(await (await run(post([read]))).json()).toEqual([{ data: { value: null } }]);
+  const single = post(read);
+  const result = await run(single);
+  expect(result.headers.get('content-type')).toContain('application/graphql-response+json');
+  expect(await result.json()).toEqual({ data: { value: null } });
+  expect(context).toHaveBeenLastCalledWith(single);
+  // @ts-expect-error
+  expect((await run.runOperation([read], {})).phase).toBe('request');
+});
+
+test('checks every envelope before parsing, creating context or executing writes', async () => {
+  const change = vi.fn();
+  const context = vi.fn();
+  const onPhase = vi.fn();
+  const run = createRunner({
+    schema,
+    batching,
+    context,
+    onPhase,
+    formatResult: ({ result }) => result,
+    resolvers: { 'Mutation.write': change },
+  });
+  for (const bad of [
+    [],
+    [write, write, write, write],
+    ...[
+      [],
+      [read],
+      null,
+      false,
+      {},
+      { query: 1 },
+      { ...read, operationName: 2 },
+      { ...read, variables: [] },
+      { ...read, extensions: 'no' },
+    ].map(member => [write, member]),
+  ]) {
+    expect((await run(post(bad))).status).toBe(400);
+  }
+  expect(context).not.toHaveBeenCalled();
+  expect(change).not.toHaveBeenCalled();
+  expect(onPhase).not.toHaveBeenCalled();
+});
+
+test('requires acceptable JSON and enforces the existing media and whole-body byte limits', async () => {
+  const change = vi.fn(() => 1);
+  const run = createRunner({
+    schema,
+    batching,
+    security: { http: { maxBodyBytes: JSON.stringify([write]).length } },
+    resolvers: { 'Mutation.write': change },
+  });
+  for (const accept of [
+    'application/graphql-response+json',
+    'text/event-stream',
+    '*/*, application/json;q=0',
+  ]) {
+    expect((await run(post([write], accept))).status).toBe(406);
+  }
+  expect((await run(post([write], json, undefined, 'text/plain'))).status).toBe(415);
+  expect((await run(post([write, read]))).status).toBe(413);
+  expect(change).not.toHaveBeenCalled();
+  for (const accept of [
+    undefined,
+    'application/*',
+    'application/graphql-response+json, application/json;q=0.1',
+  ]) {
+    const response = await run(post([write], accept));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe(json + '; charset=utf-8');
+    expect(await response.json()).toEqual([{ data: { write: 1 } }]);
+  }
+});
+
+test('selects trusted IDs independently after checking the entire envelope list', async () => {
+  const change = vi.fn(() => 1);
+  const run = createRunner({
+    schema,
+    batching,
+    trustedDocuments: new Map([['id', write.query]]),
+    resolvers: { 'Mutation.write': change },
+  });
+  const known = { documentId: 'id' };
+  for (const invalid of [read, { ...known, ...read }, { documentId: '' }]) {
+    expect((await run(post([known, invalid]))).status).toBe(400);
+  }
+  expect(change).not.toHaveBeenCalled();
+  const response = await run(post([{ documentId: 'other' }, known]));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject([
+    { errors: [{ message: 'Unknown documentId.' }] },
+    { data: { write: 1 } },
+  ]);
+});
+
+test('returns individual failures with original causes, one parse per member and independent formatting', async () => {
+  const privateError = new Error('private field');
+  const denied = new Error('private context');
+  const phases: string[] = [];
+  const causes: unknown[] = [];
+  const parsed = vi.fn();
+  const run = createRunner<number>({
+    schema,
+    batching: { maxOperations: 8 },
+    parseCache: false,
+    onPhase(phase) {
+      if (phase === 'parse') parsed();
+    },
+    context(_request, index) {
+      if (index === 5) return Promise.reject(denied);
+      return index!;
+    },
+    resolvers: {
+      'Query.value': (_, _args, index) => index,
+      'Query.failure': () => {
+        throw privateError;
+      },
+    },
+    formatResult({ phase, result }, host) {
+      phases.push(phase);
+      const error = result.errors?.[0];
+      if (error) causes.push(responseErrorCause(error));
+      if (host.context === 4) {
+        return { ...result, errors: [markSafeError({ message: 'Public' }, { code: 'SAFE' })] };
+      }
+      return result;
+    },
+  });
+  const response = await run(
+    post([
+      { query: '{' },
+      { query: '{ absent }' },
+      { ...read, operationName: 'Missing' },
+      { query: 'query($n:Int!){echo(n:$n)}' },
+      { query: '{ value failure }' },
+      read,
+      { query: '{ failure }' },
+      read,
+    ]),
+  );
+  expect(response.status).toBe(200);
+  const results = await response.json();
+  expect(parsed).toHaveBeenCalledTimes(8);
+  expect(phases).toEqual([
+    'parse',
+    'validation',
+    'operation',
+    'input',
+    'execution',
+    'request',
+    'execution',
+    'execution',
+  ]);
+  expect(causes[4]).toBe(privateError);
+  expect(causes[5]).toBe(denied);
+  expect(causes[6]).toBe(privateError);
+  expect(JSON.stringify(results)).not.toContain('private');
+  const masked = { message: 'Internal server error.' };
+  expect(results).toMatchObject([
+    ...Array(4).fill({ errors: [expect.anything()] }),
+    {
+      data: { value: 4, failure: null },
+      errors: [{ message: 'Public', extensions: { code: 'SAFE' } }],
+    },
+    { errors: [masked] },
+    { data: { failure: null }, errors: [masked] },
+    { data: { value: 7 } },
+  ]);
+});
+
+test('bounds concurrent members and fills the original slots on reverse completion', async () => {
+  const gates = Array.from({ length: 3 }, () => deferredPromise<void>());
+  const started = gates.map(() => deferredPromise<void>());
+  const order: number[] = [];
+  const requests: Request[] = [];
+  const signals: AbortSignal[] = [];
+  const run = createRunner<number>({
+    schema,
+    batching: { ...batching, maxConcurrency: 2 },
+    context(request, index) {
+      requests.push(request);
+      return index!;
+    },
+    resolvers: {
+      async 'Query.value'(_, _args, index, field) {
+        signals.push(field.signal);
+        started[index].resolve();
+        await gates[index].promise;
+        order.push(index);
+        return index;
+      },
+    },
+  });
+  const input = post([read, read, read]);
+  const response = run(input);
+  await started[1].promise;
+  expect(requests).toHaveLength(2);
+  gates[1].resolve();
+  await started[2].promise;
+  gates[2].resolve();
+  await gates[2].promise;
+  gates[0].resolve();
+  expect(await (await response).json()).toEqual([0, 1, 2].map(value => ({ data: { value } })));
+  expect(order).toEqual([1, 2, 0]);
+  expect(requests.every(request => request === input)).toBe(true);
+  expect(new Set(signals).size).toBe(3);
+});
+
+test('defaults to serial members and preserves serial mutation root fields', async () => {
+  const events: string[] = [];
+  const run = createRunner<number>({
+    schema,
+    batching,
+    context: (_request, index) => index!,
+    resolvers: {
+      async 'Mutation.write'(_, _args, index) {
+        events.push('start' + index);
+        await Promise.resolve();
+        events.push('end' + index);
+        return index;
+      },
+    },
+  });
+  await run(post([{ query: 'mutation { a: write b: write }' }, write]));
+  expect(events).toEqual(['start0', 'end0', 'start0', 'end0', 'start1', 'end1']);
+});
+
+test('keeps operation budgets independent and resolves incremental fields inline without opening subscriptions', async () => {
+  const graphql = createGraphQL({ features: { incrementalDelivery: true } });
+  const subscribe = vi.fn();
+  const run = graphql.createRunner({
+    schema: graphql.schemaFromSDL('type Query { list: [Int] } type Subscription { tick: Int }'),
+    batching: { maxOperations: 4, maxConcurrency: 2 },
+    root: { list: [1, 2] },
+    subscribeResolvers: { 'Subscription.tick': subscribe },
+    security: { limits: { maxResponseNodes: 3 } },
+  });
+  const query = { query: '{ list @stream(initialCount: 1) }' };
+  const response = await run(
+    post(
+      [query, { query: '{ a:list b:list }' }, { query: 'subscription { tick }' }, query],
+      'text/event-stream, multipart/mixed, application/json',
+    ),
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toContain(json);
+  const data = { data: { list: [1, 2] } };
+  expect(await response.json()).toEqual([
+    data,
+    {
+      data: null,
+      errors: [expect.objectContaining({ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } })],
+    },
+    { errors: [{ message: 'Subscriptions require a streaming transport.' }] },
+    data,
+  ]);
+  expect(subscribe).not.toHaveBeenCalled();
+});
+
+test('expires a stalled context independently and starts a fresh deadline after queueing', async () => {
+  const run = createRunner<number>({
+    schema,
+    batching,
+    security: { deadlines: { queryMs: 50 } },
+    context: (_request, index) => (index ? index : new Promise<number>(() => {})),
+    resolvers: { 'Query.value': (_, _args, index) => index },
+  });
+  const response = await run(post([read, read]));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject([
+    { errors: [{ extensions: { code: 'OPERATION_TIMEOUT' } }] },
+    { data: { value: 1 } },
+  ]);
+});
+
+test('disconnect aborts pending context and active work without starting queued writes', async () => {
+  const controller = new AbortController();
+  const started = deferredPromise<AbortSignal>();
+  const context = vi.fn((_request: Request, index?: number) =>
+    index ? new Promise<void>(() => {}) : undefined,
+  );
+  const change = vi.fn();
+  const run = createRunner({
+    schema,
+    batching: { ...batching, maxConcurrency: 2 },
+    context,
+    resolvers: {
+      'Mutation.write': change,
+      'Query.value': (_, _args, _context, field) => {
+        started.resolve(field.signal);
+        return new Promise<number>(() => {});
+      },
+    },
+  });
+  const response = run(post([read, write, write], json, controller.signal));
+  const active = await started.promise;
+  const reason = markSafeError(new Error('private disconnect'));
+  controller.abort(reason);
+  expect(active.aborted).toBe(true);
+  expect(await (await response).text()).not.toContain('private');
+  expect(context).toHaveBeenCalledTimes(2);
+  expect(change).not.toHaveBeenCalled();
+});
+
+test('masks a context failure without rolling back or skipping other mutations', async () => {
+  let writes = 0;
+  const run = createRunner({
+    schema,
+    batching,
+    context(_request, index) {
+      if (index === 1) throw new Error('private');
+    },
+    resolvers: { 'Mutation.write': () => ++writes },
+  });
+  const response = await run(post([write, write, write]));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject([
+    { data: { write: 1 } },
+    { errors: [{ message: 'Internal server error.' }] },
+    { data: { write: 2 } },
+  ]);
+});
+
+test('stops the queue on a formatter failure and cancels its active sibling', async () => {
+  let active: AbortSignal | undefined;
+  const change = vi.fn();
+  const run = createRunner({
+    schema,
+    batching: { ...batching, maxConcurrency: 2 },
+    resolvers: {
+      'Query.value': (_, _args, _context, { signal }) => {
+        active = signal;
+        return new Promise<number>(() => {});
+      },
+      'Mutation.write': change,
+    },
+    formatResult() {
+      throw new Error('private');
+    },
+  });
+  const response = await run(post([read, { query: '{' }, write]));
+  expect(response.status).toBe(500);
+  expect(await response.text()).toBe('Unable to produce a GraphQL response.');
+  expect(active?.aborted).toBe(true);
+  expect(change).not.toHaveBeenCalled();
+});
