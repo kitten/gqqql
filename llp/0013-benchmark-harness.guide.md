@@ -55,6 +55,15 @@ variables, mixed lists and defaults. The second calls two argumentless
 scalar resolvers on each of 50,000 rows. Keep callback metadata and
 writable argument records available even if these resolvers ignore them.
 
+Run `pnpm run bench execution.selection` for the native resolver selection
+workload. Compare plain, rich and batch dispatch without inspection, then
+one and sixteen nested lookups on a single factory result, and iteration
+with a nested lookup across two aliases. Separate warm
+execution from parsing and executing fresh documents. Exercise unused
+selection metadata on variable-controlled child fields and on a list of
+eight objects to include ordinary collection and multi-row dispatch.
+Check the same authored response before timing each variant.
+
 ## Shim performance parity gate
 
 Run the short matrix and shim scoreboard before a milestone push (LLP 0001).
