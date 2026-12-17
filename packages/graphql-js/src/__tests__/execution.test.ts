@@ -932,3 +932,23 @@ test('keeps an empty predicate snapshot when hooks are installed during executio
   expect(await pending).toMatchObject({ data: { item: null }, errors: [{ path: ['item'] }] });
   expect(await execute(request)).toEqual({ data: { item: { __typename: 'A' } } });
 });
+
+test('promiseAll rejects immediately but tracks the remaining inputs until settlement', async () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const pending = deferredPromise<number>();
+  const finished = deferredPromise<void>();
+  const notify = vi.fn(() => finished.resolve());
+  const failure = new Error('failed');
+  schema.getQueryType()!.getFields().value.resolve = (_source, _args, _context, info) =>
+    info.getAsyncHelpers().promiseAll([Promise.reject(failure), pending.promise]);
+  const result = await execute({
+    schema,
+    document: parse('{ value }'),
+    hooks: { asyncWorkFinished: notify },
+  });
+  expect(result.errors?.[0].originalError).toBe(failure);
+  expect(notify).not.toHaveBeenCalled();
+  pending.reject(new Error('late'));
+  await finished.promise;
+  expect(notify).toHaveBeenCalledTimes(1);
+});

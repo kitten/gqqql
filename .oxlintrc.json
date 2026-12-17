@@ -200,6 +200,9 @@
             "packages/builder/src/runtime.ts": {
               "builders": "@ref LLP 0017#profile-boundaries"
             },
+            "packages/errors/src/internal.ts": {
+              "wrapErrorPreservingDisclosure/wrappedCauses": "@ref LLP 0003#error-records"
+            },
             "packages/errors/src/state.ts": {
               "causes": "@ref LLP 0003#error-records",
               "safeErrors": "@ref LLP 0003#error-records"

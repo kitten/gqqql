@@ -5,6 +5,7 @@ import {
   pending,
   preparedVariables,
   returnedErrors,
+  responseLimits,
   type DirectColumnAccessor,
   type DirectColumnBinder,
 } from '@gqqql/execution/internal';
@@ -97,7 +98,7 @@ export type GraphQLIsTypeOfFn<TValue, TContext> = (
 
 /** Helpers for tracking and awaiting asynchronous resolver work. */
 export interface GraphQLResolveInfoHelpers {
-  readonly promiseAll: <T>(values: readonly (T | PromiseLike<T>)[]) => Promise<Awaited<T>[]>;
+  readonly promiseAll: <T>(values: readonly (T | PromiseLike<T>)[]) => Promise<T[]>;
   readonly track: (promises: readonly unknown[]) => void;
 }
 
@@ -134,7 +135,12 @@ export interface ExecutionArgs {
   abortSignal?: AbortSignal | null;
   enableEarlyExecution?: boolean | null;
   hooks?: ExecutionHooks | null;
-  options?: { readonly maxCoercionErrors?: number };
+  options?: {
+    readonly maxCoercionErrors?: number;
+    readonly maxFieldErrors?: number;
+    readonly maxNestedListExpansion?: number;
+    readonly maxResponseNodes?: number;
+  };
 }
 
 /** A callback that runs when tracked asynchronous work finishes. */
@@ -1545,11 +1551,25 @@ class ExecutionAdapter {
   }
 }
 
+function expansionLimits({
+  maxResponseNodes: total = Infinity,
+  maxNestedListExpansion: nested = Infinity,
+}: NonNullable<ExecutionArgs['options']>) {
+  if (total === Infinity && nested === Infinity) return;
+  if (total !== Infinity && (!Number.isSafeInteger(total) || total <= 0)) {
+    throw new RangeError('maxResponseNodes must be a positive safe integer or Infinity.');
+  }
+  if (nested !== Infinity && (!Number.isSafeInteger(nested) || nested <= 0)) {
+    throw new RangeError('maxNestedListExpansion must be a positive safe integer or Infinity.');
+  }
+  return { total, ordinary: nested, introspection: nested };
+}
+
 function adapt(
   args: ExecutionArgs,
   mode: 'execute' | 'subscribe' | 'incremental' = 'execute',
 ): Adapted {
-  const { schema, document, contextValue, rootValue, variableValues } = args;
+  const { schema, document, contextValue, rootValue, variableValues, options } = args;
   const abortSignal = args.abortSignal ?? undefined;
   const parsed = parsedDocument(document);
   const nativeDocument = parsed ?? toNativeDocument(document);
@@ -1613,6 +1633,8 @@ function adapt(
       variables: variableValues ?? undefined,
       scalars: scalars.size ? scalars : undefined,
       signal: abortSignal,
+      maxFieldErrors: options?.maxFieldErrors,
+      [responseLimits]: options && expansionLimits(options),
       [inputPlan]: plan,
       resolvers,
       subscribeResolvers,

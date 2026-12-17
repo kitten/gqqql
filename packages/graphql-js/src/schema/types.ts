@@ -665,6 +665,26 @@ export const isNonNullType = (type: unknown): type is GraphQLNonNull<GraphQLNull
 /** Tests whether a type is a scalar or enum. */
 export const isLeafType = (type: unknown): type is GraphQLLeafType =>
   isScalarType(type) || isEnumType(type);
+
+/** Returns the scalar or enum itself, throwing for wrapped and non-leaf types. */
+export function assertLeafType(type: unknown): GraphQLLeafType {
+  if (isLeafType(type)) return type;
+  const label =
+    typeof type === 'string'
+      ? JSON.stringify(type)
+      : type !== null && typeof type === 'object' && !isType(type)
+        ? '[object]'
+        : String(type);
+  throw new Error('Expected ' + label + ' to be a GraphQL leaf type.');
+}
+
+/** Tests whether an input field is non-null and has no default. */
+export function isRequiredInputField(field: GraphQLInputField): boolean {
+  return (
+    isNonNullType(field.type) && field.default === undefined && field.defaultValue === undefined
+  );
+}
+
 /** Tests whether a type is an interface or union. */
 export const isAbstractType = (type: unknown): type is GraphQLAbstractType =>
   isInterfaceType(type) || isUnionType(type);

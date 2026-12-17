@@ -10,8 +10,9 @@
 
 Include `MaxIntrospectionDepthRule` in `specifiedRules` with the list
 depth semantics and rejection message of the pinned GraphQL.js 17.1.0. Respect
-explicit rule replacement. Native runner security ceilings and masking
-do not apply to the shim (LLP 0018). Enforce the structural stack guard
+explicit rule replacement. The shim shares [opt-in execution limits](#execution-limits)
+with the engine. Runner defaults, admission policies and masking do not
+apply to the shim (LLP 0018). Enforce the structural stack guard
 (LLP 0006) on counted, mixed and custom-lexer input too. Report nesting
 at the opener as a syntax error and preserve earlier token errors.
 Visit, convert, resolve and stringify wrapped types iteratively, including
@@ -33,6 +34,10 @@ before promoting singleton literals to lists.
   with both extensionless and `.js` file imports and the public directory aliases.
   Keep the deep imports exercised by the [consumer probes](../bench/compat/probe.mjs)
   and the [published entry points](../packages/graphql-js/README.md#import-paths).
+- GraphQL Tools imports `assertLeafType` and `isRequiredInputField`. Return
+  the original scalar or enum and reject wrappers. Test outer non-null
+  input fields for the absence of both `default` and legacy `defaultValue`.
+  Check the v17 default first to avoid coercing lazy literal defaults.
 - The [differences table](../packages/graphql-js/README.md#differences-from-graphqljs-171)
   is updated with changes to observable shim behaviour. Add a workspace-built consumer
   probe when a change affects an end-to-end contract.
@@ -130,7 +135,19 @@ need to preserve their identities.
   extensions from a non-Error resolver failure, including source setup.
   Request coercion errors identified by an input path carry
   `BAD_USER_INPUT` when no error code is set. This lets Apollo classify
-  malformed input without source positions.
+  malformed input without source positions. Execution reports the first
+  variable failure regardless of `maxCoercionErrors`.
+  Preserve deliberate scalar `GraphQLError`s through variable, argument and
+  result conversion. Keep the thrown object as cause and original error.
+  Copy its extensions before engine input paths and coordinates. A resolver
+  can supply its own `extensions.inputPath`. A shallow copy of that path
+  retains ordinary resolver message and path handling. Use the
+  engine response path and a public message prefix of at most 1,024 UTF-16
+  units plus a truncation marker, avoiding a split surrogate pair. Preserve
+  the generic diagnostic and cause chain for unexpected variable and output
+  exceptions. Recognize output wrappers by [private identity](0003-package-architecture.explainer.md#error-records)
+  so arbitrary thrown records cannot expose nested errors. Literal validation
+  keeps explicit errors unchanged. See the [scalar conversion tests](../packages/graphql-js/src/__tests__/execution.scalar-errors.test.ts).
 - Execution: `ExecutionArgs` map to a gqqql request. `contextValue` passes
   through untouched. graphql-js resolvers are adapted onto gqqql's per-object
   form, with `info` built from the field plan. The shim records concrete
@@ -418,12 +435,34 @@ interface implementations with the schema that owns them.
 Build `GraphQLResolveInfo` from the native resolver field view. Expose its
 fields as enumerable own properties so object spread preserves the public
 shape. Lazily build field nodes, paths, variables and helpers.
+Declare `getAsyncHelpers().promiseAll<T>` as returning `Promise<T[]>` so
+GraphQL Tools can extend resolver info under strict library checking.
+Track all inputs for the completion hook even when one rejects. Verify
+[consumer declarations](../bench/compat/probe-types.mts.fixture) in the built fixture.
 Skip composite and enum output adaptation for scalar fields. Pass fresh
 arguments, context and a retainable info view even to callbacks that
 declare fewer parameters.
 The adapter may record an abstract or composite ancestor path during
 dispatch so later descendants can recover its concrete type. A resolver
 can retain its view after execution or a later subscription event.
+
+### Execution limits
+
+Read `ExecutionArgs.options` once per adaptation. Forward `maxFieldErrors`
+to the engine for validation and counting. Map `maxResponseNodes` to the
+total and `maxNestedListExpansion` to both independent expansion counters
+using the execution integration entry. Accept positive safe integers and
+`Infinity` for each. Omission means unlimited, including on wrapped schemas.
+Skip the expansion settings and budget when both expansion and total are
+unlimited. Keep settings and counters off cached routes and schema views.
+
+Use the [engine accounting and terminal results](0018-runner-security.guide.md#execution-and-delivery)
+unchanged, including cancellation, list cleanup, shared incremental charges
+and fresh counters per subscription event. The shim imports no runner policy
+and performs no additional document or response walk. Apollo forwards
+`executionOptions` to this same boundary. Leave request cancellation, HTTP
+status and public formatting to the host. Check [direct execution and delivery](../packages/graphql-js/src/__tests__/execution.limits.test.ts)
+and [Apollo forwarding](../bench/compat/server-requests.mjs).
 
 ### Subscription boundary
 

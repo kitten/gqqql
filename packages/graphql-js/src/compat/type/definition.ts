@@ -11,6 +11,8 @@ export {
   isInputType,
   isOutputType,
   isLeafType,
+  assertLeafType,
+  isRequiredInputField,
   isCompositeType,
   isAbstractType,
   isWrappingType,

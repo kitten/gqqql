@@ -6,6 +6,7 @@ import {
   type ErrorRecord,
   type ResponseError,
 } from '@gqqql/errors';
+import { wrappedErrorCause } from '@gqqql/errors/internal';
 import type { ASTNode, Source, SourceLocation } from './language/index';
 import { getLocation, sourceLine } from './language/source';
 
@@ -270,6 +271,33 @@ function wrapError(
   return result;
 }
 
+function hasCoercionPath(error: ResponseError, cause: GraphQLError): boolean {
+  const { extensions } = error;
+  if (!extensions || !Object.hasOwn(extensions, 'inputPath')) return false;
+  // NOTE(@kitten): Resolver extensions are shallow-copied. Coercion builds its own path.
+  return (
+    !Object.hasOwn(cause.extensions, 'inputPath') ||
+    extensions.inputPath !== cause.extensions.inputPath
+  );
+}
+
+const scalarMessageLimit = 1024;
+
+function scalarError(error: ResponseError, cause: GraphQLError, coordinate?: string): GraphQLError {
+  const extensions = Object.assign(Object.create(null), cause.extensions, error.extensions);
+  if (coordinate !== undefined) extensions.coordinate = coordinate;
+  let message = cause.message;
+  if (message.length > scalarMessageLimit) {
+    const last = message.charCodeAt(scalarMessageLimit - 1);
+    message =
+      message.slice(
+        0,
+        last >= 0xd800 && last <= 0xdbff ? scalarMessageLimit - 1 : scalarMessageLimit,
+      ) + '... (truncated)';
+  }
+  return wrapError(message, { path: error.path, cause, extensions }, error.locations);
+}
+
 /** Converts a native error record to a GraphQL error. */
 export function fromErrorRecord(error: ErrorRecord, source?: Source): GraphQLError {
   const syntax = isSyntaxError(error);
@@ -277,6 +305,10 @@ export function fromErrorRecord(error: ErrorRecord, source?: Source): GraphQLErr
 
   const { message, path, coordinate, cause } = error;
   const { extensions: recordExtensions } = error;
+  if (cause instanceof GraphQLError && hasCoercionPath(error, cause)) {
+    return scalarError(error, cause, coordinate);
+  }
+
   let extensions: GraphQLErrorExtensions | undefined;
   if (coordinate !== undefined || recordExtensions) {
     const copy: GraphQLErrorExtensions = Object.assign(Object.create(null), recordExtensions);
@@ -309,6 +341,12 @@ export function fromResponseError(
   error: ResponseError,
   cause = responseErrorCause(error),
 ): GraphQLError {
+  const wrapped = wrappedErrorCause(cause);
+  if (wrapped instanceof GraphQLError) return scalarError(error, wrapped);
+  if (cause instanceof GraphQLError && hasCoercionPath(error, cause)) {
+    return scalarError(error, cause);
+  }
+
   const extensions = error.extensions
     ? Object.assign(Object.create(null), error.extensions)
     : cause instanceof Error

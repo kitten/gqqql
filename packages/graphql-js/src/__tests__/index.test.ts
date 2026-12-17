@@ -2514,3 +2514,41 @@ test('selection replacement invalidates ancestor conversions and validation pass
     data: { child: { b: 7 } },
   });
 });
+
+test('combines parser controls with reusable validation and per-execution variables', () => {
+  const schema = buildSchema('type Query { ok(a: Int!, b: Int!): Boolean }');
+  const source = '# 😀\n{ __typename }';
+  const options = {
+    maxSourceLength: source.length,
+    maxTokens: 2,
+    maxLexicalTokens: 3,
+    maxComments: 1,
+  };
+  const document = parse(source, options);
+  for (const lower of [
+    { maxSourceLength: source.length - 1 },
+    { maxLexicalTokens: 2 },
+    { maxComments: 0 },
+  ]) {
+    expect(() => parse(source, { ...options, ...lower })).toThrow(GraphQLError);
+  }
+  const field = vi.fn(() => undefined);
+  const rules = [...specifiedRules, () => ({ Field: field })];
+  for (let i = 0; i < 2; i++) {
+    expect(validate(schema, document, rules, { maxErrors: 2 })).toEqual([]);
+    expect(executeSync({ schema, document, options: { maxResponseNodes: 1 } }).data).toEqual({
+      __typename: 'Query',
+    });
+  }
+  expect(field).toHaveBeenCalledTimes(1);
+  const variables = parse('query($a:Int!,$b:Int!) {ok(a:$a,b:$b)}');
+  expect(validate(schema, variables)).toEqual([]);
+  for (const maxCoercionErrors of [1, 10]) {
+    const result = executeSync({ schema, document: variables, options: { maxCoercionErrors } });
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors?.[0].extensions).toMatchObject({
+      inputPath: ['a'],
+      code: 'BAD_USER_INPUT',
+    });
+  }
+});

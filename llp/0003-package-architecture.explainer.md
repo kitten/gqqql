@@ -187,7 +187,11 @@ resolver error). They are
 collected in a context and returned as data. Formatting a syntax error computes its line and column
 (LLP 0000). `syntaxLocation` needs only the source and UTF-16 offset.
 Clamp the scan to the source bounds. Keep cause-presence and safe-error
-lookups on the internal errors entry, sharing state with the formatter. The shim provides `GraphQLError`. Tie-breaker: performance.
+lookups on the internal errors entry, sharing state with the formatter. Record the original cause of a
+disclosure-preserving wrapper privately by identity at creation. This lets
+adapters distinguish a wrapped failure from an arbitrary object carrying a
+`cause` property without granting disclosure or changing the response.
+The shim provides `GraphQLError`. Tie-breaker: performance.
 
 Validation and execution errors without supplied positions omit `locations`. Spec §7.1.6 makes them
 a SHOULD for errors tied to a point in the document, so this is a conscious,

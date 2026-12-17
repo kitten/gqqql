@@ -264,3 +264,99 @@ export async function checkApollo() {
     await server.stop();
   }
 }
+
+export async function checkApolloOptions() {
+  const schema = graphql.buildSchema(`
+    scalar Size
+    type Query { echo(size: Size): Int sizes: [Size] grid: [[Int]] bad: Int }
+  `);
+  const scalar = schema.getType('Size');
+  const code = 'GRAPHQL_VALIDATION_FAILED';
+  const reject = () => {
+    throw new graphql.GraphQLError('Invalid size', { extensions: { code, unit: 'bytes' } });
+  };
+  scalar.parseLiteral = reject;
+  scalar.parseValue = reject;
+  scalar.serialize = reject;
+  const fields = schema.getQueryType().getFields();
+  fields.sizes.resolve = () => [0];
+  fields.grid.resolve = () => [[1, 2]];
+  fields.bad.resolve = () => { throw new Error(hidden); };
+  const seen = [];
+  let checked = 0;
+  const server = new ApolloServer({
+    schema,
+    includeStacktraceInErrorResponses: false,
+    parseOptions: { maxSourceLength: 80, maxTokens: 32, maxComments: 1 },
+    validationOptions: { maxErrors: 2 },
+    validationRules: [context => ({
+      Field(node) {
+        checked++;
+        if (node.alias?.value === 'blocked') context.reportError(new graphql.GraphQLError('Blocked'));
+      },
+    })],
+    executionOptions: { maxFieldErrors: 1, maxNestedListExpansion: 2, maxResponseNodes: 4 },
+    plugins: [{
+      async requestDidStart() {
+        return { async didEncounterErrors({ errors }) { seen.push(errors[0]); } };
+      },
+    }],
+  });
+  try {
+    await server.start();
+    async function run(query, variables) {
+      const response = await server.executeOperation({ query, variables });
+      assert.equal(response.body.kind, 'single');
+      return response.body.singleResult;
+    }
+    const exact = '# ok\n{ bad }'.padEnd(80);
+    for (let i = 0; i < 2; i++) assert.equal((await run(exact)).data.bad, null);
+    assert.equal(checked, 1);
+    for (const [source, reason] of [
+      [exact + ' ', /source length/],
+      ['# one\n# two\n{ bad }', /too many comments/],
+      ['{ ' + 'a '.repeat(31) + '}', /more than 32 tokens/],
+    ]) {
+      const { errors } = await run(source);
+      assert.equal(errors[0].extensions.code, 'GRAPHQL_PARSE_FAILED');
+      assert.match(errors[0].message, reason);
+    }
+    const invalid = await run('{ a b c }');
+    assert.equal(invalid.errors.length, 3);
+    assert.match(invalid.errors[2].message, /aborted/i);
+    assert.equal((await run('{ blocked: bad }')).errors[0].message, 'Blocked');
+    for (const [query, variables] of [
+      ['{ echo(size: -1) }'],
+      ['query($n: Size) { echo(size: $n) }', { n: -1 }],
+      ['{ output: sizes }'],
+    ]) {
+      const { errors } = await run(query, variables);
+      assert.equal(errors[0].extensions.code, code);
+      assert.equal(errors[0].extensions.unit, 'bytes');
+      assert.match(errors[0].message, /Invalid size/);
+      assert.equal(seen.at(-1).extensions.code, code);
+    }
+    for (const cause of [new graphql.GraphQLError('Invalid'), new Error(hidden)]) {
+      scalar.parseValue = scalar.serialize = () => { throw cause; };
+      const input = await run('query($n: Size) { echo(size: $n) }', { n: -1 });
+      const output = await run('{ output: sizes }');
+      assert.equal(input.errors[0].extensions.code, 'BAD_USER_INPUT');
+      assert.equal(output.errors[0].extensions.code, 'INTERNAL_SERVER_ERROR');
+      assert.deepEqual(output.errors[0].path, ['output', 0]);
+      assert.ok(!JSON.stringify([input, output]).includes(hidden));
+    }
+    for (const [source, limit] of [
+      ['{ bad b: bad }', 'maxFieldErrors'],
+      ['{ grid }', 'maxNestedListExpansion'],
+      ['{ a: __typename b: __typename c: __typename d: __typename e: __typename }', 'maxResponseNodes'],
+    ]) {
+      const result = await run(source);
+      assert.equal(result.data, null);
+      assert.equal(result.errors.length, 1);
+      assert.equal(result.errors[0].extensions.code, 'OPERATION_LIMIT_EXCEEDED');
+      assert.ok(result.errors[0].message.includes(limit));
+    }
+  } finally {
+    await server.stop();
+  }
+}

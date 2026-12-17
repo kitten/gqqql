@@ -5,7 +5,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { checkApollo, checkEnvelop, checkYoga } from './server-requests.mjs';
+import { checkApollo, checkApolloOptions, checkEnvelop, checkYoga } from './server-requests.mjs';
 
 const require = createRequire(import.meta.url);
 const expected = process.argv[2] === 'shim' ? '@gqqql/graphql-js' : 'graphql';
@@ -74,6 +74,43 @@ async function probe(name, run) {
   }
 }
 
+await probe('Leaf assertions and required input fields', async () => {
+  const { GraphQLInt, GraphQLList, GraphQLNonNull, GraphQLEnumType, GraphQLInputObjectType } = graphql;
+  const choice = new GraphQLEnumType({ name: 'Choice', values: { YES: {} } });
+  const type = new GraphQLNonNull(GraphQLInt);
+  const list = new GraphQLList(type);
+  const fields = new GraphQLInputObjectType({
+    name: 'Filter',
+    fields: {
+      required: { type },
+      outer: { type: new GraphQLNonNull(list) },
+      optional: { type: list },
+      literal: { type, default: { literal: graphql.parseConstValue('0') } },
+      value: { type, default: { value: 0 } },
+      zero: { type, defaultValue: 0 },
+      flag: { type: new GraphQLNonNull(graphql.GraphQLBoolean), defaultValue: false },
+      empty: { type, defaultValue: null },
+    },
+  }).getFields();
+  const paths = expected === 'graphql' ? ['graphql'] : [
+    'graphql', 'graphql/index', 'graphql/index.js', 'graphql/type', 'graphql/type.js',
+    'graphql/type/index', 'graphql/type/index.js', 'graphql/type/definition', 'graphql/type/definition.js',
+  ];
+  for (const path of paths) {
+    for (const api of [await import(path), require(path)]) {
+      if (expected !== 'graphql') {
+        assert.equal(api.assertLeafType, graphql.assertLeafType);
+        assert.equal(api.isRequiredInputField, graphql.isRequiredInputField);
+      }
+      for (const leaf of [GraphQLInt, choice]) assert.equal(api.assertLeafType(leaf), leaf);
+      for (const other of [list, type, null]) assert.throws(() => api.assertLeafType(other), /leaf type/);
+      for (const [name, field] of Object.entries(fields)) {
+        assert.equal(api.isRequiredInputField(field), name === 'required' || name === 'outer', name);
+      }
+    }
+  }
+});
+
 await probe('Object checks after abstract resolution', () => {
   const schema = graphql.buildSchema('type Query { item: Item } union Item = Row type Row { value: String }');
   schema.getType('Row').isTypeOf = (row, context) => row.owner === context.user;
@@ -136,6 +173,10 @@ if (expected === '@gqqql/graphql-js') {
       await staged.subsequentResults.return?.();
     }
   });
+}
+
+if (expected === '@gqqql/graphql-js') {
+  await probe('Apollo options, custom validation and scalar errors', checkApolloOptions);
 }
 
 await probe('GraphQL Tools document compaction contract', () => {

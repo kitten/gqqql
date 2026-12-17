@@ -50,6 +50,8 @@ export {
   isInterfaceType,
   isIntrospectionType,
   isLeafType,
+  assertLeafType,
+  isRequiredInputField,
   isListType,
   isNamedType,
   isNonNullType,

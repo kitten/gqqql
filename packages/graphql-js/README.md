@@ -61,6 +61,8 @@ limits and error masking. A resolver error can expose its message to clients.
 | Errors | Validation and execution can refer to AST nodes and source locations | Results contain `GraphQLError` instances. The shim computes parser locations on access and preserves supplied nodes, locations and paths. Custom literal and introspection depth errors include `extensions.coordinate` when available. Wording can differ. The shim shortens long names, literals and scalar messages without reducing `maxErrors`. |
 | Schemas | Type classes directly hold configuration and resolvers | Field resolvers are writable. The underlying native schema is read-only. With or without SDL, the shim exposes applied directives and required AST properties such as field and input types. Optional members can be absent. Caller-supplied AST nodes retain their identity. Structural AST rewriting, `mapSchema`, merging and stitching are unsupported. |
 | Execution | The executor passes resolver metadata as data properties on `info`. | The shim passes `(source, args, context, info)` with the original context. Spreading `info` reads its [lazy properties](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#lazy-resolver-info). Native resolvers use a [different field interface](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#per-object-resolver-info). |
+| Scalar errors | Custom scalars can throw a `GraphQLError` with public metadata. | Literal validation preserves the error. Variable and output conversion copy explicit extensions, bound the public message to a 1,024-code-unit prefix plus a truncation marker and preserve the thrown error as `originalError` and `cause`. Engine paths and coordinates take precedence. Variable failures without a code receive `BAD_USER_INPUT` during execution. Other variable and serialization exceptions retain generic diagnostics. |
+| Execution options | Supports a variable coercion error limit | Execution reports the first variable failure and offers three opt-in [execution limits](#execution-limits). |
 | Returned errors | Returning an `Error` fails its field or list item. Subscription setup errors include the root response key in the path. | The shim preserves the returned error as `originalError` and skips descendant callbacks. Subscription setup errors omit `path`. Native execution treats returned errors as ordinary values. See [returned error tests](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/__tests__/execution.returned-errors.test.ts). |
 | Writable field resolver hooks | Read when resolving each field position | The shim [reads the hooks at the start of execution](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#resolver-routing-by-coordinate). Changes during a request apply to later executions. |
 | Null variable in `@include` or `@skip` | Coercing a null variable for `@include(if:)` or `@skip(if:)` raises an execution error, even when a non-null variable default makes the use valid. | Field collection reads the coerced variable directly. Null excludes the selection for `@include` and keeps it for `@skip`. See [LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#field-plans). |
@@ -73,6 +75,115 @@ limits and error masking. A resolver error can expose its message to clients.
 | Incremental delivery | GraphQL.js exposes current and legacy incremental APIs | `experimentalExecuteIncrementally` adapts the current format. The shim has no legacy incremental API. Validation checks `@defer` and `@stream` on every schema without enabling delivery. It reports a subscription root violation once. Ordinary coercion handles mistyped label and condition literals. Below the subscription root, `if: null` disables a directive with a nullable condition. GraphQL.js rejects that value. |
 | Feature profiles | GraphQL.js exposes standalone fragment argument and incremental entry points. | The standalone shim supports fragment arguments and incremental execution. A wrapped runtime schema retains its [feature settings](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md#profile-boundaries). |
 | Exports and identity | GraphQL.js ships its full public surface and internal module layout | The [export map](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/package.json) lists all supported import paths. Other paths fail to resolve. |
+
+### Request limits
+
+Use separate calls to configure all three stages. The example adds a rule to
+the standard checks and runs the operation only after validation succeeds.
+The numbers are illustrative.
+
+```ts
+import {
+  buildSchema, execute, GraphQLError, parse, specifiedRules, validate, type ValidationRule,
+} from '@gqqql/graphql-js';
+
+const schema = buildSchema('type Query { prices: [Int] }');
+const document = parse('{ prices }', {
+  maxSourceLength: 262_144, maxTokens: 5_000, maxComments: 1_000,
+});
+const noAliases: ValidationRule = context => ({
+  Field(node) {
+    if (node.alias) context.reportError(new GraphQLError('Aliases disabled', { nodes: node }));
+  },
+});
+const errors = validate(schema, document, [...specifiedRules, noAliases], { maxErrors: 20 });
+if (errors.length === 0) {
+  const controller = new AbortController();
+  const result = await execute({
+    schema, document, rootValue: { prices: [350, 425] },
+    abortSignal: controller.signal,
+    options: { maxFieldErrors: 20, maxNestedListExpansion: 50_000, maxResponseNodes: 100_000 },
+  });
+  console.log(result.data);
+}
+```
+
+- **Parsing** throws on invalid syntax or a limit breach. The fixed nesting
+  guard allows 256 active grammar constructs. Source length (UTF-16 code
+  units), significant tokens and comments are unlimited by default.
+  `maxLexicalTokens` takes precedence over `maxTokens`. Comments count
+  separately from significant tokens.
+- **Validation** returns up to 100 errors by default, then adds a truncation
+  diagnostic if another occurs. Generated excerpts are bounded individually.
+  Explicit rule errors stay intact and there is no aggregate text cutoff.
+  The fixed field merge work limit can end validation with a single
+  `Validation aborted.` error. Standard rules include introspection depth
+  checks. Suggestions are omitted. Passing a rule array replaces the defaults.
+- **Reuse** the same parsed document, schema and rule functions for repeat
+  requests. Successful checks can be reused, including custom visitors.
+  Keep rules independent of request state. A check that invokes a custom
+  literal hook runs again. Variables are coerced on each execution.
+  Execution reports the first variable coercion failure even when
+  `options.maxCoercionErrors` is supplied.
+- **Cancellation** belongs to the host. Call `controller.abort()` on
+  disconnect or timeout and pass the signal from `info.getAbortSignal()`
+  to downstream operations that support cancellation.
+
+`graphql` and `graphqlSync` accept the same execution `options` and
+`abortSignal`. They use their own parser and validation defaults.
+
+#### Execution limits
+
+Set each option to a positive safe integer or `Infinity`. Omitted limits
+are unlimited. The last permitted position or error is included.
+
+| Option | What counts |
+|---|---|
+| `maxFieldErrors` | Field errors, including list item errors. A limit of one permits the first error. |
+| `maxNestedListExpansion` | Each position introducing a second list on a path, even an empty or null inner list, and every field and item beneath it. Application and introspection counters start independently at the same limit. The native runner can configure them separately. |
+| `maxResponseNodes` | All executed fields and list items together, including root fields, null positions and introspection. |
+
+For a single field returning `[[1, 2]]`, the total is four and nested
+expansion is three. A flat list only consumes the total. These limits
+cannot bound response bytes, scalar contents or work already done by a
+resolver. Keep pagination, input policies and request quotas in the host.
+
+Counters span incremental patches and reset for each subscription event.
+Exceeding a limit cancels outstanding work and closes active list iterators.
+Before delivery the result has `data: null` and one error with
+`extensions.code` set to `OPERATION_LIMIT_EXCEEDED`. After delivery starts,
+the final update completes outstanding IDs with the error and `hasNext: false`.
+
+#### Apollo Server 5
+
+The [Apollo consumer checks](https://github.com/kitten/gqqql/blob/main/bench/compat/server-requests.mjs)
+use a package override so Apollo, GraphQL Tools and application imports of
+`graphql` all resolve to one built shim. Apollo 5.5 declares a GraphQL 16
+peer range. This override is outside that range. The shim reports the 17.1 API.
+With a schema and rule already defined, configure the server as follows.
+
+```ts
+const server = new ApolloServer({
+  schema,
+  parseOptions: { maxSourceLength: 262_144, maxTokens: 5_000, maxComments: 1_000 },
+  validationOptions: { maxErrors: 20 },
+  validationRules: [noAliases],
+  executionOptions: { maxFieldErrors: 20, maxNestedListExpansion: 50_000, maxResponseNodes: 100_000 },
+});
+```
+
+Apollo passes `parseOptions` to parsing and `validationOptions` to the first
+validation pass. With `maxRecursiveSelections` enabled, additional rules
+run in a later pass without those options. A document cache hit can skip
+both parsing and validation. Apollo forwards `executionOptions` as
+`ExecutionArgs.options` on each operation. This configuration supplies no
+request-specific abort signal. Apollo controls HTTP status, stack exposure
+and formatting.
+
+When migrating a schema, remove redundant declarations of built-in scalars.
+Consumers that inspect v17 resolver variables should read
+`info.variableValues.coerced`. Executable fragment interpolation in
+`graphql-tag` can require `loc.source`, which shim parser views omit.
 
 ### Import paths
 
@@ -175,7 +286,8 @@ for fields, abstract types and subscription sources.
 `abortSignal` carries cancellation. `hooks.asyncWorkFinished` runs after
 tracked work settles. The shim accepts `hideSuggestions`, `enableEarlyExecution`
 and `options.maxCoercionErrors` for compatibility. It omits suggestions and
-uses native scheduling and coercion limits regardless of those settings.
+uses native scheduling. See [request limits](#request-limits) for the three
+execution ceilings and first-error coercion behavior.
 
 ### `subscribe(args: ExecutionArgs): PromiseOrValue<AsyncGenerator<ExecutionResult, void, void> | ExecutionResult>`
 
@@ -195,13 +307,14 @@ to `"user"` and `path.key` set to `"author"`. The linked `path` also includes
 list indices. `fieldNodes` contains the selections merged into this field,
 and `parentType` is the concrete object type.
 
-`getAbortSignal()` returns the caller’s cancellation signal, if supplied.
+`getAbortSignal()` returns the signal for the resolver’s work, when available.
 `getAsyncHelpers()` returns the [promise helpers](#interface-graphqlresolveinfohelpers).
 
 ### `interface GraphQLResolveInfoHelpers`
 
 `track` registers pending work with the `asyncWorkFinished` hook.
-`promiseAll` calls `Promise.all` and tracks the inputs when the hook is present.
+`promiseAll<T>` returns `Promise<T[]>`. It calls `Promise.all` and tracks the
+inputs when the hook is present, including work still pending after rejection.
 
 ### `version = "17.1.0"`
 
@@ -901,6 +1014,16 @@ Matches the interface itself. Objects that implement it have their own type.
 ### `isIntrospectionType(type: GraphQLNamedType): boolean`
 
 Checks whether a type name starts with `__`.
+
+### `assertLeafType(type: unknown): GraphQLLeafType`
+
+Returns a scalar or enum unchanged. Lists, non-null wrappers and other
+types throw. Use `getNamedType` first to inspect the wrapped type.
+
+### `isRequiredInputField(field: GraphQLInputField): boolean`
+
+Only non-null fields without a default are required. Both `default`
+forms and legacy `defaultValue` count, including zero, false and null.
 
 ### `isLeafType: (type: unknown) => type is GraphQLLeafType`
 

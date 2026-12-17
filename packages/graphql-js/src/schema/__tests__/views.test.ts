@@ -3,6 +3,7 @@ import {
   buildSchema,
   isEnumType,
   isInputObjectType,
+  isRequiredInputField,
   isScalarType,
   lexicographicSortSchema,
   printSchema,
@@ -12,7 +13,7 @@ test('keeps projected defaults lazy and independently writable on each input sit
   const schema = buildSchema(`
     scalar Token
     directive @tag(key: Token = "D") on INPUT_FIELD_DEFINITION | ENUM_VALUE
-    input Filter { key: Token = "I" @tag }
+    input Filter { key: Token! = "I" @tag }
     enum Choice { A @tag }
     type Query { select(key: Token = "Q", filter: Filter): Choice }
   `);
@@ -29,6 +30,7 @@ test('keeps projected defaults lazy and independently writable on each input sit
   expect(input.astNode?.directives?.[0].name.value).toBe('tag');
   expect(choice.getValue('A')).toBe(choice.getValues()[0]);
   expect(choice.getValue('A')?.astNode?.directives?.[0].name.value).toBe('tag');
+  expect(isRequiredInputField(input)).toBe(false);
   expect(input.default?.literal).toMatchObject({ value: 'I' });
   input.defaultValue = 0;
   arg.default = undefined;

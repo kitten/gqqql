@@ -1,5 +1,10 @@
 // @ref LLP 0003#error-records
-import { hasResponseErrorCause, safeError } from '../internal';
+import {
+  hasResponseErrorCause,
+  safeError,
+  wrappedErrorCause,
+  wrapErrorPreservingDisclosure,
+} from '../internal';
 import { expect, it } from 'vitest';
 import {
   formatError,
@@ -93,4 +98,12 @@ it('selects safe extensions without modifying the marked error or authorizing a 
   expect(safeError({ ...error })).toBeUndefined();
   expect(markSafeError(error)).toBe(error);
   expect(safeError(error)?.extensions).toBe(error.extensions);
+});
+
+it('recognizes only the original disclosure wrapper without trusting nested cause properties', () => {
+  const cause = Object.freeze(new Error('original'));
+  const wrapper = wrapErrorPreservingDisclosure('generic', cause);
+  expect(wrappedErrorCause(wrapper)).toBe(cause);
+  expect(wrappedErrorCause({ ...wrapper })).toBeUndefined();
+  expect(safeError(wrapper)).toBeUndefined();
 });
