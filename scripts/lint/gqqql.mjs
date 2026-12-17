@@ -4,7 +4,7 @@ import documentName from './document-name.mjs';
 import paragraphs from './paragraphs.mjs';
 import { scanRules } from './scans.mjs';
 import noUnsafeRegex from './unsafe-regex.mjs';
-import { acceptsSourceComment } from '../check-documentation.mjs';
+import { acceptsSourceComment, leadingAlgorithmNotes } from '../check-documentation.mjs';
 
 const collections = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
 const syncArrayMethods = new Set([
@@ -452,8 +452,16 @@ const noPolicyComments = {
     return {
       Program() {
         const source = context.sourceCode;
-        for (const comment of source.getAllComments()) {
-          const raw = source.getText(comment);
+        const text = source.getText();
+        const comments = source.getAllComments().map(comment => ({
+          pos: comment.range[0],
+          end: comment.range[1],
+          raw: source.getText(comment),
+          comment,
+        }));
+        const leading = leadingAlgorithmNotes(text, comments);
+        for (const { pos, raw, comment } of comments) {
+          if (leading.has(pos)) continue;
           const exportDoc = raw.startsWith('/**') && source.getTokenAfter(comment)?.value === 'export';
           if (!acceptsSourceComment(raw, exportDoc)) {
             context.report({ node: comment, message: 'Record policy in an LLP and use a source reference.' });

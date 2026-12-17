@@ -331,6 +331,12 @@ const cases = [
       + 'Reflect.setPrototypeOf(queue, null);',
     count: 7,
   },
+  ...['Run the project release script on every change.', 'Use the operator account to publish.'].map(line => ({
+    rule: 'no-policy-comments', file: 'packages/validation/src/merge.ts',
+    allowed: '// @ref LLP 0008\n// This walk groups response names.\nexport const merge = 1;',
+    forbidden: `// @ref LLP 0008\n// ${line}\n// A later paragraph.\nexport const merge = 1;`,
+    count: 2,
+  })),
   {
     rule: 'no-policy-comments', file: 'packages/execution/src/index.ts',
     allowed: [
@@ -340,13 +346,15 @@ const cases = [
       'export function collect() {}',
     ].join('\n'),
     forbidden: [
+      '// @ref LLP 0009#field-plans',
+      '// Keep legacy admission rules in this file.',
       '// NOTE(@kitten): A historical workaround because callers should do this.',
       '/** @ref LLP 0009#field-plans */',
       'export const empty = [];',
       '/** Callers must validate the document. */',
       'export type Request = string;',
     ].join('\n'),
-    count: 3,
+    count: 4,
   },
   {
     rule: 'no-legacy-fragment-option', file: 'packages/ast/src/features.ts',

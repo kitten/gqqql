@@ -59,7 +59,10 @@ text. Historical experiment logs stay outside the public tree.
 Bundled declarations retain public TSDoc. Other comments in production,
 tests and scripts are sparse `// @ref` references,
 required tool annotations or `NOTE(@kitten):` for non-obvious local intent;
-no rationale, policy or exceptions. Keep formatter and lint suppressions
+no rationale, policy or exceptions. A file may follow its leading `// @ref`
+with contiguous plain `//` lines that describe how that file differs from the
+specification. A blank line or an instruction to contributors ends that
+block. Keep formatter and lint suppressions
 out of source. Use `pnpm run fix` and review wrapping and paragraph breaks
 before running `pnpm run check`. Model sources may state assumptions.
 

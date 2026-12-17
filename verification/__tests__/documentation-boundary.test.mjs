@@ -21,6 +21,30 @@ test('accepts attributed source material, fenced examples and benchmark measurem
   expect(markdownIssues(markdown)).toEqual([]);
 });
 
+test('accepts plain algorithm lines directly under a leading LLP reference', () => {
+  const code = [
+    '// @ref LLP 0008#field-merge-scope-visitation',
+    '// Spec §5.3.2 unfolds every spread path and compares every field pair.',
+    '// This walk groups one response name by signature.',
+    'export const merge = 1;',
+    '// A later note is an exception.',
+  ].join('\n');
+  expect(commentIssues('fixture.ts', code).map(issue => issue.line)).toEqual([5]);
+});
+
+test('ends plain algorithm lines at a blank line or a policy statement', () => {
+  for (const gap of [
+    '', '// This must apply.', '// Keep legacy admission rules in this file.',
+    '// Run the project release script on every change.', '// Use the operator account to publish.',
+    '// One walk collects names. Run the formatter.', '// Reject the current design.', '// A value is interned. Retain existing checks.',
+  ]) {
+    const code = ['// @ref LLP 0008', gap, '// A separate paragraph.', 'export const merge = 1;'];
+    expect(commentIssues('fixture.ts', code.join('\n')).map(issue => issue.line)).toEqual(
+      gap ? [2, 3] : [3],
+    );
+  }
+});
+
 test('rejects inline comment rationale without confusing it with literal text', () => {
   const code = [
     'const path = "https://example.test/rules";',
