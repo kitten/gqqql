@@ -215,7 +215,8 @@ need to preserve their identities.
 ### Dispatch for specified validation rules
 
 Export a frozen `specifiedRules` array to match GraphQL.js. Resolve each
-rule by function identity. Skip native conversion when only
+rule by function identity. The validation cache can hold both rule functions
+and the frozen specified-rules array as keys. Skip native conversion when only
 custom visitors remain. Reuse the standard kind index when
 the native adapters match in order, including copied arrays with extra
 visitors. Run other adapter sequences directly. Preserve duplicates

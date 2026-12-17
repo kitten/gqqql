@@ -43,7 +43,7 @@ introspect. Trusted source skips open-text demand ceilings. Apply the
 native merge work and diagnostic text budgets during trusted registration.
 Reject an invalid entry at construction with its first validation error.
 Transport limits, explicit introspection denial, configured execution deadlines,
-`maxFieldErrors`, input policies and masking still apply. Unknown IDs follow the existing rejection path.
+`maxFieldErrors`, response field and list limits, input policies and masking still apply. Unknown IDs follow the existing rejection path.
 Resolve the introspection mode to `bounded` for open source and `manifest`
 for trusted admission. Accept `deny` for either. Reject `manifest` on an
 open runner and `bounded` on a trusted-only runner at construction.
@@ -403,6 +403,10 @@ separate from AST proofs. See LLP 0007, LLP 0009 and LLP 0010.
 
 ### Execution and delivery
 
+Keep deadlines opt-in because acceptable resolver latency depends on the
+application. Recommend finite deadlines for public endpoints, chosen from
+observed operation latency, and propagation of cancellation to downstream work.
+
 By default, execution deadlines are disabled (`Infinity`) across `createRunner`,
 HTTP, decoded `runOperation` and `createWebSocketRunner` (including subscription
 events). When disabled (`Infinity` or `0`), skip deadline `performance.now()`
@@ -476,6 +480,33 @@ path and null it using ordinary non-null propagation. Close unfinished
 deferred work and list sources, and retain the data already delivered.
 Capture unfinished positions from the request's pending work only on
 expiry. Do not retain timeout state across executions.
+
+On open and trusted runners, `maxResponseNodes` bounds the sum of
+executed fields and list items. Include root fields, every list level, null
+positions and introspection in a single total. Exclude the response envelope,
+unselected fields and the contents of opaque scalar values. Treat the total
+as a separate opt-in ceiling so applications can continue serving flat lists
+of any size by default. Apply the total first when one reservation would
+exceed both limits. This check cannot bound allocation inside a resolver.
+
+Apply `maxNestedListExpansion` independently of the total. Keep
+separate counters for application and introspection fields. Classify by the
+concrete parent type, so aliases and selections of `__typename` on application
+objects cannot move charges into introspection. Accept positive safe integers
+and `Infinity`. Reset all counters for each operation or subscription event.
+Share them across all siblings and delivery stages.
+
+For nested expansion, exempt the first list on each path and ordinary fields beneath it.
+Start counting at each position introducing another list, even for an empty
+or null result. This includes an inner list at an index of a list of lists.
+Count that position and every descendant field and item once. Object fields
+preserve list ancestry. Count merged fields once and distinct aliases separately.
+Reserve live positions before dispatch, including one per batch destination.
+Reserve array items before completion storage and iterable items as pulled.
+Do not refund work on null propagation. A failed reservation terminates the
+operation through the same cancellation and publication path as the field error
+ceiling. This bounds multiplicative expansion. Hosts still own flat list sizes,
+work inside resolvers and response bytes.
 
 Bound live field errors per execution (and per subscription event) with
 `security.limits.maxFieldErrors` (default `1,000`; positive safe integer or
@@ -582,7 +613,7 @@ LLP 0015 and LLP 0016.
 | Input policy or weighted cost rejection | `input`. Request error with no `data` and no resolver execution. | Default 422 for a single HTTP reply. WS operation error. |
 | Deadline after selection, before execution starts | `input`. Request error with no `data`. | 408 for a single HTTP reply. WS operation error. |
 | Execution deadline or unexpected field failure | `execution`. Keep completed values, null unfinished fields with their response paths on timeout, and apply normal null propagation. | Existing single-result status of 294 when data and errors are present. Once streaming starts, use its payload and terminal messages. Subscription events with errors use the execution-result channel. |
-| Field error ceiling (`maxFieldErrors`) | `execution`. Abort execution immediately and return `{ data: null, errors: [OPERATION_LIMIT_EXCEEDED] }` (safe under masking). | Existing single-result status of 294. Once incremental streaming starts, complete remaining pending IDs with the safe `OPERATION_LIMIT_EXCEEDED` error and `hasNext: false`. Subscription events apply the ceiling per event. |
+| Execution ceilings (`maxFieldErrors`, `maxNestedListExpansion`, `maxResponseNodes`) | `execution`. Abort execution immediately and return `{ data: null, errors: [OPERATION_LIMIT_EXCEEDED] }` (safe under masking). | Existing single-result status of 294. Once incremental streaming starts, complete remaining pending IDs with the safe `OPERATION_LIMIT_EXCEEDED` error and `hasNext: false`. Subscription events apply the ceiling per event. |
 | Host failure without a GraphQL result | Transport failure, or a rejected decoded promise for a host programming failure. Preserve host cause. | Generic 500 before a reply. After output starts, close through the transport's failure path. |
 
 Keep LLP 0016 media negotiation, accepted SSE and multipart framing for
@@ -742,7 +773,10 @@ native AST provenance.
 | Variable list ceiling | `maxVariableListDepth` · list wrappers per variable definition, default the deepest schema input list nesting and at least 1 |
 | Validation error ceiling | `maxValidationErrors` · 20 returned errors |
 | Field error ceiling | `maxFieldErrors` · 1,000 field errors per execution (or subscription event) |
+| Total response fields and items | `maxResponseNodes` · `Infinity` by default |
+| Nested list expansion | `maxNestedListExpansion` · 50,000 positions per execution or subscription event |
 | Introspection group | `introspection` |
+| Introspection expansion | `maxNestedListExpansion` · 300,000 positions, independent of application fields |
 | Introspection selector | `mode` |
 | Open mode value | `'bounded'` · default on open endpoints |
 | Trusted mode value | `'manifest'` · default for registered-ID endpoints |

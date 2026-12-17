@@ -15,6 +15,7 @@ function fieldsFor(
   scope: SelectionScope,
   type: ObjectType,
   builder: ProjectionBuilder,
+  listDepth: number,
 ): readonly Instruction[] | undefined {
   if (type.name.startsWith('__')) return;
 
@@ -28,7 +29,7 @@ function fieldsFor(
     if (field.coordinate) builder.coordinates.add(field.coordinate);
     else if (field.name !== '__typename') return;
     builder.bytes += 96 + field.responseKey.length * 2;
-    const output = compile(plan, field, field.definition.type, builder);
+    const output = compile(plan, field, field.definition.type, builder, listDepth);
     if (!output) return;
 
     const [key] = Object.keys({ [field.responseKey]: 0 });
@@ -43,6 +44,7 @@ function compile(
   field: FieldPlan,
   type: TypeRef,
   builder: ProjectionBuilder,
+  listDepth: number,
 ): Output | undefined {
   builder.bytes += 48;
   if (field.name === '__typename') {
@@ -52,13 +54,29 @@ function compile(
   const required = type.kind === Kind.NonNullType;
   const shape = required ? type.type : type;
   if (shape.kind === Kind.ListType) {
-    const item = compile(plan, field, shape.type, builder);
-    return item && { kind: OutputKind.List, required, item };
+    builder.bytes += 8;
+    const item = compile(plan, field, shape.type, builder, listDepth + 1);
+    return (
+      item && {
+        kind: OutputKind.List,
+        required,
+        item,
+        chargeItems: listDepth > 0 || item.kind === OutputKind.List,
+      }
+    );
   }
   const leaf = field.namedReturnType;
   if (leaf?.kind === Kind.ObjectType && field.children) {
-    const fields = fieldsFor(plan, field.children, leaf, builder);
-    return fields && { kind: OutputKind.Object, required, fields };
+    builder.bytes += 8;
+    const fields = fieldsFor(plan, field.children, leaf, builder, listDepth);
+    if (!fields) return;
+
+    let charge = 0;
+    if (listDepth > 1) charge = fields.length;
+    else if (listDepth === 1) {
+      for (const field of fields) if (field.output.kind === OutputKind.List) charge++;
+    }
+    return { kind: OutputKind.Object, required, fields, charge };
   }
   if (leaf?.kind === Kind.EnumType) {
     return { kind: OutputKind.Enum, required, values: leaf.valueMap };
@@ -89,7 +107,7 @@ export function depthPlan(operation: OperationPlan, field: FieldPlan): DepthPlan
   if (program?.projection !== undefined) return program.projection;
   // NOTE(@kitten): The base includes the retained targets array. Charge each reference in fieldsFor.
   const builder: ProjectionBuilder = { coordinates: new Set(), targets: [], bytes: 160 };
-  const output = compile(operation, field, field.definition.type, builder);
+  const output = compile(operation, field, field.definition.type, builder, 0);
   const projection = output
     ? { output, coordinates: builder.coordinates, targets: builder.targets }
     : null;

@@ -11,6 +11,7 @@ export {
 export {
   preparedVariables,
   subscriptionEventDeadline,
+  responseLimits,
   operationCost,
   defaultMethod,
   directResolver,

@@ -7,6 +7,10 @@
 
 ## Workloads
 
+Set `maxResponseNodes` and both `maxNestedListExpansion` limits to `Infinity` for ordinary
+benchmark workloads. Keep policy probes separate. Choose production defaults
+independently of benchmark fixture sizes.
+
 Keep a small maintained core in the [benchmark workspace](../bench/package.json):
 parser/printer comparisons, synchronous/asynchronous and per-object/batch
 execution, and the direct/HTTP GraphQL.js scoreboard. These cover fresh and

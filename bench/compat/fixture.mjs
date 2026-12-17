@@ -8,6 +8,7 @@ const assets = [
   ['bench/compat/extra-consumers.mjs', ['extra-consumers.mjs']],
   ['bench/compat/argument-workloads.mjs', ['argument-workloads.mjs', 'bench/compat/argument-workloads.mjs']],
   ['bench/compat/mercurius-workloads.mjs', ['mercurius-workloads.mjs', 'bench/compat/mercurius-workloads.mjs']],
+  ['bench/runner-security.mjs', ['bench/runner-security.mjs']],
   ['bench/scoreboard-http.mjs', ['bench/scoreboard-http.mjs']],
   ['bench/scoreboard-fixtures.mjs', ['bench/scoreboard-fixtures.mjs']],
   ['bench/scoreboard-output.mjs', ['bench/scoreboard-output.mjs']],

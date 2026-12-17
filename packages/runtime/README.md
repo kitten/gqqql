@@ -354,7 +354,30 @@ fail.
 | `maxFieldMergeComparisons` | 100,000 per document |
 | `maxVariableListDepth` | Maximum list depth across schema inputs, with a minimum of 1 |
 | `maxValidationErrors` | 20 returned errors |
+| `maxResponseNodes` | `Infinity` for the combined number of fields and list items |
+| `maxNestedListExpansion` | 50,000 response positions across nested lists |
 | `maxOperationCost` | `Infinity` for the combined cost of fields and lists |
+
+Set `security.limits.maxResponseNodes` to a positive safe integer to
+limit the whole operation, including flat lists and introspection. Each
+executed field and each list item count as one node, even when null. For example,
+`{ users { id name } }` with ten users counts as 31 nodes (one root field, ten
+items and twenty fields). Merged selections count once per parent. Aliases
+with different response keys count separately. The runner checks this limit
+alongside the nested list limits. It does not measure serialized bytes.
+
+`maxNestedListExpansion` starts counting at the second list along each
+response path. In `{ users { name friends { id } } }`, the runner counts
+one `friends` field per user, even when empty or null, plus one list item
+and one `id` per friend. Ten users with five friends each use 110 positions.
+The first list, its items and `name` are free. For `[[Int]]`, each inner
+list and each integer position counts.
+
+All branches, including deferred and streamed results, share these budgets.
+Each subscription event starts fresh. Both limits apply to trusted documents
+too. Exceeding either stops execution with `OPERATION_LIMIT_EXCEEDED`. Set
+a limit to `Infinity` to disable it. Keep pagination in resolvers to bound individual
+lists and work done before the runner receives them.
 
 The runner derives `maxVariableListDepth` from field arguments, input object
 fields and directive arguments. Variables inside custom scalar literals may
@@ -380,12 +403,20 @@ query doesn’t change its coordinate.
 Open endpoints default to `'bounded'`. Trusted registries default to
 `'manifest'`. Both accept `'deny'`, which still allows `__typename`.
 
-### `type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode; }`
+### `type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode; readonly maxNestedListExpansion: number; }`
+
+`security.introspection.maxNestedListExpansion` gives introspection its own
+budget of 300,000 positions, independent of the application limit.
 
 Bounded introspection defaults to a depth of 15 fields, a list depth of 3
 and two re-entries per field, or nine for `__Type.ofType`.
 
 ### `interface Deadlines`
+
+For public endpoints, set finite deadlines based on the latency of legitimate
+queries, mutations and subscription events in your application. Pass the
+resolver's `field.signal` to downstream calls that support cancellation.
+Deadlines cannot interrupt synchronous JavaScript or undo completed writes.
 
 `queryMs`, `mutationMs` and `subscriptionEventMs` all default to `Infinity`
 (disabled across `createRunner`, HTTP, `runOperation` and

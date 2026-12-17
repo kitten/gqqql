@@ -6,6 +6,10 @@ import { afterAll, bench } from 'vitest';
 import { matrixOptions, preflight } from './execution-preflight.js';
 
 const options: RunnerOptions = {
+  security: {
+    limits: { maxNestedListExpansion: Infinity, maxResponseNodes: Infinity },
+    introspection: { maxNestedListExpansion: Infinity },
+  },
   schema: schemaFromSDL(parseSchema('type Query { echo(n: Int!): Int! }')),
   plainResolvers: { 'Query.echo': (_root, args) => args.n },
 };

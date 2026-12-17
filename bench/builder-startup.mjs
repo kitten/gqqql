@@ -1,5 +1,6 @@
 // @ref LLP 0013#builder-comparisons
 import assert from 'node:assert/strict';
+import { benchmarkSecurity } from './runner-security.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -77,7 +78,7 @@ function checkSchema(schema) {
 }
 function runConstruction(fixture, arm) {
   const bundle = construct(fixture, arm);
-  return arm.endsWith('-runner') ? createRunner({ ...bundle, validateSchema: true }) : bundle;
+  return arm.endsWith('-runner') ? createRunner({ ...bundle, validateSchema: true, security: benchmarkSecurity }) : bundle;
 }
 async function checkRunner(runner, fixture) {
   assert.equal(typeof runner, 'function');
@@ -99,7 +100,7 @@ async function checkBundle(bundle, fixture, printed, existingRunner) {
   assert.deepEqual(normalize(await execute({ ...bundle, document })), fixture.expected);
   for (const registry of ['plainResolvers', 'resolvers', 'batchResolvers']) assert.equal(bundle[registry], undefined);
   for (const [name, callback] of Object.entries(fixture.abstractResolvers)) assert.equal(bundle.abstractResolvers[name], callback);
-  await checkRunner(existingRunner ?? createRunner({ ...bundle, validateSchema: true }), fixture);
+  await checkRunner(existingRunner ?? createRunner({ ...bundle, validateSchema: true, security: benchmarkSecurity }), fixture);
 }
 function checkFresh(first, second) {
   assert.notEqual(first.schema, second.schema);
@@ -140,7 +141,7 @@ if (coldArm !== undefined) {
   const startCPU = process.cpuUsage();
   const start = performance.now();
   const bundle = construct(fixture, coldArm);
-  const value = coldArm.endsWith('-runner') ? createRunner({ ...bundle, validateSchema: true }) : bundle;
+  const value = coldArm.endsWith('-runner') ? createRunner({ ...bundle, validateSchema: true, security: benchmarkSecurity }) : bundle;
   const ns = (performance.now() - start) * 1e6;
   const usedCPU = process.cpuUsage(startCPU);
   if (coldArm.startsWith('builder-') && !builderNeedsValidation) assert.equal(schemaAPI.schemaValidationRequired(bundle.schema), false);

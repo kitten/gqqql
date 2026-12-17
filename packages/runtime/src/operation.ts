@@ -4,6 +4,7 @@ import type { ExecutionRequest } from '@gqqql/execution';
 import {
   executeValidated,
   normalizeIncrementalOptions,
+  responseLimits,
   operationCost,
   operationDeadline,
   subscriptionEventDeadline,
@@ -137,6 +138,17 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
   const enforceInputPolicies =
     active.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity;
 
+  const expansion =
+    security.limits.maxResponseNodes === Infinity &&
+    security.limits.maxNestedListExpansion === Infinity &&
+    security.introspectionExpansion === Infinity
+      ? undefined
+      : {
+          total: security.limits.maxResponseNodes,
+          ordinary: security.limits.maxNestedListExpansion,
+          introspection: security.introspectionExpansion,
+        };
+
   function executionRequest(
     schema: Schema,
     document: Document,
@@ -166,6 +178,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
       [operationDeadline]: deadline,
       [subscriptionEventDeadline]: security.deadlines.subscriptionEventMs,
       [operationCost]: enforceInputPolicies ? security.limits.maxOperationCost : undefined,
+      [responseLimits]: expansion,
       maxFieldErrors: security.limits.maxFieldErrors,
       [validatedDocument]: true,
       validate: false,

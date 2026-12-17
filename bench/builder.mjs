@@ -1,5 +1,6 @@
 // @ref LLP 0013#builder-comparisons
 import assert from 'node:assert/strict';
+import { benchmarkSecurity } from './runner-security.mjs';
 import {writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -95,7 +96,7 @@ if(coldArm){
  const startCPU=process.cpuUsage();
  const start=performance.now();
  const bundle=coldArm.startsWith('builder-natural')?buildNatural():coldArm.startsWith('builder')?build():fromSDL('default',coldArm.includes('bound'));
- const value=coldArm.endsWith('runner')?createRunner({...bundle,validateSchema:true}):bundle;
+ const value=coldArm.endsWith('runner')?createRunner({...bundle,validateSchema:true,security:benchmarkSecurity}):bundle;
  const ns=(performance.now()-start)*1e6;
  const usedCPU=process.cpuUsage(startCPU),cpuUs=usedCPU.user+usedCPU.system;
  assert(coldArm.endsWith('runner')?typeof value==='function':!!value.schema);
@@ -127,10 +128,10 @@ for(const [name,run,check] of ordered([
  ['startup/builder-natural-schema',()=>buildNatural(),b=>assert.equal(printSchema(b.schema),printSchema(twin.schema))],
  ['startup/sdl-schema',()=>fromSDL(),b=>assert.equal(printSchema(b.schema),printSchema(twin.schema))],
  ['startup/sdl-bound-schema',()=>fromSDL('default',true),b=>assert.equal(printSchema(b.schema),printSchema(twin.schema))],
- ['startup/builder-runner',()=>createRunner({...build(),validateSchema:true}),v=>assert.equal(typeof v,'function')],
- ['startup/builder-natural-runner',()=>createRunner({...buildNatural(),validateSchema:true}),v=>assert.equal(typeof v,'function')],
- ['startup/sdl-runner',()=>createRunner({...fromSDL(),validateSchema:true}),v=>assert.equal(typeof v,'function')],
- ['startup/sdl-bound-runner',()=>createRunner({...fromSDL('default',true),validateSchema:true}),v=>assert.equal(typeof v,'function')],
+ ['startup/builder-runner',()=>createRunner({...build(),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v,'function')],
+ ['startup/builder-natural-runner',()=>createRunner({...buildNatural(),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v,'function')],
+ ['startup/sdl-runner',()=>createRunner({...fromSDL(),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v,'function')],
+ ['startup/sdl-bound-runner',()=>createRunner({...fromSDL('default',true),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v,'function')],
 ]))await measure(name,run,check);
 for(const [name,bundle]of ordered([['builder',built],['sdl',twin]]))
  await measure('printing/'+name,()=>printSchema(bundle.schema),v=>assert.equal(v,printSchema(twin.schema)));

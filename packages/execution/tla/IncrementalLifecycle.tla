@@ -3,7 +3,9 @@ EXTENDS Integers, FiniteSets, TLC
 
 \* LLP 0010 and LLP 0012. Contract for concurrent invalidation, pruned async
 \* stream reads, lookahead fatal propagation, deadline folding, flush-window
-\* release, and maxFieldErrors termination in packages/execution/src/incremental.ts.
+\* release, and execution limit termination in packages/execution/src/incremental.ts.
+\* fieldErrorLimit abstracts maxFieldErrors, maxNestedListExpansion and maxResponseNodes.
+\* The trigger is nondeterministic. Position accounting is outside this model.
 VARIABLES
   initialState,
   streamOpened,

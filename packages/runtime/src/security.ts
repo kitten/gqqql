@@ -28,7 +28,12 @@ export type Limits = Readonly<typeof defaultLimits> & {
   readonly maxVariableListDepth: number;
 };
 
-/** Time limits in milliseconds for queries, mutations and individual subscription events. */
+/**
+ * Cooperative time limits in milliseconds for queries, mutations and individual
+ * subscription events. Disabled by default. For public endpoints, set finite
+ * deadlines based on observed operation latency and pass the resolver's
+ * AbortSignal to downstream calls that support cancellation.
+ */
 export interface Deadlines {
   readonly queryMs: number;
   readonly mutationMs: number;
@@ -44,8 +49,11 @@ export interface HTTPPolicy {
 
 /** The introspection mode for open queries, trusted documents or disabled access. */
 export type IntrospectionMode = 'bounded' | 'manifest' | 'deny';
-/** Introspection access mode and selection depth limits. */
-export type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
+/** Introspection access mode, selection depth and nested list expansion limits. */
+export type IntrospectionPolicy = DepthPolicy & {
+  readonly mode: IntrospectionMode;
+  readonly maxNestedListExpansion: number;
+};
 
 /** Runner settings for resource limits, deadlines, introspection, HTTP and error masking. */
 export interface RunnerSecurityPolicy {
@@ -60,6 +68,7 @@ export interface ResolvedSecurity {
   readonly identity: symbol;
   readonly limits: Readonly<Omit<Limits, 'coordinateOverrides'>>;
   readonly denyIntrospection: boolean;
+  readonly introspectionExpansion: number;
   readonly deadlines: Deadlines;
   readonly http: HTTPPolicy;
   readonly maskErrors: boolean;
@@ -67,7 +76,12 @@ export interface ResolvedSecurity {
 }
 
 const defaultDepth: DepthLimits = { maxDepth: 12, maxListDepth: 4, maxSelfReferences: 1 };
-const defaultIntrospection: DepthLimits = { maxDepth: 15, maxListDepth: 3, maxSelfReferences: 2 };
+const defaultIntrospection = {
+  maxDepth: 15,
+  maxListDepth: 3,
+  maxSelfReferences: 2,
+  maxNestedListExpansion: 300_000,
+};
 const defaultLimits = {
   ...defaultDepth,
   maxSourceCodeUnits: 256 * 1024,
@@ -87,6 +101,8 @@ const defaultLimits = {
   maxValidationErrors: 20,
   maxFieldErrors: 1_000,
   maxOperationCost: Infinity,
+  maxNestedListExpansion: 50_000,
+  maxResponseNodes: Infinity,
 };
 const defaultDeadlines: Deadlines = {
   queryMs: Infinity,
@@ -429,11 +445,11 @@ export function resolveSecurity(
   if (lists) defaults.maxVariableListDepth = lists.inputDepth;
   const limitPolicy = numbers(defaults, limits, 'limits');
   const ordinaryDepth = depthLimits(limitPolicy);
-  const introspectionDepth = numbers(defaultIntrospection, introspection, 'limits');
+  const introspectionPolicy = numbers(defaultIntrospection, introspection, 'limits');
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
   const inspection = compileDepthPolicy(
     schema,
-    introspectionDepth,
+    depthLimits(introspectionPolicy),
     introspection?.coordinateOverrides,
     !trusted,
   );
@@ -453,6 +469,7 @@ export function resolveSecurity(
   return {
     identity: Symbol(),
     limits: limitPolicy,
+    introspectionExpansion: introspectionPolicy.maxNestedListExpansion,
     denyIntrospection,
     deadlines: numbers(defaultDeadlines, deadlines, 'deadlines'),
     http: { ...numbers(defaultHTTP, http), preflightHeader },

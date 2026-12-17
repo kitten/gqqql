@@ -234,7 +234,7 @@ export function isNode(value: unknown): value is ASTNode {
 }
 
 class DocumentView {
-  passes?: WeakMap<GraphQLSchema, WeakSet<ValidationRule>>;
+  passes?: WeakMap<GraphQLSchema, WeakSet<ValidationRule | readonly ValidationRule[]>>;
   constructor(readonly native: NativeDocument) {}
 }
 

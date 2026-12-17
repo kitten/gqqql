@@ -201,7 +201,9 @@ sibling `@defer` and `@stream` sharing a nullable parent plus an unrelated
 `@defer` that keeps the delivery open. It explores both announcement orders
 (`@defer` before `@stream` and `@stream` before `@defer`), between-pulls
 lookahead, `flushWindowMs` arming, consumer `return()`, operation deadlines and
-`maxFieldErrors` termination. The model checks that a failed `@defer` never
+termination on `maxFieldErrors`, `maxNestedListExpansion` or
+`maxResponseNodes`. The
+`fieldErrorLimit` flag represents their common terminal state. The model checks that a failed `@defer` never
 unblocks a later sibling `@stream`, an already-in-flight read settling after
 its stream is pruned never runs item resolvers, fatal rejections during
 between-pulls lookahead are stored and delivered (or cleared on `return()`),
@@ -209,8 +211,8 @@ deadline expiry preserves already-completed zero-item or source-errored
 streams, unannounced staged children of settled live parents are folded on
 timeout while invalidated stream batch children are never folded, flush windows
 release immediately on completion, invalidation, deadline or abort, a
-pre-initial `maxFieldErrors` trip returns without opening a stream, and a
-post-initial `maxFieldErrors` trip cancels flush timers, cursors and in-flight
+pre-initial limit trip returns without opening a stream, and a
+post-initial limit trip cancels flush timers, cursors and in-flight
 stages, emits no further patches or child announcements, and completes all
 remaining announced pending IDs with `hasNext: false`.
 

@@ -8,6 +8,12 @@ import type { Arguments, ResolverField, ResponsePath } from './resolvers';
 
 export const preparedVariables = Symbol.for('gqqql.execution.preparedVariables');
 export const subscriptionEventDeadline = Symbol.for('gqqql.execution.subscriptionEventDeadline');
+export const responseLimits = Symbol.for('gqqql.execution.responseLimits');
+export interface ExpansionLimits {
+  readonly total: number;
+  readonly ordinary: number;
+  readonly introspection: number;
+}
 export const operationCost = Symbol.for('gqqql.execution.operationCost');
 export const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
 export const returnedErrors = Symbol.for('gqqql.execution.returnedErrors');
@@ -37,6 +43,7 @@ export interface ExecutionIntegrationOptions<Context = unknown>
   readonly [inputPlan]?: InputPlan;
   readonly [preparedVariables]?: (variables: ValueMap) => void;
   readonly [subscriptionEventDeadline]?: number;
+  readonly [responseLimits]?: ExpansionLimits;
   [operationCost]?: number;
   readonly [defaultMethod]?: MethodAdapter<Context>;
   readonly [directResolver]?: Readonly<Record<string, DirectColumnBinder<Context>>>;

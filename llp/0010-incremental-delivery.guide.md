@@ -212,9 +212,12 @@ path covering the root. Process each path in work proportional to its depth.
 
 Share `maxFieldErrors` across all stages of an incremental delivery, including
 initial, deferred, streamed-item and stream-source field errors (LLP 0018).
-When the count exceeds `maxFieldErrors` during the initial stage, abort the
+Share the total field and item count and both nested list counters across these stages.
+Restore list ancestry from numeric path segments for detached work. Charge
+stream items once, including leaf items completed without an engine.
+When any limit trips during the initial stage, abort the
 delivery and return `{ data: null, errors: [OPERATION_LIMIT_EXCEEDED] }`
-without opening a stream. When it exceeds `maxFieldErrors` after the initial
+without opening a stream. When any limit trips after the initial
 payload has been emitted, abort in-flight stage work, discard unpublished child
 work and buffered stream items, close open cursors and complete all remaining
 announced pending IDs with the safe `OPERATION_LIMIT_EXCEEDED` error and
@@ -291,7 +294,7 @@ remain separate states even when the wrapper always has a close method.
   [incremental lifecycle model](../packages/execution/tla/IncrementalLifecycle.tla)
   for concurrent invalidation, pruned in-flight stream reads, lookahead fatal
   propagation, deadline folding, flush-window release and pre-/post-initial
-  `maxFieldErrors` termination. The pinned kit has no
+  execution limit termination. The pinned kit has no
   incremental operation protocol.
 - `pnpm --filter ./verification run models StreamBatch` checks
   [bounded stream batch boundaries](../packages/execution/tla/StreamBatch.tla)

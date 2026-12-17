@@ -32,6 +32,13 @@ execution and `security.limits.maxFieldErrors` on runners) to abort execution
 immediately with `{ data: null, errors: [OPERATION_LIMIT_EXCEEDED] }` once
 recorded live field errors exceed the ceiling (LLP 0018).
 
+Carry list depth through ordinary positions, column batches and detached stage
+paths for runner response accounting (LLP 0018). Standalone execution has no
+runner response limits. Charge projection against a local copy of the total
+and nested budgets. Commit a
+successful projection or terminate on exhaustion. Discard speculative charges
+when ordinary completion takes over.
+
 ## Field plans
 
 Build a request-local execution view for each execution or delivery. Compile

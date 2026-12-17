@@ -17,11 +17,17 @@ export const enum OutputKind {
 
 export type Output =
   | { readonly kind: OutputKind.Typename; readonly required: true; readonly value: string }
-  | { readonly kind: OutputKind.List; readonly required: boolean; readonly item: Output }
+  | {
+      readonly kind: OutputKind.List;
+      readonly required: boolean;
+      readonly item: Output;
+      readonly chargeItems: boolean;
+    }
   | {
       readonly kind: OutputKind.Object;
       readonly required: boolean;
       readonly fields: readonly Instruction[];
+      readonly charge: number;
     }
   | {
       readonly kind: OutputKind.Enum;
@@ -63,11 +69,17 @@ export function canProjectArrays(): boolean {
 
 const emptyResponse = {};
 
+export interface ProjectionBudget {
+  total: number;
+  ordinary: number;
+}
+
 export function project(
   output: Output,
   value: unknown,
   returnedErrors: boolean,
   asyncLists: boolean,
+  budget?: ProjectionBudget,
 ): unknown {
   if (value == null) return output.required ? bail : null;
   const kind = output.kind;
@@ -96,15 +108,29 @@ export function project(
       const length = value.length;
       if (!Number.isSafeInteger(length) || length < 0) return bail;
 
+      if (
+        budget &&
+        ((budget.total -= length) < 0 || (output.chargeItems && (budget.ordinary -= length) < 0))
+      ) {
+        return bail;
+      }
+
       const results = new Array<unknown>(Math.min(length, 65536));
       for (let i = 0; i < length; i++) {
-        const result = project(output.item, value[i], returnedErrors, asyncLists);
+        const result = project(output.item, value[i], returnedErrors, asyncLists, budget);
         if (result === bail) return bail;
         results[i] = result;
       }
 
       return results;
     }
+    if (
+      budget &&
+      ((budget.total -= output.fields.length) < 0 || (budget.ordinary -= output.charge) < 0)
+    ) {
+      return bail;
+    }
+
     const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
     const source = value as Record<string, unknown>;
     const fields = output.fields;
@@ -117,7 +143,9 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists)) return bail;
+      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+        return bail;
+      }
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -126,7 +154,9 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists)) return bail;
+      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+        return bail;
+      }
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -135,7 +165,9 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists)) return bail;
+      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+        return bail;
+      }
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -144,7 +176,9 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists)) return bail;
+      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+        return bail;
+      }
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -153,7 +187,9 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists)) return bail;
+      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+        return bail;
+      }
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -162,7 +198,9 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists)) return bail;
+      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+        return bail;
+      }
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -171,7 +209,9 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists)) return bail;
+      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+        return bail;
+      }
       if (index === fields.length) break;
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
@@ -180,7 +220,9 @@ export function project(
           value == null && !field.output.required ? null : canonicalStringResult(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
-      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists)) return bail;
+      } else if (!store(data, field, source[field.name], returnedErrors, asyncLists, budget)) {
+        return bail;
+      }
     }
 
     return data;
@@ -210,6 +252,7 @@ function store(
   value: unknown,
   returnedErrors: boolean,
   asyncLists: boolean,
+  budget: ProjectionBudget | undefined,
 ): boolean {
   const { key, output } = field;
   if (value == null) {
@@ -220,7 +263,7 @@ function store(
   switch (output.kind) {
     case OutputKind.List:
     case OutputKind.Object: {
-      const result = project(output, value, returnedErrors, asyncLists);
+      const result = project(output, value, returnedErrors, asyncLists, budget);
       if (result === bail) return false;
       data[key] = result;
       break;

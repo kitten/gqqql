@@ -33,6 +33,7 @@ import {
 import { onAbort, type AbortSource, StreamCancellation } from './stream';
 import type { IncrementalDelivery, StageCollector } from './incremental';
 import { canProjectArrays } from './projector';
+import { expansionBudget, isList, type ExpansionBudget } from './expansion';
 import { tryDepthCompletion } from './depth';
 import {
   MappedList,
@@ -121,6 +122,7 @@ const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 type Data = Record<string, unknown>;
 type Key = string | number;
 export interface Position {
+  readonly listDepth: number;
   readonly parent: Position | undefined;
   readonly key: Key;
   readonly depth: number;
@@ -141,6 +143,7 @@ interface Target {
 }
 
 interface ColumnBatch {
+  readonly listDepth: number;
   readonly depth: number;
   readonly parent: Position | ColumnBatch;
   readonly key: Key | undefined;
@@ -884,8 +887,18 @@ function createPosition(
   required: boolean,
   target: Data | unknown[],
   slot = key,
+  listDepth = parent ? parent.listDepth + (typeof key === 'number' ? 1 : 0) : 0,
 ): Position {
-  return { parent, key, depth: parent ? parent.depth + 1 : 0, required, target, slot, dead: false };
+  return {
+    parent,
+    key,
+    listDepth,
+    depth: parent ? parent.depth + 1 : 0,
+    required,
+    target,
+    slot,
+    dead: false,
+  };
 }
 
 function write(position: Position, value: unknown): void {
@@ -1015,7 +1028,8 @@ export class Engine<Context> {
   private deadlineMisses: Set<Position> | undefined;
   private expiredCursors: Set<Position> | undefined;
   private cancelled = false;
-  private fieldErrorLimit = false;
+  private readonly expansion: ExpansionBudget | undefined;
+  private limitError?: ResponseError;
   private fieldErrorCount = 0;
   private readonly maxFieldErrors: number;
   private scheduled = false;
@@ -1050,7 +1064,10 @@ export class Engine<Context> {
       development || (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true;
     const data: Data = { ...emptyResponse, __proto__: null };
     this.result = { data };
-    this.rootPosition = createPosition(undefined, 'data', false, this.result);
+    this.expansion = delivery ? delivery.expansion : expansionBudget(options);
+    let listDepth = 0;
+    if (basePath) for (const key of basePath) if (typeof key === 'number') listDepth++;
+    this.rootPosition = createPosition(undefined, 'data', false, this.result, 'data', listDepth);
   }
 
   run(source: unknown): PromiseOrValue<ExecutionResult> {
@@ -1260,10 +1277,28 @@ export class Engine<Context> {
     if (this.completion) this.requestDrain();
   }
 
-  private tripFieldErrorLimit(): void {
-    if (this.fieldErrorLimit) return;
-    this.fieldErrorLimit = true;
-    this.errors = [fieldErrorLimitError];
+  private reserve(field: FieldPlan, count: number, nested: number): boolean {
+    const error = this.expansion!.reserve(field, count, nested);
+    if (!error) return true;
+    this.tripLimit(error);
+    return false;
+  }
+
+  private reserveFields(field: FieldPlan, records: readonly Target[]): boolean {
+    const minimum = isList(field.definition.type) ? 1 : 2;
+    let count = records.length;
+    let nested = 0;
+    for (const record of records) {
+      if (this.errors && !isAlive(record.position)) count--;
+      else if (record.position.listDepth >= minimum) nested++;
+    }
+    return this.reserve(field, count, nested);
+  }
+
+  private tripLimit(error: ResponseError): void {
+    if (this.limitError) return;
+    this.limitError = error;
+    this.errors = [error];
     this.rootPosition.dead = true;
     write(this.rootPosition, null);
     this.waves = undefined;
@@ -1275,17 +1310,17 @@ export class Engine<Context> {
     if (this.lazyQueue) this.lazyQueue.pending = undefined;
     if (!this.delivery) this.views?.deliverySignal?.abort();
     this.cancelDeadWork(this.rootPosition);
-    this.delivery?.onFieldErrorLimit();
+    this.delivery?.onLimit(error);
     if (this.completion) this.requestDrain();
   }
 
   private recordFieldError(): boolean {
-    if (this.fieldErrorLimit) return false;
+    if (this.limitError) return false;
     if (this.maxFieldErrors === Infinity) return true;
     const ok = this.delivery
       ? this.delivery.recordFieldError()
       : ++this.fieldErrorCount <= this.maxFieldErrors;
-    if (!ok) this.tripFieldErrorLimit();
+    if (!ok) this.tripLimit(fieldErrorLimitError);
     return ok;
   }
 
@@ -1430,7 +1465,7 @@ export class Engine<Context> {
     if (this.hasPendingWork()) return undefined;
 
     const deadline = this.deadline;
-    if (!this.fieldErrorLimit) {
+    if (!this.limitError) {
       if (this.deadlineMisses?.size) {
         const errors = (this.errors ??= []);
         for (const position of this.deadlineMisses) {
@@ -1463,7 +1498,7 @@ export class Engine<Context> {
     this.views?.signals?.clear();
     const data = this.result.data;
     this.result.data = null;
-    if (this.fieldErrorLimit) return { data: null, errors: [fieldErrorLimitError] };
+    if (this.limitError) return { data: null, errors: [this.limitError] };
     return this.errors ? { data, errors: this.errors.map(formatExecutionError) } : { data };
   }
 
@@ -1819,6 +1854,8 @@ export class Engine<Context> {
       return;
     }
 
+    if (this.expansion && !this.reserveFields(field, records)) return;
+
     let args: ReturnType<Coercion['arguments']> = emptyArguments;
     if (field.definition.arguments.length !== 0) {
       if (singleDispatch) args = this.coercion.arguments(field);
@@ -1880,6 +1917,8 @@ export class Engine<Context> {
         this.resolveField(field, records, root);
         continue;
       }
+      if (this.expansion && !this.reserveFields(field, records)) return;
+
       const coordinate = field.coordinate!;
       const batch = lookup(options.batchResolvers, coordinate);
       if (batch) {
@@ -2060,6 +2099,7 @@ export class Engine<Context> {
     }
     const record = records[0];
     if (this.errors !== undefined && !isAlive(record.position)) return;
+    if (this.expansion && !this.reserveFields(field, records)) return;
 
     if (this.deadlineMisses) {
       this.missDeadline([this.fieldPosition(field, record)]);
@@ -2186,6 +2226,12 @@ export class Engine<Context> {
         }
       }
       if (!alive) return;
+    }
+    if (this.expansion) {
+      let count = length;
+      if (this.errors) for (let i = 0; i < length; i++) if (!isBatchAlive(batch, i)) count--;
+      const nested = batch.listDepth > 1 || isList(field.definition.type);
+      if (!this.reserve(field, count, nested ? count : 0)) return;
     }
     const deadline = this.deadline;
     if (this.deadlineMisses) {
@@ -2483,6 +2529,7 @@ export class Engine<Context> {
     childSources.length = count;
     childDatas.length = count;
     this.enqueueBatch(field.children!, objectType, {
+      listDepth: batch.listDepth,
       depth: batch.depth + 1,
       parent: batch,
       key: field.responseKey,
@@ -3088,7 +3135,13 @@ export class Engine<Context> {
         write(position, result);
         const timed = this.deadline !== undefined;
         let count = 0;
+        const nested = position.listDepth > 0 || isList(itemType);
         for (const entry of boundIterable(value, iterator as () => Iterator<unknown>)) {
+          if (this.expansion && !this.reserve(field, 1, nested ? 1 : 0)) {
+            quiet(entry);
+            quiet(value);
+            break;
+          }
           if (
             this.deadlineMisses ||
             (timed &&
@@ -3360,7 +3413,13 @@ export class Engine<Context> {
       this.coercion,
       this.returnedErrors,
       this.asyncLists,
+      this.expansion,
     );
+    const error = this.expansion?.projectionError();
+    if (error) {
+      this.tripLimit(error);
+      return true;
+    }
     if (projected === undefined) return false;
     if (this.deadline !== undefined && (this.deadlineMisses || deadlinePassed(this.deadline))) {
       this.missDeadline([position]);
@@ -3398,6 +3457,11 @@ export class Engine<Context> {
     }
     if (this.deadlineMisses) {
       this.expireList(position, entries);
+      return;
+    }
+    const nested = position.listDepth > 0;
+    if (this.expansion && standardIterator && !this.reserve(field, length, nested ? length : 0)) {
+      quiet(entries);
       return;
     }
     const capacity = standardIterator ? arrayCapacity(length) : 0;
@@ -3442,6 +3506,7 @@ export class Engine<Context> {
         result.length = length;
         if (length && (this.errors === undefined || isAlive(position))) {
           this.enqueueBatch(scope, object, {
+            listDepth: position.listDepth + 1,
             depth: position.depth + 1,
             parent: position,
             key: undefined,
@@ -3518,6 +3583,11 @@ export class Engine<Context> {
       : boundIterable(entries, iterator);
     let iterated = 0;
     for (const entry of iterable) {
+      if (this.expansion && !standardIterator && !this.reserve(field, 1, nested ? 1 : 0)) {
+        quiet(entry);
+        quiet(entries);
+        break;
+      }
       if (
         this.deadlineMisses ||
         (timed &&
@@ -3637,6 +3707,10 @@ export class Engine<Context> {
       return true;
     }
     if (!isArrayLength(length)) return false;
+    if (this.expansion && !this.reserve(field, length, position.listDepth ? length : 0)) {
+      quiet(entries);
+      return true;
+    }
 
     const result = new Array<unknown>(arrayCapacity(length));
     write(position, result);
@@ -3725,6 +3799,7 @@ export class Engine<Context> {
     let limit = stream?.initialCount ?? Infinity;
     const required = type.kind === Kind.NonNullType;
 
+    const nested = position.listDepth > 0 || isList(type);
     const add = (entry: unknown) => {
       if (!isAlive(position)) {
         quiet(entry);
@@ -3732,6 +3807,11 @@ export class Engine<Context> {
       }
       if (this.deadlineMisses) {
         this.expireList(position, entry);
+        cursor.close();
+        return;
+      }
+      if (this.expansion && !this.reserve(field, 1, nested ? 1 : 0)) {
+        quiet(entry);
         cursor.close();
         return;
       }

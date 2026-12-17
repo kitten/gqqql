@@ -2,7 +2,7 @@ import { Kind } from '@gqqql/ast';
 import { depthPlan } from './depth-plan';
 import type { Coercion } from './engine';
 import type { FieldPlan, OperationPlan } from './plan';
-import { bail, canProjectArrays, project } from './projector';
+import { bail, canProjectArrays, project, type ProjectionBudget } from './projector';
 import { hasObjectLoader, type ResolverOptions } from './resolvers';
 
 export function tryDepthCompletion<Context>(
@@ -13,6 +13,7 @@ export function tryDepthCompletion<Context>(
   _coercion: Coercion,
   returnedErrors: boolean,
   asyncLists: boolean,
+  expansion?: ProjectionBudget,
 ): unknown {
   if (options.fallbackResolver || !canProjectArrays()) return;
   const { resolvers, plainResolvers, batchResolvers, objectLoaders } = options;
@@ -44,7 +45,12 @@ export function tryDepthCompletion<Context>(
         }
       }
     }
-    const result = project(program.output, value, returnedErrors, asyncLists);
+    const budget = expansion && { ordinary: expansion.ordinary, total: expansion.total };
+    const result = project(program.output, value, returnedErrors, asyncLists, budget);
+    if (expansion && budget && (result !== bail || budget.ordinary < 0 || budget.total < 0)) {
+      expansion.total = budget.total;
+      expansion.ordinary = budget.ordinary;
+    }
     return result === bail ? undefined : result;
   } catch {
     return undefined;
