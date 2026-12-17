@@ -1,5 +1,5 @@
 // @ref LLP 0016#shape
-import type { Document } from '@gqqql/ast';
+import type { Document, OperationKind } from '@gqqql/ast';
 import type { ExecutionRequest, IncrementalExecutionOptions } from '@gqqql/execution';
 import type { ValidationRule } from '@gqqql/validation';
 import type { RunnerPhase } from './runner';
@@ -17,6 +17,11 @@ export interface RunnerSettings<Context> extends Omit<
         readonly set: (key: string, document: Document) => void;
       };
   readonly onPhase?: (phase: RunnerPhase, durationMs: number) => void;
+  // @ref LLP 0016#operation-observation
+  readonly onOperation?: (operation: {
+    readonly name: string | null;
+    readonly kind: OperationKind;
+  }) => void;
   readonly additionalRules?: readonly ValidationRule[];
   // @ref LLP 0016#startup-schema-validation
   readonly validateSchema?: boolean;

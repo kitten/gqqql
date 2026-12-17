@@ -175,6 +175,8 @@ Use the maintained workloads and workspace-built comparison commands in
 
 ## Instrumentation
 
-Decided: phase-level only (parse, validate, plan, execute, serialize). There
-is no per-field or per-level hook in the executor. Measure the selected
-operation once and charge schedule construction to execution (LLP 0016). Tie-breaker: performance.
+Limit timing to parse, validate, plan, execute and serialize. Measure selection
+once and charge schedule construction to execution. The optional operation
+observer reads the selected definition directly without timing or another
+traversal (LLP 0016). Allocate its payload only when enabled. Keep per-field
+and per-level hooks out of the executor. Tie-breaker: performance.

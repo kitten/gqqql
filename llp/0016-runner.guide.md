@@ -16,7 +16,7 @@
   can invoke its shared processing directly. Node-only APIs stay in the
   Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
-  schema, `context` factory, `parseCache`, `onPhase`,
+  schema, `context` factory, `parseCache`, `onPhase`, `onOperation`,
   `trustedDocuments`, `additionalRules`, `validateSchema`, `formatResult`, `security` and
   execution options, including native objectLoaders. Forward the same loader
   sources/classifiers through Fetch, decoded execution and WebSocket requests;
@@ -79,11 +79,12 @@ helpers do not construct runners.
   a fixed source registry (LLP 0015).
 - Incremental delivery under the runtime profile (LLP 0017, LLP 0010), using the response
   encoders. The status code comes from the initial result.
-- Instrumentation at phase level only: parse, validate, plan, execute and
+- Time five phases with `onPhase` — parse, validate, plan, execute and
   serialize. Time operation selection for `plan`. Report it after admission
   and deadline setup, before context creation. Include actual schedule
   construction or recipe binding in `execute`. Never build an extra plan
   for observation (LLP 0005).
+- Report the selected operation separately with [`onOperation`](#operation-observation).
 - Subscriptions use graphql-sse's distinct connections mode, one SSE response
   per operation with `next` and `complete` events. Expose the same framing
   for async iterables of GraphQL results through `encodeSubscriptionEventStream`.
@@ -92,6 +93,25 @@ helpers do not construct runners.
   [transport references](references.md#graphql-over-http-and-related).
 - WebSocket with the `graphql-transport-ws` sub-protocol is implemented in
   an isolated adapter. See the WebSocket adapter below.
+
+## Operation observation
+
+On decoded, Fetch, Node and WebSocket requests, call the optional synchronous
+`onOperation({ name, kind })` once after selection, transport and document
+checks and deadline setup. Call it immediately after the optional `plan`
+notification, before HTTP context creation, variable coercion and resolver
+work. Rejected selections and documents produce no notification. Invalid
+variable values can still fail after notification. Report cache hits and
+trusted requests on each use. Skip registration, subscription events and
+incremental patches.
+
+Pass only the definition's name (a string or `null` for anonymous operations)
+and operation kind (`query`, `mutation` or `subscription`). Use the selected
+definition even when the request omits `operationName`. Hosts choose anonymous
+labels, correlate requests and track completion. Ignore the return value.
+Treat a throw as a host failure before execution. Reject decoded calls with
+the cause, return a generic HTTP 500 or send a generic terminal WebSocket
+operation error. Keep the cause private on the wire (LLP 0018).
 
 ## Decoded operations
 
@@ -281,7 +301,7 @@ an absent payload. Await its result before acknowledging. Use the returned
 connection context for subsequent operations in place of the attach value.
 On throw or rejection close as Forbidden without sending the cause. Keep
 the attach signature and its context requirement independent of the hook.
-Share `parseCache`, `additionalRules` and `onPhase` with the HTTP options.
+Share `parseCache`, `additionalRules`, `onPhase` and `onOperation` with the HTTP options.
 Measure serialization of outgoing result frames. Keep `formatResult` off
 the WebSocket options.
 The adapter owns connection initialisation, ping/pong, operation IDs,

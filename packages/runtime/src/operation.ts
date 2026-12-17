@@ -55,7 +55,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
   }
 
   const active = schemaForUse(options.schema);
-  const { onPhase, additionalRules, parseCache: suppliedCache } = options;
+  const { onPhase, onOperation, additionalRules, parseCache: suppliedCache } = options;
   const profile = schemaProfile(active);
   const incremental = profile?.incrementalDelivery === true;
   if (options.validateSchema !== false && schemaValidationRequired(active)) {
@@ -217,6 +217,10 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
           };
 
   const readDocument = onPhase ? (source: string) => measured('parse', () => read(source)) : read;
+  const notifyOperation = onOperation
+    ? (operation: Operation) =>
+        callHost(() => onOperation({ name: operation.name, kind: operation.operation }))
+    : undefined;
 
   function validate(schema: Schema, document: Document, parameters: OperationParameters) {
     return CachedDocument.validateStandard(
@@ -276,6 +280,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     trusted,
     security,
     measured,
+    notifyOperation,
     deadlineAt,
     executionRequest,
     checkDocument,

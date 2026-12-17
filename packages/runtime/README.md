@@ -276,6 +276,16 @@ It reads custom scalars from a `Map` that stays fixed for the runner's lifetime.
   at startup and [seeds the default cache](#caching-queries). For `sha256:`
   IDs it verifies the digest of the exact UTF-8 source.
 - `onPhase` receives the phase name and elapsed milliseconds.
+- `onOperation({ name, kind })` runs synchronously once after selection and
+  document checks, before HTTP context creation, variable coercion and
+  resolvers. It runs even when variables later fail coercion. The definition
+  supplies `name` even if the request omits `operationName`. Anonymous
+  operations have a `null` name, so you can choose a label with
+  `name ?? 'anonymous'`. The `kind` is `query`, `mutation` or `subscription`.
+  Cache hits and trusted requests each trigger a call. A subscription
+  triggers one call before opening its source. Keep request correlation and
+  completion in the host. A throw rejects decoded calls and produces a
+  generic HTTP 500 or WebSocket operation error.
 - `additionalRules` adds static checks to the standard validation walk.
   These checks can encounter invalid fields. The runner can reuse successful
   checks for the same document and rule functions across requests.
@@ -541,7 +551,7 @@ text through `send` and passes a code and short reason to `close`.
 ### `type WebSocketOptions<Context = unknown>`
 
 WebSockets share the HTTP runner's execution settings, schema validation,
-parse cache, trusted documents, additional rules and timing callback.
+parse cache, trusted documents, additional rules, `onOperation` and `onPhase`.
 Timings include serialization of outgoing result frames. The HTTP context
 factory, result formatter, body limits and header checks don't apply here.
 

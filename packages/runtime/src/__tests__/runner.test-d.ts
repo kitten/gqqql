@@ -4,6 +4,15 @@ import { createRunner, type RunnerOptions } from '@gqqql/runtime/runner';
 import { createWebSocketRunner, type WebSocketOptions } from '@gqqql/runtime/websocket';
 import { createNodeHandler } from '@gqqql/runtime/node';
 
+test('both runners report only the selected operation name and kind', () => {
+  type Observer = (operation: {
+    readonly name: string | null;
+    readonly kind: 'query' | 'mutation' | 'subscription';
+  }) => void;
+  expectTypeOf<RunnerOptions['onOperation']>().toEqualTypeOf<Observer | undefined>();
+  expectTypeOf<WebSocketOptions['onOperation']>().toEqualTypeOf<Observer | undefined>();
+});
+
 test('startup schema validation is available on both runners and feature-bound forwarders', () => {
   expectTypeOf<RunnerOptions['validateSchema']>().toEqualTypeOf<boolean | undefined>();
   expectTypeOf<WebSocketOptions['validateSchema']>().toEqualTypeOf<boolean | undefined>();

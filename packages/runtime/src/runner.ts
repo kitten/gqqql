@@ -229,6 +229,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     trusted,
     security,
     measured,
+    notifyOperation,
     deadlineAt,
     executionRequest,
     checkDocument,
@@ -339,6 +340,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       phase = 'input';
       const expires = deadlineAt(operation);
       if (onPhase) callHost(() => onPhase('plan', selection));
+      notifyOperation?.(operation);
       const execution = executionRequest(
         active,
         document,
@@ -559,6 +561,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         deadline = new ExecutionDeadline(request.signal, expires);
       }
       if (onPhase) callHost(() => onPhase('plan', selection));
+      notifyOperation?.(operation);
       let value: Context | undefined;
       if (context) {
         const pending = produceContext(request, fetchRequest);

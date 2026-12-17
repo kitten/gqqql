@@ -66,6 +66,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
     trusted,
     security,
     measured,
+    notifyOperation,
     readDocument,
     checkDocument,
     canReuse,
@@ -237,6 +238,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
             deadlineAt(selected),
           );
           onPhase?.('plan', selection);
+          notifyOperation?.(selected);
           if (operation.cancelled) return;
 
           const executeStart = onPhase ? performance.now() : 0;
