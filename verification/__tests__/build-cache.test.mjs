@@ -61,16 +61,13 @@ fs.writeFileSync('dist/index.js', 'export * from "./chunk-' + value + '.js"');
 
 test('only CI restores build artifacts and only main pushes save them', () => {
   const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  assert.match(scripts['release:build'], /build --fresh && .*pack:audit$/);
-  for (const [name, tag] of [['release:publish', 'latest'], ['release:publish:canary', 'canary']]) {
-    const source = scripts[name];
-    const buildAt = source.search(new RegExp(`release:build ${tag}\\b`));
-    const publishAt = source.search(new RegExp(`changeset publish --tag ${tag}\\b`));
-    assert.notEqual(buildAt, -1, `${name} runs release:build ${tag}`);
-    assert.notEqual(publishAt, -1, `${name} publishes with changeset --tag ${tag}`);
-    assert.ok(buildAt < publishAt, `${name} builds before publishing`);
-  }
+  const publish = scripts['changeset:publish'];
+  assert.match(publish, /build --fresh && .*pack:audit latest && .*changeset publish$/);
   const release = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
+  assert.match(release, /pack:audit canary && pnpm exec changeset publish --tag canary --no-git-tag/);
+  const canaryBuild = release.search(/build --fresh && .*pack:audit canary/);
+  const canaryPublish = release.search(/changeset publish --tag canary/);
+  assert.ok(canaryBuild !== -1 && canaryBuild < canaryPublish);
   assert.equal(release.match(/NPM_CONFIG_PROVENANCE: true/g)?.length, 2);
   assert.doesNotMatch(release, /actions\/cache|\.turbo\/cache/);
   assert.equal(release.match(/uses:\s*actions\/setup-node@/g)?.length, 4);

@@ -15,11 +15,8 @@
     "verify": "pnpm --filter ./verification run spec-examples && pnpm run check && pnpm test && pnpm run test:types && pnpm run build && pnpm --filter ./verification run exports:built && pnpm --filter ./verification run loaders:built && pnpm --filter ./verification run builder:built && pnpm --filter ./verification run pack:audit && pnpm --filter ./verification run conformance:built",
     "bench": "pnpm --filter ./bench run bench",
     "changeset": "changeset",
-    "release:version": "pnpm exec changeset version && pnpm install --lockfile-only",
-    "release:version:canary": "pnpm exec changeset version --snapshot canary && pnpm install --lockfile-only",
-    "release:build": "pnpm run build --fresh && pnpm --filter ./verification run pack:audit",
-    "release:publish": "pnpm run release:build latest && pnpm exec changeset publish --tag latest",
-    "release:publish:canary": "pnpm run release:version:canary && pnpm run release:build canary && pnpm exec changeset publish --tag canary --no-git-tag",
+    "changeset:version": "pnpm exec changeset version && pnpm install --lockfile-only",
+    "changeset:publish": "pnpm run build --fresh && pnpm --filter ./verification run pack:audit latest && pnpm exec changeset publish",
     "fix": "node scripts/fix.mjs",
     "format": "oxfmt --write \"packages/*/src/**/*.ts\"",
     "format:check": "oxfmt --check \"packages/*/src/**/*.ts\""

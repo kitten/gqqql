@@ -54,7 +54,7 @@ jobs:
       - id: changesets
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          version-script: pnpm run release:version
+          version-script: pnpm changeset:version
           commit-message: Version packages
           pr-title: Version packages
           create-github-releases: false
@@ -80,7 +80,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          publish-script: pnpm run release:publish
+          publish-script: pnpm changeset:publish
           create-github-releases: true
         env:
           NPM_CONFIG_PROVENANCE: true
@@ -104,7 +104,9 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run release:publish:canary
+      - run: pnpm exec changeset version --snapshot canary && pnpm install --lockfile-only
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - run: pnpm run build --fresh && pnpm --filter ./verification run pack:audit canary && pnpm exec changeset publish --tag canary --no-git-tag
+        env:
           NPM_CONFIG_PROVENANCE: true

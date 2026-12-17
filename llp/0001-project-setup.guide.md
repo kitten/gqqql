@@ -191,9 +191,9 @@ and provenance settings. Keep all supported subpaths and separate ESM/CJS
 types in the packed map.
 
 Every package carries the root MIT license or its existing MIT third-party
-notices. Build the workspace before packing or publishing. The release scripts
-use `release:build` to build once with `--fresh` (local cache writes only)
-and audit the final tarballs before either publication route. Check versions
+notices. Build the workspace before packing or publishing. Publication
+builds once with `--fresh` (local cache writes only) and audits the final
+tarballs before either route. Check versions
 against the prepared manifests and resolve each `workspace:*` to the
 corresponding package version, including snapshots.
 Test and benchmark built workspace entrypoints directly, without packing or
@@ -227,16 +227,14 @@ links pull requests and commits in `kitten/gqqql` and attributes the author.
 A patch summary that starts with "fix" is marked. Versioning and publication
 are separate explicit commands; adding tooling does not authorize running
 either. Package versions change only with maintainer authorization.
-`changeset` records intent. `release:version` runs `changeset version` and
-refreshes the lockfile without publishing. `release:version:canary` runs
-`changeset version --snapshot canary` and refreshes the lockfile without
-publishing. `release:publish` builds through `release:build latest`, then runs
-`changeset publish --tag latest`. `release:publish:canary` prepares that
-snapshot, builds through `release:build canary`, then runs
-`changeset publish --tag canary` without git tags. Changesets publishes each
-public package whose current version is not already on the registry, in
-dependency order, and skips versions that are already published. Pass the
-publication tag through `release:build` to the pack audit. For `latest`,
+`changeset` records intent. `changeset:version` runs `changeset version` and
+refreshes the lockfile without publishing. `changeset:publish` builds with
+`--fresh`, audits the `latest` channel, then runs `changeset publish`.
+The canary job runs `changeset version --snapshot canary`, audits the
+`canary` channel, then runs `changeset publish --tag canary` without git
+tags. Changesets publishes each public package whose current version is not
+already on the registry, in dependency order, and skips versions that are
+already published. For `latest`,
 allow `0.0.0` or a stable version and reject prereleases. For `canary`, allow
 `0.0.0`, a stable version, or the configured snapshot format with the UTC
 timestamp and short commit. Leave the ordinary development audit usable at
