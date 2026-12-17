@@ -76,6 +76,9 @@
         "gqqql/no-unlisted-document-cache": [
           "error",
           {
+            "packages/execution/src/selection.ts": {
+              "SelectionIndex.views": "@ref LLP 0009#resolver-selections"
+            },
             "packages/execution/src/engine.ts": {
               "Engine.batchField/perPosition": "@ref LLP 0009#executor",
               "Engine.missDeadline/misses": "@ref LLP 0018#execution-and-delivery",
@@ -377,6 +380,9 @@
         "gqqql/no-unlisted-possible-types-loop": [
           "error",
           {
+            "packages/execution/src/selection.ts": {
+              "View.fields/possibilities": "@ref LLP 0009#resolver-selections"
+            },
             "packages/execution/src/operation-recipe.ts": {
               "bakeFields/possibilities": "@ref LLP 0009#operation-recipes"
             },

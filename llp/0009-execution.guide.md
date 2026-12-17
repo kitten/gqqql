@@ -495,6 +495,67 @@ The shim adapts rich views to its compatibility surface (LLP 0011).
 Read metadata through the view, including `field.path()`, `field.signal`
 and `field.signalAt(index)`. Copying own properties does not copy metadata.
 
+### Resolver selections
+
+Expose a read-only `ResolverSelection` through `getSelection(info)` from
+`@gqqql/execution`. Keep `ResolverField` unchanged. A symbol method on each
+native resolver view prototype uses the existing request state and field
+plan. Share the symbol across ESM and CommonJS. Require the original
+metadata object and reject copies without the method.
+The view describes requested children under the current response group even if
+the resolver will return null. Keep plain resolvers on their three-argument
+path. Allocate the index on first use and expand only the levels inspected.
+Ordinary execution keeps collected groups on the engine until a resolver
+needs metadata. Transfer the existing cache references to that metadata,
+then to the selection index on first inspection of a composite field.
+Drop the metadata's temporary cache references at completion. Preserve
+the event's lexical scopes for late inspection. Create the recipe's
+public child scope views only when a resolver reads `children`.
+Share views by field plan within a request, incremental delivery or
+subscription event. Give subscription source setup its own index. Retaining
+a view retains its request field groups and bindings, independent of the
+scheduler and its positions. Keep the index off structural recipes.
+
+`has(...path)` tests a nonempty path of schema names. `at(...path)` descends
+by those names and returns the current view for an empty path. Missing paths
+and leaves give empty views. `names()` lists distinct immediate schema names
+in first encounter order. Iteration yields read-only `[name, child]` pairs
+in that order. Start collection on the first iterator advance. Yield the
+same view as `at(name)` without collecting its children. Empty views have
+no entries. Iteration and path lookups share the index and work limit.
+
+Use response-key collection within each scope
+(Spec §6.3) before combining aliases by schema name. Keep distinct child
+plans and their bindings, deduplicating shared plans by identity.
+For interfaces and unions, union the possible object groups in schema
+order. `forType(name)` filters the current branches by concrete membership
+before collection and yields an empty view for impossible types. It never
+invokes type resolution. Apply narrowing again at each new abstract result.
+
+Use the execution collector and current request
+variables for dynamic groups. Include all selected delivery stages without
+partitioning or scheduling work.
+Leave child arguments, type resolution and completion to execution.
+For fragment arguments, seed a separate collection with the parent
+scope's lexical entries. Resolve only directive inputs from literals,
+variable references and Boolean defaults. Preserve shadowing and omission
+through forwarded spreads (LLP 0017).
+Keep these scopes out of execution's prepared bindings and group cache.
+Only execution can run scalar coercion hooks or fail spread coercion at
+a live parent.
+
+Limit inspection to 65,536 work units shared across lookups and resolver
+positions on the same index. Charge branch filtering, concrete alternatives,
+recipe group scans, visited sets and selections, directives and their
+condition arguments, spread inputs and declarations, and indexed field
+plans. Reserve work before scanning each collection, including possible
+types with no matching selections. Reuse completed levels and narrowed
+views without recharging expansion. Cached paths cost one lookup per
+segment. Throw `SelectionLimitError` on exhaustion before publishing a
+partial level. Keep completed levels readable and leave execution's
+response limits independent. Correctness takes precedence over guessing
+that a field is absent when inspection runs out of work.
+
 ### Subscription source failures
 
 Select the subscription source before opening its iterator. Admit one

@@ -173,6 +173,44 @@ Extends `FieldPlan` with the schema, fragments, coerced arguments and
 variables. `path()` builds the response path on demand. In a batch,
 `path(index)` and `signalAt(index)` refer to one parent.
 
+### `getSelection(info): ResolverSelection`
+
+Pass the original `ResolverField` from a rich or batch resolver to
+`getSelection` to decide which data to load. Paths use schema field names,
+so `friend: user { display: name }` matches `selection.has('user', 'name')`.
+Selections under different aliases of the same field contribute to the same view.
+
+```ts
+import { getSelection, type ResolverField } from '@gqqql/execution';
+
+function inspectSelection(info: ResolverField) {
+  const selection = getSelection(info);
+  for (const [name, child] of selection) {
+    console.log(name, child.names());
+  }
+  return {
+    needsName: selection.has('user', 'name'),
+    userFields: selection.at('user').names(),
+  };
+}
+```
+
+Iteration yields one read-only `[name, child]` pair per immediate schema
+name, in the same order as `names()`. Each child is the view returned by
+`at(name)`. You can stop early or iterate again. Descendant selections
+are collected only when inspected. Treat the list from `names()` as read-only.
+
+Missing paths, leaves and impossible concrete types give empty views. For
+an interface or union, the default view includes every possible type.
+Use `selection.forType('Book')` to narrow to a known concrete type.
+The view respects inclusion directives and includes deferred selections.
+It describes what was requested, even if the resolver returns null.
+
+Lookups are lazy. If the shared inspection budget of 65,536 work units runs
+out, a lookup throws `SelectionLimitError`. Catch it to fall back to a
+complete projection if your data source supports one. Uncaught errors follow
+the usual resolver error handling.
+
 ### `Arguments<T extends object = Record<string, unknown>> = ValueMap<T>`
 
 Coerced arguments are read-only, including nested input objects.

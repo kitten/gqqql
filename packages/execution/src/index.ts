@@ -18,6 +18,7 @@ export {
   type OperationPlan,
   type RequestProblem,
 } from './plan';
+export { getSelection, SelectionLimitError, type ResolverSelection } from './selection';
 export {
   createLoader,
   fieldFailure,

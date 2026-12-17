@@ -1,39 +1,30 @@
 // @ref LLP 0009#per-object-resolver-info
-import { streamSuppressed, type FieldPlan, type OperationPlan } from './plan';
-import type { RecipeResolverViews } from './operation-recipe';
+import { streamSuppressed, type FieldPlan } from './plan';
+import { resolverChildren, selectionKey, selectionFor, type SelectionSource } from './selection';
 import type { Arguments, ResolverField } from './resolvers';
-import { resolverScope } from './request-scope';
 
 export class IndexedResolverView implements ResolverField {
-  readonly #schema: OperationPlan['schema'];
-  readonly #fragments: OperationPlan['fragments'];
+  readonly #source: SelectionSource;
   readonly #field: FieldPlan;
   readonly #args: Arguments;
-  readonly #variables: Arguments;
   readonly #path: ResolverField['path'];
   readonly #signalAt: ResolverField['signalAt'];
   readonly #signalIndex: number;
-  readonly #recipe: RecipeResolverViews | undefined;
 
   constructor(
     field: FieldPlan,
     args: Arguments,
-    variables: Arguments,
-    operation: Pick<OperationPlan, 'schema' | 'fragments'>,
+    source: SelectionSource,
     path: ResolverField['path'],
     signalAt: ResolverField['signalAt'],
     signalIndex: number,
-    recipe?: RecipeResolverViews,
   ) {
-    this.#schema = operation.schema;
-    this.#fragments = operation.fragments;
+    this.#source = source;
     this.#field = field;
     this.#args = args;
-    this.#variables = variables;
     this.#path = path;
     this.#signalAt = signalAt;
     this.#signalIndex = signalIndex;
-    this.#recipe = recipe;
   }
 
   get name() {
@@ -60,8 +51,11 @@ export class IndexedResolverView implements ResolverField {
   get node() {
     return this.#field.node;
   }
+  [selectionKey]() {
+    return selectionFor(this.#source, this.#field);
+  }
   get children() {
-    return this.#recipe ? this.#recipe.children(this.#field) : resolverScope(this.#field.children);
+    return resolverChildren(this.#source, this.#field);
   }
   get mergedNodes() {
     return this.#field.mergedNodes;
@@ -70,16 +64,16 @@ export class IndexedResolverView implements ResolverField {
     return streamSuppressed(this.#field);
   }
   get schema() {
-    return this.#schema;
+    return this.#source.plan.schema;
   }
   get fragments() {
-    return this.#fragments;
+    return this.#source.plan.fragments;
   }
   get args() {
     return this.#args;
   }
   get variables() {
-    return this.#variables;
+    return this.#source.variables;
   }
   get path() {
     return this.#path;

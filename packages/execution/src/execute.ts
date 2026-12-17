@@ -32,8 +32,8 @@ import {
   PreparedColumnEngine,
   PreparedEngine,
   type Coercion,
-  type CollectedFields,
 } from './engine';
+import type { CollectedFields } from './selection';
 import { prepareFieldPolicies } from './field-policies';
 import {
   IncrementalDelivery,
@@ -667,8 +667,7 @@ function prepareSubscription<Context>(
   const sourceField = new IndexedResolverView(
     field,
     args.value,
-    variables,
-    operation,
+    { plan: operation, variables, scopes: operation.bindings?.scopes },
     () => [field.responseKey],
     () => (signal ??= new AbortController().signal),
     0,

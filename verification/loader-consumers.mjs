@@ -83,6 +83,15 @@ for (const [producer, consumer] of [[esm,cjs],[cjs,esm]]) {
   assert.equal(calls,1);
   const failed = consumer.execute({schema,document:parse('{value}'),root:{value:producer.fieldFailure('cross-format failure')}});
   assert.equal(failed.errors[0].message,'cross-format failure');
+  const selected = consumer.execute({schema, document:parse('{node{alias:value}}'), resolvers:{
+    'Query.node':(_parent,_args,_context,info) => {
+      const selection = producer.getSelection(info);
+      assert.equal(selection,consumer.getSelection(info));
+      assert.deepEqual(Array.from(selection, ([name, child]) => [name,child.names()]), [['value',[]]]);
+      return {value:4};
+    },
+  }});
+  assert.deepEqual(JSON.parse(JSON.stringify(selected)),{data:{node:{alias:4}}});
   const objectLoaders = {Node:{loader:handle,isKey:value => typeof value==='string'}};
   const objectResult=consumer.execute({schema,document:parse('{node{value}}'),root:{node:'one'},objectLoaders});
   assert.deepEqual(JSON.parse(JSON.stringify(objectResult)),{data:{node:{value:4}}});

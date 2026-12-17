@@ -32,6 +32,7 @@ import {
   recipeKey,
   type RecipeScopeIndex,
 } from './operation-recipe';
+import type { SelectionIndex } from './selection';
 import { RequestScope, RequestScopeIndex } from './request-scope';
 import { fieldShape, fieldShapes } from './request-field';
 
@@ -267,9 +268,12 @@ export function literal(
 function allows(
   directives: readonly Directive[],
   variables: Readonly<Record<string, unknown>>,
+  budget?: SelectionIndex,
 ): boolean {
+  budget?.charge(directives.length);
   for (const directive of directives) {
     if (directive.name !== 'skip' && directive.name !== 'include') continue;
+    budget?.charge(directive.arguments.length);
     let value: unknown;
     for (const arg of directive.arguments) {
       if (arg.name === 'if') {
@@ -321,9 +325,12 @@ export function collectFields(
   requireKnownFields = false,
   deferred?: DeferredSelection[],
   incremental = deferred !== undefined,
+  inspection?: SelectionIndex,
 ): readonly FieldPlan[] {
+  inspection?.charge(scope.sets.length);
   if (scope instanceof RecipeScope) {
     if (!incremental && !requireKnownFields) {
+      inspection?.charge(scope.groups.length);
       const prepared = scope.fields(type);
       if (prepared) return prepared;
     }
@@ -348,6 +355,7 @@ export function collectFields(
     let set = scope.sets[entry];
     let currentVariables = entries?.[entry].variables ?? variables;
     let nodes = set.selections;
+    inspection?.charge(nodes.length);
     let index = 0;
     if (bindings) {
       visited = undefined;
@@ -363,7 +371,9 @@ export function collectFields(
       }
       const node = nodes[index++];
       if (node.kind === Kind.Field) {
-        if (node.directives.length && !allows(node.directives, currentVariables)) continue;
+        if (node.directives.length && !allows(node.directives, currentVariables, inspection)) {
+          continue;
+        }
 
         const definition = getField(operation.schema, type, node.name);
         if (!definition) {
@@ -404,7 +414,9 @@ export function collectFields(
         }
         continue;
       }
-      if (node.directives.length && !allows(node.directives, currentVariables)) continue;
+      if (node.directives.length && !allows(node.directives, currentVariables, inspection)) {
+        continue;
+      }
 
       const fragment =
         node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
@@ -421,7 +433,9 @@ export function collectFields(
 
       const nextVariables =
         bindings && node.kind === Kind.FragmentSpread
-          ? fragmentVariables(operation, node, fragment!, currentVariables)
+          ? inspection
+            ? inspection.directiveVariables(bindings, node, fragment!, currentVariables)
+            : fragmentVariables(operation, node, fragment!, currentVariables)
           : currentVariables;
       if (staged) {
         (visitedDefers ??= new Set()).add(defer);
@@ -441,6 +455,7 @@ export function collectFields(
         (pending ??= []).push({ set, variables: currentVariables, index });
         set = target.selectionSet;
         nodes = set.selections;
+        inspection?.charge(nodes.length);
         currentVariables = nextVariables;
         index = 0;
       }

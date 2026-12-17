@@ -11,11 +11,11 @@ import {
   isAlive,
   type ListCursor,
   type Coercion,
-  type CollectedFields,
   type Position,
 } from './engine';
 import { expansionBudget, isList, type ExpansionBudget } from './expansion';
 import type { ExecutionIntegrationOptions } from './integration';
+import { RequestFields, type CollectedFields } from './selection';
 import { RecipeScope } from './operation-recipe';
 import {
   collectIncrementalFields,
@@ -793,6 +793,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private activeSources?: Set<ListCursor>;
   private sourcesByBoundary?: Map<SourceScope, Set<ListCursor>>;
   private directivePlans?: WeakMap<Directive, ArgumentCoercionPlan>;
+  private collection?: RequestFields;
   private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
   private queueSeq = 0;
@@ -875,11 +876,16 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (this.reservedPending > 0) this.reservedPending--;
   }
 
-  collect(scope: SelectionScope, type: ObjectType): Selection {
+  requestFields(): RequestFields {
+    return (this.collection ??= new RequestFields(this.plan, this.variables));
+  }
+
+  collect(scope: SelectionScope, type: ObjectType, initial = false): Selection {
     if (scope instanceof RecipeScope) {
       const prepared = scope.incremental(type);
       if (prepared) return prepared;
     }
+    if (initial) return collectIncrementalFields(this.plan, scope, type, this.variables);
     const scopes = (this.selections ??= new WeakMap());
     let concrete = scopes.get(scope);
     if (!concrete) scopes.set(scope, (concrete = new WeakMap()));

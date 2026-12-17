@@ -26,7 +26,6 @@ import {
 } from '@gqqql/values/internal';
 import {
   collectFields,
-  collectIncrementalFields,
   streamSuppressed,
   FragmentArgumentError,
   rootFieldSchedule,
@@ -72,13 +71,15 @@ import {
 } from './resolvers';
 
 import { IndexedResolverView } from './indexed-resolver-view';
-import { RequestScope, resolverScope } from './request-scope';
 import {
-  dispatchStep,
-  RecipeScope,
-  recipeResolverViews,
-  type RecipeResolverViews,
-} from './operation-recipe';
+  cachedFields,
+  resolverChildren,
+  selectionFor,
+  selectionKey,
+  type SelectionSource,
+  type CollectedFields,
+} from './selection';
+import { dispatchStep, RecipeScope } from './operation-recipe';
 import {
   deadlineError,
   deadlineExceeded,
@@ -541,13 +542,9 @@ function signalFor(
     : controller.signal;
 }
 
-interface ResolverState {
-  readonly schema: OperationPlan['schema'];
-  readonly fragments: OperationPlan['fragments'];
-  readonly variables: Arguments;
+interface ResolverState extends SelectionSource {
   readonly basePath?: ResponsePath;
   readonly deliverySignal?: StreamCancellation;
-  readonly recipe?: RecipeResolverViews;
   signals?: SignalScopes;
 }
 
@@ -701,10 +698,11 @@ class LazyPositionResolverView implements ResolverField {
   get node() {
     return this.#plan.node;
   }
+  [selectionKey]() {
+    return selectionFor(this.#state, this.#plan);
+  }
   get children() {
-    return this.#state.recipe
-      ? this.#state.recipe.children(this.#plan)
-      : resolverScope(this.#plan.children);
+    return resolverChildren(this.#state, this.#plan);
   }
   get mergedNodes() {
     return this.#plan.mergedNodes;
@@ -713,10 +711,10 @@ class LazyPositionResolverView implements ResolverField {
     return streamSuppressed(this.#plan);
   }
   get schema() {
-    return this.#state.schema;
+    return this.#state.plan.schema;
   }
   get fragments() {
-    return this.#state.fragments;
+    return this.#state.plan.fragments;
   }
   get args() {
     return this.#args;
@@ -793,10 +791,11 @@ class AbstractResolverView implements ResolverField {
   get node() {
     return this.#plan.node;
   }
+  [selectionKey]() {
+    return selectionFor(this.#state, this.#plan);
+  }
   get children() {
-    return this.#state.recipe
-      ? this.#state.recipe.children(this.#plan)
-      : resolverScope(this.#plan.children);
+    return resolverChildren(this.#state, this.#plan);
   }
   get mergedNodes() {
     return this.#plan.mergedNodes;
@@ -805,10 +804,10 @@ class AbstractResolverView implements ResolverField {
     return streamSuppressed(this.#plan);
   }
   get schema() {
-    return this.#state.schema;
+    return this.#state.plan.schema;
   }
   get fragments() {
-    return this.#state.fragments;
+    return this.#state.plan.fragments;
   }
   get args() {
     return this.#args;
@@ -923,15 +922,6 @@ function isIntrospection(value: unknown): value is IntrospectionObject {
   );
 }
 
-export type CollectedFields = Map<
-  SelectionScope,
-  {
-    readonly type: ObjectType;
-    readonly fields: readonly FieldPlan[];
-    others: Map<ObjectType, readonly FieldPlan[]> | undefined;
-  }
->;
-
 export class ListCursor {
   done = false;
 
@@ -1015,9 +1005,9 @@ export class Engine<Context> {
   private maxDepth = -1;
   private overflowQueue: OverflowQueue | undefined;
   private lastEnqueued: Work | undefined;
-  private fields: CollectedFields | undefined;
-  private indexedTypes: ObjectType[] | undefined;
-  private indexedFields: (readonly FieldPlan[])[] | undefined;
+  fields: CollectedFields | undefined;
+  indexedTypes: ObjectType[] | undefined;
+  indexedFields: (readonly FieldPlan[])[] | undefined;
   private argumentsCache?: Map<FieldPlan, ReturnType<Coercion['arguments']>>;
   private active: Set<Pending | PendingColumn> | undefined;
   private pendingIndex: PendingIndex | undefined;
@@ -1127,7 +1117,8 @@ export class Engine<Context> {
   }
 
   runSubscriptionEvent(source: unknown, fields: CollectedFields): PromiseOrValue<ExecutionResult> {
-    this.fields = fields;
+    if (this.delivery) this.delivery.requestFields().fields = fields;
+    else this.fields = fields;
     return this.run(source);
   }
 
@@ -1503,7 +1494,10 @@ export class Engine<Context> {
       if (typeof deadline === 'object') deadline.stop();
       this.views?.deliverySignal?.abort(this.cancellation?.reason);
     }
-    this.views?.signals?.clear();
+    if (this.views) {
+      this.views.signals?.clear();
+      this.views.fields = this.views.indexedTypes = this.views.indexedFields = undefined;
+    }
     const data = this.result.data;
     this.result.data = null;
     if (this.limitError) return { data: null, errors: [this.limitError] };
@@ -1650,31 +1644,10 @@ export class Engine<Context> {
   }
 
   protected fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
-    if (scope instanceof RequestScope) {
-      const types = (this.indexedTypes ??= []);
-      const stored = (this.indexedFields ??= []);
-      const index = scope.index;
-      if (types[index] === type) return stored[index];
-      if (types[index] === undefined) {
-        const fields = collectFields(this.plan, scope, type, this.variables);
-        types[index] = type;
-        stored[index] = fields;
-        return fields;
-      }
-    }
-    const groups = (this.fields ??= new Map());
-    const concrete = groups.get(scope);
-    if (!concrete) {
-      const fields = collectFields(this.plan, scope, type, this.variables);
-      groups.set(scope, { type, fields, others: undefined });
-      return fields;
-    }
-    if (concrete.type === type) return concrete.fields;
-
-    const others = (concrete.others ??= new Map());
-    let fields = others.get(type);
-    if (!fields) others.set(type, (fields = collectFields(this.plan, scope, type, this.variables)));
-    return fields;
+    const cache = this.delivery
+      ? this.delivery.requestFields()
+      : (this.views?.collection ?? this.views ?? this);
+    return cachedFields(cache, this.plan, this.variables, scope, type);
   }
 
   private resolveScopedRecord(work: Work, resolve: (work: Work) => void): void {
@@ -1693,11 +1666,7 @@ export class Engine<Context> {
       this.missDeadline();
     }
     if (this.delivery?.partition && !this.deadlineMisses) {
-      const { fields, deferred } =
-        (work.scope instanceof RecipeScope && work.scope.incremental(work.type)) ||
-        (this.basePath
-          ? this.delivery.collect(work.scope, work.type)
-          : collectIncrementalFields(this.plan, work.scope, work.type, this.variables));
+      const { fields, deferred } = this.delivery.collect(work.scope, work.type, !this.basePath);
       if (deferred.length === 0 && work.batch) {
         const batch = work.batch;
         for (const field of fields) this.resolveBatchField(field, batch);
@@ -1793,14 +1762,17 @@ export class Engine<Context> {
 
   private resolverState(): ResolverState {
     return (this.views ??= {
-      schema: this.plan.schema,
-      fragments: this.plan.fragments,
+      plan: this.plan,
+      scopes: this.plan.bindings?.scopes,
+      collection: this.delivery?.requestFields(),
+      fields: this.fields,
+      indexedTypes: this.indexedTypes,
+      indexedFields: this.indexedFields,
       variables: this.variables,
       basePath: this.basePath,
       deliverySignal:
         this.delivery?.stageCancellation ??
         (this.asyncLists ? new StreamCancellation() : undefined),
-      recipe: recipeResolverViews(this.plan),
     });
   }
 
@@ -1815,13 +1787,12 @@ export class Engine<Context> {
     owned: SignalScope[],
   ): ResolverField {
     const state = this.resolverState();
-    const { basePath, recipe } = state;
+    const { basePath } = state;
     let batch: AbortSignal | undefined;
     let perPosition: Map<number, AbortSignal> | undefined;
     return new IndexedResolverView(
       plan,
       args,
-      this.variables,
       state,
       (index = 0) => {
         const position = positions[index];
@@ -1840,7 +1811,6 @@ export class Engine<Context> {
         return signal;
       },
       positions.length === 1 ? 0 : -1,
-      recipe,
     );
   }
 
