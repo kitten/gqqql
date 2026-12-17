@@ -534,7 +534,9 @@ invokes type resolution. Apply narrowing again at each new abstract result.
 
 Use the execution collector and current request
 variables for dynamic groups. Include all selected delivery stages without
-partitioning or scheduling work.
+partitioning or scheduling work. When inspection
+encounters no active defer at this level, share the collected groups with
+incremental execution for the same scope and concrete type (LLP 0010).
 Leave child arguments, type resolution and completion to execution.
 For fragment arguments, seed a separate collection with the parent
 scope's lexical entries. Resolve only directive inputs from literals,

@@ -291,7 +291,7 @@ export interface DeferredSelection {
   readonly label: string | undefined;
 }
 
-interface IncrementalSelection {
+export interface IncrementalSelection {
   readonly fields: readonly FieldPlan[];
   readonly deferred: readonly DeferredSelection[];
 }
@@ -327,6 +327,7 @@ export function collectFields(
   incremental = deferred !== undefined,
   inspection?: SelectionIndex,
 ): readonly FieldPlan[] {
+  let immediate = inspection?.fields.partition ? scope : undefined;
   inspection?.charge(scope.sets.length);
   if (scope instanceof RecipeScope) {
     if (!incremental && !requireKnownFields) {
@@ -425,10 +426,14 @@ export function collectFields(
       const target = node.kind === Kind.InlineFragment ? node : fragment!;
       if (!appliesTo(operation.schema, type, target.typeCondition)) continue;
 
-      const defer = deferred && node.directives.find(directive => directive.name === 'defer');
-      const staged =
+      const defer =
+        (deferred || immediate) && node.directives.find(directive => directive.name === 'defer');
+      if (defer) inspection?.charge(defer.arguments.length);
+      const active =
         defer &&
         literal(defer.arguments.find(arg => arg.name === 'if')?.value, currentVariables) !== false;
+      if (active) immediate = undefined;
+      const staged = deferred && active;
       if (staged && visitedDefers?.has(defer)) continue;
 
       const nextVariables =
@@ -464,9 +469,10 @@ export function collectFields(
 
   if (duplicates) {
     for (const [slot, group] of duplicates) {
-      fields[slot] = mergeFields(operation, group, incremental);
+      fields[slot] = mergeFields(operation, group, incremental || !!immediate);
     }
   }
+  if (immediate) inspection!.fields.storePartition(immediate, type, { fields, deferred: [] });
   return fields;
 }
 

@@ -7,6 +7,7 @@ import {
   bindFragmentArguments,
   collectFields,
   literal,
+  type IncrementalSelection,
   type FragmentBindings,
   type FieldPlan,
   type OperationPlan,
@@ -90,14 +91,27 @@ export class RequestFields implements FieldCache {
   indexedTypes: ObjectType[] | undefined;
   indexedFields: (readonly FieldPlan[])[] | undefined;
   private selections?: SelectionIndex;
+  private partitions?: WeakMap<SelectionScope, WeakMap<ObjectType, IncrementalSelection>>;
 
   constructor(
     readonly plan: OperationPlan,
     readonly variables: ValueMap,
+    readonly partition = false,
   ) {}
 
   selection(field: FieldPlan, scopes?: FragmentBindings['scopes']): ResolverSelection {
     return (this.selections ??= new SelectionIndex(this)).view(field, scopes);
+  }
+
+  partitionFor(scope: SelectionScope, type: ObjectType): IncrementalSelection | undefined {
+    return this.partitions?.get(scope)?.get(type);
+  }
+
+  storePartition(scope: SelectionScope, type: ObjectType, selection: IncrementalSelection): void {
+    const scopes = (this.partitions ??= new WeakMap());
+    let concrete = scopes.get(scope);
+    if (!concrete) scopes.set(scope, (concrete = new WeakMap()));
+    concrete.set(type, selection);
   }
 
   fieldsFor(
@@ -105,6 +119,8 @@ export class RequestFields implements FieldCache {
     type: ObjectType,
     inspection?: SelectionIndex,
   ): readonly FieldPlan[] {
+    const partition = this.partition && this.partitionFor(scope, type);
+    if (partition && !partition.deferred.length) return partition.fields;
     return cachedFields(this, this.plan, this.variables, scope, type, inspection);
   }
 }

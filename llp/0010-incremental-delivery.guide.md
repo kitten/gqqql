@@ -157,10 +157,13 @@ merged field semantics. Inline nested mutation work to preserve serial root
 completion.
 
 Fixed selection partitions may be reused across untimed requests through
-bounded operation recipes (LLP 0009); otherwise, later stages reuse
-selection partitions by scope and resolved concrete type within the same
-delivery while the initial stage collects directly. Request
-variables and arguments belong to that delivery. Reuse coerced arguments
+bounded operation recipes (LLP 0009). Within one delivery, cache later-stage
+partitions by scope and resolved concrete type. The initial stage checks
+that cache before collecting directly. Resolver inspection can supply a
+partition when no applicable defer is active at that level. Preserve stream
+suppression on merged response keys. Keep inspection's directive-only
+fragment bindings and its combined view of active defers out of this cache.
+Request variables and arguments belong to that delivery. Reuse coerced arguments
 only for the same field plan and binding. Keep positions, scheduled work
 and ID announcements local to each stage.
 

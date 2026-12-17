@@ -794,7 +794,6 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private sourcesByBoundary?: Map<SourceScope, Set<ListCursor>>;
   private directivePlans?: WeakMap<Directive, ArgumentCoercionPlan>;
   private collection?: RequestFields;
-  private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
   private queueSeq = 0;
   private reservedPending = 0;
@@ -877,7 +876,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   }
 
   requestFields(): RequestFields {
-    return (this.collection ??= new RequestFields(this.plan, this.variables));
+    return (this.collection ??= new RequestFields(this.plan, this.variables, this.partition));
   }
 
   collect(scope: SelectionScope, type: ObjectType, initial = false): Selection {
@@ -885,17 +884,11 @@ export class IncrementalDelivery<Context> implements StageCollector {
       const prepared = scope.incremental(type);
       if (prepared) return prepared;
     }
-    if (initial) return collectIncrementalFields(this.plan, scope, type, this.variables);
-    const scopes = (this.selections ??= new WeakMap());
-    let concrete = scopes.get(scope);
-    if (!concrete) scopes.set(scope, (concrete = new WeakMap()));
-    let selection = concrete.get(type);
-    if (!selection) {
-      concrete.set(
-        type,
-        (selection = collectIncrementalFields(this.plan, scope, type, this.variables)),
-      );
-    }
+    const cached = this.collection?.partitionFor(scope, type);
+    if (cached) return cached;
+
+    const selection = collectIncrementalFields(this.plan, scope, type, this.variables);
+    if (!initial) this.requestFields().storePartition(scope, type, selection);
     return selection;
   }
 

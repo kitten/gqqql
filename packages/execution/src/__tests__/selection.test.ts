@@ -1,12 +1,15 @@
 import { Kind } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, it, vi } from 'vitest';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { SelectionIndex, RequestFields } from '../selection';
 import {
   execute,
+  executeIncrementally,
   getSelection,
   SelectionLimitError,
+  type IncrementalPayload,
   type ResolverField,
   type ResolverSelection,
 } from '../index';
@@ -131,6 +134,70 @@ it('matches schema names against actual children across aliases and alternating 
   }
   expect(findOperationRecipe(document, schema, null)).toBeDefined();
   expect(observations[0].has('b')).toBe(false);
+});
+
+it('reuses inspected groups in initial and streamed rows only when no defer is active', async () => {
+  const incremental = withIncrementalDirectives(schema);
+  const query = parse(`query($late: Boolean!) {
+    rows @stream(initialCount: 1) {
+      next { a }
+      ... on Row @defer(if: $late) { b }
+    }
+  }`);
+  for (const late of [false, true, false, true]) {
+    let planned: ResolverSelection | undefined;
+    const executed: ResolverSelection[] = [];
+    const result = await executeIncrementally({
+      schema: incremental,
+      document: query,
+      variables: { late },
+      resolvers: {
+        'Query.rows': (_parent, _args, _context, info) => {
+          const selection = getSelection(info);
+          expect(selection.names()).toEqual(['next', 'b']);
+          planned = selection.at('next');
+          expect(planned.names()).toEqual(['a']);
+          return [{ b: 2 }, { b: 3 }];
+        },
+        'Row.next': (_parent, _args, _context, info) => {
+          executed.push(getSelection(info));
+          return { a: 1 };
+        },
+      },
+    });
+    if (!('next' in result)) throw Error(JSON.stringify(result));
+    const payloads: IncrementalPayload[] = [];
+    for await (const payload of result) payloads.push(payload);
+    const next = { a: 1 };
+    expect(payloads[0].data).toEqual({ rows: [late ? { next } : { next, b: 2 }] });
+    expect(executed).toHaveLength(2);
+    if (late) {
+      const patches = payloads.flatMap(payload => payload.incremental ?? []);
+      expect(patches.flatMap(patch => patch.data ?? [])).toEqual([{ b: 2 }, { b: 3 }]);
+      expect(patches.flatMap(patch => patch.items ?? [])).toEqual([{ next }]);
+    } else {
+      expect(executed[0]).toBe(planned);
+      expect(executed[1]).toBe(planned);
+      expect(payloads[1]).toMatchObject({ incremental: [{ items: [{ next, b: 3 }] }] });
+    }
+  }
+  expect(findOperationRecipe(query, incremental, null)).toBeDefined();
+});
+
+it('preserves stream suppression on inspected repeated response keys', async () => {
+  const result = await executeIncrementally({
+    schema: withIncrementalDirectives(
+      buildTestSchema('type Query { row: Row } type Row { values: [Int] }'),
+    ),
+    document: parse('{ row { values @stream(initialCount: 1) values } }'),
+    resolvers: {
+      'Query.row': (_parent, _args, _context, info) => {
+        expect(getSelection(info).names()).toEqual(['values']);
+        return { values: [1, 2] };
+      },
+    },
+  });
+  expect(result).toEqual({ data: { row: { values: [1, 2] } } });
 });
 
 it('iterates independently after an early exit and requires original resolver metadata', async () => {
