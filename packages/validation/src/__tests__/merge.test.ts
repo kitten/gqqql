@@ -187,6 +187,28 @@ describe('Spec §5.3.2', () => {
     },
   );
 
+  it.each([
+    '{ child { x: value(n: 1) x: value(n: 2) } child { x: text } }',
+    '{ child { x: text } child { x: value(n: 1) x: value(n: 2) } }',
+    '{ child { x: value(n: 1) ...F } child { x: text } } fragment F on Query { x: value(n: 2) }',
+  ])('checks all merged child shapes before a local argument conflict in %s', source => {
+    const against = schemaFromSDL(
+      parseSchema('type Query { child: Query value(n: Int): Int text: String }'),
+    );
+    for (const rules of [undefined, [specifiedRules.fieldSelectionMerging]]) {
+      const issues = validate(against, parse(source), { rules, maxErrors: 1 });
+      expect(issues.map(issue => issue.message)).toEqual([
+        'Fields with response name "x" conflict because they have incompatible return types.',
+      ]);
+    }
+  });
+
+  it('preserves an earlier local-only conflict when grouping merged children', () => {
+    const doc = parse('{ box { first: name first: label later: name } box { later: count } }');
+    const issues = validate(schema, doc, { maxErrors: 1 });
+    expect(issues[0].message).toContain('response name "first"');
+  });
+
   it('reports field shape before descendant and argument diagnostics', () => {
     const document = parse('{ box { count { name } missing child(extra: 1) } }');
     const errors = validate(schema, document, { rules: Object.values(specifiedRules) });
@@ -536,7 +558,7 @@ describe('Spec §5.3.2', () => {
     ]);
   });
 
-  it('still compares a later parent after an earlier parent matched the fragment leaf', () => {
+  it('reports the merged group before the later parent’s independent fragment conflict', () => {
     expect(
       conflicts(`
         { box { x: name ...T } box { x: label ...T } }
@@ -545,13 +567,13 @@ describe('Spec §5.3.2', () => {
     ).toEqual([
       {
         message:
-          'Fields with response name "x" conflict because "label" and "name" are different fields.',
-        coordinate: 'Box.label',
+          'Fields with response name "x" conflict because "name" and "label" are different fields.',
+        coordinate: 'Box.name',
       },
       {
         message:
-          'Fields with response name "x" conflict because "name" and "label" are different fields.',
-        coordinate: 'Box.name',
+          'Fields with response name "x" conflict because "label" and "name" are different fields.',
+        coordinate: 'Box.label',
       },
     ]);
   });

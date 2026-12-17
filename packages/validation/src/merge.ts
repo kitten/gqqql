@@ -69,6 +69,7 @@ interface Scope {
   readonly order?: (Occurrence | number)[];
   readonly home: Fragment | undefined;
   collision?: boolean;
+  collected?: boolean;
   forwarding?: boolean;
   forwardingResult?: string | null | false;
   leafIndex?: Map<string, number>;
@@ -968,7 +969,6 @@ function mergeSelections(
     positions?: Summary[];
     directItems?: Map<string, readonly Item[]>;
     leafProto?: Map<string, Occurrence>;
-    collected?: boolean;
     full?: boolean;
     shape?: boolean;
   }
@@ -981,6 +981,11 @@ function mergeSelections(
     if (scope.leaves || accounted.has(scope)) return;
     spend(1 + scope.selections);
     accounted.add(scope);
+  }
+
+  function chargeScan(scope: Scope): void {
+    if (scope.collected) spend(1 + scope.selections);
+    scope.collected = true;
   }
 
   function summaryFor(scope: Scope, binding: Binding, pending: Summary[]): Summary {
@@ -1194,8 +1199,7 @@ function mergeSelections(
         if (seen.has(current)) continue;
         seen.add(current);
         if (reuse && current.scope.leaves && probeLeaves(current, branch)) continue;
-        if (current.collected) spend(1 + current.scope.selections);
-        current.collected = true;
+        chargeScan(current.scope);
         if (current.positions) {
           pushMixed(current, pending);
           continue;
@@ -1208,11 +1212,15 @@ function mergeSelections(
     }
 
     for (const [name, group] of groups) {
-      if (!group.others) continue;
-      if (parent && directHas(parent.scope, name)) {
-        if (!reuse && group.shared) deferred?.add(name);
-      } else {
-        if (!group.shared || (reuse && !deferred?.delete(name))) continue;
+      if (parent) {
+        if (!group.others) continue;
+        if (directHas(parent.scope, name)) {
+          if (!reuse && group.shared) deferred?.add(name);
+        } else if (!group.shared || (reuse && !deferred?.delete(name))) continue;
+      } else if (!group.others) {
+        // NOTE(@kitten): A repeated name within one root keeps its position in the union.
+        const source = group.first;
+        if ('occurrence' in source || !Array.isArray(source.scope.direct?.get(name))) continue;
       }
 
       const items: Item[] = [];
@@ -1221,7 +1229,7 @@ function mergeSelections(
         else for (const item of cachedDirect(source, name)) items.push(item);
       };
       append(group.first);
-      for (const source of group.others) append(source);
+      if (group.others) for (const source of group.others) append(source);
       if (items.length === 2) {
         const visit = comparePair(name, items[0], items[1], shapeOnly);
         if (visit) yield visit;
@@ -1338,6 +1346,7 @@ function mergeSelections(
 
   // NOTE(@kitten): Rank only the parent's names, even when a wide fragment comes first.
   function orderAcrossChild(groups: ResponseGroups, child: Scope, before: number) {
+    spend(groups.size * Math.ceil(Math.log2(groups.size + 1)));
     const ranked = [];
     for (const entry of groups) {
       const [name, group] = entry;
@@ -1364,6 +1373,7 @@ function mergeSelections(
     if (!children.length) {
       const groups = summary.scope.direct;
       if (!summary.scope.collision || !groups) return;
+      chargeScan(summary.scope);
       for (const [name, group] of groups) {
         if (!Array.isArray(group)) continue;
         if (group.length === 2) {
@@ -1384,6 +1394,7 @@ function mergeSelections(
     }
 
     if (children.length === 1 && !summary.scope.direct) return;
+    chargeScan(summary.scope);
     if (children.length === 1 && !children[0].children.length && summary.scope.direct) {
       const child = children[0];
       let beforeChild = -1;
@@ -1500,10 +1511,8 @@ function mergeSelections(
     }
 
     const built = unique.map(buildSummary);
+    if (built.length > 1) yield* groupSources(built, shapeOnly);
     for (const summary of built) yield* classifySummary(summary, shapeOnly);
-    if (built.length === 1) return;
-
-    yield* groupSources(built, shapeOnly);
   }
 
   const seenSpreadLists = new Set<string>();

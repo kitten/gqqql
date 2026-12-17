@@ -538,3 +538,27 @@ test('a forwarding suffix conflict precedes an expensive later sibling', () => {
     { message: `Spreads of fragment C ${conflict}` },
   ]);
 });
+
+test.each([false, true])(
+  'charges repeated direct-field scans across bindings (spread first %s)',
+  first => {
+    const fields = Array.from({ length: 900 }, (_, i) => `a${i}: value(n: $n)`).join(' ');
+    const operations = Array.from(
+      { length: 900 },
+      (_, i) => `query Q${i} { ...F(n: ${i}) child child }`,
+    );
+    const selections = first ? '...Tail ' + fields : fields + ' ...Tail';
+    const check = (count: number) =>
+      validate(
+        schema,
+        parseWithFragmentArguments(`
+    ${operations.slice(0, count).join(' ')}
+    fragment F($n: Int) on Query { child { ${selections} } }
+    fragment Tail on Query { value }
+  `),
+        mergeOnly,
+      );
+    expect(check(2)).toEqual([]);
+    expect(check(900)).toEqual([{ message: 'Validation aborted.' }]);
+  },
+);

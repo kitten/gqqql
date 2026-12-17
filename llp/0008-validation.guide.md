@@ -125,7 +125,9 @@ with each object. Include its children in each bucket's merged selection
 set without merging the different objects' children with one another.
 Across buckets, compare return-type shape only, including child selections.
 Check all known return types for that name before reporting a field-name
-or argument mismatch. A missing type matches every type at that position.
+or argument mismatch. Check the merged union in first-occurrence order
+before checking its roots independently. Include repeated names contributed
+by only one root so that an earlier local conflict retains its position. A missing type matches every type at that position.
 Keep its child set because a descendant type condition can resolve known
 shapes again. The same named type matches. Two different composite named
 types match.
@@ -205,9 +207,12 @@ conflicting response keys.
 
 Bound additional traversal with the same native fuse. Charge one unit per
 root of each new merged visit and per new scope indexed for path equality.
-A repeated spread scan costs one plus its spread count. Collecting a
-summary's contributors again costs one plus its selection count. For
-indexed leaves, reserve one plus `k × ceil(log2(k + 1))` for the `k`
+A repeated spread scan costs one plus its spread count. Track contributor
+scans by authored scope across bindings and comparison modes. Reserve one
+plus the selection count before each repeated scan, including direct
+groups and probes against a flat child. Before ordering `k` direct names
+against that child, reserve `k × ceil(log2(k + 1))` for the sort.
+For indexed leaves, reserve one plus `k × ceil(log2(k + 1))` for the `k`
 candidate names and ordering the matches. Use the full scan when it
 costs less or the same. These
 charges leave the runner's signature count unchanged. A memo hit skips the
@@ -400,7 +405,7 @@ share it (LLP 0011, LLP 0018). Preserve the original cause.
 The strict kit checks rule verdicts. The
 [validation models](../packages/validation/tla/README.md) cover shared
 traversal, independent rule control, ordered merge keys, authored spread-list
-charges, grouping counts by binding, the substitution depth cutoff and
-separate full and shape-only visits. Source and
-published-example tests cover error caps, merging, reference checks and
+charges, grouping counts by binding, repeated contributor scans, merged
+diagnostic order, the substitution depth cutoff and separate full and
+shape-only visits. Source and published-example tests cover error caps, merging, reference checks and
 experimental scopes.
