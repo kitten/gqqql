@@ -79,6 +79,7 @@ for (const size of [1, 512]) {
 
 for (const [name, settings] of [
   ['phase observer', { onPhase: () => {} }],
+  ['operation observer', { onOperation: () => {} }],
   ['output hook', {
     schema: schemaFromSDL(parseSchema('scalar Date type Query { echo(n: Int!): Date! }')),
     scalars: new Map([['Date', { coerceResult: (value: unknown) => 'day ' + value }]]),
