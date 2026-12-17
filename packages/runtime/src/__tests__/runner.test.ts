@@ -1,6 +1,7 @@
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#decoded-operations
 import { responseErrorCause } from '@gqqql/errors';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
@@ -71,6 +72,33 @@ test('labels decoded outcomes and passes the original resolver error to formatti
     result: { data: { change: 1 } },
   });
   expect(format).toHaveBeenCalledTimes(8);
+});
+
+test('reports the selected definition synchronously in each concurrent host scope', async () => {
+  const scope = new AsyncLocalStorage<string>();
+  const observed: unknown[] = [];
+  const { runOperation } = createRunner({
+    schema,
+    onOperation(operation) {
+      observed.push([scope.getStore(), operation]);
+    },
+    resolvers: {
+      'Query.echo': async (_, args) => args.text,
+      'Mutation.change': () => 1,
+    },
+  });
+  const query = 'query Read($text: String!) { echo(text: $text) } mutation Write { change }';
+  const read = scope.run('first', () =>
+    runOperation({ query, operationName: 'Read', variables: { text: 'private' } }, {}),
+  );
+  const write = scope.run('second', () => runOperation({ query, operationName: 'Write' }, {}));
+  expect(observed).toStrictEqual([
+    ['first', { name: 'Read', kind: 'query' }],
+    ['second', { name: 'Write', kind: 'mutation' }],
+  ]);
+  expect((await write).result).toEqual({ data: { change: 1 } });
+  expect((await read).result).toEqual({ data: { echo: 'private' } });
+  expect(observed).toHaveLength(2);
 });
 
 test('runs additional checks on invalid documents and retries rejections', async () => {
@@ -214,6 +242,7 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
     },
   }));
   const createContext = vi.fn(() => context);
+  const onOperation = vi.fn();
   const formatResult = vi.fn<Formatter<typeof context>>((outcome, host) => {
     expect(host.context).toBe(context);
     expect(host.signal).toBeInstanceOf(AbortSignal);
@@ -234,6 +263,7 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
   const run = createRunner({
     schema,
     context: createContext,
+    onOperation,
     resolvers: {
       'Query.failure': () => {
         throw failure;
@@ -272,6 +302,13 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
       expect(await local.json()).toEqual(expected);
       expect(await remote.json()).toEqual(expected);
       expect(expected.errors[0].message).toBe('masked');
+      if (phase === 'execution' || phase === 'input') {
+        const name = phase === 'execution' ? 'Broken' : null;
+        expect(onOperation.mock.calls).toStrictEqual(Array(3).fill([{ name, kind: 'query' }]));
+      } else {
+        expect(onOperation).not.toHaveBeenCalled();
+      }
+      onOperation.mockClear();
     }
     expect(rule).toHaveBeenCalledTimes(6);
     expect(createContext).toHaveBeenCalledTimes(14);

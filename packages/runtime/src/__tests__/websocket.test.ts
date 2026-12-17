@@ -250,14 +250,52 @@ test('orders result frames after a delivered acknowledgement with pending backpr
   }
 });
 
+test('reports only admitted WebSocket operations and keeps observer failures private', async () => {
+  const frames: unknown[] = [];
+  const greeting = vi.fn();
+  const onOperation = vi.fn(() => {
+    throw markSafeError(new Error('private host failure'));
+  });
+  const connection = createWebSocketRunner({
+    schema,
+    onOperation,
+    resolvers: { 'Query.greeting': greeting },
+  })({
+    protocol: graphqlTransportWs,
+    send(text) {
+      frames.push(JSON.parse(text));
+    },
+    close: vi.fn(),
+  });
+  await connection.receive('{"type":"connection_init"}');
+  for (const query of [
+    'query A { greeting } query B { greeting }',
+    '{ missing }',
+    'query Read { greeting }',
+  ]) {
+    await connection.receive(JSON.stringify({ type: 'subscribe', id: 'a', payload: { query } }));
+  }
+  connection.closed();
+  expect(onOperation).toHaveBeenCalledExactlyOnceWith({ name: 'Read', kind: 'query' });
+  expect(greeting).not.toHaveBeenCalled();
+  expect(frames).toHaveLength(4);
+  expect(frames[3]).toEqual({
+    type: 'error',
+    id: 'a',
+    payload: [{ message: 'Internal server error.', extensions: { code: 'INTERNAL_SERVER_ERROR' } }],
+  });
+});
+
 test('waits for promised result writes before pulling the next event', async () => {
   const first = deferredPromise<void>();
   const release = deferredPromise<void>();
   const complete = deferredPromise<void>();
   const pulls: number[] = [];
   const events: number[] = [];
+  const onOperation = vi.fn();
   const attach = createWebSocketRunner({
     schema,
+    onOperation,
     subscribeResolvers: {
       'Subscription.number': async function* () {
         for (const number of [1, 2]) {
@@ -293,6 +331,7 @@ test('waits for promised result writes before pulling the next event', async () 
     release.resolve();
     await complete.promise;
     expect(events).toEqual([1, 2]);
+    expect(onOperation).toHaveBeenCalledExactlyOnceWith({ name: null, kind: 'subscription' });
   } finally {
     release.resolve();
     connection.closed();

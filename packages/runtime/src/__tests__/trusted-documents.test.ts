@@ -29,12 +29,15 @@ test('a trusted runner takes an immutable snapshot and reuses admitted source an
     ['read', 'query Echo($text: String!) { echo(text: $text) } query Greeting { greeting }'],
   ]);
   const phases = new Set<string>();
+  const onOperation = vi.fn();
   const run = createRunner({
     schema,
     trustedDocuments: sources,
+    onOperation,
     onPhase: phase => phases.add(phase),
     root: { greeting: 'Hello', echo: ({ text }: { text: string }) => text },
   });
+  expect(onOperation).not.toHaveBeenCalled();
   sources.set('read', '{ greeting }');
   sources.set('new', '{ greeting }');
   expect(
@@ -49,6 +52,10 @@ test('a trusted runner takes an immutable snapshot and reuses admitted source an
     { errors: [{ message: 'Unknown documentId.' }] },
   ]);
   expect(phases).toEqual(new Set(['parse', 'plan', 'execute', 'serialize']));
+  expect(onOperation.mock.calls).toStrictEqual([
+    [{ name: 'Echo', kind: 'query' }],
+    [{ name: 'Greeting', kind: 'query' }],
+  ]);
 });
 
 test('query text, missing identifiers, and unregistered identifiers never reach execution', async () => {

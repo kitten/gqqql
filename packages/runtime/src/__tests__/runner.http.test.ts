@@ -313,7 +313,7 @@ test('reuses the document with fresh request context and scalar values', async (
 });
 
 test('reports selection once after validation and before context on warm, decoded and SSE requests', async () => {
-  const phases: string[] = [];
+  const phases: unknown[] = [];
   const run = createRunner({
     schema,
     context() {
@@ -323,36 +323,74 @@ test('reports selection once after validation and before context on warm, decode
     onPhase(phase) {
       phases.push(phase);
     },
+    onOperation(operation) {
+      phases.push(operation);
+    },
     subscribeResolvers: {
       'Subscription.greeting': async function* () {
         yield { greeting: 'Hello' };
+        yield { greeting: 'Again' };
       },
     },
   });
-  const body = { query: '{ greeting }' };
+  const body = { query: 'query Hello { greeting }' };
+  const selected = { name: 'Hello', kind: 'query' };
   for (let i = 0; i < 6; i++) {
     expect((await run.runOperation(body, { context: undefined })).result).toEqual({
       data: { greeting: 'Hello' },
     });
-    expect(phases.splice(0)).toEqual(['parse', 'validate', 'plan', 'execute']);
+    expect(phases.splice(0)).toEqual(['parse', 'validate', 'plan', selected, 'execute']);
   }
   await run.runOperation({ query: '{ unknown }' }, { context: undefined });
   expect(phases.splice(0)).toEqual(['parse', 'validate']);
-  for (const request of [
-    post(body),
-    post({ query: 'subscription { greeting }' }, 'text/event-stream'),
-  ]) {
+  for (const [request, operation] of [
+    [post(body), selected],
+    [
+      post({ query: 'subscription { greeting }' }, 'text/event-stream'),
+      { name: null, kind: 'subscription' },
+    ],
+  ] as const) {
     const response = await run(request);
-    expect(await response.text()).toContain('Hello');
+    const text = await response.text();
+    expect(text).toContain('Hello');
+    if (operation.kind === 'subscription') expect(text).toContain('Again');
     expect(phases.splice(0)).toEqual([
       'parse',
       'validate',
       'plan',
+      operation,
       'context',
       'execute',
       'serialize',
     ]);
   }
+});
+
+test('an operation observer failure stops before context and variable coercion', async () => {
+  const cause = new Error('private host failure');
+  const context = vi.fn();
+  const formatResult = vi.fn();
+  const coerceInput = vi.fn();
+  const run = createRunner({
+    schema,
+    context,
+    formatResult,
+    scalars: new Map([['Tag', { coerceInput }]]),
+    onOperation() {
+      throw cause;
+    },
+  });
+  const body = {
+    query: 'query Tag($input: Tag!) { tag(input: $input) }',
+    variables: { input: 'x' },
+  };
+  await expect(run.runOperation(body, { context: undefined })).rejects.toBe(cause);
+  const response = await run(post(body));
+  expect(response.status).toBe(500);
+  expect(await response.text()).toBe('Unable to produce a GraphQL response.');
+  expect(context).not.toHaveBeenCalled();
+  expect(coerceInput).not.toHaveBeenCalled();
+  expect(formatResult).not.toHaveBeenCalled();
 });
 
 test('HEAD describes a GET response without a body and cannot execute a mutation', async () => {
