@@ -1,6 +1,20 @@
 # gqqql
 
-gqqql is a fast and spec-compliant TypeScript GraphQL implementation.
+gqqql is a TypeScript GraphQL implementation. It exists so three constraints
+hold together: a repeated document can reuse its parse and plan, query text
+from a client stays inside a fixed budget, and behavior can be checked
+against the GraphQL specification.
+
+The runner keeps the parsed document and its plan and reuses them for the
+same text. Each request supplies its own variables and receives fresh
+resolver results. Before resolvers run, native runners limit request size,
+query depth and complexity, and introspection, and they mask unexpected
+resolver errors. Execution deadlines are opt-in and default to `Infinity`.
+
+Validation and execution track the [GraphQL working draft](https://spec.graphql.org/draft/).
+The published reference is the [September 2026 edition](https://spec.graphql.org/September2026/).
+The same behavior is checked against [`graphql-tla`](https://github.com/JoviDeCroock/graphql-tla)
+and local TLA+ models.
 
 ```ts
 import { createGraphQL } from '@gqqql/runtime';
@@ -156,6 +170,9 @@ schema coordinates, as appropriate.
 Spec-compliance and correctness is further tested and tracked against
 [`graphql-tla`](https://github.com/JoviDeCroock/graphql-tla) and local TLA+
 models.
+
+In a local run on 17 December 2026 at `66b4b54f`, all 4,489 tests
+in the default suite passed.
 
 ```sh
 pnpm test
