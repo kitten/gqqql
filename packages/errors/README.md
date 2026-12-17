@@ -8,11 +8,8 @@ On a syntax error, the parser records the source and offset. `syntaxLocation`
 scans the source up to that offset when you request a line and column. Validation and
 execution errors can carry a response path even when no location is available.
 
-A resolver might throw a database error you need for debugging. The formatted
-error keeps a private link to the cause so you can log it without including
+The formatted error keeps a private link to an error cause so you can log it without including
 the cause in the JSON response.
-[LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md#error-records)
-describes the two record shapes.
 
 ## Quick start
 
@@ -20,10 +17,7 @@ describes the two record shapes.
 pnpm add @gqqql/errors @gqqql/query-parser
 ```
 
-In an ESM project on Node.js 24, save the example as `example.ts` and run
-`pnpm exec node example.ts`.
-
-The outer selection set in this query is missing a closing brace.
+The outer selection set in this query is missing a closing brace:
 
 ```ts
 import { formatError, isSyntaxError } from '@gqqql/errors';
@@ -40,10 +34,6 @@ try {
 ```text
 {"errors":[{"message":"Expected a name.","locations":[{"line":3,"column":1}]}]}
 ```
-
-If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-use `verification/example.ts` and run
-`pnpm exec node verification/example.ts` from the repository root.
 
 ## Behavior
 

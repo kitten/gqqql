@@ -11,19 +11,13 @@ names, merging fields and validating the result to
 [`@gqqql/schema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md).
 
 The SDL parser handles constants and type references itself. Parsing a file
-doesn't load the operation parser. See
-[LLP 0007](https://github.com/kitten/gqqql/blob/main/llp/0007-schema.guide.md#sdl-parsing).
+doesn't load the operation parser.
 
 ## Quick start
 
 ```sh
 pnpm add @gqqql/schema-parser
 ```
-
-In an ESM project on Node.js 24, save the example as `example.ts` and run
-`pnpm exec node example.ts`.
-
-Which types does the catalog module extend?
 
 ```ts
 import { parseSchemaExtension } from '@gqqql/schema-parser';
@@ -39,10 +33,6 @@ for (const definition of catalog.definitions) {
   }
 }
 ```
-
-If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-use `verification/example.ts` and run
-`pnpm exec node verification/example.ts` from the repository root.
 
 ## Behavior
 

@@ -10,9 +10,7 @@ needs frequent lookups by name, so the schema also indexes those fields.
 Looking up one field doesn’t require a scan of the entire list.
 
 Start with a parsed document in GraphQL’s schema definition language (SDL),
-construct definitions in code or import an introspection result. See
-[LLP 0007](https://github.com/kitten/gqqql/blob/main/llp/0007-schema.guide.md) for the schema model and
-[LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md) for feature settings.
+construct definitions in code or import an introspection result.
 
 ## Quick start
 
@@ -21,9 +19,6 @@ Check a catalog schema and list the fields available on `Product`.
 ```sh
 pnpm add @gqqql/schema @gqqql/schema-parser @gqqql/ast
 ```
-
-In an ES module project with Node.js 24, save the program as `example.ts`
-and run `pnpm exec node example.ts`.
 
 ```ts
 import { createSchemaPointer, schemaFromSDL, validateSchema } from '@gqqql/schema';
@@ -46,10 +41,6 @@ if (product && 'fields' in product) {
 
 The cursor follows `products` through the list and non-null wrappers to
 `Product`. Calling `cursor.leave()` returns to `Query`.
-
-If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-save the program as `packages/schema/example.ts` instead and run
-`pnpm exec node packages/schema/example.ts` from the repository root.
 
 ## Behavior
 

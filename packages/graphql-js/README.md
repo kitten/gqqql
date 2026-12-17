@@ -23,16 +23,12 @@ lists integrations covered by tests.
 pnpm add @gqqql/graphql-js
 ```
 
-In a Node.js 24 ES module project, save this as `example.ts` and run
-`pnpm exec node example.ts`. If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-save it as `verification/example.ts` and run `pnpm exec node verification/example.ts`
-from the repository root.
-
 ```ts
 import { buildSchema, graphql } from '@gqqql/graphql-js';
 
 const schema = buildSchema('type Query { price(sku: ID!): Int }');
 const prices = new Map([['tea', 350], ['coffee', 425]]);
+
 const result = await graphql({
   schema,
   source: 'query Price($sku: ID!) { price(sku: $sku) }',
@@ -41,6 +37,7 @@ const result = await graphql({
     price: ({ sku }: { sku: string }) => prices.get(sku),
   },
 });
+
 console.log(JSON.stringify(result)); // {"data":{"price":350}}
 ```
 

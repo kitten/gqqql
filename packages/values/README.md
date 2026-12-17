@@ -11,9 +11,7 @@ plan for each request. You can also compile a single
 input type to check values outside the executor.
 
 Plans assume a valid schema. Argument plans rely on document validation to
-check argument names, uniqueness and variable types. See
-[LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#field-plans)
-for how the executor uses them.
+check argument names, uniqueness and variable types.
 
 ## Quick start
 
@@ -23,9 +21,6 @@ if it sends `null`?
 ```sh
 pnpm add @gqqql/values @gqqql/schema @gqqql/schema-parser @gqqql/ast
 ```
-
-In an ES module project with Node.js 24, save the program as `example.ts`
-and run `pnpm exec node example.ts`.
 
 ```ts
 import { schemaFromSDL, typeRef } from '@gqqql/schema';
@@ -42,17 +37,11 @@ for (const input of [{}, { size: null }, { size: 12 }]) {
   const result = page.coerceInput(input);
   console.log(result.ok ? JSON.stringify(result.value) : result.error.extensions?.inputPath);
 }
-```
 
-```text
-{"size":20}
-[ 'size' ]
-{"size":12}
+// {"size":20}
+// [ 'size' ]
+// {"size":12}
 ```
-
-If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-save the program as `packages/values/example.ts` instead and run
-`pnpm exec node packages/values/example.ts` from the repository root.
 
 ## Behavior
 

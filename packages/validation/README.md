@@ -11,21 +11,13 @@ a traversal of the document. Each call gets a fresh context
 with a shared fragment index and the current position in the schema.
 
 An application rule can skip a subtree or stop early without interrupting
-other visitors. See [LLP 0008](https://github.com/kitten/gqqql/blob/main/llp/0008-validation.guide.md)
-for rule ordering and [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md)
-for checks that depend on schema features.
+other visitors.
 
 ## Quick start
-
-A storefront still requests `price` after the catalog schema drops the field.
-Check the saved query without fetching any products.
 
 ```sh
 pnpm add @gqqql/validation @gqqql/query-parser @gqqql/schema @gqqql/schema-parser
 ```
-
-In an ES module project with Node.js 24, save the program as `example.ts`
-and run `pnpm exec node example.ts`.
 
 ```ts
 import { parse } from '@gqqql/query-parser';
@@ -37,19 +29,12 @@ const schema = schemaFromSDL(parseSchema(`
   type Query { product: Product }
   type Product { name: String! }
 `));
+
 const document = parse('{ product { name price } }');
 for (const error of validate(schema, document)) {
-  console.log(error.message);
+  console.log(error.message); // 'Field price is not defined on Product.'
 }
 ```
-
-```text
-Field price is not defined on Product.
-```
-
-If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-save the program as `packages/validation/example.ts` instead and run
-`pnpm exec node packages/validation/example.ts` from the repository root.
 
 ## Behavior
 

@@ -1,18 +1,7 @@
 # @gqqql/builder
 
-`@gqqql/builder` turns TypeScript models and resolvers into a [GraphQL schema](https://spec.graphql.org/September2026/#sec-Type-System) you can pass straight to a gqqql runner.
-
-## Implementation
-
-A `User` has a list of friends, each of whom is also a `User`. If you try to
-define the type and its fields all at once, TypeScript has to infer the type
-from itself. Instead, declare a reference to `User` first. Now the `friends`
-field can refer back to it, even if your database stores only IDs.
-
-A loader connects those IDs to the model. The executor collects keys from
-sibling fields at the same depth and sends them to the loader together.
-The builder checks the schema when you assemble it, so the runner can skip
-a second check. See [code-first schemas and loading](https://github.com/kitten/gqqql/blob/main/llp/0019-code-first-builder.guide.md).
+`@gqqql/builder` turns TypeScript models and resolvers into a [GraphQL schema](https://spec.graphql.org/September2026/#sec-Type-System) you can pass straight to a gqqql runner,
+also known as a code-first schema builder.
 
 ## Quick start
 
@@ -20,31 +9,33 @@ a second check. See [code-first schemas and loading](https://github.com/kitten/g
 pnpm add @gqqql/builder @gqqql/runtime
 ```
 
-In a Node.js 24 ES module project, save this as `example.ts` and run
-`pnpm exec node example.ts`. If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-save it as `verification/example.ts` and run `pnpm exec node verification/example.ts`
-from the repository root.
-
 ```ts
 import { createBuilder, orderResults } from '@gqqql/builder';
 import { createRunner } from '@gqqql/runtime/runner';
 
 type UserModel = { id: string; name: string; friends: readonly string[] };
+
 const rows: UserModel[] = [
   { id: '1', name: 'Ada', friends: ['2'] },
   { id: '2', name: 'Grace', friends: [] },
 ];
+
 const t = createBuilder();
+
 const users = t.loader({
   batch: (ids: readonly string[]) => orderResults(ids, rows, row => row.id),
 });
+
 const User = t.objectRef('User', users);
+
 const user = t.loadableObject(User, { fields: f => ({
   id: f.id({ nonNull: true }),
   name: f.string(),
   friends: f.field({ type: [User] }),
 }) });
+
 const Query = t.objectRef<{}>()('Query');
+
 const query = t.queryType(Query, { fields: f => ({
   user: f.field({
     type: User,
@@ -52,20 +43,21 @@ const query = t.queryType(Query, { fields: f => ({
     resolve: (_, { id }) => id,
   }),
 }) });
+
 const bundle = t.schema({ query, types: [user] });
 const handle = createRunner(bundle);
+
 const { result } = await handle.runOperation({
   query: '{ user(id: "1") { name friends { name } } }',
 }, {});
+
 console.log(JSON.stringify(result));
 // {"data":{"user":{"name":"Ada","friends":[{"name":"Grace"}]}}}
 ```
 
 ## Behavior
 
-### Loading friends
-
-The `user` resolver returns Ada’s ID. Once the loader returns her row, the
+As per the example, the `user` resolver returns Ada’s ID. Once the loader returns her row, the
 executor reads `friends` and loads Grace’s row. A resolver can also return a
 complete object. Duplicate keys share a lookup, and successful rows stay
 in the cache for that execution.

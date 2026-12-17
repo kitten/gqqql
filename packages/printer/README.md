@@ -12,17 +12,12 @@ For [block strings](https://spec.graphql.org/September2026/#sec-String-Value),
 GraphQL strips common indentation and trims leading and trailing blank
 lines. The printer can switch to a quoted string with escapes to preserve
 the value.
-[LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes)
-describes the trees the printer accepts.
 
 ## Quick start
 
 ```sh
 pnpm add @gqqql/printer @gqqql/query-parser
 ```
-
-In an ESM project on Node.js 24, save the example as `example.ts` and run
-`pnpm exec node example.ts`.
 
 A compact query is easier to inspect with each field on its own line.
 
@@ -34,7 +29,7 @@ const card = parse('query Card{viewer{login avatar:avatarUrl}}');
 console.log(print(card));
 ```
 
-```text
+```graphql
 query Card {
   viewer {
     login
@@ -42,10 +37,6 @@ query Card {
   }
 }
 ```
-
-If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-use `verification/example.ts` and run
-`pnpm exec node verification/example.ts` from the repository root.
 
 ## API Reference
 

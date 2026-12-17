@@ -11,16 +11,12 @@ leaves up so a parent callback sees the changes to its children.
 
 Each walk uses an explicit stack. The JavaScript call stack stays the
 same depth as you descend through a nested query.
-See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes).
 
 ## Quick start
 
 ```sh
 pnpm add @gqqql/visitor @gqqql/ast @gqqql/printer @gqqql/query-parser
 ```
-
-In an ESM project on Node.js 24, save the example as `example.ts` and run
-`pnpm exec node example.ts`.
 
 The query includes a local field that the server doesn't expose. Remove
 it before sending the request.
@@ -43,20 +39,6 @@ const serverQuery = fold(card, {
 
 console.log(print(serverQuery));
 ```
-
-```text
-query Card {
-  viewer {
-    login
-  }
-}
-```
-
-If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-save this program as `packages/validation/visitor-example.ts`. The validation
-workspace already depends on all four packages, and the filename keeps it
-separate from the validation example. From the repository root, run
-`pnpm exec node packages/validation/visitor-example.ts`.
 
 ## Behavior
 

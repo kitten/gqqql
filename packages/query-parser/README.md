@@ -10,20 +10,13 @@ tokens after the last definition are a syntax error. For schema
 definitions, use [`@gqqql/schema-parser`](https://github.com/kitten/gqqql/blob/main/packages/schema-parser/README.md).
 
 Nodes omit source positions. If parsing fails, the error carries the offset
-where the parser stopped. [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md)
-describes the grammar and error handling.
+where the parser stopped.
 
 ## Quick start
 
 ```sh
 pnpm add @gqqql/query-parser @gqqql/ast
 ```
-
-In an ESM project on Node.js 24, save the example as `example.ts` and run
-`pnpm exec node example.ts`.
-
-The file contains two queries and a fragment. Only the queries have
-operation names.
 
 ```ts
 import { Kind } from '@gqqql/ast';
@@ -41,15 +34,6 @@ for (const definition of document.definitions) {
   }
 }
 ```
-
-```text
-Card
-Account
-```
-
-If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-use `verification/example.ts` and run
-`pnpm exec node verification/example.ts` from the repository root.
 
 ## Behavior
 

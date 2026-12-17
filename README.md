@@ -1,6 +1,6 @@
 # gqqql
 
-gqqql is a TypeScript GraphQL engine that parses, validates and executes queries without generating code at runtime.
+gqqql is a fast and spec-compliant TypeScript GraphQL implementation.
 
 ```ts
 import { createGraphQL } from '@gqqql/runtime';
@@ -11,10 +11,6 @@ const document = gql.parse('{ stock }');
 const result = await gql.execute({ schema, document, root: { stock: 12 }, validate: true });
 console.log(JSON.stringify(result)); // {"data":{"stock":12}}
 ```
-
-Every product page in your shop asks for the same fields. Only the product
-ID changes. You could cache the response, but then a customer might see
-yesterday's stock count. What can you reuse if you need a fresh answer?
 
 - **[Query plans.](#how-a-request-runs)** The runner can reuse a parsed document and its plan. Each request supplies its own variables and gets fresh resolver results.
 - **[Batch loading.](packages/execution/README.md)** A loader can fetch suppliers for a whole page of products in one call, even if several products share a supplier.
@@ -27,42 +23,19 @@ yesterday's stock count. What can you reuse if you need a fresh answer?
 
 ## Installation
 
-For the examples on this page, install the runtime in an ES module project.
+For the examples on this page, install the runtime first.
 
 ```sh
 pnpm add @gqqql/runtime
 ```
 
-Save either example as `example.ts`. Node.js 24 can run it directly.
-
-```sh
-pnpm exec node example.ts
-```
-
-### Building from source
-
-To try the version in this checkout, build from the repository root with
-pnpm 12.14.0 and Node.js 22 or newer.
-
-```sh
-pnpm install --frozen-lockfile
-pnpm run build
-```
-
-Save the example as `verification/example.ts` in the checkout. That workspace
-already depends on the built packages. From the root, run it with Node.js 24.
-
-```sh
-pnpm exec node verification/example.ts
-```
-
 ## Start here
 
-Use [runtime](packages/runtime/README.md) if you already have a schema in
-GraphQL's schema definition language (SDL). With [builder](packages/builder/README.md)
+Use [`@gqqql/runtime`](packages/runtime/README.md) if you already have a schema in
+GraphQL's schema definition language (SDL). With [`@gqqql/builder`](packages/builder/README.md)
 you can write the schema and resolvers together in TypeScript.
 For an existing GraphQL.js integration, check the
-[shim's compatibility table](packages/graphql-js/README.md#differences-from-graphqljs-171)
+[`@gqqql/graphql-js` shim's compatibility table](packages/graphql-js/README.md#differences-from-graphqljs-171)
 against the APIs you use.
 
 ### Look up stock over HTTP
@@ -177,33 +150,14 @@ from an untrusted caller. GET and HEAD requests need a nonempty
 gqqql tracks the [GraphQL working draft](https://spec.graphql.org/draft/)
 and uses the [September 2026 edition](https://spec.graphql.org/September2026/)
 as its published reference. Ordinary native validation and execution errors
-omit the source locations recommended by the specification. The shim targets
-GraphQL.js 17.1 and doesn't support `graphql-jit` or Mercurius JIT mode.
+omit the source locations recommended by the specification, and instead emit
+schema coordinates, as appropriate.
 
-In a local run on 16 December 2026 at `5b829c5e`, all 4,126 tests in the
-default suite passed. In the separate [graphql-tla comparison](verification/README.md),
-gqqql matched the reference on all 3,357 graded validation cases.
-The remaining 13 cases had no specified verdict.
-
-To repeat both checks, run these commands from the root of a
-[source build](#building-from-source).
+Spec-compliance and correctness is further tested and tracked against
+[`graphql-tla`](https://github.com/JoviDeCroock/graphql-tla) and local TLA+
+models.
 
 ```sh
 pnpm test
 pnpm --filter ./verification run conformance:built
 ```
-
-The [execution report](verification/reports/execution.json) records where
-locations were missing. A separate suite runs the [published examples](verification/spec-examples/README.md)
-against the rules they illustrate. Bounded [TLA+ models](packages/execution/tla/README.md)
-explore schedules that are hard to reproduce in a test, such as cancelling
-a subscription while the next event is in flight.
-
-The [architecture map](packages/README.md) links each package to its design
-notes. For local development, see [Contributing](CONTRIBUTING.md).
-
-## License
-
-[MIT](LICENSE.md). Package-specific notices accompany the
-[shim](packages/graphql-js/LICENSE.md), [query parser](packages/query-parser/LICENSE.md),
-[schema parser](packages/schema-parser/LICENSE.md) and [conformance reports](verification/reports/LICENSE.md).

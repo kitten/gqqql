@@ -5,19 +5,13 @@ against a native schema and a parsed document.
 
 ## Implementation
 
-When a query asks for the author of each book, you can collect the author
-IDs and fetch them together. The executor works breadth-first, so sibling
-fields can contribute keys to the same batch. Top-level mutation fields run
-one at a time to preserve the order of writes.
+The executor works breadth-first, so sibling fields can contribute keys to the same batch.
+Top-level mutation fields run one at a time to preserve the order of writes.
 
 After standard validation, repeated calls with the same parsed document
 can reuse an execution plan. Treat the document as read-only and parse a
 new one when the query changes. Variables and resolver results stay local
 to each request.
-
-See [LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md)
-for scheduling and [LLP 0010](https://github.com/kitten/gqqql/blob/main/llp/0010-incremental-delivery.guide.md)
-for incremental execution.
 
 ## Quick start
 
@@ -27,9 +21,6 @@ a different order.
 ```sh
 pnpm add @gqqql/execution @gqqql/query-parser @gqqql/schema @gqqql/schema-parser
 ```
-
-In an ES module project with Node.js 24, save the program as `example.ts`
-and run `pnpm exec node example.ts`.
 
 ```ts
 import { createLoader, execute, orderResults, type PlainFieldResolver } from '@gqqql/execution';
@@ -41,11 +32,15 @@ const schema = schemaFromSDL(parseSchema(`
   type Query { user(id: ID!): User }
   type User { name: String! }
 `));
+
 const rows = [{ id: '1', name: 'Ada' }, { id: '2', name: 'Grace' }];
+
 const users = createLoader({
   batch: (ids: readonly string[]) => orderResults(ids, rows, row => row.id),
 });
+
 const user: PlainFieldResolver<unknown, { id: string }> = (_, { id }) => users.load(id);
+
 const result = await execute({
   schema,
   document: parse('{ first: user(id: "2") { name } second: user(id: "1") { name } }'),
@@ -61,10 +56,6 @@ console.log(JSON.stringify(result));
 
 The query asks for Grace first, but the rows start with Ada. `orderResults`
 matches each row to the requested ID, so `first` gets Grace.
-
-If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-save the program as `packages/execution/example.ts` instead and run
-`pnpm exec node packages/execution/example.ts` from the repository root.
 
 ## Behavior
 

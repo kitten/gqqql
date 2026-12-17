@@ -10,20 +10,13 @@ Names are strings, so reading a field name takes one property lookup.
 You can also construct nodes directly without loading a parser.
 
 The tree preserves child order and the spelling of numbers. It omits comments
-and source positions. [LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md#ast-shape)
-explains the representation.
+and source positions.
 
 ## Quick start
 
 ```sh
 pnpm add @gqqql/ast @gqqql/query-parser
 ```
-
-In an ESM project on Node.js 24, save the example as `example.ts` and run
-`pnpm exec node example.ts`.
-
-Which keys will appear in `data`? For each field selected directly on the
-query, use its alias if it has one.
 
 ```ts
 import { Kind } from '@gqqql/ast';
@@ -40,15 +33,6 @@ for (const definition of document.definitions) {
   }
 }
 ```
-
-```text
-me
-unreadCount
-```
-
-If you're [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-use `verification/example.ts` and run
-`pnpm exec node verification/example.ts` from the repository root.
 
 ## Behavior
 

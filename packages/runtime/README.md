@@ -21,11 +21,6 @@ and the [runner design](https://github.com/kitten/gqqql/blob/main/llp/0016-runne
 pnpm add @gqqql/runtime
 ```
 
-In a Node.js 24 ES module project, save this as `example.ts` and run
-`pnpm exec node example.ts`. If you’re [building from source](https://github.com/kitten/gqqql/blob/main/README.md#building-from-source),
-save it as `verification/example.ts` and run `pnpm exec node verification/example.ts`
-from the repository root.
-
 The same resolver serves a French greeting over HTTP and an English one
 in a direct call. The HTTP handler reads the language from a header. In
 `runOperation`, you supply the context yourself.
@@ -35,6 +30,7 @@ import { createGraphQL } from '@gqqql/runtime';
 
 const graphql = createGraphQL();
 const schema = graphql.schemaFromSDL('type Query { greeting: String! }');
+
 const handle = graphql.createRunner<{ language: string }>({
   schema,
   context: request => ({ language: request.headers.get('Accept-Language') ?? 'en' }),
@@ -42,7 +38,9 @@ const handle = graphql.createRunner<{ language: string }>({
     'Query.greeting': (_, args, { language }) => language === 'fr' ? 'Bonjour !' : 'Hello!',
   },
 });
+
 const operation = { query: '{ greeting }' };
+
 const response = await handle(new Request('https://example.test/graphql', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', 'Accept-Language': 'fr' },
