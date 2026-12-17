@@ -526,13 +526,17 @@ no entries. Iteration and path lookups share the index and work limit.
 
 Use response-key collection within each scope
 (Spec §6.3) before combining aliases by schema name. Keep distinct child
-plans and their bindings, deduplicating shared plans by identity.
+plans and their bindings, deduplicating shared plans by identity. Store
+two distinct child plans as an ordered pair. Build a set only on the
+third distinct plan, retaining encounter order.
 For interfaces and unions, union the possible object groups in schema
 order. `forType(name)` filters the current branches by concrete membership
 before collection and yields an empty view for impossible types. It never
 invokes type resolution. Apply narrowing again at each new abstract result.
 
-Use the execution collector and current request
+Read a recipe's sole prepared group directly when its concrete type matches.
+Charge the scope's selection sets and the group without copying the group
+into the request cache. Use the execution collector and current request
 variables for dynamic groups. Include all selected delivery stages without
 partitioning or scheduling work. When inspection
 encounters no active defer at this level, share the collected groups with

@@ -2,7 +2,7 @@
 import { Kind, type Fragment, type FragmentSpread } from '@gqqql/ast';
 import { hasPossibleType, type Object as ObjectType } from '@gqqql/schema/internal';
 import type { ValueMap } from '@gqqql/values';
-import { recipeResolverViews, type RecipeResolverViews } from './operation-recipe';
+import { RecipeScope, recipeResolverViews, type RecipeResolverViews } from './operation-recipe';
 import {
   bindFragmentArguments,
   collectFields,
@@ -119,6 +119,15 @@ export class RequestFields implements FieldCache {
     type: ObjectType,
     inspection?: SelectionIndex,
   ): readonly FieldPlan[] {
+    if (
+      inspection &&
+      scope instanceof RecipeScope &&
+      scope.groups.length === 1 &&
+      scope.groups[0].type === type
+    ) {
+      inspection.charge(scope.sets.length + 1);
+      return scope.groups[0].fields;
+    }
     const partition = this.partition && this.partitionFor(scope, type);
     if (partition && !partition.deferred.length) return partition.fields;
     return cachedFields(this, this.plan, this.variables, scope, type, inspection);
@@ -235,7 +244,7 @@ const empty: ResolverSelection = {
   *[Symbol.iterator]() {},
 };
 
-type Branch = FieldPlan | Set<FieldPlan>;
+type Branch = FieldPlan | [FieldPlan, FieldPlan] | Set<FieldPlan>;
 
 class View implements ResolverSelection {
   readonly #index: SelectionIndex;
@@ -278,6 +287,7 @@ class View implements ResolverSelection {
 
     let view: View;
     if (child instanceof Set) view = new View(this.#index, Array.from(child));
+    else if (Array.isArray(child)) view = new View(this.#index, child);
     else if (child.children) view = this.#index.view(child);
     else return;
     children.set(name, view);
@@ -347,7 +357,11 @@ class View implements ResolverSelection {
       if (!group) groups.set(field.name, field);
       else if (field.children && field !== group) {
         if (group instanceof Set) group.add(field);
-        else groups.set(field.name, group.children ? new Set([group, field]) : field);
+        else if (Array.isArray(group)) {
+          if (field !== group[0] && field !== group[1]) {
+            groups.set(field.name, new Set(group).add(field));
+          }
+        } else groups.set(field.name, group.children ? [group, field] : field);
       }
     }
   }

@@ -13,7 +13,7 @@ import {
   type ResolverField,
   type ResolverSelection,
 } from '../index';
-import { findOperationRecipe } from '../operation-recipe';
+import { findOperationRecipe, useOperationRecipe } from '../operation-recipe';
 import { collectFields, plan } from '../plan';
 
 const schema = buildTestSchema(`
@@ -48,6 +48,59 @@ it('collects repeated keys together and keeps aliases in separate response group
         collectFields(operation, field.children!, type, variables).map(child => child.name),
       ),
   ).toEqual([['a', 'b'], ['b']]);
+});
+
+it('reads one prepared concrete group without a request map and charges its merged sets', async () => {
+  const query = parse('{ row { a } row { b } }');
+  for (let i = 0; i < 2; i++) await execute({ schema, document: query });
+  const recipe = findOperationRecipe(query, schema, null)!;
+  const operation = useOperationRecipe(schema, query, recipe);
+  const [row] = collectFields(operation, operation.root, operation.rootType, {});
+  const fields = new RequestFields(operation, {});
+  const limited = new SelectionIndex(fields, 5).view(row);
+  expect(() => limited.names()).toThrow(SelectionLimitError);
+  const complete = new SelectionIndex(fields, 6).view(row);
+  expect(complete.names()).toEqual(['a', 'b']);
+  expect(complete.has('b')).toBe(true);
+  expect(fields.fields).toBeUndefined();
+});
+
+it('keeps child order and identity when two aliases grow into a larger group', async () => {
+  const query = parse(`{
+    row {
+      x: next { b }
+      y: next { a }
+      z: next { next { a } }
+      w: next { next { b } __typename }
+    }
+  }`);
+  for (let i = 0; i < 3; i++) {
+    const result = await execute({
+      schema,
+      document: query,
+      resolvers: {
+        'Query.row': (_parent, _args, _context, info) => {
+          const selection = getSelection(info);
+          const next = selection.at('next');
+          expect(new Map(selection).get('next')).toBe(next);
+          expect(next.names()).toEqual(['b', 'a', 'next', '__typename']);
+          expect(next.at('next').names()).toEqual(['a', 'b']);
+          expect(next.forType('Row').names()).toEqual(next.names());
+          return { next: { a: 1, b: 2, next: { a: 3, b: 4 } } };
+        },
+      },
+    });
+    expect(result).toEqual({
+      data: {
+        row: {
+          x: { b: 2 },
+          y: { a: 1 },
+          z: { next: { a: 3 } },
+          w: { next: { b: 4 }, __typename: 'Row' },
+        },
+      },
+    });
+  }
 });
 
 it('adopts groups collected before the first lookup and keeps retained metadata usable', async () => {
@@ -268,6 +321,36 @@ const abstractSchema = buildTestSchema(`
   type Person { name: String }
   type Studio { city: String }
 `);
+
+it('uses a sole prepared group only for its concrete type on a mixed abstract scope', async () => {
+  const query = parse(`query($show: Boolean!) {
+    hits {
+      ... on Book { pages @include(if: $show) }
+      ... on Film { minutes }
+    }
+  }`);
+  for (const show of [false, true, false, true]) {
+    const result = await execute({
+      schema: abstractSchema,
+      document: query,
+      variables: { show },
+      resolvers: {
+        'Query.hits': (_parent, _args, _context, info) => {
+          const selection = getSelection(info);
+          expect(selection.forType('Film').names()).toEqual(['minutes']);
+          expect(selection.forType('Book').names()).toEqual(show ? ['pages'] : []);
+          expect(selection.names()).toEqual(show ? ['pages', 'minutes'] : ['minutes']);
+          return [
+            { __typename: 'Book', pages: 7 },
+            { __typename: 'Film', minutes: 9 },
+          ];
+        },
+      },
+    });
+    expect(result).toEqual({ data: { hits: [show ? { pages: 7 } : {}, { minutes: 9 }] } });
+  }
+  expect(findOperationRecipe(query, abstractSchema, null)).toBeTruthy();
+});
 
 it('unions concrete alternatives without mixing response keys, then narrows on either side of a path', async () => {
   const select = parse(`{
