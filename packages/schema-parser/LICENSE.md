@@ -22,7 +22,7 @@ SOFTWARE.
 
 ## Third-party notice
 
-graphql.web parser material includes material covered by the following
+graphql.web parser material is covered by the following
 [upstream license](https://github.com/0no-co/graphql.web/blob/b0376b36f056a71f1fcdad3c26ee1bbcf299e40d/LICENSE.md).
 
 MIT License

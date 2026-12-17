@@ -22,7 +22,7 @@ SOFTWARE.
 
 ## Third-party notice
 
-GraphQL.js compatibility declarations includes material covered by the following
+GraphQL.js compatibility declarations include material covered by the following
 [upstream license](https://github.com/graphql/graphql-js/blob/v17.1.0/LICENSE).
 
 MIT License
