@@ -582,6 +582,35 @@ completion entries, subscription events and WS operation errors.
 [shim bridge](../packages/graphql-js/src/error.ts) define the existing
 host-side cause boundary.
 
+## Static limit checks
+
+Use the [test-only limit checker](../packages/runtime/src/__tests__/limit-checker.ts)
+to validate parsed native documents against open-runner limits. Bind
+the schema and its feature profile, startup check, security settings,
+scalar hooks, enum mappings and additional rules once. Check each distinct
+schema view required by the operations, in definition order, stopping at
+the first failing view. Use ordinary validation masking. Keep host callbacks,
+resolvers and execution out of the check. Configured static rules and
+literal coercion still run.
+
+```ts
+const check = createLimitChecker(runnerOptions);
+const document = graphql.parse('query Sample { left: value right: value }');
+const report = check(document);
+expect(report.errors).toEqual([]);
+expect(report.operations.get('Sample')?.aliases).toBe(2);
+```
+
+After successful validation, count authored directives once. Compute depth,
+expanded selections and aliases per operation name (`null` for anonymous).
+Combine fragment summaries once per spread, including conditional spreads,
+without building the expanded tree. On validation errors or counts outside
+the safe integer range, return `complete: false`, undefined directives and
+an empty operation map. Keep measurements in test support only. Use fixture
+runners for source limits, trusted registration, operation selection, variable
+coercion, costs and actual execution limits. The [parity suite](../packages/runtime/src/__tests__/security.limit-checker.test.ts)
+compares static errors under small budgets.
+
 ## Reuse proof
 
 Apply both FIFO caps in LLP 0016. Rejecting a parse or bypassing the cache
