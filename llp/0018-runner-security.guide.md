@@ -294,11 +294,10 @@ introspection root field. Keep general document budgets in force. `deny` rejects
 `__typename` under ordinary validity and resource limits. Use schema
 field identity so aliases cannot bypass the rule.
 
-Charge each actual field-merge comparison before it runs, including
-comparisons skipped later by type overlap or cache checks in the comparison
-path. Share the comparison budget across the entire validation of
-a client document. Keep one error budget across native policy, standard
-and configured checks. Stop at the cap. Return the limit diagnostic
+Charge each new field-merge signature before its group is reused. A reused
+signature does not spend the comparison budget. Share the comparison budget
+across the entire validation of a client document. Keep one error budget
+across native policy, standard and configured checks. Stop at the cap. Return the limit diagnostic
 for a work-limit rejection, within the same cap. Use `OPERATION_LIMIT_EXCEEDED`
 for both fixed native budgets, even when configurable ceilings are disabled.
 On merge work exhaustion return only the rejection. On text exhaustion
@@ -739,7 +738,7 @@ native AST provenance.
 | Query root ceiling | `maxQueryRootKeys` · 50 distinct response keys |
 | Mutation root ceiling | `maxMutationRootKeys` · 10 distinct response keys |
 | Expansion ceiling | `maxExpandedSelections` · 100,000 occurrences per operation |
-| Merge ceiling | `maxFieldMergeComparisons` · 100,000 comparisons per document |
+| Merge ceiling | `maxFieldMergeComparisons` · 100,000 signature charges per document |
 | Variable list ceiling | `maxVariableListDepth` · list wrappers per variable definition, default the deepest schema input list nesting and at least 1 |
 | Validation error ceiling | `maxValidationErrors` · 20 returned errors |
 | Field error ceiling | `maxFieldErrors` · 1,000 field errors per execution (or subscription event) |

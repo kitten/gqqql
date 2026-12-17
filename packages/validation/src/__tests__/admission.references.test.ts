@@ -100,7 +100,7 @@ test('only reads the variable ceiling for outstanding standard validation', () =
   expect(reads).toBe(1);
 });
 
-test('bounds shared fragment expansion independently of the comparison ceiling', () => {
+test('groups a shared fragment once, independently of the comparison ceiling', () => {
   const operations = Array.from(
     { length: 512 },
     (_, i) => `query Q${i} { ...F${i} } fragment F${i} on Query { ...Tail }`,
@@ -109,16 +109,29 @@ test('bounds shared fragment expansion independently of the comparison ceiling',
   const document = parse(
     operations.join(' ') + ' fragment Tail on Query { ' + fields.join(' ') + ' }',
   );
-  const aborted = [{ message: 'Validation aborted.' }];
   for (const admission of [undefined, policy(), policy(Infinity, 1)]) {
-    expect(validate(schema, document, { admission })).toEqual(aborted);
+    expect(validate(schema, document, { admission })).toEqual([]);
   }
-  expect(validate(schema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toEqual(
-    aborted,
-  );
+  expect(validate(schema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toEqual([]);
 });
 
-test('stops expansion across fragment argument bindings without any field pairs', () => {
+test('an unrelated substitution does not recharge a fragment without variables', () => {
+  const scoped = profileSchemaFromSDL(
+    parseSchema('type Query { value(n: Int): Int }'),
+    resolveFeatures({ fragmentArguments: true }),
+  );
+  const document = parseWithFragmentArguments(`
+    { value ...F ...G(n: 1) }
+    fragment F on Query { value value }
+    fragment G($n: Int) on Query { other: value(n: $n) }
+  `);
+  expect(validate(scoped, document, { admission: policy(Infinity, 2) })).toMatchObject([
+    { message: 'GraphQL document exceeds maxFieldMergeComparisons.' },
+  ]);
+  expect(validate(scoped, document, { admission: policy(Infinity, 3) })).toEqual([]);
+});
+
+test('does not re-charge one fragment for each distinct substitution', () => {
   const scoped = profileSchemaFromSDL(
     parseSchema('type Query { value(n: Int): Int }'),
     resolveFeatures({ fragmentArguments: true }),
@@ -133,7 +146,7 @@ test('stops expansion across fragment argument bindings without any field pairs'
   const large = parseWithFragmentArguments(operations.join(' ') + tail);
   for (const admission of [undefined, policy()]) {
     expect(validate(scoped, small, { admission })).toEqual([]);
-    expect(validate(scoped, large, { admission })).toEqual([{ message: 'Validation aborted.' }]);
+    expect(validate(scoped, large, { admission })).toEqual([]);
   }
 });
 

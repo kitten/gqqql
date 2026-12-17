@@ -279,18 +279,14 @@ that exceeds the limit still reports its own error.
 
 `OverlappingFieldsCanBeMergedRule` uses the native document-wide work
 budget for each `validate` call and a fresh budget for each direct rule
-invocation. Charge field-pair comparisons before a memo can skip them.
-Charge each scope and each of its selections when collecting fields, including
-spreads checked for reuse. Charge each response name scanned across a
-pair of child scopes. Reserve argument slots, object members and list
-items before comparing them. Index reordered members on the first mismatch.
-Fragment argument checks also charge for binding
-entries, ancestor steps, outgoing edges in reachability analysis and
-names scanned to establish dependencies between paired scopes. When
-building a spread key, charge each argument, object field and list item
-and each UTF-16 unit of name or string-valued token text. Reserve
-work before expansion (LLP 0008). Direct merge rule calls respect the
-same schema profile as configured validation (LLP 0017).
+invocation. Follow the [native signature and selection charges](0008-validation.guide.md#field-merge-scope-visitation).
+Argument interning reserves argument slots, object members, list items
+and UTF-16 units of name and string-valued token text. Each new binding
+reserves its declared variable slots. Revisiting the same spread position
+under the same caller skips the argument walk. Distinct spread positions
+intern their own arguments even when they share an AST node or binding.
+Direct merge rule calls respect the same schema profile as configured
+validation (LLP 0017).
 
 Exceeding the budget ends validation with a single `Validation aborted.`
 error outside `maxErrors`. Drop earlier diagnostics and run no further
@@ -300,15 +296,14 @@ A delegating custom rule can propagate it to `validate` for the same
 single error result. Retain independent completed passes across aborts.
 Never record the aborted group or interrupted custom visitors as passed.
 
-Near the limit the shim can reject a document GraphQL.js accepts, for
-example a wide fragment spread into many selection sets. Charge the work
-of repeated flattening and comparisons even when pairs are memoized.
-GraphQL.js can retain earlier errors alongside its abort. The shim favors
-bounded merge work and a single deterministic failure over matching
-every near-limit verdict and diagnostic sequence.
+Near the limit the shim can reject a document GraphQL.js accepts when the
+authored selection and signature work exceeds the fuse. A shared fragment
+body is charged once for its selections. GraphQL.js can retain earlier errors alongside its
+abort. The shim favors bounded merge work and a single deterministic failure
+over matching every near-limit verdict and diagnostic sequence.
 
 The budget is fixed. It is separate from the runner's
-`maxFieldMergeComparisons` (LLP 0018), which counts comparisons only
+`maxFieldMergeComparisons` (LLP 0018), which counts signature charges
 (LLP 0008).
 
 Keep schema meta-field definitions with their schema wrapper. Untyped literal

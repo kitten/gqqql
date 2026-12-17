@@ -99,37 +99,145 @@ spread targets and inline-fragment conditions in that schedule.
 Build scopes from resolved fields and spreads as the validator visits them.
 For fragment-free input, start at the first selection set with a possible
 collision or spread. Include all children of participating fields.
-For ordinary selection sets containing only leaf fields with distinct response
+For selection sets containing only leaf fields with distinct response
 keys, preserve resolved types and encounter order. Defer occurrence records
-until a parent pair or spread needs them. Preserve comparison accounting. Finish
-admission before comparing occurrences. Charge each comparison before
-consulting overlap or prior pairs. Use deterministic traversal order. Fragment-argument comparisons read lexical variable
-identities from each occurrence’s binding when comparing arguments.
-Scope visitation may deduplicate repeated work only when those bindings and
-applicability agree. The default schedule uses a selection-shape gate where
-the document can prove there are no conflicting response keys. Fragment
-arguments use the scoped rules of LLP 0017.
+until a parent signature or spread needs them. Finish admission before grouping
+occurrences. Use deterministic traversal order.
+
+Field merging follows Spec §5.3.2. The specification collects fields by
+unfolding every fragment spread path, then compares every pair of fields
+that share a response name. Unfolding repeats a fragment once per path,
+and pairing grows with the square of the occurrences of one name.
+
+This check walks the authored spread DAG. Build each scope's summary once
+per lexical binding. Use explicit work lists for spread walks and merged
+child sets, independent of the host call stack. Group one response name by a
+signature: field name, interned arguments, return-type wrapper shape and
+overlap class. One signature unions the child selection sets and groups
+that union once. Two signatures in one overlapping class produce one
+conflict for that response name and stop it. The message remains
+`Fields with response name "…" conflict because …`.
+
+For one response name, occurrences whose parents are different concrete
+object types form separate buckets. A non-object parent overlaps every
+concrete object. Its signature can witness name and argument comparisons
+with each object. Include its children in each bucket's merged selection
+set without merging the different objects' children with one another.
+Across buckets, compare return-type shape only, including child selections.
+Check all known return types for that name before reporting a field-name
+or argument mismatch. A missing type matches every type at that position.
+Keep its child set because a descendant type condition can resolve known
+shapes again. The same named type matches. Two different composite named
+types match.
+Scalars and enums match only when their names match. List and non-null
+wrappers stay in order.
+
+Classify leaves in a single pass over the buckets. For nested fields,
+retain each child root's encounter position and merge each object's roots
+with the shared roots in that order. In ordinary documents, two objects
+with the same single argument-free child path impose the same constraint
+on the shared roots. Compare that path once. Include the resolved parent,
+return type, field name, response name and remaining path in its identity.
+Follow single spreads and leave branching, missing and cyclic paths out of
+this shortcut. The shape check still includes all concrete roots.
+
+Arguments are interned by structure, so equal values share one object and
+no serialized key is kept. Named fields that are already in name order are
+interned without sorting. For wide unordered field lists, use an explicit
+work list to order the names by UTF-16 code unit in linear time over the
+name text. Preserve authored order for a malformed argument or object
+field list with duplicate names; sorting it can erase a conflict.
+A wide object or list is one record. Shorter values may share
+a structural trie. Lists keep item order. An omitted argument differs from an
+explicit value. Each occurrence
+of argument text is charged, including a repeated copy of the same text.
+
+Each scope keeps the response-name map of its direct fields. Summaries
+link this map to the binding and child summaries. Traverse interleaved
+fields and spreads in authored order, including for diagnostic operands
+and coordinates. When a flat fragment precedes direct fields, rank the
+parent's names by their first occurrence, using the fragment's index for
+names it supplies. Group contributors by response name in one walk of the
+children or merged roots. Compare the parent's own names and those
+shared across branches. A single-child chain can skip a probe when none
+of the parent's names repeat and its binding cannot vary. Keep contributor
+lists local to the grouping: each summary retains only its own direct
+names and the field occurrences already read for them.
+
+Check the head of a forwarding chain before its covered suffixes, even
+when the definitions appear in reverse. A successful full grouping of a
+parent and its only child checks the same names in any single-child
+descendant of that binding. Reuse it only when the parent's direct names
+cover all of that descendant's direct names and no conflict has occurred.
+Keep independent checks for uncovered names and failed groups.
+
+A repeated spread of the same fragment and substitution is one child.
+Without fragment arguments, another selection with the same spread list
+and no fields of its own reuses that grouping after paying its own
+selection charge. Names shared only by the same children are grouped
+once, even if an earlier parent declared that name itself. The signature
+budget does not count reused lookups. A scope with no
+spread and no repeated response name needs no independent grouping.
+Materialize distinct leaf records only for compared names. Once a leaf in a
+fragment matches a parent leaf, a later parent made of those same leaves
+under the same substitution pays its selection charge and its own field
+charges without building another summary. Unrelated parameterized fragments
+do not affect reuse.
+
+Charge each participating field occurrence once per binding: one
+comparison unit, costing two native work units. Charge the argument walk
+when full comparison first needs it. Reuse both across merged sets and
+shape-only checks. A response name with one occurrence is not charged.
+Charge one native work unit plus the number of authored selections once
+per non-leaf scope when first grouped, including repeated spreads of a
+fragment already grouped. Distinct leaf-only sets need no selection charge.
+A shared body pays this selection charge once. The default schedule uses
+a selection-shape gate where the document can prove there are no
+conflicting response keys.
+
+Bound additional traversal with the same native fuse. Charge one unit per
+root of each new merged visit and per new scope indexed for path equality.
+A repeated spread scan costs one plus its spread count. Collecting a
+summary's contributors again costs one plus its selection count. These
+charges leave the runner's signature count unchanged. A memo hit skips the
+walk. Every descent into merged children on an acyclic path consumes a
+distinct authored scope. Abort a fresh visit deeper than the number of
+scopes, so independent cycles cannot force enumeration of their joint period.
+Fragment arguments use the scoped rules of LLP 0017.
 
 ### Fragment argument scopes
 
-The fragment-aware check indexes the authored selection sets once. It
-validates each independently and follows actual lexical bindings only
-in one response scope or across fields with matching response keys.
-Intern a fragment invocation by its name and canonical argument syntax
-with local variable identities. Finish checking an authored response set
-at its first decisive merge conflict, including incompatible invocations
-of the same spread in merged child sets. Check other authored sets
-independently. Use site identity for shape-only comparisons. For acyclic
-fragment homes, reuse full comparisons when the two incoming bindings
-have the same equality relationship and neither side can reconstruct
-the other's incoming binding from below. A reachable lexical caller
-chain retains its incoming identity. When whole-fragment reachability
-finds such a chain, check whether the pair can reach it through matched
-response keys and argument-bearing comparisons. A call under an
-unrelated child cannot make the parent pair depend on its bindings.
-Propagate that dependency from observed argument comparisons back
-through matched keys, since a shape-only chain can share keys without
-ever comparing a binding.
+The fragment-aware check indexes the authored selection sets once. Check
+each authored set independently and follow lexical substitutions in one
+response scope or across fields with matching response keys. Intern each
+invocation by fragment name and the complete canonical argument set.
+Each fragment variable has its own identity within this binding. Equal
+values in different fragments stay distinct. Two calls of the same
+fragment that agree on one variable but differ on another also have
+distinct variable identities. Forwarding a local retains the caller's
+identity. Repeating the same substitution reuses the binding across paths.
+A fragment without parameters shares its authored binding with its
+argument-free spreads. An acyclic call chain cannot be longer than the
+number of named fragments. Stop creating new substitutions beyond that
+bound on cyclic input.
+
+Check spread arguments depth first before grouping fields in a response
+set. Visit a nested spread before its next sibling. Key merged visits by
+mode and the ordered sequence of scope and binding identities.
+Keep each target's first argument identity local to that walk. Reuse
+argument reads by authored spread position and caller binding. A mismatch
+stops that walk before reading later siblings. It does not stop other
+authored sets. A completed conflict-free closure proves every reachable
+scope consistent alone. Cache a failure only for its own standalone
+root and through a single forwarding path that adds no argument constraint.
+Repeated edges to one argument-free target still form one forwarding path.
+Never inherit a prefix-dependent failure or retain a map of every suffix.
+
+Across child selections of exclusive fields, compare return shapes only.
+A spread conflict in a full bucket stops that response name before the
+shape walk, including on a memo hit. Otherwise check each root's spreads
+independently before using its resolved bindings. The fields inside
+a binding use the same signature grouping as ordinary selections.
 
 ## Validation API
 
@@ -173,11 +281,11 @@ even when every preceding error is distinct. Never certify interrupted
 checks. The shim applies its own error count policy (LLP 0011).
 
 Use the same document-wide merge work budget for standalone validation,
-the runner and the shim (LLP 0011). Charge comparisons before memoization.
-Reserve expansion, scope scans and fragment binding analysis before
-retaining results. Charge each scope's authored selections, including
-edges to previously visited fragments. The runner's comparison ceiling
-applies independently. On work exhaustion return only `Validation aborted.`
+the runner and the shim (LLP 0011). Charge signature construction, grouped
+scopes and fragment substitutions as described under
+[field merge scope visitation](#field-merge-scope-visitation).
+The runner's comparison ceiling applies to signature charges, independently
+of the native work fuse. On work exhaustion return only `Validation aborted.`
 and publish no completion proof.
 
 Respect the schema's feature profile in native default traversal.
@@ -218,11 +326,12 @@ Spec §5.8.5 Counter Example 198 uses a field omitted from the chapter's
 schema examples. The section test supplies its non-null list argument so the
 variable-usage rule can reject the nullable variable at that position.
 
-Field merging marks comparison pairs before following child scopes.
-An already-checked strict pair also subsumes an exclusive check. Each
-individual scope checks its own pairs, so merged child scopes compare
-the cross-scope pairs under the inherited exclusivity. Ordered spread-only
-scopes can reuse the same occurrences. Fragment-name uniqueness is a
+Field merging groups a response name by signature and does not unfold
+spread paths into a selection tree. One signature unions those children
+and groups the union once. An exclusive pair of concrete objects compares
+return shape only, including the grouped children. A parent reuses the
+fragment's response-name map and probes the names it declares and the
+names shared by two or more fragments. Fragment-name uniqueness is a
 separate validation rule.
 
 Check singleton coercion through nested list types. Compare variable and
@@ -267,6 +376,8 @@ share it (LLP 0011, LLP 0018). Preserve the original cause.
 ## Verification and completion
 
 The strict kit checks rule verdicts. The
-[composition model](../packages/validation/tla/README.md) covers shared
-traversal and independent rule control. Source and published-example tests
-cover error caps, merging, reference checks and experimental scopes.
+[validation models](../packages/validation/tla/README.md) cover shared
+traversal, independent rule control, ordered merge keys, authored spread-list
+charges and the effect of a cached conflict on shape checks. Source and
+published-example tests cover error caps, merging, reference checks and
+experimental scopes.

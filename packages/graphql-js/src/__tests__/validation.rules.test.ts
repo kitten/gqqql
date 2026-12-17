@@ -31,7 +31,7 @@ test('checks shared subscription roots through both the specified and isolated r
 
   const repeated = parse(shared + 't '.repeat(12000) + '}');
   expect(validate(schema, repeated, [SingleFieldSubscriptionsRule])).toEqual([]);
-  expect(validate(schema, repeated).map(error => error.message)).toEqual(['Validation aborted.']);
+  expect(validate(schema, repeated)).toEqual([]);
 });
 
 test('keeps the canonical rule list frozen after a warm validation pass', () => {

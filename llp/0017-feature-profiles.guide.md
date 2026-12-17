@@ -169,11 +169,14 @@ The fragment argument collector is selected for documents that contain
 fragment inputs. It keeps bindings on request-local selection scopes and
 does not change the public resolver metadata or AST. The merger follows
 lexical binding identities in the authored graph as described in
-[LLP 0008](0008-validation.guide.md#fragment-argument-scopes). It checks
-the spread pair within a response selection set regardless of the spread's
-type condition. Across child sets of exclusive field pairs, only response
-shapes need to match. Each collected field detail has its
-own visited-fragment set because it may carry different bindings.
+[LLP 0008](0008-validation.guide.md#fragment-argument-scopes). A binding is
+the fragment plus its complete lexical substitution. Repeated spreads of
+one fragment with the same substitution share a binding and a different
+fragment stays distinct. It checks spread arguments within a response selection set
+regardless of the spread's type condition. Across child sets of exclusive
+field pairs, only response shapes need to match. Each binding reuses
+the authored scope's response-name map. The spread walk tracks visited
+scopes separately for each binding.
 An operation's variables count only references in that operation and the
 fragments it reaches. Directives on fragment variable definitions use
 the `VARIABLE_DEFINITION` location. Directives on the fragment definition

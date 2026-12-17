@@ -188,7 +188,7 @@ test.each([
     '{ ...F ...F ...F } fragment F on Query { one }',
     'validation',
   ],
-  ['maxFieldMergeComparisons', 1, '{ one one }', '{ one one one }', 'validation'],
+  ['maxFieldMergeComparisons', 2, '{ one one }', '{ one one one }', 'validation'],
 ] as const)('%s accepts its boundary and rejects above it', async (name, value, ok, bad, phase) => {
   const run = createRunner({ schema, security: { limits: { [name]: value } } });
   expect((await run.runOperation({ query: ok }, host)).phase).toBe('execution');
@@ -287,10 +287,10 @@ test.each([
   ['maxExpandedSelections', 2, '{ one }', '{ one two }', '{ one two three }', 'validation'],
   [
     'maxFieldMergeComparisons',
-    2,
+    3,
     '{ one one }',
-    '{ one one two two }',
     '{ one one one }',
+    '{ one one one one }',
     'validation',
   ],
 ] as const)(
@@ -666,7 +666,7 @@ test('rejects repeated expansion and merge overflows before publishing passes fo
 });
 
 test('codes fixed merge work exhaustion even without admission ceilings', async () => {
-  const query = '{ ' + 'one '.repeat(708) + '}';
+  const query = '{ ' + 'one '.repeat(166_667) + '}';
   const run = createRunner({ schema, security: { limits: unlimited } });
   expect(await run.runOperation({ query }, host)).toMatchObject({
     phase: 'validation',

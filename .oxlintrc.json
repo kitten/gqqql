@@ -156,7 +156,6 @@
               "incrementalDelivery/labels": "@ref LLP 0010#execution-and-validation-decisions"
             },
             "packages/validation/src/merge.ts": {
-              "createMerging/edges": "@ref LLP 0008#design-notes",
               "createMerging/fragments": "@ref LLP 0008#design-notes"
             },
             "packages/validation/src/references.ts": {

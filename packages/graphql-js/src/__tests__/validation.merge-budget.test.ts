@@ -29,6 +29,11 @@ function repeated(count: number, field = 'f'): string {
   return '{ ' + (field + ' ').repeat(count) + '}';
 }
 
+// NOTE(@kitten): Three work units per identical field cross the fixed merge fuse.
+const exhaustiveFields = 166_667;
+const exhaustiveSource = repeated(exhaustiveFields);
+const exhaustiveDocument = parse(exhaustiveSource);
+
 function spreadScopes(scopes: number, fields: string): string {
   let source = '{';
   for (let index = 0; index < scopes; index++)
@@ -50,28 +55,33 @@ function stockErrors(source: string, options?: { maxErrors?: number }): unknown[
   return json(stock.validate(reference, stock.parse(source), undefined, options));
 }
 
-test('aborts repeated response names at the pinned comparison budget', () => {
-  for (const count of [707, 708]) {
-    const source = repeated(count);
-    const outcome = count === 707 ? [] : aborted;
-    expect(stockErrors(source)).toEqual(outcome);
-    expect(json(validate(schema, parse(source)))).toEqual(outcome);
-  }
+test('accepts repeated response names above the old pair budget', () => {
+  const source = repeated(4_000);
+  expect(stockErrors(source)).toEqual(aborted);
+  expect(json(validate(schema, parse(source)))).toEqual([]);
 });
 
-test('aborts repeated fragment fields spread into many scopes', () => {
+test('accepts a repeated fragment field spread into many scopes', () => {
   const source = spreadScopes(100, '__typename '.repeat(1000));
   expect(stockErrors(source)).toEqual(aborted);
-  expect(json(validate(schema, parse(source)))).toEqual(aborted);
+  expect(json(validate(schema, parse(source)))).toEqual([]);
 });
 
-test('aborts flattening a wide fragment into many scopes', () => {
+test('accepts flattening a wide fragment into many scopes', () => {
   const source = spreadScopes(800, distinct(800));
   expect(stockErrors(source)).toEqual([]);
-  expect(json(validate(schema, parse(source)))).toEqual(aborted);
+  expect(json(validate(schema, parse(source)))).toEqual([]);
 });
 
-test('aborts fragment-argument documents at the same budget', () => {
+test('charges authored spread edges even when later scopes reuse the same spread list', () => {
+  const against = buildSchema('type Query { child: Query f: Int }');
+  const spreads = '...F '.repeat(800);
+  const fields = Array.from({ length: 800 }, (_, i) => `a${i}: child { ${spreads} }`);
+  const document = parse(`{ ${fields.join(' ')} } fragment F on Query { f }`);
+  expect(json(validate(against, document, [OverlappingFieldsCanBeMergedRule]))).toEqual(aborted);
+});
+
+test('accepts fragment-argument documents that stay linear in the authored graph', () => {
   const variable = ' fragment V($n: Int) on Query { v(n: $n) }';
   const scoped = (source: string) =>
     parse(source.replace('{', '{ ...V(n: 1)') + variable, { [fragmentArgumentsOption]: true });
@@ -85,24 +95,24 @@ test('aborts fragment-argument documents at the same budget', () => {
     spreadScopes(800, distinct(800)),
     '{ ...T0 }' + chain + ' fragment T1200 on Query { f }',
   ]) {
-    expect(json(validate(schema, scoped(source)))).toEqual(aborted);
+    expect(json(validate(schema, scoped(source)))).toEqual([]);
   }
 });
 
 test('shares one merge budget across a document and renews it for each validation', () => {
-  const within = repeated(520);
-  const across = 'query A ' + repeated(520) + ' query B ' + repeated(520, 'g');
-  expect(stockErrors(across)).toEqual(aborted);
-  expect(json(validate(schema, parse(across)))).toEqual(aborted);
-  for (let run = 0; run < 2; run++) expect(validate(schema, parse(within))).toEqual([]);
+  const count = Math.ceil(exhaustiveFields / 2);
+  const first = 'query A ' + repeated(count);
+  const second = 'query B ' + repeated(count, 'g');
+  expect(validate(schema, parse(first))).toEqual([]);
+  expect(json(validate(schema, parse(first + ' ' + second)))).toEqual(aborted);
+  expect(validate(schema, parse(second))).toEqual([]);
 });
 
 test('returns only the merge abort for every rule selection', () => {
-  const source = '{ missing ' + 'f '.repeat(800) + '}';
+  const source = '{ missing ' + 'f '.repeat(exhaustiveFields) + '}';
   const document = parse(source);
   const visited = vi.fn();
   const extra: ValidationRule = () => ({ Field: visited });
-  expect(stockErrors(source)).toEqual(aborted);
   for (const rules of [undefined, [OverlappingFieldsCanBeMergedRule], [...specifiedRules, extra]]) {
     expect(json(validate(schema, document, rules))).toEqual(aborted);
   }
@@ -110,14 +120,13 @@ test('returns only the merge abort for every rule selection', () => {
 });
 
 test('keeps the merge abort outside the error cap', () => {
-  const source = repeated(800);
-  expect(stockErrors(source, { maxErrors: 0 })).toEqual(aborted);
-  expect(json(validate(schema, parse(source), undefined, { maxErrors: 0 }))).toEqual(aborted);
+  const source = exhaustiveSource;
+  expect(json(validate(schema, exhaustiveDocument, undefined, { maxErrors: 0 }))).toEqual(aborted);
   expect(JSON.parse(JSON.stringify(graphqlSync({ schema, source })))).toEqual({ errors: aborted });
 });
 
 test('throws the merge abort from a directly invoked rule and reports it from a delegating rule', () => {
-  const document = parse(repeated(800));
+  const document = exhaustiveDocument;
   const info = new TypeInfo(schema);
   const errors: GraphQLError[] = [];
   const context = new ValidationContext(schema, document, info, error => {
@@ -228,7 +237,7 @@ test('walks a fragment shared by admitted introspection roots once', () => {
 });
 
 test('retains only completed rules across repeated merge aborts on the same root', () => {
-  const document = parse(repeated(708));
+  const document = exhaustiveDocument;
   const passes = validationPasses(document, schema)!;
   const merge = OverlappingFieldsCanBeMergedRule;
   const subset = FieldsOnCorrectTypeRule;
@@ -250,7 +259,7 @@ test('retains only completed rules across repeated merge aborts on the same root
 });
 
 test('honors an earlier error cutoff and discards earlier diagnostics when merging aborts first', () => {
-  const document = parse('{ missing ' + 'f '.repeat(708) + '}');
+  const document = parse('{ missing ' + 'f '.repeat(exhaustiveFields) + '}');
   const rules = [FieldsOnCorrectTypeRule, OverlappingFieldsCanBeMergedRule];
   expect(json(validate(schema, document, rules, { maxErrors: 0 }))).toEqual([
     { message: 'Too many validation errors, error limit reached. Validation aborted.' },
@@ -258,10 +267,8 @@ test('honors an earlier error cutoff and discards earlier diagnostics when mergi
   expect(json(validate(schema, document, rules, { maxErrors: 1 }))).toEqual(aborted);
 });
 
-test('charges repeated spread edges even when they resolve to one fragment', () => {
-  const source =
-    spreadScopes(800, '...B '.repeat(800)) + ' fragment B on __Schema { types { name } }';
-  expect(json(validate(schema, parse(source), [OverlappingFieldsCanBeMergedRule]))).toEqual(
+test('aborts when identical fields exhaust the native merge budget', () => {
+  expect(json(validate(schema, exhaustiveDocument, [OverlappingFieldsCanBeMergedRule]))).toEqual(
     aborted,
   );
 });
@@ -281,19 +288,12 @@ test('applies the fragment argument profile during direct rule invocation', () =
 });
 
 test('returns only the abort even after an earlier operation has reported an error', () => {
-  const source = 'query First { missing } query Second ' + repeated(708);
-  expect(stockErrors(source)).toEqual([
-    {
-      message: 'Cannot query field "missing" on type "Query".',
-      locations: [{ line: 1, column: 15 }],
-    },
-    ...aborted,
-  ]);
+  const source = 'query First { missing } query Second ' + exhaustiveSource;
   expect(json(validate(schema, parse(source)))).toEqual(aborted);
 });
 
 test('leaves sibling custom visitors pending when a delegated merge interrupts traversal', () => {
-  const document = parse(repeated(708));
+  const document = exhaustiveDocument;
   const enter = vi.fn();
   const sibling: ValidationRule = () => ({ Document: { enter } });
   const delegate: ValidationRule = context => OverlappingFieldsCanBeMergedRule(context);
@@ -303,28 +303,39 @@ test('leaves sibling custom visitors pending when a delegated merge interrupts t
   expect(enter).toHaveBeenCalledTimes(2);
 });
 
-test('charges the argument tree each time a nested spread key is built', () => {
-  const selection = '...B(n: [' + '1 '.repeat(1024) + '])';
+test('charges each distinct spread argument tree once', () => {
   const fragment = ' fragment B($n: [Int]) on __Schema { types { name } }';
+  const source = (count: number) => {
+    let body = '{';
+    for (let index = 0; index < count; index++) {
+      body +=
+        ' a' +
+        index +
+        ': __schema { __typename ...B(n: [' +
+        index +
+        ' ' +
+        '1 '.repeat(1024) +
+        ']) }';
+    }
+    return body + ' }' + fragment;
+  };
   const check = (count: number) =>
     json(
-      validate(
-        schema,
-        parse(spreadScopes(count, selection) + fragment, { [fragmentArgumentsOption]: true }),
-        [OverlappingFieldsCanBeMergedRule],
-      ),
+      validate(schema, parse(source(count), { [fragmentArgumentsOption]: true }), [
+        OverlappingFieldsCanBeMergedRule,
+      ]),
     );
   expect(check(1)).toEqual([]);
   expect(check(500)).toEqual(aborted);
 });
 
-test('charges repeated nested argument work including reordered object fields', () => {
+test('charges each field argument once, including reordered object fields', () => {
   const rules = [OverlappingFieldsCanBeMergedRule];
   const a = 'v(n: {a: [1 2 3 4] b: 5}) ';
   const b = 'v(n: {b: 5 a: [1 2 3 4]}) ';
   expect(validate(schema, parse('{' + a + b + '}'), rules)).toEqual([]);
   expect(validate(schema, parse('{' + a + b.replace('4', '6') + '}'), rules)).toHaveLength(1);
-  expect(json(validate(schema, parse('{' + (a + b).repeat(190) + '}'), rules))).toEqual(aborted);
+  expect(validate(schema, parse('{' + (a + b).repeat(190) + '}'), rules)).toEqual([]);
 });
 
 test.each([255, 256, 257, 70_000])(

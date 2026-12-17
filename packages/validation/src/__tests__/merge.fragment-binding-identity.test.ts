@@ -2,7 +2,7 @@ import { resolveFeatures } from '@gqqql/ast/internal';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { specifiedRules, validate } from '../index';
 
 const schema = profileSchemaFromSDL(
@@ -95,6 +95,124 @@ function documentFor(
 
 const conflict = 'conflict because they have different arguments.';
 
+test('preserves each operation’s first merged spread conflict in either order', () => {
+  const a = 'query A { ...Early ...Late }';
+  const b = 'query B { ...Late ...Early }';
+  const definitions = `
+    fragment Early on Query { child { ...F(n: 1) ...G(n: 1) } }
+    fragment Late on Query { child { ...G(n: 2) ...F(n: 2) } }
+    fragment F($n: Int) on Query { f: value(n: $n) }
+    fragment G($n: Int) on Query { g: value(n: $n) }
+  `;
+  const f = { message: `Spreads of fragment F ${conflict}` };
+  const g = { message: `Spreads of fragment G ${conflict}` };
+  for (const options of [undefined, mergeOnly]) {
+    const check = (queries: string) =>
+      validate(schema, parseWithFragmentArguments(queries + definitions), options);
+    expect(check(a)).toEqual([g]);
+    expect(check(b)).toEqual([f]);
+    expect(check(a + b)).toEqual([g, f]);
+    expect(check(b + a)).toEqual([f, g]);
+  }
+});
+
+test('exclusive shapes do not read spread arguments past a local conflict', () => {
+  const pet = profileSchemaFromSDL(
+    parseSchema(`
+      type Query { pet: Pet value(n: Int): Int }
+      union Pet = Dog | Cat
+      type Dog { child: Query }
+      type Cat { child: Query }
+    `),
+    resolveFeatures({ fragmentArguments: true }),
+  );
+  for (const other of ['', '... on Cat { child { value } }']) {
+    const document = parseWithFragmentArguments(`
+      { pet {
+        ... on Dog { child { ...F(n: 1) ...F(n: 2) ...Later(n: "${'x'.repeat(500_000)}") } }
+        ${other}
+      } }
+      fragment F($n: Int) on Query { value(n: $n) }
+      fragment Later($n: String) on Query { value }
+    `);
+    expect(validate(pet, document, mergeOnly)).toEqual([
+      { message: `Spreads of fragment F ${conflict}` },
+    ]);
+  }
+});
+
+function spreadChain(depth: number, fields = '', reverse = false, mismatch = false, twice = false) {
+  const parts = [`query Q { ${fields} ...F0 }`];
+  for (let i = 0; i < depth; i++) {
+    const next = `...F${i + 1}`;
+    parts.push(`fragment F${i} on Query { ${next} ${twice ? next : ''} }`);
+  }
+  parts.push(`fragment F${depth} on Query { ...V(n: 1) ${mismatch ? '...V(n: 2)' : ''} }`);
+  parts.push('fragment V($n: Int) on Query { value(n: $n) }');
+  return parseWithFragmentArguments((reverse ? parts.reverse() : parts).join(' '));
+}
+
+test.each([
+  [false, false, false],
+  [true, false, false],
+  [false, true, false],
+  [true, false, true],
+  [true, true, true],
+])(
+  'does not replay spread identities per suffix (reversed: %s, conflicting: %s, repeated: %s)',
+  (reverse, mismatch, twice) => {
+    const depth = 160;
+    const document = spreadChain(depth, '', reverse, mismatch, twice);
+    const writes = vi.spyOn(Map.prototype, 'set');
+    try {
+      const issues = validate(schema, document, mergeOnly);
+      const names = writes.mock.calls.filter(
+        ([key]) => typeof key === 'string' && /^F\d+$/.test(key),
+      );
+      expect(issues).toEqual(mismatch ? [{ message: `Spreads of fragment V ${conflict}` }] : []);
+      expect(names.length).toBeLessThan(depth * 16);
+    } finally {
+      writes.mockRestore();
+    }
+  },
+);
+
+test('compares a distant parameterized leaf through a deep spread chain', () => {
+  expect(validate(schema, spreadChain(12_000, 'value(n: 1)'), mergeOnly)).toEqual([
+    { message: `Fields with response name "value" ${conflict}`, coordinate: 'Query.value' },
+  ]);
+});
+
+test('charges separate authored spread positions even when they share one AST node', () => {
+  const document = parseWithFragmentArguments(`
+    { ...U(s: "${'x'.repeat(250_000)}") ...U }
+    fragment U($s: String) on Query { value }
+  `);
+  const root = document.definitions[0].selectionSet;
+  const [spread] = root.selections;
+  Object.assign(root, { selections: [spread, spread] });
+  expect(validate(schema, document, mergeOnly)).toEqual([{ message: 'Validation aborted.' }]);
+});
+
+test('reuses mixed matching leaves with an unrelated substitution in the document', () => {
+  const against = profileSchemaFromSDL(
+    parseSchema('type Query { name: String label: String echo(s: String): String }'),
+    resolveFeatures({ fragmentArguments: true }),
+  );
+  const document = (size: number) =>
+    parseWithFragmentArguments(`
+    query A { x: name y: label ...T }
+    query B { x: name y: label ...T }
+    query C { ...U(s: "${'x'.repeat(size)}") }
+    fragment T on Query { x: name y: label }
+    fragment U($s: String) on Query { echo(s: $s) }
+  `);
+  expect(validate(against, document(499_975), mergeOnly)).toEqual([]);
+  expect(validate(against, document(499_976), mergeOnly)).toEqual([
+    { message: 'Validation aborted.' },
+  ]);
+});
+
 test('a matching operation cannot hide a later conflict at the same two fragment sites', () => {
   const input = inputs[0];
   expect(
@@ -123,6 +241,132 @@ test('merged fragment homes preserve a reconstructed binding through forwarding 
   ]);
 });
 
+test('different fragments stay distinct when they forward the same value', () => {
+  const source = `
+    query ($x: Int) { ...A(x: $x) ...B(x: $x) }
+    fragment A($x: Int) on Query { ...C(x: $x) }
+    fragment B($x: Int) on Query { ...C(x: $x) }
+    fragment C($x: Int) on Query { value(n: $x) }
+  `;
+  expect(validate(schema, parseWithFragmentArguments(source), mergeOnly)).toEqual([
+    { message: 'Spreads of fragment C conflict because they have different arguments.' },
+  ]);
+  const repeated = `
+    query ($x: Int) { ...A(x: $x) ...A(x: $x) }
+    fragment A($x: Int) on Query { ...C(x: $x) }
+    fragment C($x: Int) on Query { value(n: $x) }
+  `;
+  expect(validate(schema, parseWithFragmentArguments(repeated), mergeOnly)).toEqual([]);
+});
+
+test('a referenced fragment variable carries the whole invoking substitution', () => {
+  const source = (other: number) =>
+    parseWithFragmentArguments(`
+    { ...F(n: 1, m: 1) child { ...F(n: 1, m: ${other}) } }
+    fragment F($n: Int, $m: Int) on Query {
+      value(n: $n)
+      other: value(n: $m)
+      child { value(n: $n) }
+    }
+  `);
+  expect(validate(schema, source(1), mergeOnly)).toEqual([]);
+  expect(validate(schema, source(2), mergeOnly)).toEqual([
+    { message: `Fields with response name "value" ${conflict}`, coordinate: 'Query.value' },
+  ]);
+});
+
+test('recursive forwarding under merged child fields terminates independently of the cycle rule', () => {
+  const source = `
+    { ...A(n: 1) ...B(n: 1) }
+    fragment A($n: Int) on Query { child { ...A(n: $n) } }
+    fragment B($n: Int) on Query { child { ...B(n: $n) } }
+  `;
+  expect(validate(schema, parseWithFragmentArguments(source), mergeOnly)).toEqual([]);
+});
+
+test('a spread conflict ends this walk but leaves an independent response set intact', () => {
+  const source = `
+    query First { ...F(n: 1) ...F(n: 2) ...Later(n: "${'x'.repeat(500_000)}") }
+    query Second { value(n: 1) ...F(n: 1) }
+    fragment F($n: Int) on Query { value(n: $n) }
+    fragment Later($n: String) on Query { value }
+  `;
+  expect(validate(schema, parseWithFragmentArguments(source), mergeOnly)).toEqual([
+    { message: `Spreads of fragment F ${conflict}` },
+    { message: `Fields with response name "value" ${conflict}`, coordinate: 'Query.value' },
+  ]);
+});
+
+test('a prefix spread conflict does not turn a valid cached tail into a conflict', () => {
+  const source = `
+    query First { ...F(n: 1) ...Tail }
+    query Second { x: value(n: 1) ...Tail }
+    fragment Tail on Query { x: value(n: 2) ...F(n: 2) }
+    fragment F($n: Int) on Query { value(n: $n) }
+  `;
+  expect(validate(schema, parseWithFragmentArguments(source), mergeOnly)).toEqual([
+    { message: `Spreads of fragment F ${conflict}` },
+    { message: `Fields with response name "x" ${conflict}`, coordinate: 'Query.value' },
+  ]);
+});
+
+test('matching a prefix spread does not remove that spread from the tail facts', () => {
+  const source = `
+    query First { ...F(n: 1) ...Tail }
+    query Second { ...F(n: 2) ...Tail }
+    fragment Tail on Query { ...F(n: 1) }
+    fragment F($n: Int) on Query { value(n: $n) }
+  `;
+  expect(validate(schema, parseWithFragmentArguments(source), mergeOnly)).toEqual([
+    { message: `Spreads of fragment F ${conflict}` },
+  ]);
+});
+
+test('keeps the first exclusive-bucket spread conflict when another object is added', () => {
+  const pet = profileSchemaFromSDL(
+    parseSchema(`
+      type Query { pet: Pet value(n: Int): Int }
+      interface Pet { child: Box }
+      type Dog implements Pet { child: Box }
+      type Cat implements Pet { child: Box }
+      type Box { value(n: Int): Int b: Int }
+    `),
+    resolveFeatures({ fragmentArguments: true }),
+  );
+  const body = `
+    fragment F($n: Int) on Box { value(n: $n) }
+    fragment G($n: Int) on Box { value(n: $n) }
+  `;
+  const base = `{ pet { child { ...F(n: 1) ...G(n: 1) } ... on Dog { child { ...G(n: 2) ...F(n: 2) } } } } ${body}`;
+  const withCat = `{ pet { child { ...F(n: 1) ...G(n: 1) } ... on Dog { child { ...G(n: 2) ...F(n: 2) } } ... on Cat { child { b } } } } ${body}`;
+  const without = validate(pet, parseWithFragmentArguments(base), mergeOnly);
+  const withExtra = validate(pet, parseWithFragmentArguments(withCat), mergeOnly);
+  expect(without[0]).toEqual({ message: `Spreads of fragment G ${conflict}` });
+  expect(withExtra).toEqual(without);
+});
+
+test('finds merged spread conflicts in encounter order, independent of definition order', () => {
+  const source = `
+    { ...Early ...Late }
+    fragment Late on Query { child { ...G(n: 2) ...F(n: 2) } }
+    fragment Early on Query { child { ...F(n: 1) ...G(n: 1) } }
+    fragment F($n: Int) on Query { f: value(n: $n) }
+    fragment G($n: Int) on Query { g: value(n: $n) }
+  `;
+  expect(validate(schema, parseWithFragmentArguments(source), mergeOnly)).toEqual([
+    { message: `Spreads of fragment G ${conflict}` },
+  ]);
+});
+
+test('a doubling forwarding chain stays within the merge budget', () => {
+  let body = 'query ($x: Int) { ...F0(x: $x) }';
+  for (let index = 0; index < 24; index++) {
+    body += ` fragment F${index}($x: Int) on Query { ...F${index + 1}(x: $x) ...F${index + 1}(x: $x) }`;
+  }
+  body += ' fragment F24($x: Int) on Query { value(n: $x) }';
+  expect(validate(schema, parseWithFragmentArguments(body), mergeOnly)).toEqual([]);
+});
+
 test('generated cross-home bindings agree with lexical invocation equality', () => {
   const orders = [[true], [false], [true, true], [true, false], [false, true]];
   for (const input of inputs)
@@ -145,4 +389,63 @@ test('generated cross-home bindings agree with lexical invocation equality', () 
               ]);
           }
       }
+});
+
+test.each(['... on Query { ...F(n: 2) }', '...Forward'])(
+  'enters %s before reading a later spread',
+  nested => {
+    const definitions = `
+      fragment F($n: Int) on Query { value(n: $n) }
+      fragment G($n: Int) on Query { value(n: $n) }
+      fragment Forward on Query { ...F(n: 2) }
+    `;
+    for (const later of ['...G(n: 2)', `...G(n: "${'x'.repeat(500_000)}")`]) {
+      const document = parseWithFragmentArguments(
+        `{ ...F(n: 1) ...G(n: 1) ${nested} ${later} } ${definitions}`,
+      );
+      expect(validate(schema, document, mergeOnly)).toEqual([
+        { message: `Spreads of fragment F ${conflict}` },
+      ]);
+    }
+  },
+);
+
+test('stops exclusive shape replay after a merged spread conflict', () => {
+  const pets = profileSchemaFromSDL(
+    parseSchema(`
+      type Query { pet: Pet value(n: Int): Int }
+      interface Pet { child: Query }
+      type Dog implements Pet { child: Query }
+      type Cat implements Pet { child: Query }
+    `),
+    resolveFeatures({ fragmentArguments: true }),
+  );
+  const first = 'query A { pet { ...Common ...House(n: 2) } }';
+  const other = 'query B { pet { ...Common ...House(n: 2) ... on Cat { child { value } } } }';
+  for (const queries of [first, other, first + other]) {
+    const document = parseWithFragmentArguments(`
+      ${queries}
+      fragment Common on Pet { child { ...F(n: 1) } }
+      fragment House($n: Int) on Dog { child { ...F(n: $n) ...Later(s: "${'x'.repeat(250_000)}") } }
+      fragment F($n: Int) on Query { value(n: $n) }
+      fragment Later($s: String) on Query { other: value }
+    `);
+    expect(validate(pets, document, mergeOnly)).toEqual([
+      { message: `Spreads of fragment F ${conflict}` },
+    ]);
+  }
+});
+
+test('orders response names by the first field even when it comes from a spread', () => {
+  for (const extra of ['', '... on Query { value }']) {
+    const document = parseWithFragmentArguments(`
+      { ...Early y: child { ...G(n: 2) } x: child { ...F(n: 2) } ${extra} }
+      fragment Early on Query { x: child { ...F(n: 1) } y: child { ...G(n: 1) } }
+      fragment F($n: Int) on Query { value(n: $n) }
+      fragment G($n: Int) on Query { value(n: $n) }
+    `);
+    expect(validate(schema, document, { ...mergeOnly, maxErrors: 1 })).toEqual([
+      { message: `Spreads of fragment F ${conflict}` },
+    ]);
+  }
 });

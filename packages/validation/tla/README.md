@@ -3,12 +3,13 @@
 These TLA+ models check how [validation](../README.md) shares a tree walk
 between rules and stops work when a request exceeds its budget.
 
-After [installation](../../../README.md#building-from-source), run either model from
+After [installation](../../../README.md#building-from-source), run a model from
 the repository root.
 
 ```sh
 pnpm --filter ./verification run models Composition
 pnpm --filter ./verification run models BudgetCutoff
+pnpm --filter ./verification run models MergeReuse
 ```
 
 ## Can one rule skip a field without hiding it from another?
@@ -37,3 +38,24 @@ next one before doing the work. Reporting a second error also stops validation.
 These small bounds let the checker explore both sides of each cutoff.
 The [runner defaults](../../../llp/0018-runner-security.guide.md#public-contract)
 give the limits used for real requests.
+
+## Which merge visits can share work?
+
+[MergeReuse](merge-reuse.ts) explores up to three visits to two authored
+scopes with identical two-spread lists. Each distinct scope costs three
+units against five available, even on a grouping hit. Revisiting that same
+scope is free. A separate three-visit schedule chooses between two orders
+of the same merged roots, each with a different first conflict. The model
+compares the reported names with the orders visited.
+
+A two-visit schedule checks the transition from full buckets to exclusive
+shape checks. One bucket fails its spread check and the other succeeds.
+Revisiting the failed bucket must still stop before the shape check.
+The successful bucket must reach it. The mutants drop a cached failure
+or skip a required shape check.
+
+The conflict witnesses are fixed inputs, not a model of GraphQL validity.
+The model excludes argument interning, type resolution, traversal cost
+and field signature construction. The [merge tests](../src/__tests__/merge.test.ts)
+and [binding tests](../src/__tests__/merge.fragment-binding-identity.test.ts)
+exercise those details in the validator.
