@@ -8,7 +8,14 @@ import { parse } from '@gqqql/query-parser';
 import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { execute, fieldFailure, lazy, type BatchResolver } from '../index';
+import {
+  execute,
+  fieldFailure,
+  lazy,
+  type BatchResolver,
+  type ObjectLoader,
+  type ResolverField,
+} from '../index';
 import { findOperationRecipe, preparedArguments } from '../operation-recipe';
 
 const schema = buildTestSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }');
@@ -1125,6 +1132,76 @@ test('selects a late batch resolver before reading the rich registry in a single
   const data = (await result).data!;
   expect(data).toEqual({ row: { set: 1, value: 5, last: 3 } });
   expect(Object.keys(data.row as object)).toEqual(['set', 'value', 'last']);
+});
+
+test('keeps singleton paths and loader order when a non-null field fails', async () => {
+  const localSchema = buildTestSchema(`
+    type Query { row: Branch }
+    type Branch { child: Branch id: Int! leaf: Leaf! }
+    type Leaf { id: Int! }
+  `);
+  const document = parse(
+    '{ row { first: child { second: child { loaded: leaf { id } value: id } } } }',
+  );
+  const paths = [
+    ['row', 'first'],
+    ['row', 'first', 'second'],
+    ['row', 'first', 'second', 'value'],
+  ];
+
+  async function run(mode: 'success' | 'throw' | 'reject') {
+    const views: ResolverField[] = [];
+    const calls: string[] = [];
+    const objectLoaders: Record<string, ObjectLoader> = {};
+    function load(keys: readonly string[]) {
+      calls.push('load');
+      expect(keys).toEqual(['key']);
+      return [{ id: 7 }];
+    }
+    const result = await execute({
+      schema: localSchema,
+      document,
+      root: { row: { child: { child: { leaf: 'key' } } } },
+      objectLoaders,
+      resolvers: {
+        'Branch.child': (parent, _args, _context, field) => {
+          calls.push(field.responseKey);
+          views.push(field);
+          if (field.responseKey === 'second') {
+            objectLoaders.Leaf = { isKey: value => typeof value === 'string', loader: load };
+          }
+          return (parent as { child: unknown }).child;
+        },
+        'Branch.id': (_parent, _args, _context, field) => {
+          calls.push('value');
+          views.push(field);
+          if (mode === 'throw') throw new Error('missing id');
+          if (mode === 'reject') return Promise.reject(new Error('missing id'));
+          return 9;
+        },
+      },
+    });
+
+    expect(views.map(field => field.path())).toEqual(paths);
+    expect(calls).toEqual(
+      mode === 'throw' ? ['first', 'second', 'value'] : ['first', 'second', 'value', 'load'],
+    );
+    if (mode === 'success') {
+      expect(result).toEqual({
+        data: { row: { first: { second: { loaded: { id: 7 }, value: 9 } } } },
+      });
+    } else {
+      expect(result).toMatchObject({
+        data: { row: { first: { second: null } } },
+        errors: [{ message: 'missing id', path: paths[2] }],
+      });
+    }
+  }
+
+  for (let i = 0; i < 3; i++) await run('success');
+  expect(findOperationRecipe(document, localSchema, null)?.cursorTarget?.name).toBe('Branch');
+  await run('throw');
+  await run('reject');
 });
 
 test('keeps response slots in selection order across synchronous and suspended completion', async () => {

@@ -26,6 +26,10 @@ export function scoreFixture(id) {
     const fixture = id === 'deep-tree' ? tree(24, 512) : tree(18);
     return { ...fixture, id, label: fixture.name };
   }
+  if (id === 'deep-narrow-observed') {
+    const fixture = tree(18);
+    return { ...fixture, id, label: id, resolvers: { ...fixture.resolvers } };
+  }
   if (id === 'nested-arrays') {
     const label = 'nested arrays';
     return { ...executionWorkloads.find(({ name }) => name === label), id, label };

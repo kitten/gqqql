@@ -5,7 +5,10 @@ import { commonFixtures, requestText, scoreFixture } from './scoreboard-fixtures
 import { checkResponse, responseBytes, responseHash } from './scoreboard-output.mjs';
 
 const [id, engine, phase] = process.argv.slice(2);
-const extraFixtures = ['flat1000', 'nested-arrays', 'multi-root', 'mixed-192', 'deep-narrow'];
+const extraFixtures = [
+  'flat1000', 'nested-arrays', 'multi-root', 'mixed-192', 'deep-narrow',
+  'deep-narrow-observed',
+];
 if (id === '--list') {
   console.log([...commonFixtures, ...extraFixtures].join('\n'));
   process.exit(0);
@@ -19,6 +22,36 @@ assert(!fixture.staged || engine !== 'jit', 'graphql-jit has no incremental exec
 assert(!fixture.staged || phase !== 'compile');
 const { sdl, query, root, resolvers, variables, scalarOutputs, staged, expected } = fixture;
 const useNative = engine === 'native';
+const observed = id === 'deep-narrow-observed';
+const retained = observed ? [] : undefined;
+const expectedPaths = [];
+let metadataCount = 0;
+function pathOf(info) {
+  if (useNative) return info.path();
+  const path = [];
+  for (let link = info.path; link; link = link.prev) path.push(link.key);
+  return path.reverse();
+}
+function observeMetadata(read) {
+  return (parent, args, context, info) => {
+    const path = pathOf(info);
+    retained[metadataCount++ % 64] = { info, path };
+    return read(parent, args, context, info);
+  };
+}
+if (observed) {
+  for (const coordinate of ['Widget.id', 'Widget.child']) {
+    resolvers[coordinate] = observeMetadata(resolvers[coordinate]);
+  }
+  let parentPath = ['item'];
+  for (let row = expected.item; row; row = row.child) {
+    expectedPaths.push([...parentPath, 'key']);
+    if (row.child) {
+      parentPath = [...parentPath, 'child'];
+      expectedPaths.push(parentPath);
+    }
+  }
+}
 const require = createRequire(import.meta.url);
 let parse, validate, run, compile;
 let parseCalls = 0, validateCalls = 0, compileCalls = 0, cacheHits = 0, freshSources = 0;
@@ -221,9 +254,26 @@ async function sample(ms) {
 }
 
 const measured = [];
+let warmCount = 0;
 if (!smoke) {
-  await sample(warmMs);
+  warmCount = (await sample(warmMs)).count;
   for (let index = 0; index < laps; index++) measured.push(await sample(measureMs));
+}
+if (observed) {
+  const probes = 1 + probeDocs.length;
+  const count = phase === 'compile'
+    ? probes
+    : measured.reduce((total, sample) => total + sample.count, warmCount + probes);
+  assert.equal(metadataCount, count * expectedPaths.length);
+  assert.equal(new Set(retained.map(({ info }) => info)).size, retained.length);
+  for (let index = metadataCount - retained.length; index < metadataCount; index++) {
+    const { info, path } = retained[index % retained.length];
+    const expectedPath = expectedPaths[index % expectedPaths.length];
+    const name = useNative ? info.name : info.fieldName;
+    assert.deepEqual(path, expectedPath);
+    assert.deepEqual(pathOf(info), expectedPath);
+    assert.equal(name, expectedPath.at(-1) === 'key' ? 'id' : 'child');
+  }
 }
 console.log(JSON.stringify({
   id, label: fixture.label ?? fixture.name, engine, phase, node: process.version, sha256,

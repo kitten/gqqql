@@ -48,6 +48,14 @@ exercise projection; callbacks exercise breadth completion. Check prototypes
 and descriptors separately from response hashes. Use `deep-narrow` for a
 concrete callback chain and the tree-in-list row for broad/deep completion.
 
+For singleton cursor changes, compare `deep-narrow` with `deep-narrow-observed`
+using the [direct driver](../bench/scoreboard-direct.mjs). Both check the same
+authored response. The observed row reads each rich callback's full response path
+and retains views in a bounded ring. Compare paths against the authored chain
+after timing, and check that the retained views are distinct and still yield
+the expected paths. The loader core driver includes Deep 18 default and plain
+dispatch controls.
+
 For argument binding and shim adaptation changes, run the direct
 `mixed-192` and `flat50000-callbacks` fixtures in both `hot` and `cold`
 modes. The first uses 192 aliases with shared input objects, per-alias
