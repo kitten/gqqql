@@ -360,7 +360,7 @@ export function variableMetadata(
   let lastName: string | undefined;
   let lastType: GraphQLNamedType | undefined;
   let wrappers: TypeRef['kind'][] | undefined;
-  let projectValues = false;
+  let projection: string | true | undefined;
   for (let index = 0; index < definitions.length; index++) {
     const entry = definitions[index];
     const name = entry.name;
@@ -381,7 +381,7 @@ export function variableMetadata(
         delete coerced[name];
         continue;
       }
-      projectValues = true;
+      projection = projection === undefined ? name : true;
     }
     let type: GraphQLInputType = lastType;
     while (depth) {
@@ -397,7 +397,10 @@ export function variableMetadata(
     if (coerced !== values && values[name] !== undefined) coerced[name] = values[name];
   }
 
-  if (projectValues) {
+  if (typeof projection === 'string') {
+    const value = coerced[projection];
+    if (value != null) coerced[projection] = adaptInput(sources[projection].signature.type, value);
+  } else if (projection) {
     for (const name in sources) {
       const value = coerced[name];
       if (value != null) coerced[name] = adaptInput(sources[name].signature.type, value);

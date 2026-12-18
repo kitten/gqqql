@@ -447,6 +447,26 @@ test('keeps fragment input bindings distinct from operation variables', () => {
   expect(inputs[0]).not.toBe(inputs[1]);
 });
 
+test('projects variable enums after all raw source getters for one or several enum variables', () => {
+  const schema = buildSchema('enum Color { RED } type Query { value: Int }');
+  const red = (schema.getType('Color') as GraphQLEnumType).getValue('RED')!;
+  for (const extra of ['', ', $b: Color = RED']) {
+    const document = parse('query($a: Color!, $n: Int!' + extra + ') { value }');
+    const definitions = getOperationAST(document)!.variableDefinitions!;
+    let reads = 0;
+    const inputs = {
+      a: 'RED',
+      get n() {
+        red.value = ++reads;
+        return reads;
+      },
+    };
+    const variables = getVariableValues(schema, definitions, inputs).variableValues!;
+    expect(variables.coerced).toEqual(extra ? { a: 2, n: 1, b: 2 } : { a: 2, n: 1 });
+    expect(variables.sources.n.value).toBe(2);
+  }
+});
+
 test('reads live enum internals in otherwise shareable variable inputs', () => {
   const schema = buildSchema(`
     enum Choice { FIRST }

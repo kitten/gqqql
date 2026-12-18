@@ -363,6 +363,11 @@ public argument’s own type data property and each list or non-null
 wrapper’s own inner type property. This avoids invoking a public getter for the probe.
 The ordinary adaptation path reads the type for arguments it adapts.
 
+Finish reading raw sources and constructing signatures before projecting
+variables so getters can affect live mappings. Track a single non-scalar
+variable by name to avoid revisiting scalar siblings. For several, walk
+the completed sources in key order, projecting each name once.
+
 ### Execution dictionaries
 
 Use null-prototype records for runtime-name dictionaries at the shim
