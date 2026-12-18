@@ -387,7 +387,7 @@ export function buildOperationRecipe(
       if (definition.arguments.length) {
         const layout =
           definition.argumentMap.size === definition.arguments.length
-            ? argumentLayout(definition.arguments, shape.node.arguments)
+            ? argumentLayout(operation.schema, definition.arguments, shape.node.arguments)
             : undefined;
         fields.push({ ...shape, children: nested, [inputStep]: layout });
       } else {

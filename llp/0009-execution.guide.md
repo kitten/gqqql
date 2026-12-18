@@ -144,12 +144,20 @@ emit slots in definition order. Keep the index out of the stored recipe.
 
 Give each fixed field descriptor one instruction. Argumentless fields
 can use it for output dispatch. Fields that declare arguments can use it
-for the argument layout when definition names are unique. With at most
-eight declared and eight supplied arguments, pack four bits per definition
-into one word. Zero means omitted and other values give the last matching
-argument's one-based position. For wider fields, record whether the supplied
-names form a prefix of the definitions in order. Keep literals on the
-document and read variables at binding time.
+for the argument layout when definition names are unique.
+
+With at most eight declared and eight supplied arguments, pack four bits
+per definition into one word. Zero means omitted and other values give
+the last matching argument's one-based position. With at most five
+definitions, use two more bits per definition above the low twenty bits
+to select ordinary coercion, a variable, a String or Boolean literal,
+or a single list layer over a built-in scalar. Check String and Boolean
+literals with the built-in coercer before using their values directly.
+Leave invalid literals to ordinary binding at the field's turn. Classify the list from
+its type and outer literal alone. Leave its items for execution.
+
+For wider fields, record a supplied prefix of the definitions directly.
+Use a temporary binding index for every other wide layout.
 
 Bound the retained recipe by both authored size and an absolute limit.
 Allow 512 accounting bytes per definition or selection up to 128 KiB per
@@ -212,7 +220,10 @@ a proven prefix directly. For other prepared wide fields, build a temporary
 name index for that binding and discard it afterwards. Without a prepared
 layout, scan backwards per slot only when both lists have at most eight
 entries. Use ordinary binding for wider unprepared fields, scalar hooks
-or fragment arguments.
+or fragment arguments. Use ordinary slots for null or absent variable bindings,
+defaults, enum mappings and nested lists. Coerce prepared scalar list
+items in one pass into a fresh list. Preserve nullability, missing
+variable semantics and the failing item index.
 Resolve fragment variables in their lexical scope (LLP 0017). Materialize
 the visible null-prototype record only for a custom scalar literal hook.
 Reuse that record within the binding.

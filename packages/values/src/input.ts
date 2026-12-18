@@ -4,6 +4,8 @@ import {
   type Field,
   type FragmentSpread,
   type InputValueDefinition,
+  type ListType,
+  type NamedType,
   type TypeRef,
   type Value,
   type VariableDefinition,
@@ -468,6 +470,41 @@ export function compileArgumentCoercion(
 
 export type ArgumentLayout = number | 'prefix' | 'indexed';
 
+const enum ArgumentStep {
+  Slot,
+  Variable,
+  Literal,
+  ScalarList,
+}
+
+function nullableType(type: TypeRef) {
+  return type.kind === Kind.NonNullType ? type.type : type;
+}
+
+function argumentStep(schema: Schema, type: TypeRef, literal: Value): ArgumentStep {
+  if (literal.kind === Kind.Variable) return ArgumentStep.Variable;
+  const named = nullableType(type);
+  if (named.kind === Kind.ListType) {
+    if (literal.kind !== Kind.List) return ArgumentStep.Slot;
+    const item = nullableType(named.type);
+    if (
+      item.kind === Kind.NamedType &&
+      isBuiltin(item.name) &&
+      inputType(schema, item)?.kind === Kind.ScalarType
+    ) {
+      return ArgumentStep.ScalarList;
+    }
+  } else if (
+    ((named.name === 'String' && literal.kind === Kind.String) ||
+      (named.name === 'Boolean' && literal.kind === Kind.Boolean)) &&
+    inputType(schema, named)?.kind === Kind.ScalarType &&
+    builtinInput(named.name, literal, literal) !== undefined
+  ) {
+    return ArgumentStep.Literal;
+  }
+  return ArgumentStep.Slot;
+}
+
 function lastArgumentPosition(args: readonly Argument[], name: string) {
   for (let i = args.length - 1; i >= 0; i--) {
     if (args[i].name === name) return i + 1;
@@ -476,6 +513,7 @@ function lastArgumentPosition(args: readonly Argument[], name: string) {
 }
 
 export function argumentLayout(
+  schema: Schema,
   definitions: readonly Definition[],
   args: readonly Argument[],
 ): ArgumentLayout {
@@ -483,7 +521,14 @@ export function argumentLayout(
     // NOTE(@kitten): Each nibble holds the last supplied position plus one, or zero for omission.
     let positions = 0;
     for (let index = 0; index < definitions.length; index++) {
-      positions |= lastArgumentPosition(args, definitions[index].name) << (index * 4);
+      const definition = definitions[index];
+      const position = lastArgumentPosition(args, definition.name);
+      positions |= position << (index * 4);
+      // NOTE(@kitten): Five positions leave room for two instruction bits each above bit 19.
+      if (position && definitions.length <= 5) {
+        const step = argumentStep(schema, definition.type, args[position - 1].value);
+        positions |= step << (20 + 2 * index);
+      }
     }
     return positions;
   }
@@ -492,6 +537,35 @@ export function argumentLayout(
     if (args[i].name !== definitions[i].name) return 'indexed';
   }
   return 'prefix';
+}
+
+function bindScalarList(
+  state: Coercion,
+  type: TypeRef,
+  items: readonly Value[],
+  variables: ValueMap,
+) {
+  // NOTE(@kitten): The prepared instruction proves a single list layer over a built-in scalar.
+  const item = (nullableType(type) as ListType).type;
+  const scalar = (nullableType(item) as NamedType).name;
+  const values = new Array<unknown>(items.length);
+  for (let i = 0; i < items.length; i++) {
+    const entry = items[i];
+    const value =
+      entry.kind === Kind.Variable
+        ? InputPlan.variable(variables, entry.name)
+        : builtinInput(scalar, entry, entry);
+    if (value == null) {
+      if (entry.kind !== Kind.Variable && entry.kind !== Kind.Null) {
+        return state.fail(atInput(failure(`Expected an input value of type "${scalar}".`), i));
+      }
+      if (item.kind === Kind.NonNullType) return state.fail(atInput(nullError(), i));
+      values[i] = null;
+    } else {
+      values[i] = value;
+    }
+  }
+  return finishInput(values);
 }
 
 export function compileFieldInputs(
@@ -526,6 +600,28 @@ export function compileFieldInputs(
             ? (layout >>> (index * 4)) & 15
             : lastArgumentPosition(args, name);
         if (position) literal = args[position - 1].value;
+      }
+
+      if (literal && typeof layout === 'number' && slots.length <= 5) {
+        const step = (layout >>> (20 + 2 * index)) & 3;
+        if (step === ArgumentStep.Variable && literal.kind === Kind.Variable) {
+          const value = InputPlan.variable(variables, literal.name);
+          if (value != null) {
+            values[name] = value;
+            continue;
+          }
+        } else if (
+          step === ArgumentStep.Literal &&
+          (literal.kind === Kind.String || literal.kind === Kind.Boolean)
+        ) {
+          values[name] = literal.value;
+          continue;
+        } else if (step === ArgumentStep.ScalarList && literal.kind === Kind.List) {
+          const list = bindScalarList(state, definitions[index].type, literal.items, variables);
+          if (list === Fail) return atInput(state.error!, name);
+          values[name] = list;
+          continue;
+        }
       }
 
       const value = slots[index](state, 0, literal, variables);

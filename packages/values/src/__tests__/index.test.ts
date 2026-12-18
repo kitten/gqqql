@@ -134,7 +134,7 @@ describe('coercion plans', () => {
     for (const field of operation.selectionSet.selections) {
       if (field.kind !== Kind.Field) throw new Error('Expected field');
       const plan = compileArgumentCoercion(schema, definitions, field.arguments);
-      const layout = argumentLayout(definitions, field.arguments);
+      const layout = argumentLayout(schema, definitions, field.arguments);
       for (const variables of [{}, { x: 7 }, { x: null }]) {
         const actual = coerce(field.arguments, variables);
         expect(actual).toEqual(plan.coerce(variables));
@@ -145,6 +145,85 @@ describe('coercion plans', () => {
       }
     }
   });
+
+  it('keeps the ordinary input error for a structural String containing a lone surrogate', () => {
+    const local = schemaFromSDL(parseSchema('type Query { f(s:String):String }'));
+    const definitions = rootType(local, 'query')!.fieldMap.get('f')!.arguments;
+    const arg = variableArguments('s:"valid"')[0];
+    const args = [{ ...arg, value: { kind: Kind.String, value: '\ud800', block: false } as const }];
+    const coerce = compileFieldInputs(local, definitions);
+    const result = coerce(args, {}, argumentLayout(local, definitions, args));
+    expect(result).toEqual(coerce(args, {}));
+    expect(result).toMatchObject({ ok: false, error: { extensions: { inputPath: ['s'] } } });
+  });
+
+  it.each(['[0, false]', '[0, null]', '[0, $missing]', '[0, [1]]', '[0, 2147483648]'])(
+    'keeps the first ordinary coercion error for prepared strict list %s',
+    list => {
+      const definitions = rootType(schema, 'query')!.fieldMap.get('sample')!.arguments;
+      const args = variableArguments(`choice:{} strict:${list}`);
+      const layout = argumentLayout(schema, definitions, args);
+      const result = compileFieldInputs(schema, definitions)(args, {}, layout);
+      expect(result).toEqual(compileArgumentCoercion(schema, definitions, args).coerce({}));
+      expect(result).toMatchObject({
+        ok: false,
+        error: { extensions: { inputPath: ['strict', 1] } },
+      });
+    },
+  );
+
+  it.each([
+    ['Int', '-0', -0, 3],
+    ['Float', '0.25', 0.25, 1.5],
+    ['String', '"hello"', 'hello', 'world'],
+    ['Boolean', 'false', false, true],
+    ['ID', '-0', '0', '42'],
+  ] as const)(
+    'binds prepared %s list items once and keeps indexed errors',
+    (type, literal, expected, variable) => {
+      const local = schemaFromSDL(
+        parseSchema(
+          `type Query { f(text:String, flag:Boolean, xs:[${type}], ys:[${type}!], tail:[${type}!]):Int }`,
+        ),
+      );
+      const definitions = rootType(local, 'query')!.fieldMap.get('f')!.arguments;
+      const coerce = compileFieldInputs(local, definitions);
+      const args = variableArguments(
+        `tail:[$x,$y] flag:false xs:[${literal},$x,null,$missing] text:"ok" ys:[]`,
+      );
+      const layout = argumentLayout(local, definitions, args);
+      const variables = { x: variable, y: variable };
+      const first = value(coerce(args, variables, layout));
+      expect(first).toEqual({
+        text: 'ok',
+        flag: false,
+        xs: [expected, variable, null, null],
+        ys: [],
+        tail: [variable, variable],
+      });
+      expect(value(coerce(args, variables, layout)).xs).not.toBe(first.xs);
+      const reads: string[] = [];
+      const result = coerce(
+        args,
+        {
+          get x() {
+            reads.push('x');
+            return variable;
+          },
+          get y() {
+            reads.push('y');
+            return null;
+          },
+        },
+        layout,
+      );
+      expect(result).toMatchObject({
+        ok: false,
+        error: { extensions: { inputPath: ['tail', 1] } },
+      });
+      expect(reads).toEqual(['x', 'x', 'y']);
+    },
+  );
 
   it('keeps dynamic literal input maps readonly, ordered and free of inherited keys', () => {
     const plan = plans('query($value: Int) { keys(value: { __proto__: $value, constructor: 2 }) }');
