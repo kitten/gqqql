@@ -378,6 +378,10 @@ Preserve response order across suspension, timeouts and null propagation.
 Retained resolver views, pending work and cancellation must refer to
 the same position. Use canonical built-in result coercion even when
 custom scalar hooks are present.
+In plain scalar batches, call the canonical String and ID coercers at
+separate sites so their common property results can specialize independently.
+Keep Unicode validation, integer ID conversion and scalar error handling in
+those coercers.
 
 For untimed arrays of built-in Int results, copy the leading signed 32-bit
 integers directly, preserving negative zero. Check for cancellation and

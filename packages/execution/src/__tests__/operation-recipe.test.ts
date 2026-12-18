@@ -1618,6 +1618,45 @@ test('keeps resolver precedence local to each prepared column', async () => {
   expect(findOperationRecipe(document, schema, null)).toMatchObject({ cursorTarget: undefined });
 });
 
+test('preserves canonical String and ID results in prepared list columns', async () => {
+  const schema = buildTestSchema(
+    'type Query { rows: [Row!]! other: Row } type Row { id: ID label: String }',
+  );
+  const document = parse('{ rows { id label } other { id } }');
+  const valid = { id: 'one', label: '\u{1F680}' };
+  const request = { schema, document, root: { rows: [valid], other: valid } };
+  for (let i = 0; i < 3; i++) await execute(request);
+  expect(findOperationRecipe(document, schema, null)).toMatchObject({ cursorTarget: undefined });
+
+  const reads = vi.fn(() => Promise.resolve('four'));
+  const rows = [
+    valid,
+    { id: 42, label: '\uD800' },
+    { id: '\uD800', label: 'three' },
+    {
+      get id() {
+        return reads();
+      },
+      label: 'four',
+    },
+  ];
+  const result = await execute({ ...request, root: { rows, other: valid } });
+  expect(result.data).toEqual({
+    rows: [
+      valid,
+      { id: '42', label: null },
+      { id: null, label: 'three' },
+      { id: 'four', label: 'four' },
+    ],
+    other: { id: 'one' },
+  });
+  expect(result.errors?.map(error => error.path)).toEqual([
+    ['rows', 2, 'id'],
+    ['rows', 1, 'label'],
+  ]);
+  expect(reads).toHaveBeenCalledTimes(1);
+});
+
 test.each([false, true])(
   'groups abstract rows without replay or reordered slots (resolver=%s)',
   async hooked => {

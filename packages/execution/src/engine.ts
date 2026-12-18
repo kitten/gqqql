@@ -2478,7 +2478,14 @@ export class Engine<Context> {
           return [i, value, undefined];
         }
 
-        const output = value == null ? null : (coerce ??= this.coercion.leafCoercer(leaf))(value);
+        const output =
+          value == null
+            ? null
+            : builtin === canonicalStringResult
+              ? canonicalStringResult(value)
+              : builtin === canonicalIDResult
+                ? canonicalIDResult(value)
+                : (coerce ??= this.coercion.leafCoercer(leaf))(value);
         if (this.deadlineMisses) return [i, value, undefined];
         data[key] = output;
       } catch (cause) {
