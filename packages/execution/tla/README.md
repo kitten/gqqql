@@ -37,6 +37,13 @@ shallower resolver awaits a result. [Breadth](Breadth.tla) interleaves
 dispatches and settlements for two parents with one child each and an
 independent sibling.
 
+[BreadthCursor](BreadthCursor.tla) compares the singleton shortcut with
+queued child dispatch for three ordered fields. Each field completes a
+scalar, yields a distinct child group or requests a lazy scalar. Check
+the depth frontier, loader flush and child order separately. The
+[execution tests](../src/__tests__/operation-recipe.test.ts) run the same
+27 combinations on fresh and reused documents.
+
 [BreadthDefault](BreadthDefault.tla) separates reading a property from
 publishing its value. A pure synchronous read can happen early. Publication
 waits for the field's turn. If the first error nulls the list, later
@@ -54,7 +61,7 @@ scalar values. It shares field collection and completion with `Reference.tla`
 and checks the response against `GraphQLResponse`, including eventual
 publication under weak fairness (a continuously enabled action eventually
 runs). This checks scheduling and error accumulation. It leaves JavaScript
-microtask timing, single-parent optimisations and resolver values to tests.
+microtask timing, record allocation and resolver values to tests.
 
 ## Sharing a loader
 

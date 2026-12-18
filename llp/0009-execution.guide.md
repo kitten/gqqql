@@ -308,6 +308,14 @@ the ordinary scheduler.
 
 Dispatch the root before entering the cursor. For each descendant group,
 dispatch each prepared field in plan order across its parents before advancing.
+When the last field of a singleton group completes a concrete object
+synchronously and the cursor has no other work, carry its target directly
+into the next fixed group. Check the new depth as for a queued group.
+Earlier siblings enqueue their children in order, so a later field can
+still join the group or force a handoff. The
+[cursor model](../packages/execution/tla/BreadthCursor.tla) checks that
+a direct continuation respects the depth frontier, earlier child groups
+and the loader flush at the end of the current wave.
 Transfer queued work to the ordinary depth queue on a competing or
 unprepared group, a pending result, a lazy value, ungrouped abstract
 resolution or a call to the request’s abstract resolver. Use that queue

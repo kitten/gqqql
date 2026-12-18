@@ -823,6 +823,97 @@ test('reads each live resolver registry entry at its breadth dispatch turn on a 
   expect(calls).toEqual(['lookup id', 'resolve 1', 'lookup child', 'resolve child']);
 });
 
+const cursorKinds = ['scalar', 'object', 'lazy'];
+const cursorCases = cursorKinds.flatMap(a =>
+  cursorKinds.flatMap(b => cursorKinds.map(c => [a, b, c])),
+);
+
+test.each(cursorCases)('keeps cursor order for %s, %s, %s', async (a, b, c) => {
+  const fields: Record<string, string> = { a, b, c };
+  const names = Object.keys(fields);
+  const selection = names.map(
+    name => name + (fields[name] === 'object' ? ': row { two }' : ': one'),
+  );
+  const document = parse('{ row { ' + selection.join(' ') + ' } }');
+  const calls: string[] = [];
+  const load = (keys: readonly string[]) => {
+    calls.push('flush');
+    return keys.map(() => 1);
+  };
+  const expected = Object.fromEntries(
+    names.map(name => [name, fields[name] === 'object' ? { two: 2 } : 1]),
+  );
+  const order = [
+    ...names,
+    ...([a, b, c].includes('lazy') ? ['flush'] : []),
+    ...names.filter(name => fields[name] === 'object').map(name => name + '.two'),
+  ];
+  for (let run = 0; run < 3; run++) {
+    calls.length = 0;
+    const result = await execute({
+      schema,
+      document,
+      root: { row: {} },
+      resolvers: {
+        'Row.one': (_source, _args, _context, field) => {
+          calls.push(field.responseKey);
+          return fields[field.responseKey] === 'lazy' ? lazy(load, field.responseKey) : 1;
+        },
+        'Row.row': (_source, _args, _context, field) => {
+          calls.push(field.responseKey);
+          return {};
+        },
+        'Row.two': (_source, _args, _context, field) => {
+          calls.push(field.path().slice(1).join('.'));
+          return 2;
+        },
+      },
+    });
+    expect(result).toEqual({ data: { row: expected } });
+    expect(calls).toEqual(order);
+  }
+});
+
+test('hands a singleton chain back to the queue before competing children run', async () => {
+  const document = parse('{ row { row { row { left: row { one } two right: row { one } } } } }');
+  const calls: string[] = [];
+  const paths: (() => readonly (string | number)[])[] = [];
+  const parent = { row: { one: 1 }, two: 2 };
+  for (let run = 0; run < 4; run++) {
+    calls.length = paths.length = 0;
+    const result = await execute({
+      schema,
+      document,
+      root: { row: { row: { row: parent } } },
+      resolvers: {
+        'Row.row': (source, _args, _context, field) => {
+          calls.push(field.responseKey);
+          paths.push(() => field.path());
+          return (source as typeof parent).row;
+        },
+        'Row.two': () => {
+          calls.push('two');
+          return run === 3 ? Promise.resolve(2) : 2;
+        },
+        'Row.one': (_source, _args, _context, field) => {
+          calls.push(String(field.path().at(-2)) + '.one');
+          return 1;
+        },
+      },
+    });
+    expect(result).toEqual({
+      data: { row: { row: { row: { left: { one: 1 }, two: 2, right: { one: 1 } } } } },
+    });
+    expect(calls).toEqual(['row', 'row', 'left', 'two', 'right', 'left.one', 'right.one']);
+    expect(paths.map(path => path())).toEqual([
+      ['row', 'row'],
+      ['row', 'row', 'row'],
+      ['row', 'row', 'row', 'left'],
+      ['row', 'row', 'row', 'right'],
+    ]);
+  }
+});
+
 test('selects a late batch resolver before reading the rich registry in a singleton group', async () => {
   const localSchema = buildTestSchema(
     'type Query { row: Row } type Row { set: Int! value: Int! last: Int! }',
