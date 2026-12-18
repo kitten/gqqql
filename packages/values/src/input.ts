@@ -533,10 +533,22 @@ export function argumentLayout(
     return positions;
   }
   if (args.length > definitions.length) return 'indexed';
-  for (let i = 0; i < args.length; i++) {
-    if (args[i].name !== definitions[i].name) return 'indexed';
+
+  let cursor = 0;
+  while (cursor < args.length && args[cursor].name === definitions[cursor].name) cursor++;
+  if (cursor === args.length) return 'prefix';
+  if (definitions.length > 32) return 'indexed';
+
+  // NOTE(@kitten): The matched prefix occupies the low bits. Skip the first omitted definition.
+  let presence = (1 << cursor) - 1;
+  for (let i = cursor + 1; i < definitions.length; i++) {
+    if (definitions[i].name === args[cursor].name) {
+      presence |= 1 << i;
+      if (++cursor === args.length) return presence;
+    }
   }
-  return 'prefix';
+
+  return 'indexed';
 }
 
 function bindScalarList(
@@ -580,6 +592,8 @@ export function compileFieldInputs(
     variables: ValueMap,
     layout?: ArgumentLayout,
   ): CoercionResult<ValueMap> => {
+    let cursor = 0;
+    const sparse = definitions.length > 8 && typeof layout === 'number';
     let supplied: Map<string, Value> | undefined;
     if (layout === 'indexed') {
       supplied = new Map();
@@ -590,7 +604,9 @@ export function compileFieldInputs(
     for (let index = 0; index < slots.length; index++) {
       const name = definitions[index].name;
       let literal: Value | undefined;
-      if (supplied) {
+      if (sparse) {
+        if (layout & (1 << index)) literal = args[cursor++].value;
+      } else if (supplied) {
         literal = supplied.get(name);
       } else if (layout === 'prefix') {
         if (index < args.length) literal = args[index].value;

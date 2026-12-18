@@ -146,6 +146,27 @@ describe('coercion plans', () => {
     }
   });
 
+  it('matches ordinary binding across gaps, reordering and duplicate names at bit 31', () => {
+    const names = Array.from({ length: 32 }, (_, i) => 'a' + i);
+    const local = schemaFromSDL(
+      parseSchema('type Query { f(' + names.map(name => name + ':Int').join(' ') + '):Int }'),
+    );
+    const definitions = rootType(local, 'query')!.fieldMap.get('f')!.arguments;
+    const coerce = compileFieldInputs(local, definitions);
+    for (const source of [
+      'a0:0 a1:1 a4:4 a7:7 a30:30 a31:31',
+      'a0:0 a1:1 a4:4 a7:7 a31:31 a30:30',
+      'a0:0 a1:1 a4:4 a7:7 a31:31 a31:42',
+      'a0:0 a1:1 a4:4 unknown:99 a31:31',
+    ]) {
+      const args = variableArguments(source);
+      const layout = argumentLayout(local, definitions, args);
+      expect(coerce(args, {}, layout)).toEqual(
+        compileArgumentCoercion(local, definitions, args).coerce({}),
+      );
+    }
+  });
+
   it('keeps the ordinary input error for a structural String containing a lone surrogate', () => {
     const local = schemaFromSDL(parseSchema('type Query { f(s:String):String }'));
     const definitions = rootType(local, 'query')!.fieldMap.get('f')!.arguments;

@@ -157,7 +157,9 @@ Leave invalid literals to ordinary binding at the field's turn. Classify the lis
 its type and outer literal alone. Leave its items for execution.
 
 For wider fields, record a supplied prefix of the definitions directly.
-Use a temporary binding index for every other wide layout.
+For ordered omissions through 32 definitions, use a presence bit per
+definition. The declared width distinguishes presence bits from packed
+positions. Use a temporary binding index for every other wide layout.
 
 Bound the retained recipe by both authored size and an absolute limit.
 Allow 512 accounting bytes per definition or selection up to 128 KiB per

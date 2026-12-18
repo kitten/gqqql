@@ -352,41 +352,60 @@ test('runs configured validation even when the same operation already has a plan
   expect(rule).toHaveBeenCalledOnce();
 });
 
-test.each([8, 9, 64])('binds prepared aliases in definition order at width %i', async width => {
-  const names = Array.from({ length: width }, (_, i) => 'a' + i);
-  const schema = buildTestSchema(
-    'type Query { echo(' + names.map(name => name + ':Int = -1').join(' ') + '):String }',
-  );
-  const args = names.map((name, i) => name + ':' + (i === 0 ? '$v' : i));
-  const document = parse(`query($v:Int) {
+test.each([5, 6, 8, 9, 32, 33, 64])(
+  'binds prepared aliases in definition order at width %i',
+  async width => {
+    const names = Array.from({ length: width }, (_, i) => 'a' + i);
+    const schema = buildTestSchema(
+      'type Query { echo(' + names.map(name => name + ':Int = -1').join(' ') + '):String }',
+    );
+    const args = names.map((name, i) => name + ':' + (i === 0 ? '$v' : i));
+    const document = parse(`query($v:Int) {
     first:echo
     full:echo(${args.join(' ')})
     prefix:echo(a0:$v a1:1)
     reverse:echo(${[...args].reverse().join(' ')})
-    sparse:echo(${args[width - 1]} a0:$v)
+    sparse:echo(a0:$v ${args[width - 1]})
+    last:echo(${args[width - 1]})
     empty:echo
   }`);
-  const records = new Set<object>();
-  const echo = (_parent: unknown, args: Record<string, unknown>) => {
-    records.add(args);
-    return Object.values(args).join(',');
-  };
-  const request = { schema, document, plainResolvers: { 'Query.echo': echo } };
-  for (const v of [3, 4, undefined, 6]) {
-    const empty = names.map(() => -1).join(',');
-    const full = names.map((_, i) => i || (v ?? -1)).join(',');
-    const prefix = names.map((_, i) => (i === 0 ? (v ?? -1) : i === 1 ? 1 : -1)).join(',');
-    const sparse = names.map((_, i) => (i === 0 ? (v ?? -1) : i === width - 1 ? i : -1)).join(',');
-    expect(await execute({ ...request, variables: v === undefined ? {} : { v } })).toEqual({
-      data: { first: empty, full, prefix, reverse: full, sparse, empty },
-    });
-  }
-  const recipe = findOperationRecipe(document, schema, null)!;
-  const layouts = recipe.root.fields(recipe.rootType)!.map(preparedArguments);
-  if (width === 8) expect(layouts.every(layout => typeof layout === 'number')).toBe(true);
-  else expect(layouts).toEqual(['prefix', 'prefix', 'prefix', 'indexed', 'indexed', 'prefix']);
-  expect(records.size).toBe(24);
-});
+    const records = new Set<object>();
+    const echo = (_parent: unknown, args: Record<string, unknown>) => {
+      records.add(args);
+      return Object.values(args).join(',');
+    };
+    const request = { schema, document, plainResolvers: { 'Query.echo': echo } };
+    for (const v of [3, 4, undefined, 6]) {
+      const empty = names.map(() => -1).join(',');
+      const full = names.map((_, i) => i || (v ?? -1)).join(',');
+      const prefix = names.map((_, i) => (i === 0 ? (v ?? -1) : i === 1 ? 1 : -1)).join(',');
+      const sparse = names
+        .map((_, i) => (i === 0 ? (v ?? -1) : i === width - 1 ? i : -1))
+        .join(',');
+      const last = names.map((_, i) => (i === width - 1 ? i : -1)).join(',');
+      expect(await execute({ ...request, variables: v === undefined ? {} : { v } })).toEqual({
+        data: { first: empty, full, prefix, reverse: full, sparse, last, empty },
+      });
+    }
+    const recipe = findOperationRecipe(document, schema, null)!;
+    const layouts = recipe.root.fields(recipe.rootType)!.map(preparedArguments);
+    if (width <= 8) {
+      expect(layouts.every(layout => typeof layout === 'number')).toBe(true);
+    } else {
+      const last = 1 << (width - 1);
+      expect(layouts).toEqual([
+        'prefix',
+        'prefix',
+        'prefix',
+        'indexed',
+        width <= 32 ? last | 1 : 'indexed',
+        width <= 32 ? last : 'indexed',
+        'prefix',
+      ]);
+    }
+    expect(records.size).toBe(28);
+  },
+);
 
 test('stops reading caller-owned argument names at the first coercion failure', async () => {
   const schema = buildTestSchema('type Query { f(a:Int!, b:Int!):Int }');
