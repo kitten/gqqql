@@ -385,8 +385,12 @@ export function buildOperationRecipe(
       const nested = children && bake(children);
       const definition = shape.definition;
       if (definition.arguments.length) {
+        const index = fields.length;
+        const repeated =
+          source[index - 1]?.definition === definition ||
+          source[index + 1]?.definition === definition;
         const layout =
-          definition.argumentMap.size === definition.arguments.length
+          repeated && definition.argumentMap.size === definition.arguments.length
             ? argumentLayout(operation.schema, definition.arguments, shape.node.arguments)
             : undefined;
         fields.push({ ...shape, children: nested, [inputStep]: layout });

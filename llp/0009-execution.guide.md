@@ -143,8 +143,10 @@ definition. For wider lists, use a temporary first-occurrence index and
 emit slots in definition order. Keep the index out of the stored recipe.
 
 Give each fixed field descriptor one instruction. Argumentless fields
-can use it for output dispatch. Fields that declare arguments can use it
-for the argument layout when definition names are unique.
+can use it for output dispatch. Prepare an argument layout when definition
+names are unique and either neighbour in the same concrete group shares
+the field definition. Keep literals on the document and read variables
+at binding time.
 
 With at most eight declared and eight supplied arguments, pack four bits
 per definition into one word. Zero means omitted and other values give
@@ -216,13 +218,16 @@ Share schema-derived coercion programs only with their existing schema or
 plan owner. Bind custom scalar hooks to the current execution or delivery.
 Read the last supplied occurrence on unchecked documents, apply defaults
 and errors in definition order and return a fresh record per alias.
-Compile and reuse request-local input slots only when consecutive
-eligible aliases share a field definition. Read prepared positions or
-a proven prefix directly. For other prepared wide fields, build a temporary
-name index for that binding and discard it afterwards. Without a prepared
-layout, scan backwards per slot only when both lists have at most eight
-entries. Use ordinary binding for wider unprepared fields, scalar hooks
-or fragment arguments. Use ordinary slots for null or absent variable bindings,
+Compile request-local input slots at the first eligible alias when
+the prepared layout proves adjacent reuse. Otherwise wait for the same
+definition to recur and limit reuse to eight declared and supplied
+arguments. Reset the slots on a change of eligible definition. Always
+bind at the field's turn. Use ordinary binding for wider unprepared
+fields, scalar hooks or fragment arguments.
+
+Read prepared positions or prefixes directly. Consume supplied arguments
+in order for set presence bits. Discard any temporary name index after
+the binding. Use ordinary slots for null or absent variable bindings,
 defaults, enum mappings and nested lists. Coerce prepared scalar list
 items in one pass into a fresh list. Preserve nullability, missing
 variable semantics and the failing item index.

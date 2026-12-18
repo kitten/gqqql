@@ -195,12 +195,15 @@ function prepareOperation<Context>(
         layout !== undefined ||
         (field.definition.arguments.length <= 8 && field.node.arguments.length <= 8)
       ) {
-        if (previous === field.definition) {
-          slots ??= compileFieldInputs(request.schema, previous.arguments, inputs);
+        const same = previous === field.definition;
+        if (!same) {
+          previous = field.definition;
+          slots = undefined;
+        }
+        if (same || layout !== undefined) {
+          slots ??= compileFieldInputs(request.schema, field.definition.arguments, inputs);
           return slots(field.node.arguments, values, layout);
         }
-        previous = field.definition;
-        slots = undefined;
       }
     }
     return (inputs ??= new InputPlan(scalars))

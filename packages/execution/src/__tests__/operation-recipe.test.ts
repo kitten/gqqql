@@ -3,6 +3,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Operation } from '@gqqql/ast';
 import * as values from '@gqqql/values';
+import { InputPlan } from '@gqqql/values/internal';
 import { parse } from '@gqqql/query-parser';
 import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
@@ -406,6 +407,89 @@ test.each([5, 6, 8, 9, 32, 33, 64])(
     expect(records.size).toBe(28);
   },
 );
+
+test('prepares only adjacent aliases and binds each at its own turn', async () => {
+  const schema = buildTestSchema(
+    'type Query { f(i: Int! = 1, label: String): Int g(i: Int): Int }',
+  );
+  const document = parse(
+    'query($v:Int) { first:f(i:$v label:"first") second:f(i:2) g(i:3) last:f(i:4) }',
+  );
+  const calls: unknown[] = [];
+  const echo = (_parent: unknown, args: Record<string, unknown>) => {
+    calls.push(args.i);
+    return args.i;
+  };
+  const request = { schema, document, plainResolvers: { 'Query.f': echo, 'Query.g': echo } };
+  for (let i = 0; i < 2; i++) {
+    expect(await execute(request)).toEqual({ data: { first: 1, second: 2, g: 3, last: 4 } });
+  }
+  const recipe = findOperationRecipe(document, schema, null)!;
+  expect(recipe.root.fields(recipe.rootType)!.map(preparedArguments)).toEqual([
+    expect.any(Number),
+    expect.any(Number),
+    undefined,
+    undefined,
+  ]);
+  calls.length = 0;
+  const ordinary = vi.spyOn(InputPlan.prototype, 'arguments');
+  try {
+    const result = await execute({ ...request, variables: { v: null } });
+    expect(result.data).toEqual({ first: null, second: 2, g: 3, last: 4 });
+    expect(result.errors?.[0].path).toEqual(['first']);
+    expect(calls).toEqual([2, 3, 4]);
+    expect(ordinary.mock.calls.map(([, node]) => node)).toEqual(
+      recipe.root
+        .fields(recipe.rootType)!
+        .slice(2)
+        .map(field => field.node),
+    );
+  } finally {
+    ordinary.mockRestore();
+  }
+});
+
+test('reports the failed prepared list item and continues with the next alias', async () => {
+  const schema = buildTestSchema('type Query { echo(xs:[Int!]):String }');
+  const document = parse('query($v:Int = 5) { a:echo(xs:[1,$v]) b:echo(xs:[2]) }');
+  const echo = vi.fn((_parent: unknown, args: Record<string, unknown>) => JSON.stringify(args.xs));
+  const request = { schema, document, plainResolvers: { 'Query.echo': echo } };
+  for (let i = 0; i < 2; i++) {
+    expect(await execute(request)).toEqual({ data: { a: '[1,5]', b: '[2]' } });
+  }
+  const recipe = findOperationRecipe(document, schema, null)!;
+  expect(preparedArguments(recipe.root.fields(recipe.rootType)![0])).toEqual(expect.any(Number));
+  echo.mockClear();
+  const result = await execute({ ...request, variables: { v: null } });
+  expect(result.data).toEqual({ a: null, b: '[2]' });
+  expect(result.errors).toMatchObject([{ path: ['a'], extensions: { inputPath: ['xs', 1] } }]);
+  expect(echo).toHaveBeenCalledOnce();
+});
+
+test('switches argument compilers between adjacent groups with different defaults', async () => {
+  const schema = buildTestSchema(
+    'type Query { f(xs:[Int!] = [1]):String g(xs:[Int] = [2]):String }',
+  );
+  const document = parse(`query($v:Int) {
+    a:f b:f(xs:[3]) c:g d:g(xs:[$v]) e:f f:f(xs:[4])
+  }`);
+  const echo = (_parent: unknown, args: Record<string, unknown>) => JSON.stringify(args.xs);
+  const request = { schema, document, plainResolvers: { 'Query.f': echo, 'Query.g': echo } };
+  for (const v of [5, 6, null, 7]) {
+    expect(await execute({ ...request, variables: { v } })).toEqual({
+      data: { a: '[1]', b: '[3]', c: '[2]', d: JSON.stringify([v]), e: '[1]', f: '[4]' },
+    });
+  }
+  const recipe = findOperationRecipe(document, schema, null)!;
+  expect(recipe.root.fields(recipe.rootType)!.map(preparedArguments)).toEqual([
+    0,
+    expect.any(Number),
+    0,
+    expect.any(Number),
+    0,
+    expect.any(Number),
+  ]);
+});
 
 test('stops reading caller-owned argument names at the first coercion failure', async () => {
   const schema = buildTestSchema('type Query { f(a:Int!, b:Int!):Int }');
