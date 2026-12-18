@@ -1,4 +1,6 @@
 import {
+  argumentLayout,
+  type ArgumentLayout,
   compileVariableArguments as compileArgumentRecipe,
   coerceVariableArguments as coerceArgumentRecipe,
 } from '@gqqql/values/internal';
@@ -21,16 +23,18 @@ import type { ValidationDocument } from '@gqqql/validation';
 
 export const dispatchStep = Symbol('prepared dispatch step');
 type DispatchLeaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>;
-type DispatchField = FieldPlan & { readonly [dispatchStep]: true | DispatchLeaf | undefined };
+const inputStep = Symbol('prepared argument layout');
+type DispatchField = FieldPlan & {
+  readonly [dispatchStep]?: true | DispatchLeaf;
+  readonly [inputStep]?: ArgumentLayout;
+};
+
+export function preparedArguments(field: FieldPlan) {
+  return (field as DispatchField)[inputStep];
+}
 
 function step(field: FieldPlan): DispatchField[typeof dispatchStep] {
-  if (
-    field.coordinate === undefined ||
-    field.parentType.name.startsWith('__') ||
-    field.definition.arguments.length
-  ) {
-    return;
-  }
+  if (field.coordinate === undefined || field.parentType.name.startsWith('__')) return;
 
   const type = field.definition.type;
   if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType) return;
@@ -377,7 +381,18 @@ export function buildOperationRecipe(
         (shape.coordinate?.length ?? 0) * 2 +
         ((shape.mergedNodes?.length ?? 0) + (children?.sets.length ?? 0)) * 8;
       if (remaining < 0) return;
-      fields.push({ ...shape, children: children && bake(children), [dispatchStep]: step(shape) });
+
+      const nested = children && bake(children);
+      const definition = shape.definition;
+      if (definition.arguments.length) {
+        const layout =
+          definition.argumentMap.size === definition.arguments.length
+            ? argumentLayout(definition.arguments, shape.node.arguments)
+            : undefined;
+        fields.push({ ...shape, children: nested, [inputStep]: layout });
+      } else {
+        fields.push({ ...shape, children: nested, [dispatchStep]: step(shape) });
+      }
       const result = shape.namedReturnType;
       if (!children || !result) continue;
       if (result.kind === Kind.ObjectType) queue.push({ scope: children, type: result });

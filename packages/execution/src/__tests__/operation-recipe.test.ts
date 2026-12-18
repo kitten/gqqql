@@ -8,7 +8,7 @@ import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
 import { execute, fieldFailure, lazy, type BatchResolver } from '../index';
-import { findOperationRecipe } from '../operation-recipe';
+import { findOperationRecipe, preparedArguments } from '../operation-recipe';
 
 const schema = buildTestSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }');
 const query =
@@ -350,6 +350,56 @@ test('runs configured validation even when the same operation already has a plan
     errors: [{ message: 'host rule' }],
   });
   expect(rule).toHaveBeenCalledOnce();
+});
+
+test.each([8, 9, 64])('binds prepared aliases in definition order at width %i', async width => {
+  const names = Array.from({ length: width }, (_, i) => 'a' + i);
+  const schema = buildTestSchema(
+    'type Query { echo(' + names.map(name => name + ':Int = -1').join(' ') + '):String }',
+  );
+  const args = names.map((name, i) => name + ':' + (i === 0 ? '$v' : i));
+  const document = parse(`query($v:Int) {
+    first:echo
+    full:echo(${args.join(' ')})
+    prefix:echo(a0:$v a1:1)
+    reverse:echo(${[...args].reverse().join(' ')})
+    sparse:echo(${args[width - 1]} a0:$v)
+    empty:echo
+  }`);
+  const records = new Set<object>();
+  const echo = (_parent: unknown, args: Record<string, unknown>) => {
+    records.add(args);
+    return Object.values(args).join(',');
+  };
+  const request = { schema, document, plainResolvers: { 'Query.echo': echo } };
+  for (const v of [3, 4, undefined, 6]) {
+    const empty = names.map(() => -1).join(',');
+    const full = names.map((_, i) => i || (v ?? -1)).join(',');
+    const prefix = names.map((_, i) => (i === 0 ? (v ?? -1) : i === 1 ? 1 : -1)).join(',');
+    const sparse = names.map((_, i) => (i === 0 ? (v ?? -1) : i === width - 1 ? i : -1)).join(',');
+    expect(await execute({ ...request, variables: v === undefined ? {} : { v } })).toEqual({
+      data: { first: empty, full, prefix, reverse: full, sparse, empty },
+    });
+  }
+  const recipe = findOperationRecipe(document, schema, null)!;
+  const layouts = recipe.root.fields(recipe.rootType)!.map(preparedArguments);
+  if (width === 8) expect(layouts.every(layout => typeof layout === 'number')).toBe(true);
+  else expect(layouts).toEqual(['prefix', 'prefix', 'prefix', 'indexed', 'indexed', 'prefix']);
+  expect(records.size).toBe(24);
+});
+
+test('stops reading caller-owned argument names at the first coercion failure', async () => {
+  const schema = buildTestSchema('type Query { f(a:Int!, b:Int!):Int }');
+  const document = structuredClone(parse('{ one:f(a:1 b:2) two:f(b:2 a:false) }'));
+  const operation = document.definitions[0] as Operation;
+  const field = operation.selectionSet.selections[1];
+  if (field.kind !== Kind.Field) throw new Error('Expected field');
+  const read = vi.fn(() => 'a');
+  Object.defineProperty(field.arguments[1], 'name', { get: read });
+  const result = await execute({ schema, document, validate: false, root: { f: 1 } });
+  expect(result.data).toEqual({ one: 1, two: null });
+  expect(result.errors?.[0].extensions?.inputPath).toEqual(['a']);
+  expect(read).toHaveBeenCalledOnce();
 });
 
 test('binds the current variables to scalar arguments without changing defaults or errors', async () => {

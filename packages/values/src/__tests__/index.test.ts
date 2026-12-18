@@ -1,5 +1,6 @@
 import { atInput } from '../result';
 import {
+  argumentLayout,
   coerceVariables,
   compileFieldInputs,
   compileVariableArguments,
@@ -133,9 +134,11 @@ describe('coercion plans', () => {
     for (const field of operation.selectionSet.selections) {
       if (field.kind !== Kind.Field) throw new Error('Expected field');
       const plan = compileArgumentCoercion(schema, definitions, field.arguments);
+      const layout = argumentLayout(definitions, field.arguments);
       for (const variables of [{}, { x: 7 }, { x: null }]) {
         const actual = coerce(field.arguments, variables);
         expect(actual).toEqual(plan.coerce(variables));
+        expect(coerce(field.arguments, variables, layout)).toEqual(actual);
         if (actual.ok) {
           expect(Object.getPrototypeOf(actual.value)).toBeNull();
         }

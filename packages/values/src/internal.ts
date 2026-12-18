@@ -4,6 +4,8 @@ export {
   InputPlan,
   type InputSlot,
   compileArgumentCoercion,
+  argumentLayout,
+  type ArgumentLayout,
   compileFieldInputs,
   compileVariableArguments,
   coerceVariableArguments,

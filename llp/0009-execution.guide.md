@@ -142,6 +142,15 @@ During recipe compilation, scan at most eight supplied arguments per
 definition. For wider lists, use a temporary first-occurrence index and
 emit slots in definition order. Keep the index out of the stored recipe.
 
+Give each fixed field descriptor one instruction. Argumentless fields
+can use it for output dispatch. Fields that declare arguments can use it
+for the argument layout when definition names are unique. With at most
+eight declared and eight supplied arguments, pack four bits per definition
+into one word. Zero means omitted and other values give the last matching
+argument's one-based position. For wider fields, record whether the supplied
+names form a prefix of the definitions in order. Keep literals on the
+document and read variables at binding time.
+
 Bound the retained recipe by both authored size and an absolute limit.
 Allow 512 accounting bytes per definition or selection up to 128 KiB per
 document. One slot per document therefore limits the default 256-entry
@@ -198,9 +207,12 @@ plan owner. Bind custom scalar hooks to the current execution or delivery.
 Read the last supplied occurrence on unchecked documents, apply defaults
 and errors in definition order and return a fresh record per alias.
 Compile and reuse request-local input slots only when consecutive
-eligible aliases share a field definition. Limit reuse to short declared and supplied
-argument lists because each slot scans the supplied arguments. Use
-ordinary binding for larger lists, scalar hooks or fragment arguments.
+eligible aliases share a field definition. Read prepared positions or
+a proven prefix directly. For other prepared wide fields, build a temporary
+name index for that binding and discard it afterwards. Without a prepared
+layout, scan backwards per slot only when both lists have at most eight
+entries. Use ordinary binding for wider unprepared fields, scalar hooks
+or fragment arguments.
 Resolve fragment variables in their lexical scope (LLP 0017). Materialize
 the visible null-prototype record only for a custom scalar literal hook.
 Reuse that record within the binding.

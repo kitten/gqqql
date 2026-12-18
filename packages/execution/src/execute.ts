@@ -58,6 +58,7 @@ import {
 } from './plan';
 import {
   bindArgumentRecipes,
+  preparedArguments,
   buildOperationRecipe,
   findOperationRecipe,
   rememberOperationRecipe,
@@ -188,18 +189,19 @@ function prepareOperation<Context>(
   let previous: SchemaField | undefined;
   let slots: ReturnType<typeof compileFieldInputs> | undefined;
   function coerceArguments(field: FieldPlan, values = variables) {
-    if (
-      !scalars?.size &&
-      !template.hasFragmentArguments &&
-      field.definition.arguments.length <= 8 &&
-      field.node.arguments.length <= 8
-    ) {
-      if (previous === field.definition) {
-        slots ??= compileFieldInputs(request.schema, previous.arguments, inputs);
-        return slots(field.node.arguments, values);
+    if (!scalars?.size && !template.hasFragmentArguments) {
+      const layout = recipe && preparedArguments(field);
+      if (
+        layout !== undefined ||
+        (field.definition.arguments.length <= 8 && field.node.arguments.length <= 8)
+      ) {
+        if (previous === field.definition) {
+          slots ??= compileFieldInputs(request.schema, previous.arguments, inputs);
+          return slots(field.node.arguments, values, layout);
+        }
+        previous = field.definition;
+        slots = undefined;
       }
-      previous = field.definition;
-      slots = undefined;
     }
     return (inputs ??= new InputPlan(scalars))
       .arguments(request.schema, field.node, field.definition.arguments)

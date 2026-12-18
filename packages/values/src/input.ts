@@ -466,6 +466,34 @@ export function compileArgumentCoercion(
   };
 }
 
+export type ArgumentLayout = number | 'prefix' | 'indexed';
+
+function lastArgumentPosition(args: readonly Argument[], name: string) {
+  for (let i = args.length - 1; i >= 0; i--) {
+    if (args[i].name === name) return i + 1;
+  }
+  return 0;
+}
+
+export function argumentLayout(
+  definitions: readonly Definition[],
+  args: readonly Argument[],
+): ArgumentLayout {
+  if (definitions.length <= 8 && args.length <= 8) {
+    // NOTE(@kitten): Each nibble holds the last supplied position plus one, or zero for omission.
+    let positions = 0;
+    for (let index = 0; index < definitions.length; index++) {
+      positions |= lastArgumentPosition(args, definitions[index].name) << (index * 4);
+    }
+    return positions;
+  }
+  if (args.length > definitions.length) return 'indexed';
+  for (let i = 0; i < args.length; i++) {
+    if (args[i].name !== definitions[i].name) return 'indexed';
+  }
+  return 'prefix';
+}
+
 export function compileFieldInputs(
   schema: Schema,
   definitions: readonly Definition[],
@@ -473,23 +501,38 @@ export function compileFieldInputs(
 ) {
   const compiler = createInputCompiler(schema, options);
   const slots = definitions.map(compiler.slotStep);
-  return (args: readonly Argument[], variables: ValueMap): CoercionResult<ValueMap> => {
+  return (
+    args: readonly Argument[],
+    variables: ValueMap,
+    layout?: ArgumentLayout,
+  ): CoercionResult<ValueMap> => {
+    let supplied: Map<string, Value> | undefined;
+    if (layout === 'indexed') {
+      supplied = new Map();
+      for (const argument of args) supplied.set(argument.name, argument.value);
+    }
     const state = new Coercion();
     const values = map();
     for (let index = 0; index < slots.length; index++) {
       const name = definitions[index].name;
       let literal: Value | undefined;
-      for (let i = args.length - 1; i >= 0; i--) {
-        if (args[i].name === name) {
-          literal = args[i].value;
-          break;
-        }
+      if (supplied) {
+        literal = supplied.get(name);
+      } else if (layout === 'prefix') {
+        if (index < args.length) literal = args[index].value;
+      } else {
+        const position =
+          typeof layout === 'number'
+            ? (layout >>> (index * 4)) & 15
+            : lastArgumentPosition(args, name);
+        if (position) literal = args[position - 1].value;
       }
 
       const value = slots[index](state, 0, literal, variables);
       if (value === Fail) return atInput(state.error!, name);
       if (value !== undefined) values[name] = value;
     }
+
     return success(finishInput(values));
   };
 }
