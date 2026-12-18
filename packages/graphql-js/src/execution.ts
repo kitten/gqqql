@@ -55,6 +55,7 @@ import {
   GraphQLList,
   GraphQLNonNull,
   GraphQLScalarType,
+  GraphQLInputObjectType,
   GraphQLObjectType,
   GraphQLInterfaceType,
   GraphQLUnionType,
@@ -66,7 +67,14 @@ import {
   type GraphQLOutputType,
   type GraphQLSchema,
 } from './schema/index';
-import { adaptInput, getVariableValues, variableMetadata, type VariableValues } from './value';
+import {
+  argumentNamedType,
+  type InputIdentity,
+  adaptInput,
+  getVariableValues,
+  variableMetadata,
+  type VariableValues,
+} from './value';
 
 /** A response key or list index linked to its parent path. */
 export interface ResponsePath {
@@ -919,6 +927,7 @@ interface ArgumentLayout {
   readonly public: GraphQLField['args'];
   readonly scalar: readonly boolean[] | undefined;
   readonly allScalar: boolean;
+  readonly identity?: InputIdentity;
 }
 
 class ExecutionAdapter {
@@ -1244,14 +1253,12 @@ class ExecutionAdapter {
       const ordered =
         nativeArgs.length === publicArgs.length &&
         nativeArgs.every((argument, index) => argument.name === publicArgs[index].name);
+      let composite = false;
       const scalar = ordered
         ? publicArgs.map(argument => {
-            const type: unknown = Object.getOwnPropertyDescriptor(argument, 'type')?.value;
-            let nullable = type;
-            while (nullable instanceof GraphQLNonNull || nullable instanceof GraphQLList) {
-              nullable = Object.getOwnPropertyDescriptor(nullable, 'ofType')?.value;
-            }
-            return nullable instanceof GraphQLScalarType;
+            const named = argumentNamedType(argument);
+            composite ||= named instanceof GraphQLInputObjectType;
+            return named instanceof GraphQLScalarType;
           })
         : undefined;
       layout = {
@@ -1259,13 +1266,16 @@ class ExecutionAdapter {
         public: publicArgs,
         scalar,
         allScalar: !!scalar?.every(Boolean),
+        identity: composite && !scalarHooks(this.schema).size ? {} : undefined,
       };
       if (!this.argumentLayout || this.argumentLayout.native === nativeArgs) {
         this.argumentLayout = layout;
       } else (this.argumentLayouts ??= new Map()).set(nativeArgs, layout);
     }
     if (layout.allScalar) return Object.assign(createValueMap(), coerced);
-    if (layout.scalar) return this.writeArguments(publicArgs, coerced, layout.scalar);
+    if (layout.scalar) {
+      return this.writeArguments(publicArgs, coerced, layout.scalar, layout.identity);
+    }
 
     const args = Object.assign(createValueMap(), coerced);
     for (const argument of publicArgs) {
@@ -1280,6 +1290,7 @@ class ExecutionAdapter {
     publicArgs: GraphQLField['args'],
     coerced: ValueMap,
     scalar: readonly boolean[],
+    identity?: InputIdentity,
   ): Record<string, unknown> {
     const args = createValueMap();
     for (let index = 0; index < publicArgs.length; index++) {
@@ -1287,7 +1298,7 @@ class ExecutionAdapter {
       const name = argument.name;
       const value = coerced[name];
       if (value === undefined && !Object.hasOwn(coerced, name)) continue;
-      args[name] = scalar[index] ? value : adaptInput(argument.type, value);
+      args[name] = scalar[index] ? value : adaptInput(argument.type, value, identity);
     }
     return args;
   }

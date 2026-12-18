@@ -363,6 +363,22 @@ public argument’s own type data property and each list or non-null
 wrapper’s own inner type property. This avoids invoking a public getter for the probe.
 The ordinary adaptation path reads the type for arguments it adapts.
 
+An ordered request-local argument layout may remember one native input
+object and its exact public input type when adaptation is an identity.
+Establish this during the first supplied object walk. Require ordinary
+field lookup and own data properties for supplied field entries, types
+and wrappers. Use the named type from ordinary reads for adaptation.
+A throwing eligibility probe or a descriptor that disagrees with those
+reads prevents reuse. Keep ordinary read errors visible. Limit optional
+inspection to 16 supplied fields per proof and 16 wrappers per type.
+Exhausting the field budget, entering iterative traversal or reaching
+a supplied enum ends the proof, even when the enum currently maps to
+its public name. Require the original object as the result.
+Disable the proof with custom scalar hooks because unchecked operations
+can pass caller-owned objects to composite positions. Only the engine's
+readonly input can bypass a later walk. Never retain a projected copy
+or a traversal map on the layout.
+
 Finish reading raw sources and constructing signatures before projecting
 variables so getters can affect live mappings. Track a single non-scalar
 variable by name to avoid revisiting scalar siblings. For several, walk

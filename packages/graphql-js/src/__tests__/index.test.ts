@@ -447,6 +447,97 @@ test('keeps fragment input bindings distinct from operation variables', () => {
   expect(inputs[0]).not.toBe(inputs[1]);
 });
 
+test('keeps supplied OneOf paths and identity enum mappings live across mutation aliases', () => {
+  const schema = buildSchema(`
+    enum Color { RED }
+    input Choice @oneOf { code: String color: Color unused: Color }
+    input Config { choice: Choice! nums: [Int!]! = [3] }
+    type Query { noop: Int }
+    type Mutation { set(config: Config!): String! }
+  `);
+  const red = (schema.getType('Color') as GraphQLEnumType).getValue('RED')!;
+  const fields = (schema.getType('Choice') as GraphQLInputObjectType).getFields();
+  Object.defineProperty(fields.unused, 'type', {
+    get() {
+      throw new Error('Omitted field');
+    },
+  });
+  const document = parse(`mutation($a: Config!, $b: Config!) {
+    first: set(config: $a) second: set(config: $a) third: set(config: $b) last: set(config: $b)
+  }`);
+  schema.getMutationType()!.getFields().set.resolve = (_, args) => {
+    const { choice, nums } = args.config;
+    args.config = null;
+    if (choice.color) red.value = 'changed';
+    return (choice.code ?? choice.color) + nums[0];
+  };
+  const code = { choice: { code: 'plain' } };
+  const color = { choice: { color: 'RED' } };
+  for (const a of [code, color]) {
+    red.value = 'RED';
+    const result = executeSync({ schema, document, variableValues: { a, b: color } });
+    expect(result.data).toEqual(
+      a === code
+        ? { first: 'plain3', second: 'plain3', third: 'RED3', last: 'changed3' }
+        : { first: 'RED3', second: 'changed3', third: 'changed3', last: 'changed3' },
+    );
+  }
+});
+
+test('reads supplied input field type getters on each alias', () => {
+  const schema = buildSchema('input Config { n: Int } type Query { value(input: Config): Int }');
+  const field = (schema.getType('Config') as GraphQLInputObjectType).getFields().n;
+  const get = vi.fn(() => GraphQLInt);
+  Object.defineProperty(field, 'type', { get });
+  const document = parse('query($v: Config) { a: value(input: $v) b: value(input: $v) }');
+  schema.getQueryType()!.getFields().value.resolve = (_, { input }) => input.n;
+  expect(executeSync({ schema, document, variableValues: { v: { n: 3 } } })).toEqual({
+    data: { a: 3, b: 3 },
+  });
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
+test('falls back when a supplied input field rejects descriptor inspection', () => {
+  const schema = buildSchema('input Config { n: Int } type Query { value(input: Config): Int }');
+  const fields = (schema.getType('Config') as GraphQLInputObjectType).getFields();
+  fields.n = new Proxy(fields.n, {
+    getOwnPropertyDescriptor() {
+      throw new Error('Unexpected descriptor inspection');
+    },
+  });
+  schema.getQueryType()!.getFields().value.resolve = (_, { input }) => input.n;
+  const document = parse('query($v: Config) { a: value(input: $v) b: value(input: $v) }');
+  expect(executeSync({ schema, document, variableValues: { v: { n: 3 } } })).toEqual({
+    data: { a: 3, b: 3 },
+  });
+});
+
+test.each(['RED', 'mapped'])(
+  'uses the supplied field type read when a proxy hides an enum initially mapped to %s',
+  initial => {
+    const schema = buildSchema(
+      'enum Color { RED } input Config { n: String } type Query { value(input: Config): String }',
+    );
+    const color = schema.getType('Color') as GraphQLEnumType;
+    const red = color.getValue('RED')!;
+    red.value = initial;
+    const fields = (schema.getType('Config') as GraphQLInputObjectType).getFields();
+    fields.n = new Proxy(fields.n, {
+      get(target, key, receiver) {
+        return key === 'type' ? color : Reflect.get(target, key, receiver);
+      },
+    });
+    schema.getQueryType()!.getFields().value.resolve = (_, { input }) => {
+      red.value = 'changed';
+      return input.n;
+    };
+    const document = parse('query($v: Config) { a: value(input: $v) b: value(input: $v) }');
+    expect(executeSync({ schema, document, variableValues: { v: { n: 'RED' } } })).toEqual({
+      data: { a: initial, b: 'changed' },
+    });
+  },
+);
+
 test('projects variable enums after all raw source getters for one or several enum variables', () => {
   const schema = buildSchema('enum Color { RED } type Query { value: Int }');
   const red = (schema.getType('Color') as GraphQLEnumType).getValue('RED')!;

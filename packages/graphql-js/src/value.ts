@@ -29,6 +29,7 @@ import {
   isInputType,
   scalarHooks,
   toNativeSchema,
+  type GraphQLArgument,
   type GraphQLDirective,
   type GraphQLField,
   type GraphQLInputType,
@@ -192,7 +193,45 @@ function project(
   return copy;
 }
 
+const identityProbeLimit = 16;
+
+export function argumentNamedType(argument: GraphQLArgument): unknown {
+  let type: unknown = Object.getOwnPropertyDescriptor(argument, 'type')?.value;
+  let remaining = identityProbeLimit;
+  while (type instanceof GraphQLNonNull || type instanceof GraphQLList) {
+    if (remaining === 0) return;
+    remaining--;
+    type = Object.getOwnPropertyDescriptor(type, 'ofType')?.value;
+  }
+  return type;
+}
+
+export interface InputIdentity {
+  type?: GraphQLInputObjectType;
+  input?: object;
+}
+
+function stableInputField(
+  type: GraphQLInputObjectType,
+  fields: ReturnType<GraphQLInputObjectType['getFields']>,
+  key: string,
+  field: GraphQLArgument,
+  named: GraphQLNamedType,
+): boolean {
+  try {
+    return (
+      Object.getPrototypeOf(type) === GraphQLInputObjectType.prototype &&
+      !Object.hasOwn(type, 'getFields') &&
+      Object.getOwnPropertyDescriptor(fields, key)?.value === field &&
+      argumentNamedType(field) === named
+    );
+  } catch {
+    return false;
+  }
+}
+
 interface ProjectionState {
+  probesLeft: number;
   readonly root: object;
   readonly rootType: GraphQLInputType;
   first?: object;
@@ -218,6 +257,7 @@ const directProjectionDepth = 16;
 export function adaptInput(
   type: GraphQLInputType,
   value: unknown,
+  identity?: InputIdentity,
   depth = 0,
   state?: ProjectionState,
 ): unknown {
@@ -229,9 +269,18 @@ export function adaptInput(
     if (type instanceof GraphQLList && getNamedType(type) instanceof GraphQLScalarType) {
       return value;
     }
-    state = { root: value, rootType: type };
+    if (identity && identity.input === value && identity.type === type) return value;
+    let probesLeft = 0;
+    if (identity && !identity.type && type instanceof GraphQLInputObjectType) {
+      identity.type = type;
+      probesLeft = identityProbeLimit;
+    }
+    state = { root: value, rootType: type, probesLeft };
   }
-  if (depth === directProjectionDepth) return projectIterative(type, value, state);
+  if (depth === directProjectionDepth) {
+    state.probesLeft = 0;
+    return projectIterative(type, value, state);
+  }
   // NOTE(@kitten): Keep the first nested container inline until a second needs the traversal map.
   if (depth && value === state.root && type === state.rootType) return value;
   if (depth && !state.first) {
@@ -252,23 +301,34 @@ export function adaptInput(
       if (!Object.hasOwn(input, key)) continue;
 
       const field = fields[key];
-      if (!field || getNamedType(field.type) instanceof GraphQLScalarType) continue;
+      const named = field && getNamedType(field.type);
+      if (state.probesLeft) {
+        state.probesLeft =
+          named &&
+          !(named instanceof GraphQLEnumType) &&
+          stableInputField(type, fields, key, field, named)
+            ? state.probesLeft - 1
+            : 0;
+      }
+      if (!field || named instanceof GraphQLScalarType) continue;
 
       const item = input[key];
-      const next = adaptInput(field.type, item, depth + 1, state);
+      const next = adaptInput(field.type, item, undefined, depth + 1, state);
       if (item !== next) copy = project(input, copy, key, next);
     }
+
     result = copy ?? input;
   } else if (type instanceof GraphQLList && Array.isArray(value)) {
     const inner = type.ofType;
     let copy: unknown[] | undefined;
     for (let i = 0; i < value.length; i++) {
       const item = value[i];
-      const next = adaptInput(inner, item, depth + 1, state);
+      const next = adaptInput(inner, item, undefined, depth + 1, state);
       if (copy || item !== next) (copy ??= value.slice(0, i)).push(next);
     }
     result = copy ?? value;
   }
+  if (identity && state.probesLeft && result === value) identity.input = value;
   if (result !== value) finishInput(result);
   if (depth && result !== value) {
     if (state.projections) projections(state, type).set(value, result);

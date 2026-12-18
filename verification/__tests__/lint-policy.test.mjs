@@ -290,12 +290,15 @@ const cases = [
     count: 4,
   },
   {
-    rule: 'no-descriptor-probe', file: 'packages/graphql-js/src/execution.ts',
-    allowed: 'class ExecutionAdapter { adaptArguments(argument: object) {\n'
-      + 'const type = Object.getOwnPropertyDescriptor(argument, "type")?.value;\n'
-      + 'const nullable = Object.getOwnPropertyDescriptor(type, "ofType")?.value; return nullable; } }',
-    forbidden: 'class ExecutionAdapter { adaptArguments(argument: object) {\n'
-      + 'const type = Object.getOwnPropertyDescriptor(argument, "other")?.value; return type; } }',
+    rule: 'no-descriptor-probe', file: 'packages/graphql-js/src/value.ts',
+    allowed: 'function argumentNamedType(argument: object) {\n'
+      + 'let type = Object.getOwnPropertyDescriptor(argument, "type")?.value;\n'
+      + 'type = Object.getOwnPropertyDescriptor(type, "ofType")?.value; return type; }\n'
+      + 'function stableInputField(fields: object, key: string) { return Object.getOwnPropertyDescriptor(fields, key)?.value; }',
+    forbidden: 'function argumentNamedType(argument: object) {\n'
+      + 'const type = Object.getOwnPropertyDescriptor(argument, "other")?.value; return type; }\n'
+      + 'function stableInputField(fields: object) { return Object.getOwnPropertyDescriptor(fields, "other"); }',
+    count: 2,
   },
   {
     rule: 'no-defensive-input-copy', file: 'packages/graphql-js/src/execution.ts',

@@ -477,9 +477,12 @@
             },
             "packages/graphql-js/src/execution.ts": {
               "infoDescriptors": "@ref LLP 0011#lazy-resolver-info",
-              "getOwnPropertyDescriptor/own/key": "@ref LLP 0011#lazy-resolver-info",
-              "ExecutionAdapter.adaptArguments/type/type": "@ref LLP 0011#variable-and-argument-adaptation",
-              "ExecutionAdapter.adaptArguments/nullable/ofType": "@ref LLP 0011#variable-and-argument-adaptation"
+              "getOwnPropertyDescriptor/own/key": "@ref LLP 0011#lazy-resolver-info"
+            },
+            "packages/graphql-js/src/value.ts": {
+              "stableInputField/key": "@ref LLP 0011#variable-and-argument-adaptation",
+              "argumentNamedType/type/type": "@ref LLP 0011#variable-and-argument-adaptation",
+              "argumentNamedType/type/ofType": "@ref LLP 0011#variable-and-argument-adaptation"
             }
           }
         ]
