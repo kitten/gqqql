@@ -328,6 +328,12 @@ must leave ordinary property reads eligible. Coerce arguments before
 reading callbacks, then apply batch, rich, plain and fallback precedence
 at the field’s turn. Preserve default methods, live registry reads and
 the same deadline, error and suspension boundaries as ordinary dispatch.
+For prepared record columns, use a known concrete object result to enter
+ordinary row completion directly after resolver lookup. This applies to
+argumentless object steps and to concrete root objects, including lists.
+A root runs once, so bind its arguments at that turn and check the deadline
+and binding result before reading any resolver. Keep loader classification
+and suspension in ordinary completion.
 Complete the synchronous scalar prefix directly to avoid allocating a
 position for each simple result. Read built-in introspection fields directly:
 write the concrete parent type name for `__typename`, and use scalar prefix

@@ -1400,6 +1400,48 @@ test('keeps cost admission live when a prepared root already supplies its fields
   expect(findOperationRecipe(document, schema, null)).toBe(recipe);
 });
 
+test('binds prepared object columns at their turn and skips invalidated children', async () => {
+  const schema = buildTestSchema(
+    'type Query { first: Row second: Row } type Row { child: Child gate: Int! } type Child { id: Int }',
+  );
+  const document = parse('{ first { child { id } gate } second { child { id } gate } }');
+  for (let run = 0; run < 4; run++) {
+    const calls: string[] = [];
+    const result = await execute({
+      schema,
+      document,
+      root: { first: { gate: null }, second: { gate: 2 } },
+      plainResolvers: {
+        get 'Row.child'() {
+          calls.push('lookup');
+          return () => ({ id: calls.length });
+        },
+        'Row.gate': parent => {
+          calls.push('gate');
+          return parent.gate;
+        },
+      },
+      fallbackResolver: (parent, _args, _context, field) => {
+        calls.push(field.path().join('.'));
+        return parent[field.name];
+      },
+    });
+    expect(result).toMatchObject({
+      data: { first: null, second: { child: { id: 5 }, gate: 2 } },
+      errors: [{ path: ['first', 'gate'] }],
+    });
+    expect(calls).toEqual([
+      'first',
+      'second',
+      'lookup',
+      'gate',
+      'lookup',
+      'gate',
+      'second.child.id',
+    ]);
+  }
+});
+
 test('keeps resolver precedence local to each prepared column', async () => {
   const document = parse('{ row { one two } other: row { one two } }');
   const read = vi.fn(() => () => 3);
@@ -1503,6 +1545,59 @@ test.each(['null', 'throw'])(
     ]);
   },
 );
+
+test('binds list arguments before choosing each prepared root resolver', async () => {
+  const schema = buildTestSchema('type Query { rows(n: Int! = 1): [Row] } type Row { id: Int }');
+  const document = parse('query ($n: Int) { a: rows(n: $n) { id } b: rows { id } }');
+  for (const n of [2, 3, 4, null]) {
+    const calls: string[] = [];
+    const result = await execute({
+      schema,
+      document,
+      variables: { n },
+      batchResolvers: {
+        'Query.rows': field => {
+          calls.push(field.responseKey);
+          return [[{ id: field.args.n }]];
+        },
+      },
+      resolvers: {
+        get 'Query.rows'(): never {
+          throw new Error('unexpected rich resolver lookup');
+        },
+      },
+    });
+    expect(result.data).toEqual({ a: n === null ? null : [{ id: n }], b: [{ id: 1 }] });
+    expect(result.errors?.map(error => error.path)).toEqual(n === null ? [['a']] : undefined);
+    expect(calls).toEqual(n === null ? ['b'] : ['a', 'b']);
+  }
+});
+
+test('passes current and default arguments to individual prepared root list resolvers', async () => {
+  const schema = buildTestSchema('type Query { rows(n: Int! = 1): [Row] } type Row { id: Int }');
+  const document = parse('query ($n: Int) { a: rows(n: $n) { id } b: rows { id } }');
+  const request = { schema, document };
+  for (let i = 0; i < 3; i++) await execute(request);
+  expect(findOperationRecipe(document, schema, null)).toMatchObject({ cursorTarget: undefined });
+
+  for (const n of [2, null, 3]) {
+    const lookups = vi.fn(() => (_source: unknown, args: Record<string, unknown>) => [
+      { id: args.n },
+    ]);
+    const result = await execute({
+      ...request,
+      variables: { n },
+      resolvers: {
+        get 'Query.rows'() {
+          return lookups();
+        },
+      },
+    });
+    expect(result.data).toEqual({ a: n === null ? null : [{ id: n }], b: [{ id: 1 }] });
+    expect(result.errors?.map(error => error.path)).toEqual(n === null ? [['a']] : undefined);
+    expect(lookups).toHaveBeenCalledTimes(n === null ? 1 : 2);
+  }
+});
 
 test('reports argument errors before inspecting prepared resolver registrations', async () => {
   const schema = buildTestSchema('type Query { row(n: Int! = 1): Row } type Row { id: Int }');

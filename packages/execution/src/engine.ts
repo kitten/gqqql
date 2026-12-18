@@ -1885,10 +1885,15 @@ export class Engine<Context> {
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i];
       const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
+      const concreteRoot =
+        !step &&
+        root &&
+        field.coordinate !== undefined &&
+        field.namedReturnType?.kind === Kind.ObjectType &&
+        !field.parentType.name.startsWith('__');
       if (
-        !step ||
-        step === true ||
-        options.fallbackResolver ||
+        (!step && !concreteRoot) ||
+        (step && step !== true && options.fallbackResolver) ||
         this.errors !== undefined ||
         this.deadlineMisses
       ) {
@@ -1897,20 +1902,41 @@ export class Engine<Context> {
       }
       if (this.expansion && !this.reserveFields(field, records)) return;
 
+      let args = EMPTY_VALUES;
+      if (concreteRoot && field.definition.arguments.length) {
+        const result = this.coercion.arguments(field);
+        if (deadlinePassed(this.deadline)) {
+          this.missDeadline([this.fieldPosition(field, records[0])]);
+          continue;
+        }
+        if (!result.ok) {
+          if (isAlive(records[0].position)) {
+            this.failRecord(this.fieldPosition(field, records[0]), field, result.error);
+          }
+          continue;
+        }
+        args = result.value;
+      }
       const coordinate = field.coordinate!;
       const batch = lookup(options.batchResolvers, coordinate);
       if (batch) {
-        this.resolveBatch(batch, field, records, EMPTY_VALUES);
+        this.resolveBatch(batch, field, records, args);
         continue;
       }
       const explicit = lookup(options.resolvers, coordinate);
+      if (!step || step === true) {
+        const plain = !explicit ? lookup(options.plainResolvers, coordinate) : undefined;
+        const resolve = explicit ?? (plain ? undefined : options.fallbackResolver);
+        this.resolveRows(field, records, args, plain, resolve);
+        continue;
+      }
       if (explicit) {
-        this.resolvePerObject(field, records, EMPTY_VALUES, explicit);
+        this.resolvePerObject(field, records, args, explicit);
         continue;
       }
       const plain = lookup(options.plainResolvers, coordinate);
       const prefix = this.completeScalarPrefix(field, records, step, plain, EMPTY_VALUES);
-      if (prefix) this.resolveRows(field, records, EMPTY_VALUES, plain, undefined, step, prefix);
+      if (prefix) this.resolveRows(field, records, args, plain, undefined, step, prefix);
     }
   }
 
