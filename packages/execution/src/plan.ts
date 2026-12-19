@@ -140,7 +140,7 @@ export interface OperationPlan {
 function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionScope {
   const recipe = (index as RecipeScopeIndex)[recipeKey];
   if (recipe) {
-    const baked = recipe.program.read(sets);
+    const baked = recipe.program.read?.(sets);
     if (baked) return baked;
   }
   const local = index instanceof RequestScopeIndex ? index : undefined;

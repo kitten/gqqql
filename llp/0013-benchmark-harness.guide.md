@@ -73,7 +73,7 @@ eight objects to include ordinary collection and multi-row dispatch.
 Check the same authored response before timing each variant.
 
 Run `pnpm run bench reuse.bench.ts` for the reuse matrix. Compare fresh
-parse and execution, the first two calls together, and repeated execution.
+parse and execution, the first two calls together under each grammar, and repeated execution.
 Include equivalent and alternating selectors, sibling-only features,
 literal projection, built-in arguments with an unrelated scalar, host
 caches and completed versus interrupted visitors. Check shim fallback

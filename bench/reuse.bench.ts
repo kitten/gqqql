@@ -33,10 +33,13 @@ function add(name: string, run: () => unknown, result: unknown = expected, async
 }
 
 add('fresh parse and execute', () => api.execute({ schema, root, document: api.parse(source) }));
-add('fresh parse plus first and second execution', () => {
-  const request = { schema, root, document: api.parse(source) };
-  return [api.execute(request), api.execute(request)];
-}, [expected, expected]);
+for (const grammar of [standard, api]) {
+  const name = grammar === standard ? 'standard' : 'fragment';
+  add(name + ' grammar parse plus first and second execution', () => {
+    const request = { schema, root, document: grammar.parse(source) };
+    return [api.execute(request), api.execute(request)];
+  }, [expected, expected]);
+}
 group = 'repeated documents';
 for (const [name, text] of [
   ['standard grammar', source],

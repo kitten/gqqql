@@ -2462,3 +2462,27 @@ test('uses prepared built-in slots beside nested live scalar inputs', async () =
     ordinary.mockRestore();
   }
 });
+
+test('keeps an index only for scopes that can be rediscovered during collection', () => {
+  for (const [source, indexed] of [
+    ['{ row { one two } }', false],
+    ['{ row { one } row { two } }', false],
+    ['query($show:Boolean!) { row { one two @include(if:$show) } }', true],
+  ] as const) {
+    const document = parse(source);
+    for (const show of [false, true, false, true]) {
+      const result = execute({
+        schema,
+        document,
+        root: { row: { one: 1, two: 2 } },
+        variables: { show },
+      });
+      expect(result).toEqual({
+        data: { row: !show && source.includes('@include') ? { one: 1 } : { one: 1, two: 2 } },
+      });
+    }
+    const recipe = findOperationRecipe(document, schema, null);
+    expect(recipe).toBeTruthy();
+    expect(!!recipe?.read).toBe(indexed);
+  }
+});

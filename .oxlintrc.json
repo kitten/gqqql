@@ -108,6 +108,7 @@
             },
             "packages/execution/src/operation-recipe.ts": {
               "programs": "@ref LLP 0009#operation-recipes",
+              "lookupRecipe/index": "@ref LLP 0009#operation-recipes",
               "rememberOperationRecipe": "@ref LLP 0009#operation-recipes",
               "findOperationRecipe/cache.set/1": "@ref LLP 0009#operation-recipes",
               "findOperationRecipe/cache.set/2": "@ref LLP 0009#operation-recipes"

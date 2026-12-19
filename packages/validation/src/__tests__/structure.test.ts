@@ -111,3 +111,25 @@ test('reserves named spreads before visiting inline siblings under the error cap
     );
   }
 });
+
+test('default direct query checks agree with the complete rule schedule', () => {
+  const schema = schemaFromSDL(
+    parseSchema('type Query { rows: [Row!]! take(n:Int!):Int } type Row { a:Int b:Int next:Row }'),
+  );
+  for (const query of [
+    '{ rows { a b next { __typename } } }',
+    '{ rows { alias:a alias:b } }',
+    '{ rows { a b { next } } }',
+    '{ rows { next } }',
+    '{ rows { missing } take }',
+    '{ take(n:1) }',
+    '{ rows @unknown { a } }',
+    'query A($unused:Boolean) { rows { a } }',
+    'query A { rows {a} } query B { missing }',
+    '{ rows { ...Unknown } }',
+    'mutation { rows { a } }',
+  ]) {
+    const document = parse(query);
+    expect(validate(schema, document)).toEqual(validate(schema, document, {}));
+  }
+});

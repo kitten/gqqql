@@ -6,13 +6,21 @@ import {
   type Document,
   type ExecutableDefinition,
   type Node,
+  type SelectionSet,
   type TypeSystemDefinition,
   type Value,
 } from '@gqqql/ast';
-import { requiresFragmentArguments } from '@gqqql/ast/internal';
+import { ParsedRoot, requiresFragmentArguments } from '@gqqql/ast/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import { printValuePrefix } from '@gqqql/printer/internal';
-import { schemaProfile, type Schema } from '@gqqql/schema/internal';
+import {
+  getField,
+  rootType,
+  schemaProfile,
+  unwrapType,
+  type Object as ObjectType,
+  type Schema,
+} from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { checkLiteral, inputPlan, type InputPlan, type InputSlot } from '@gqqql/values/internal';
 import {
@@ -217,12 +225,53 @@ const incrementalMergeGate = schedule(incrementalRoutes, true);
 const defaultVisitInfo = { path: EMPTY };
 const aborted = 'Validation aborted.';
 
+function simpleQuery(schema: Schema, document: ValidationDocument): boolean {
+  if (document.definitions.length !== 1 || ParsedRoot.fragmentArguments(document) !== false) {
+    return false;
+  }
+
+  const operation = document.definitions[0];
+  if (
+    operation.kind !== Kind.Operation ||
+    operation.operation !== 'query' ||
+    operation.variables.length ||
+    operation.directives.length
+  ) {
+    return false;
+  }
+
+  const root = rootType(schema, 'query');
+  if (!root) return false;
+
+  const pending: { set: SelectionSet; parent: ObjectType }[] = [
+    { set: operation.selectionSet, parent: root },
+  ];
+  while (pending.length) {
+    const { set, parent } = pending.pop()!;
+    if (mayMergeFields(set)) return false;
+    for (const node of set.selections) {
+      if (node.kind !== Kind.Field || node.directives.length || node.arguments.length) return false;
+      const field = getField(schema, parent, node.name);
+      if (!field || field.arguments.length) return false;
+      const result = schema.types.get(unwrapType(field.type));
+      if (node.selectionSet) {
+        if (result?.kind !== Kind.ObjectType) return false;
+        pending.push({ set: node.selectionSet, parent: result });
+      } else if (result?.kind !== Kind.ScalarType && result?.kind !== Kind.EnumType) return false;
+    }
+  }
+
+  return true;
+}
+
 export function validate(
   schema: Schema,
   document: ValidationDocument,
   options?: ValidationOptions,
   replay?: readonly validate.LiteralCheck[],
 ): readonly ErrorRecord[] {
+  if (!options && simpleQuery(schema, document)) return standardPass;
+
   const maxErrors = options?.maxErrors ?? Infinity;
   if (maxErrors !== Infinity && (!Number.isSafeInteger(maxErrors) || maxErrors < 0)) {
     throw new RangeError('maxErrors must be a non-negative integer.');

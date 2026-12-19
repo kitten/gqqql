@@ -114,7 +114,8 @@ export interface CompiledRecipe {
   readonly policyFree: boolean;
   readonly policyScopes: number | undefined;
   readonly budget: { remaining: number };
-  readonly read: OperationRecipe;
+  readonly root: RecipeScope;
+  readonly read: OperationRecipe | undefined;
   readonly fieldInputs: ArgumentRecipes | undefined;
 }
 
@@ -125,7 +126,6 @@ interface Program extends CompiledRecipe {
   projection?: DepthPlan | null;
   readonly cursorTarget: ObjectType | undefined;
   readonly operation: Operation;
-  readonly root: RecipeScope;
   readonly rootType: ObjectType;
   readonly fragments: OperationPlan['fragments'];
 }
@@ -202,9 +202,9 @@ export function rememberOperationRecipe(
   const compiled = valid
     ? buildOperationRecipe(template, budget, collect, appliesTo, collectIncremental)
     : undefined;
-  const root = compiled?.read(template.root.sets);
   let program: Program | undefined;
-  if (root && compiled) {
+  if (compiled) {
+    const { root } = compiled;
     let cursorTarget: ObjectType | undefined;
     if (!collectIncremental) {
       const fields = root.fields(template.rootType);
@@ -229,7 +229,6 @@ export function rememberOperationRecipe(
       delivery: collectIncremental !== undefined,
       projection: undefined,
       operation: template.operation,
-      root,
       rootType: template.rootType,
       fragments: template.fragments,
       cursorTarget,
@@ -364,7 +363,14 @@ export function recipeResolverViews(operation: OperationPlan): RecipeResolverVie
   if ((operation.scopes as RecipeScopeIndex)[recipeKey]) return new RecipeResolverViews();
 }
 
-function lookupRecipe(index: RecipeIndex): OperationRecipe {
+function lookupRecipe(prepared: Iterable<RecipeScope>): OperationRecipe {
+  const index: RecipeIndex = new WeakMap();
+  for (const scope of prepared) {
+    const first = scope.sets[0];
+    let bucket = index.get(first);
+    if (!bucket) index.set(first, (bucket = []));
+    bucket.push(scope);
+  }
   return sets => {
     const scopes = index.get(sets[0]);
     if (!scopes) return;
@@ -440,7 +446,7 @@ function buildOperationRecipe(
 ): CompiledRecipe | undefined {
   const delivery = collectIncremental !== undefined;
   let remaining = budget.remaining - 160 - operation.fragments.size * 40;
-  const index: RecipeIndex = new WeakMap();
+  let needsIndex = delivery;
   const scopes = new Map<SelectionScope, RecipeScope>();
   function bake(scope: SelectionScope): RecipeScope {
     let baked = scopes.get(scope);
@@ -449,9 +455,6 @@ function buildOperationRecipe(
     const sets = scope.sets;
     baked = new RecipeScope(sets, scope.coordinate);
     scopes.set(scope, baked);
-    let bucket = index.get(sets[0]);
-    if (!bucket) index.set(sets[0], (bucket = []));
-    bucket.push(baked);
     return baked;
   }
   let policyFree = true;
@@ -547,6 +550,7 @@ function buildOperationRecipe(
     }
 
     if (!fixed) {
+      needsIndex = true;
       policyFree = false;
       if (
         scope === operation.root &&
@@ -586,7 +590,8 @@ function buildOperationRecipe(
     }
   }
 
-  if (!scopes.has(operation.root)) return;
+  const root = scopes.get(operation.root);
+  if (!root) return;
 
   let fieldInputs: Map<FieldPlan, VariableArguments> | undefined;
   if (operation.operation.variables.length) {
@@ -613,7 +618,8 @@ function buildOperationRecipe(
   }
   budget.remaining = remaining;
   return {
-    read: lookupRecipe(index),
+    root,
+    read: needsIndex ? lookupRecipe(scopes.values()) : undefined,
     fieldInputs,
     policyFree,
     policyScopes,

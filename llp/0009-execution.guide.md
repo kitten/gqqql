@@ -126,13 +126,15 @@ the ordinary collector and executor without plan-specific dispatch
 checks. Both routes use the same field completion.
 
 Retain only fixed projection instructions, fixed-inclusion field groups by selection scope and concrete
-type, their scope index, schema field metadata, input policy coverage,
+type, schema field metadata, input policy coverage,
 cursor eligibility and its concrete root target, and one readonly
 descriptor per prepared field. Bind callbacks from the
 current request's resolver registries once for each grouped field dispatch,
 before walking its parents. Do not retain functions supplied by a request or assume that
 the same schema supplies the same registries.
-Share readonly selection-set lists and merge arrays with resolver views.
+Follow prepared child links directly. Build a selection-set index only for
+dynamic collection or incremental partitioning, once the
+recipe fits. Share readonly selection-set lists and merge arrays with resolver views.
 Create child scope views and their concrete maps lazily per request.
 Keep execution caches private. Recompute variables, arguments, conditional inclusion,
 abstract-type resolution, deadlines, cancellation and response state.
