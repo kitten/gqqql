@@ -212,12 +212,14 @@ function flushWorkBatch(work: Work): Target[] {
   return work.records;
 }
 
-function selectsTypename(set: SelectionSet): boolean {
+function requiresTimedPositions(set: SelectionSet): boolean {
+  if (set.selections.length !== 1) return true;
   const remaining = [set];
   while (remaining.length) {
     for (const node of remaining.pop()!.selections) {
-      if (node.kind !== Kind.Field) continue;
-      if (node.name === '__typename') return true;
+      if (node.kind !== Kind.Field || node.directives.length || node.name === '__typename') {
+        return true;
+      }
       if (node.selectionSet) remaining.push(node.selectionSet);
     }
   }
@@ -3432,7 +3434,7 @@ export class Engine<Context> {
     // NOTE(@kitten): Timed async-list and meta-field completion needs individual response positions.
     if (
       this.deadline !== undefined &&
-      (this.asyncLists || (field.node.selectionSet && selectsTypename(field.node.selectionSet)))
+      (this.asyncLists || requiresTimedPositions(this.plan.operation.selectionSet))
     ) {
       return false;
     }

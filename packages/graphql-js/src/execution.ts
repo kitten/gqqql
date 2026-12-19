@@ -610,9 +610,9 @@ function bindResolvers(
   fallback: ExecutionArgs['fieldResolver'],
   subscribeFallback: ExecutionArgs['subscribeFieldResolver'],
 ): ResolverBindings {
-  const reusable =
-    (!fallback || fallback === defaultFieldResolver) &&
-    (!subscribeFallback || subscribeFallback === defaultFieldResolver);
+  const custom = fallback && fallback !== defaultFieldResolver;
+  const customSubscribe = subscribeFallback && subscribeFallback !== defaultFieldResolver;
+  let reusable = !plan.abstract || (!custom && !customSubscribe);
   const dynamicCount = plan.dynamic?.size ?? 0;
   const prior = reusable ? plan.bindings : undefined;
   let fields: BoundField[] | undefined =
@@ -626,6 +626,9 @@ function bindResolvers(
     const check = route.object?.isTypeOf;
     const subscribe =
       route.parent === subscriptionType ? (definition.subscribe ?? subscribeFallback) : undefined;
+    if ((custom && hook === fallback) || (customSubscribe && subscribe === subscribeFallback)) {
+      reusable = false;
+    }
     const previous = prior?.fields[i];
     if (
       previous &&

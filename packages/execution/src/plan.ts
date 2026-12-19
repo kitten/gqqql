@@ -566,19 +566,16 @@ export function directScopeFields(
   scope: SelectionScope,
   type: ObjectType,
 ): readonly FieldPlan[] | undefined {
-  if (operation.bindings || scope.sets.length !== 1) return;
+  if (operation.bindings) return;
+  if (scope instanceof RecipeScope) return scope.fields(type);
+  if (scope.sets.length !== 1) return;
 
   const set = scope.sets[0];
   for (const node of set.selections) {
     if (node.kind !== Kind.Field || node.directives.length) return;
   }
 
-  if (scope instanceof RecipeScope) {
-    const prepared = scope.fields(type);
-    if (prepared) return prepared.length === set.selections.length ? prepared : undefined;
-  }
-  const concrete =
-    scope instanceof RecipeScope ? recipeCompiledScope(operation, scope) : scope.concrete;
+  const concrete = scope.concrete;
   const scheduled = concrete.get(type);
   if (scheduled instanceof DirectSchedule) return scheduled.fields;
 
@@ -591,14 +588,16 @@ export function directScopeFields(
 export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefined {
   if (operation.bindings) return;
 
+  const scope = operation.root;
+  const type = operation.rootType;
+  if (scope instanceof RecipeScope) {
+    const fields = scope.fields(type);
+    return fields?.length === 1 ? fields[0] : undefined;
+  }
   const set = operation.operation.selectionSet;
   const nodes = set.selections;
   const node = nodes[0];
   if (nodes.length !== 1 || node?.kind !== Kind.Field || node.directives.length) return;
-
-  const scope = operation.root;
-  const type = operation.rootType;
-  if (scope instanceof RecipeScope) return scope.fields(type)?.[0];
 
   const concrete = scope.concrete;
   const scheduled = concrete.get(type);

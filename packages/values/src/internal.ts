@@ -5,6 +5,7 @@ export {
   type InputSlot,
   compileArgumentCoercion,
   argumentLayout,
+  builtinArguments,
   type ArgumentLayout,
   compileFieldInputs,
   compileVariableArguments,

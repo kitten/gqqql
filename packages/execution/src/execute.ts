@@ -59,6 +59,7 @@ import {
 import {
   bindArgumentRecipes,
   preparedArguments,
+  hasBuiltinArguments,
   type RecipeCache,
   findOperationRecipe,
   rememberOperationRecipe,
@@ -186,10 +187,14 @@ function prepareOperation<Context>(
   const operation = template.hasFragmentArguments
     ? bindFragmentArguments(template, variables, (inputs ??= new InputPlan(scalars)))
     : template;
+  const independentInputs = !inputs && !template.hasFragmentArguments;
   let previous: SchemaField | undefined;
   let slots: ReturnType<typeof compileFieldInputs> | undefined;
   function coerceArguments(field: FieldPlan, values = variables) {
-    if (!scalars?.size && !template.hasFragmentArguments) {
+    if (
+      (!scalars?.size && !template.hasFragmentArguments) ||
+      (independentInputs && recipe && hasBuiltinArguments(field))
+    ) {
       const layout = recipe && preparedArguments(field);
       if (
         layout !== undefined ||
@@ -201,7 +206,11 @@ function prepareOperation<Context>(
           slots = undefined;
         }
         if (same || layout !== undefined) {
-          slots ??= compileFieldInputs(request.schema, field.definition.arguments, inputs);
+          slots ??= compileFieldInputs(
+            request.schema,
+            field.definition.arguments,
+            scalars?.size ? undefined : inputs,
+          );
           return slots(field.node.arguments, values, layout);
         }
       }

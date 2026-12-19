@@ -434,6 +434,9 @@ Only the default type resolver may use `__typename` to resolve a type
 before constructing resolver info.
 Reuse schema callback bindings only on their operation route while field
 records, installed hooks and subscription source type match by identity.
+For fully enumerated routes, a request fallback that supplies no binding
+does not prevent reuse. Keep abstract routes with custom fallbacks local
+because later expansion can reach a fallback.
 Keep each snapshot stable for overlapping executions. Keep request fallbacks,
 adapter state, context, signals and paths local to the execution or delivery. Let the default property route handle
 unbound fields. Retain concrete composite path steps through inline and named fragments.

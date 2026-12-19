@@ -1,5 +1,6 @@
 import {
   argumentLayout,
+  builtinArguments,
   type ArgumentLayout,
   compileVariableArguments as compileArgumentRecipe,
   coerceVariableArguments as coerceArgumentRecipe,
@@ -23,11 +24,17 @@ import type { ValidationDocument } from '@gqqql/validation';
 
 export const dispatchStep = Symbol('prepared dispatch step');
 type DispatchLeaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>;
+const builtinStep = Symbol('built-in arguments');
 const inputStep = Symbol('prepared argument layout');
 type DispatchField = FieldPlan & {
   readonly [dispatchStep]?: true | DispatchLeaf;
+  readonly [builtinStep]?: boolean;
   readonly [inputStep]?: ArgumentLayout;
 };
+
+export function hasBuiltinArguments(field: FieldPlan) {
+  return (field as DispatchField)[builtinStep];
+}
 
 export function preparedArguments(field: FieldPlan) {
   return (field as DispatchField)[inputStep];
@@ -477,7 +484,13 @@ function buildOperationRecipe(
           repeated && definition.argumentMap.size === definition.arguments.length
             ? argumentLayout(operation.schema, definition.arguments, shape.node.arguments)
             : undefined;
-        fields.push({ ...shape, children: nested, [inputStep]: layout });
+        fields.push({
+          ...shape,
+          children: nested,
+          [inputStep]: layout,
+          [builtinStep]:
+            layout !== undefined && builtinArguments(operation.schema, definition.arguments),
+        });
       } else {
         fields.push({ ...shape, children: nested, [dispatchStep]: step(shape) });
       }

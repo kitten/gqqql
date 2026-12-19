@@ -512,6 +512,14 @@ function lastArgumentPosition(args: readonly Argument[], name: string) {
   return 0;
 }
 
+export function builtinArguments(schema: Schema, definitions: readonly Definition[]): boolean {
+  for (const definition of definitions) {
+    const named = inputType(schema, definition.type);
+    if (named?.kind !== Kind.ScalarType || !isBuiltin(named.name)) return false;
+  }
+  return true;
+}
+
 export function argumentLayout(
   schema: Schema,
   definitions: readonly Definition[],

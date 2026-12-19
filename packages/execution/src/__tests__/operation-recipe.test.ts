@@ -86,8 +86,13 @@ test('projects concrete type names without reading source discriminators', async
   expect(read).not.toHaveBeenCalled();
 });
 
-test('retains timed sibling paths after warming a concrete type projection', () => {
-  const document = parse('{ row { kind: __typename one } }');
+test.each([
+  '{ row { kind: __typename one } }',
+  '{ row { ...More } } fragment More on Row { kind: __typename one }',
+  '{ row { kind: __typename } row { one } }',
+  '{ row { one } row { kind: __typename } }',
+])('retains timed sibling paths after warming %s', source => {
+  const document = parse(source);
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const readOne = vi.fn(() => 1);
   try {
@@ -107,10 +112,13 @@ test('retains timed sibling paths after warming a concrete type projection', () 
     clock.mockReturnValue(0);
     expect(execute({ schema, document, root, ...{ [operationDeadline]: 10 } })).toMatchObject({
       data: { row: null },
-      errors: [
-        { path: ['row', 'kind'], extensions: { code: 'OPERATION_TIMEOUT' } },
-        { path: ['row', 'one'], extensions: { code: 'OPERATION_TIMEOUT' } },
-      ],
+      errors: (source.indexOf('kind') < source.indexOf('one')
+        ? ['kind', 'one']
+        : ['one', 'kind']
+      ).map(name => ({
+        path: ['row', name],
+        extensions: { code: 'OPERATION_TIMEOUT' },
+      })),
     });
     expect(readOne).not.toHaveBeenCalled();
   } finally {
@@ -454,6 +462,16 @@ test('prepares only adjacent aliases and binds each at its own turn', async () =
     return args.i;
   };
   const request = { schema, document, plainResolvers: { 'Query.f': echo, 'Query.g': echo } };
+  const scalars = new Map([['Extra', { coerceLiteral: () => 1 }]]);
+  for (let i = 0; i < 3; i++) {
+    expect(await execute({ ...request, scalars, validate: true })).toEqual({
+      data: { first: 1, second: 2, g: 3, last: 4 },
+    });
+    expect(
+      (await execute({ ...request, scalars, validate: true, variables: { v: null } })).errors?.[0]
+        .path,
+    ).toEqual(['first']);
+  }
   for (let i = 0; i < 2; i++) {
     expect(await execute(request)).toEqual({ data: { first: 1, second: 2, g: 3, last: 4 } });
   }
@@ -2383,4 +2401,64 @@ test('reuses distinct root fields while evaluating conditional siblings in order
     expect(row).toHaveBeenCalledTimes(show ? 3 : 2);
   }
   expect(findOperationRecipe(document, schema, null)).toBeTruthy();
+});
+
+test('projects collected literal directives and merged fragment children', async () => {
+  const document = parse(
+    'query { ...Root } fragment Root on Query { row @include(if:true) { ...Columns } row { one } } fragment Columns on Row { one hidden: two @skip(if:true) }',
+  );
+  const request = {
+    schema,
+    document,
+    root: {
+      row: {
+        one: 2,
+        get two() {
+          throw Error('excluded');
+        },
+      },
+    },
+  };
+  for (let i = 0; i < 4; i++) expect(await execute(request)).toEqual({ data: { row: { one: 2 } } });
+  expect(findOperationRecipe(document, schema, null)?.projection?.coordinates).toEqual(
+    new Set(['Row.one']),
+  );
+  expect(
+    await execute({
+      ...request,
+      fallbackResolver: (_, __, ___, field) => (field.name === 'row' ? request.root.row : 42),
+    }),
+  ).toEqual({ data: { row: { one: 42 } } });
+});
+
+test('uses prepared built-in slots beside nested live scalar inputs', async () => {
+  const schema = buildTestSchema(
+    'scalar Extra input Box {value:[Extra]} type Query {echo(n:[Int!]):Int custom(box:Box):Int}',
+  );
+  const document = parse(
+    '{a:echo(n:[1]) b:echo(n:2) c:custom(box:{value:[3]}) d:custom(box:{value:4})}',
+  );
+  const request = {
+    schema,
+    document,
+    plainResolvers: {
+      'Query.echo': (_: unknown, args: any) => args.n[0],
+      'Query.custom': (_: unknown, args: any) => args.box.value[0],
+    },
+  };
+  for (let i = 0; i < 2; i++) await execute(request);
+  const ordinary = vi.spyOn(InputPlan.prototype, 'arguments');
+  try {
+    for (const value of [17, 23]) {
+      ordinary.mockClear();
+      const coerceLiteral = vi.fn(() => value);
+      expect(
+        await execute({ ...request, scalars: new Map([['Extra', { coerceLiteral }]]) }),
+      ).toEqual({ data: { a: 1, b: 2, c: value, d: value } });
+      expect(coerceLiteral).toHaveBeenCalledTimes(2);
+      expect(ordinary).toHaveBeenCalledTimes(2);
+    }
+  } finally {
+    ordinary.mockRestore();
+  }
 });

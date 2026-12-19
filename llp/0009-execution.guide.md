@@ -200,7 +200,10 @@ root field directly. Dispatch multi-field roots through the ordinary
 record path, including roots with repeated keys. Collect them once per
 dispatch without constructing a separate direct schedule. Cache direct
 child schedules for projection only for directive-free, known fields with
-distinct response keys. Reuse the field array on breadth fallback and
+distinct response keys. On a recipe hit use the fixed concrete group
+directly, including literal directives, merged fields and fragments.
+Require exactly one collected field for the root shortcut.
+Reuse the field array on breadth fallback and
 materialise selection wrappers only for public scope inspection.
 When the input-policy walk collects the ordinary query or mutation root,
 reuse that group within the same request and bindings. Keep nested policy
@@ -237,7 +240,10 @@ the prepared layout proves adjacent reuse. Otherwise wait for the same
 definition to recur and limit reuse to eight declared and supplied
 arguments. Reset the slots on a change of eligible definition. Always
 bind at the field's turn. Use ordinary binding for wider unprepared
-fields, scalar hooks or fragment arguments.
+fields, hook-dependent inputs or fragment arguments. Without a supplied
+input plan, a prepared alias whose argument types all unwrap to built-in
+scalars may use default slots even with a scalar registry. Preserve the
+current plan for previously checked inputs and mapped enums.
 
 Read prepared positions or prefixes directly. Consume supplied arguments
 in order for set presence bits. Discard any temporary name index after
@@ -769,7 +775,8 @@ and the request's resolver registries. Custom scalar leaves, conditional
 or unsupported child shapes and staged work use ordinary breadth completion.
 Resolve selected `__typename` from the concrete parent type without reading
 a source property. Fall back to ordinary completion for timed selections
-containing `__typename` and for timed incremental-profile work, and check
+containing `__typename`, fragments, directives or multiple authored root
+selections and for timed incremental-profile work. Check
 the deadline before adopting projected output.
 Use canonical built-in scalar coercion
 for projected results.
