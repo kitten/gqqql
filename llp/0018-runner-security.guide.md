@@ -415,8 +415,8 @@ Finish the first object in traversal order before charging the rest of
 its group. Preserve deadline checks and input error order. Check the
 deadline when indexing a new field or condition and on each newly opened
 concrete scope. Charge the sum at every use with its own list multiplicity.
-With an unlimited ceiling and only cost declarations, skip the walk
-entirely. When the schema declares input policies, omit traversal only with an
+With an unlimited ceiling, no deadlines and only cost declarations, skip
+the walk entirely. Otherwise omit policy traversal only with an
 unlimited cost ceiling and proof that every reachable selection is fixed
 and no selected concrete field has a pagination or bulk ID policy. Preserve every scope and final input deadline check.
 Retain the timed walk for merged scopes and abstract type expansion, where

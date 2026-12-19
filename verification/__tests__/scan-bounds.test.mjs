@@ -39,10 +39,11 @@ function callerKeys(file, name, position) {
 
 test('field-policy and security extra-key checks only receive fixed literal lists', () => {
   expect(callerKeys('schema/src/field-policies.ts', 'checkKeys', 2)).toEqual([
-    ['pagination', 'bulkIds', 'costWeight'], ['sizeArgument', 'defaultSize', 'maxSize'], ['argument', 'maxIds'],
+    ['pagination', 'bulkIds', 'costWeight', 'costMultiplier'], ['sizeArgument', 'defaultSize', 'maxSize'],
+    ['argument', 'maxIds'], ['sizeArguments', 'defaultSize'],
   ]);
   expect(callerKeys('runtime/src/security.ts', 'group', 3)).toEqual([
-    [], ['limits', 'introspection', 'deadlines', 'maskErrors'], ['coordinateOverrides'],
+    [], ['limits', 'introspection', 'deadlines', 'maskErrors', 'unknownListSize'], ['coordinateOverrides'],
     ['coordinateOverrides', 'mode'], [], ['preflightHeader'],
   ]);
   const document = parseSchema('type Query { value: Int }');

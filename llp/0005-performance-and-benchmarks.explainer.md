@@ -110,7 +110,7 @@ Retain these bounded searches under exact audited keys. Schema discovery
 and extension consider only query, mutation and subscription. Programmatic
 conversion checks the five specified directives by identity. Both validation
 completion paths consult the fixed snapshot of specified factories. Field
-policy checks take at most three literal keys and security groups at most
+policy checks take at most four literal keys and security groups at most
 five extra keys. [Bound fixtures](../verification/__tests__/scan-bounds.test.mjs)
 verify those inventories and their caller contracts.
 
