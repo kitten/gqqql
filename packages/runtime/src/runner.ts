@@ -365,7 +365,7 @@ export function createRunner<Context = unknown, M = undefined>(
     try {
       const parameters: OperationParameters =
         member ?? assertParameters(parsedBody, trusted !== undefined);
-      if (!member && trusted?.ready) await trusted.ready;
+      if (!member && trusted?.ready) await trusted.wait(parent);
       phase = trusted ? 'request' : 'parse';
       const document = readDocument(parameters.documentKey, metadata, batchIndex);
       const documentId = trusted ? parameters.documentKey : undefined;
@@ -440,6 +440,7 @@ export function createRunner<Context = unknown, M = undefined>(
         result: security.maskErrors && !formatResult ? maskResult(result, phase) : result,
       };
     } catch (cause) {
+      if (phase === 'request' && parent?.aborted && cause === parent.reason) throw cause;
       if (cause instanceof HostCallbackFailure) throw cause.cause;
       if (cause === inputDeadlineExceeded || cause === deadlineExceeded) {
         return { phase: 'input', operation, result: { errors: [deadlineError] } };
@@ -471,7 +472,7 @@ export function createRunner<Context = unknown, M = undefined>(
     signal: AbortSignal,
     project: (outcome: OperationResult) => T,
   ) {
-    if (trusted?.ready) await waitForSignal(trusted.ready, signal);
+    if (trusted?.ready) await trusted.wait(signal);
     return runBatch(members, concurrency, signal, async (parameters, batchIndex, signal) => {
       const host = { metadata, batchIndex, signal };
       const outcome = await runInline(undefined, metadata, signal, host, parameters);
@@ -683,7 +684,13 @@ export function createRunner<Context = unknown, M = undefined>(
             return plain(reply, 500, 'Unable to produce a GraphQL response.');
           }
         }
-        if (trusted?.ready) await trusted.ready;
+        if (trusted?.ready) {
+          try {
+            await trusted.wait(request.signal);
+          } catch {
+            return plain(reply, 500, 'Unable to produce a GraphQL response.');
+          }
+        }
         phase = trusted ? 'request' : 'parse';
         const document = readDocument(parameters.documentKey, metadata);
         if (trusted) documentId = parameters.documentKey;

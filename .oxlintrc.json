@@ -191,6 +191,9 @@
             "packages/runtime/src/security.ts": {
               "compileFieldAdmission/scopes": "@ref LLP 0018#validation"
             },
+            "packages/runtime/src/trusted-documents.ts": {
+              "TrustedRegistry.constructor/waiters": "@ref LLP 0015#runner-admission-policy"
+            },
             "packages/runtime/src/websocket.ts": {
               "attach/active": "@ref LLP 0016#websocket-adapter"
             },

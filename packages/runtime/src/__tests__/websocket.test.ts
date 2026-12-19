@@ -4,6 +4,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { once, on } from 'node:events';
 import { createServer } from 'node:http';
 import { runInNewContext } from 'node:vm';
+import { StreamCancellation } from '@gqqql/execution/internal';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, test, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
@@ -985,3 +986,43 @@ test('scopes observer metadata to each attachment and protocol ID', async () => 
   );
   expect(onOperation).toHaveBeenCalledTimes(2);
 });
+
+test.each(['complete', 'disconnect'])(
+  'detaches a pending registration on WebSocket %s',
+  async mode => {
+    const digest = deferredPromise<ArrayBuffer>();
+    const spy = vi.spyOn(crypto.subtle, 'digest').mockReturnValueOnce(digest.promise);
+    const listen = vi.spyOn(StreamCancellation.prototype, 'addEventListener');
+    const documentId = 'sha256:' + '0'.repeat(64);
+    const onOperation = vi.fn();
+    const send = vi.fn();
+    try {
+      const attach = createWebSocketRunner({
+        schema,
+        root: { greeting: 'hello' },
+        trustedDocuments: new Map([[documentId, '{ greeting }']]),
+        onOperation,
+      });
+      const connection = attach({ protocol: graphqlTransportWs, send, close: vi.fn() });
+      await connection.receive('{"type":"connection_init"}');
+      const subscribe = JSON.stringify({ type: 'subscribe', id: 'a', payload: { documentId } });
+      await connection.receive(subscribe);
+      expect(listen).toHaveBeenCalledOnce();
+      if (mode === 'complete') {
+        await connection.receive('{"type":"complete","id":"a"}');
+        await connection.receive(subscribe);
+      } else connection.closed();
+      expect(listen.mock.instances[0]).toMatchObject({ aborted: true });
+      digest.resolve(new ArrayBuffer(32));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(onOperation).toHaveBeenCalledTimes(mode === 'complete' ? 1 : 0);
+      expect(send.mock.calls.map(([text]) => JSON.parse(text).type)).toEqual(
+        mode === 'complete' ? ['connection_ack', 'next', 'complete'] : ['connection_ack'],
+      );
+      connection.closed();
+    } finally {
+      listen.mockRestore();
+      spy.mockRestore();
+    }
+  },
+);

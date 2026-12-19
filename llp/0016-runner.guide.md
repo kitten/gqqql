@@ -189,6 +189,9 @@ dispatch with `BatchRequestError` (`disabled`, `size` or `member` and the
 offending index when known). Unknown IDs, document errors, context failures
 and execution errors stay in their slots. An unexpected host failure stops
 queued operations, cancels active siblings and rejects with the cause.
+Caller cancellation rejects with its reason even during registration. Detach
+the cancelled single operation or batch without interrupting shared registry
+verification (LLP 0015).
 Never retry writes.
 
 After validation and operation observation, invoke

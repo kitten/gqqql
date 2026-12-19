@@ -1,9 +1,10 @@
+import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, test, vi } from 'vitest';
-import { createRunner, type Runner } from '../runner';
+import { BatchRequestError, createRunner, type Runner } from '../runner';
 
 const schema = buildTestSchema(`
   type Query { greeting: String echo(text: String!): String }
@@ -275,4 +276,71 @@ test('trusted subscriptions are registered under the ordinary profile and stream
   expect(await response.text()).toBe(
     'event: next\ndata: {"data":{"greeting":"Hello"}}\n\nevent: complete\ndata:\n\n',
   );
+});
+
+test.each(['single', 'batch'])(
+  'aborting a decoded %s detaches it from pending registration',
+  async shape => {
+    const digest = deferredPromise<ArrayBuffer>();
+    const spy = vi.spyOn(crypto.subtle, 'digest').mockReturnValueOnce(digest.promise);
+    const documentId = 'sha256:' + '0'.repeat(64);
+    const createContext = vi.fn();
+    try {
+      const runner = createRunner({
+        schema,
+        trustedDocuments: new Map([[documentId, '{ greeting }']]),
+        batching: { maxOperations: 1 },
+        createContext,
+      });
+      const controller = new AbortController();
+      const reason = new Error('caller stopped');
+      const body = shape === 'batch' ? [{ documentId }] : { documentId };
+      const result = runner.run(body, { signal: controller.signal });
+      controller.abort(reason);
+      await expect(result).rejects.toBe(reason);
+      await expect(runner.run(body, { signal: controller.signal })).rejects.toBe(reason);
+      const failure = new Error('registry failed');
+      digest.reject(failure);
+      await expect(runner.ready).rejects.toBe(failure);
+      expect(createContext).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);
+
+test('a cancelled Fetch request stops waiting while another request finishes registration', async () => {
+  const digest = deferredPromise<ArrayBuffer>();
+  const spy = vi.spyOn(crypto.subtle, 'digest').mockReturnValueOnce(digest.promise);
+  const documentId = 'sha256:' + '0'.repeat(64);
+  const createContext = vi.fn();
+  try {
+    const runner = createRunner({
+      schema,
+      root: { greeting: 'hello' },
+      trustedDocuments: new Map([[documentId, '{ greeting }']]),
+      createContext,
+    });
+    const fetch = createFetchHandler(runner);
+    const survivorSignal = new AbortController().signal;
+    const removed = vi.spyOn(survivorSignal, 'removeEventListener');
+    const survivor = runner.run({ documentId }, { signal: survivorSignal });
+    const controller = new AbortController();
+    const request = new Request(post({ documentId }), { signal: controller.signal });
+    const listener = vi.spyOn(request.signal, 'addEventListener');
+    const response = fetch(request);
+    await vi.waitFor(() => expect(listener).toHaveBeenCalled());
+    controller.abort(new BatchRequestError('member', 'private'));
+    const failure = await response;
+    expect(failure.status).toBe(500);
+    expect(await failure.text()).not.toContain('private');
+    expect(createContext).not.toHaveBeenCalled();
+    digest.resolve(new ArrayBuffer(32));
+    await runner.ready;
+    expect((await survivor).result.data).toEqual({ greeting: 'hello' });
+    expect(removed).toHaveBeenCalledWith('abort', expect.any(Function));
+    expect(createContext).toHaveBeenCalledOnce();
+  } finally {
+    spy.mockRestore();
+  }
 });

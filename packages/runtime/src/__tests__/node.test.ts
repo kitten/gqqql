@@ -1160,3 +1160,33 @@ test('shares one cache across decoded, Fetch and Node with independent endpoint 
     [three, undefined],
   ]);
 });
+
+test('a native disconnect releases the handler during trusted registration', async () => {
+  const digest = deferredPromise<ArrayBuffer>();
+  const spy = vi.spyOn(crypto.subtle, 'digest').mockReturnValueOnce(digest.promise);
+  const documentId = 'sha256:' + '0'.repeat(64);
+  const createContext = vi.fn();
+  const { incoming, outgoing, socket } = pendingResponse();
+  try {
+    const runner = createRunner({
+      schema,
+      root,
+      trustedDocuments: new Map([[documentId, '{ greeting }']]),
+      createContext,
+    });
+    incoming.url = '/?documentId=' + documentId;
+    incoming.headers.accept = 'application/json';
+    const initial = outgoing.listenerCount('close');
+    const response = createNodeHandler(runner)(incoming, outgoing);
+    await vi.waitFor(() => expect(outgoing.listenerCount('close')).toBeGreaterThan(initial));
+    socket.destroy();
+    await response;
+    expect(outgoing.headersSent).toBe(false);
+    digest.resolve(new ArrayBuffer(32));
+    await runner.ready;
+    expect(createContext).not.toHaveBeenCalled();
+  } finally {
+    socket.destroy();
+    spy.mockRestore();
+  }
+});

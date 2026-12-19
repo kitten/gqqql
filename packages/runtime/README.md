@@ -317,7 +317,8 @@ Other runner options include the following.
 
 - `trustedDocuments` maps IDs to query text. The runner checks the documents
   at startup and [seeds the default cache](#caching-queries). For `sha256:`
-  IDs it verifies the digest of the exact UTF-8 source.
+  IDs it verifies the digest of the exact UTF-8 source. Cancelling a request
+  while it waits for verification leaves the shared registry running.
 - `onPhase(phase, durationMs, metadata, batchIndex, operationId)` reports elapsed milliseconds.
 - `onOperation({ name, kind, metadata, documentId, batchIndex, operationId })` runs synchronously once after selection and
   document checks, before context creation, variable coercion and

@@ -212,7 +212,7 @@ export function createWebSocketRunner<Context = unknown, M = undefined>(
 
       async function ready() {
         if (!acknowledged) await acknowledgement;
-        if (trusted?.ready) await trusted.ready;
+        if (trusted?.ready) await trusted.wait(operation.cancellation);
       }
 
       if (!acknowledged || trusted?.ready) void ready().then(start, failed).catch(sendFailed);

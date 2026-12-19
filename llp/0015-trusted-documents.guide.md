@@ -57,6 +57,12 @@ receive a generic 500 and decoded calls reject. Expose the digest promise as `ru
 can await verification and inspect failures. It resolves immediately when
 there are no digests. Stop awaiting it on requests after successful verification. A failed check blocks the registry for its lifetime.
 
+While verification is pending, register cancellable waits separately from
+the shared digest promise. Remove the waiter on decoded cancellation,
+HTTP disconnect, WebSocket completion or socket closure. Keep verification
+running for startup and other requests. Release all remaining listeners
+on success or failure. A cancelled operation cannot start execution later.
+
 ## Verification and completion
 
 The [trusted-document tests](../packages/runtime/src/__tests__/trusted-documents.test.ts),

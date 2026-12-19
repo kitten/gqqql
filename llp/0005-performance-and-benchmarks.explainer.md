@@ -43,7 +43,9 @@ owner. Check the writes too. A listed map cannot accept foreign keys just becaus
 its type permits them. Leave temporary lookup tables local to the operation.
 
 Keep request values, executable state and dynamic schedules local to one
-request or delivery. Retained state is limited to schema-owned facts, the
+request or delivery. During registry startup, the pending verification owns
+one callback per active cancellable wait (LLP 0015). Remove it on cancellation
+and release the set when verification settles. Retained state is limited to schema-owned facts, the
 runner's bounded parse FIFO or host cache (LLP 0016), successful checks on
 admitted documents, the bounded document-keyed structural plan (LLP 0009)
 and the shim’s schema/document-owned operation routing (LLP 0011).

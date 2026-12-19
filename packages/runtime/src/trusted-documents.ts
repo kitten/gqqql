@@ -4,6 +4,7 @@ import type { Schema } from '@gqqql/schema/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { validate } from '@gqqql/validation/internal';
 import type { ScalarHooks } from '@gqqql/values';
+import type { AbortWatcher } from './transport';
 import { denyIntrospection } from './admission';
 
 const sha256Id = /^sha256:[0-9a-f]{64}$/;
@@ -28,7 +29,7 @@ export function registerTrustedDocuments(
   scalars?: ReadonlyMap<string, ScalarHooks>,
   denySchemaIntrospection = false,
   prepare?: (source: string, document: Document, schema: Schema) => void,
-): { sources: ReadonlyMap<string, string>; ready: Promise<void> | undefined } {
+): TrustedRegistry {
   const admitted = new Map<string, string>();
   const digests: [string, string][] = [];
   for (const [id, source] of sources) {
@@ -65,14 +66,46 @@ export function registerTrustedDocuments(
     admitted.set(id, source);
   }
 
-  const registry = { sources: admitted, ready: undefined as Promise<void> | undefined };
-  if (digests.length) {
-    registry.ready = Promise.all(digests.map(([id, source]) => verifyDigest(id, source))).then(
-      () => {
-        registry.ready = undefined;
-      },
-    );
-    void registry.ready.catch(() => {});
+  return new TrustedRegistry(admitted, digests);
+}
+
+class TrustedRegistry {
+  ready?: Promise<void>;
+  private waiters?: Set<() => void>;
+
+  constructor(
+    readonly sources: ReadonlyMap<string, string>,
+    digests: [string, string][],
+  ) {
+    if (!digests.length) return;
+    this.waiters = new Set();
+    this.ready = Promise.all(digests.map(([id, source]) => verifyDigest(id, source))).then(() => {
+      this.ready = undefined;
+    });
+    const finish = () => {
+      const waiters = this.waiters!;
+      this.waiters = undefined;
+      for (const resume of waiters) resume();
+    };
+    void this.ready.then(finish, finish);
   }
-  return registry;
+
+  // @ref LLP 0015#runner-admission-policy
+  wait(signal?: AbortWatcher): Promise<void> | undefined {
+    if (signal?.aborted) throw signal.reason;
+    const waiters = this.waiters;
+    if (!signal || !waiters) return this.ready;
+    return new Promise<void>((resolve, reject) => {
+      const cancel = () => {
+        waiters.delete(resume);
+        reject(signal.reason);
+      };
+      const resume = () => {
+        signal.removeEventListener('abort', cancel);
+        resolve(this.ready);
+      };
+      waiters.add(resume);
+      signal.addEventListener('abort', cancel, { once: true });
+    });
+  }
 }
