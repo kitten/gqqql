@@ -111,7 +111,8 @@ export function depthPlan(operation: OperationPlan, field: FieldPlan): DepthPlan
   const projection = output
     ? { output, coordinates: builder.coordinates, targets: builder.targets }
     : null;
-  if (program && (!projection || builder.bytes <= program.projectionBudget)) {
+  if (program && (!projection || builder.bytes <= program.budget.remaining)) {
+    if (projection) program.budget.remaining -= builder.bytes;
     program.projection = projection;
   }
   return projection;

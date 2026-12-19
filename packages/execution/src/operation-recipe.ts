@@ -84,11 +84,16 @@ type OperationRecipe = (sets: readonly SelectionSet[]) => RecipeScope | undefine
 export const recipeKey = Symbol('operation recipe');
 export type RecipeScopeIndex = ScopeIndex & { [recipeKey]?: RecipeScopeMap };
 
-interface SharedPlan {
-  readonly schema: WeakRef<Schema>;
+interface Attempt {
   readonly operation: Operation;
-  readonly sole: boolean;
   readonly program?: Program;
+}
+
+interface SharedPlan extends Attempt {
+  readonly schema: WeakRef<Schema>;
+  readonly sole: boolean;
+  readonly budget: { remaining: number };
+  others?: Attempt[];
 }
 
 type VariableArguments = NonNullable<ReturnType<typeof compileArgumentRecipe>>;
@@ -97,7 +102,7 @@ type ArgumentRecipes = ReadonlyMap<FieldPlan, VariableArguments>;
 export interface CompiledRecipe {
   readonly policyFree: boolean;
   readonly policyScopes: number | undefined;
-  readonly projectionBudget: number;
+  readonly budget: { remaining: number };
   readonly read: OperationRecipe;
   readonly fieldInputs: ArgumentRecipes | undefined;
 }
@@ -113,46 +118,83 @@ interface Program extends CompiledRecipe {
   readonly fragments: OperationPlan['fragments'];
 }
 
-const programs = new WeakMap<ValidationDocument, 1 | 2 | SharedPlan>();
+export type RecipeCache = WeakMap<ValidationDocument, 1 | 2 | SharedPlan>;
+const programs: RecipeCache = new WeakMap();
+const maxAttempts = 8;
 
 export function findOperationRecipe(
   document: ValidationDocument,
   schema: Schema,
   selector: string | null,
   selected?: Operation,
+  host?: RecipeCache,
 ): Program | null | undefined {
-  const entry = programs.get(document);
+  const cache = host ?? programs;
+  const entry = cache.get(document);
   if (entry === undefined) {
     if (!selected) return null;
-    programs.set(document, 1);
+    cache.set(document, 1);
     return;
   }
   if (entry === 2 || (!selected && entry === 1)) return null;
-  if (entry === 1) programs.set(document, 2);
-  else if (
-    entry.schema.deref() === schema &&
-    (selected
+  if (entry === 1) {
+    cache.set(document, 2);
+    return;
+  }
+  if (entry.schema.deref() !== schema) return;
+  if (
+    selected
       ? entry.operation === selected
       : selector === null
         ? entry.sole
-        : entry.operation.name === selector)
+        : entry.operation.name === selector
   ) {
     return entry.program;
   }
+  if (entry.sole || (!selected && selector === null)) return;
+  if (entry.others) {
+    for (const other of entry.others) {
+      if (selected ? other.operation === selected : other.operation.name === selector) {
+        return other.program;
+      }
+    }
+    if (entry.others.length >= maxAttempts - 1) return;
+  }
+  if (entry.budget.remaining >= 160) return null;
 }
 
 export function rememberOperationRecipe(
   template: OperationPlan,
-  selector: string | null,
   asyncLists: boolean,
-  compiled: CompiledRecipe | undefined,
-  delivery = false,
+  valid: boolean,
+  collect: typeof collectFields,
+  appliesTo: typeof acceptsTypeCondition,
+  collectIncremental?: typeof collectIncrementalFields,
+  host?: RecipeCache,
 ): Program | undefined {
+  const cache = host ?? programs;
+  const previous = cache.get(template.document);
+  const existing = typeof previous === 'object' ? previous : undefined;
+  if (existing) {
+    const current = findOperationRecipe(
+      template.document,
+      template.schema,
+      null,
+      template.operation,
+      host,
+    );
+    if (current !== null) return current;
+  }
+
+  const budget = existing?.budget ?? { remaining: valid ? documentBudget(template.document) : 0 };
+  const compiled = valid
+    ? buildOperationRecipe(template, budget, collect, appliesTo, collectIncremental)
+    : undefined;
   const root = compiled?.read(template.root.sets);
   let program: Program | undefined;
   if (root && compiled) {
     let cursorTarget: ObjectType | undefined;
-    if (!delivery) {
+    if (!collectIncremental) {
       const fields = root.fields(template.rootType);
       if (fields) {
         for (const { namedReturnType: type } of fields) {
@@ -171,7 +213,7 @@ export function rememberOperationRecipe(
     program = {
       ...compiled,
       asyncLists,
-      delivery,
+      delivery: collectIncremental !== undefined,
       projection: undefined,
       operation: template.operation,
       root,
@@ -180,16 +222,20 @@ export function rememberOperationRecipe(
       cursorTarget,
     };
   }
-  programs.set(template.document, {
-    schema: new WeakRef(template.schema),
-    sole:
-      selector === null ||
-      !template.document.definitions.some(
+  if (!program) budget.remaining = Math.max(0, budget.remaining - 64);
+  if (existing) {
+    (existing.others ??= []).push({ operation: template.operation, program });
+  } else {
+    cache.set(template.document, {
+      schema: new WeakRef(template.schema),
+      sole: !template.document.definitions.some(
         node => node.kind === Kind.Operation && node !== template.operation,
       ),
-    operation: template.operation,
-    program,
-  });
+      operation: template.operation,
+      budget,
+      program,
+    });
+  }
   return program;
 }
 
@@ -336,8 +382,32 @@ function hasVariableDirective(
 
 const recipeUnitLimit = 256;
 
-export function buildOperationRecipe(
+function documentBudget(document: ValidationDocument) {
+  let units = document.definitions.length;
+  if (units >= recipeUnitLimit) return 512 * recipeUnitLimit;
+
+  const authored: SelectionSet[] = [];
+  for (const definition of document.definitions) {
+    if (definition.kind === Kind.Operation || definition.kind === Kind.Fragment) {
+      authored.push(definition.selectionSet);
+    }
+  }
+
+  while (authored.length && units < recipeUnitLimit) {
+    const set = authored.pop()!;
+    units += set.selections.length;
+    if (units >= recipeUnitLimit) break;
+    for (const node of set.selections) {
+      if (node.kind !== Kind.FragmentSpread && node.selectionSet) authored.push(node.selectionSet);
+    }
+  }
+
+  return 512 * Math.min(recipeUnitLimit, units);
+}
+
+function buildOperationRecipe(
   operation: OperationPlan,
+  budget: { remaining: number },
   collect: typeof collectFields,
   appliesTo: typeof acceptsTypeCondition,
   collectIncremental?: typeof collectIncrementalFields,
@@ -345,18 +415,7 @@ export function buildOperationRecipe(
   if (operation.hasFragmentArguments) return;
 
   const delivery = collectIncremental !== undefined;
-  let units = operation.document.definitions.length;
-  const authored = [operation.operation.selectionSet];
-  for (const fragment of operation.fragments.values()) authored.push(fragment.selectionSet);
-  while (authored.length && units < recipeUnitLimit) {
-    const set = authored.pop()!;
-    units += set.selections.length;
-    for (const node of set.selections) {
-      if (node.kind !== Kind.FragmentSpread && node.selectionSet) authored.push(node.selectionSet);
-    }
-  }
-
-  let remaining = 512 * Math.min(recipeUnitLimit, units) - 160 - operation.fragments.size * 40;
+  let remaining = budget.remaining - 160 - operation.fragments.size * 40;
   const index: RecipeIndex = new WeakMap();
   const scopes = new Map<SelectionScope, RecipeScope>();
   function bake(scope: SelectionScope): RecipeScope {
@@ -482,7 +541,7 @@ export function buildOperationRecipe(
     }
   }
 
-  if (!scopes.size) return;
+  if (!scopes.has(operation.root)) return;
 
   let fieldInputs: Map<FieldPlan, VariableArguments> | undefined;
   if (operation.operation.variables.length) {
@@ -507,11 +566,12 @@ export function buildOperationRecipe(
       }
     }
   }
+  budget.remaining = remaining;
   return {
     read: lookupRecipe(index),
     fieldInputs,
     policyFree,
     policyScopes,
-    projectionBudget: remaining,
+    budget,
   };
 }

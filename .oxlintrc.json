@@ -109,8 +109,8 @@
             "packages/execution/src/operation-recipe.ts": {
               "programs": "@ref LLP 0009#operation-recipes",
               "rememberOperationRecipe": "@ref LLP 0009#operation-recipes",
-              "findOperationRecipe/programs.set/1": "@ref LLP 0009#operation-recipes",
-              "findOperationRecipe/programs.set/2": "@ref LLP 0009#operation-recipes"
+              "findOperationRecipe/cache.set/1": "@ref LLP 0009#operation-recipes",
+              "findOperationRecipe/cache.set/2": "@ref LLP 0009#operation-recipes"
             },
             "packages/graphql-js/src/execution.ts": {
               "routingBySchema": "@ref LLP 0011#resolver-routing-by-coordinate",
@@ -184,6 +184,9 @@
               "CachedDocument.bytes": "@ref LLP 0018#reuse-proof",
               "CachedDocument.validatedSchema": "@ref LLP 0016#decisions",
               "CachedDocument.createParseFIFO/documents": "@ref LLP 0016#decisions"
+            },
+            "packages/runtime/src/operation.ts": {
+              "prepareRunner/hostRecipes": "@ref LLP 0016#decisions"
             },
             "packages/runtime/src/index.ts": {
               "createGraphQL/imports": "@ref LLP 0017#profile-boundaries"

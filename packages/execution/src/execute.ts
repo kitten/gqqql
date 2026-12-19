@@ -1,4 +1,4 @@
-import { observeDocument, requiresIncrementalDelivery } from '@gqqql/ast/internal';
+import { ParsedRoot, observeDocument, requiresIncrementalDelivery } from '@gqqql/ast/internal';
 import {
   operationCost,
   preparedVariables,
@@ -59,7 +59,7 @@ import {
 import {
   bindArgumentRecipes,
   preparedArguments,
-  buildOperationRecipe,
+  type RecipeCache,
   findOperationRecipe,
   rememberOperationRecipe,
   useOperationRecipe,
@@ -422,12 +422,14 @@ export function prepareTrustedOperation(schema: Schema, document: ValidationDocu
   const asyncLists = schemaProfile(schema)?.incrementalDelivery === true;
   const delivery = asyncLists && requiresIncrementalDelivery(document);
   const template = planOperation(schema, document, operation, true);
-  const compiled = delivery
-    ? buildOperationRecipe(template, collectFields, appliesTo, collectIncrementalFields)
-    : buildOperationRecipe(template, collectFields, appliesTo);
-  if (!compiled) return false;
-
-  return !!rememberOperationRecipe(template, operation.name, asyncLists, compiled, delivery);
+  return !!rememberOperationRecipe(
+    template,
+    asyncLists,
+    true,
+    collectFields,
+    appliesTo,
+    delivery ? collectIncrementalFields : undefined,
+  );
 }
 
 export function executeValidated<Context>(
@@ -435,6 +437,7 @@ export function executeValidated<Context>(
   reuse: boolean,
   selected: Operation | undefined,
   cancellation: AbortSource | undefined,
+  cache: RecipeCache | undefined,
   inline: boolean,
   incrementalOptions?: NormalizedIncrementalOptions,
 ): PromiseOrValue<IncrementalExecutionResult>;
@@ -443,12 +446,14 @@ export function executeValidated<Context>(
   reuse: boolean,
   selected?: Operation,
   cancellation?: AbortSource,
+  cache?: RecipeCache,
 ): PromiseOrValue<GraphQLResult>;
 export function executeValidated<Context>(
   request: ExecutionRequest<Context>,
   reuse: boolean,
   selected?: Operation,
   cancellation: AbortSource | undefined = request.signal,
+  cache?: RecipeCache,
   inline = true,
   incrementalOptions?: NormalizedIncrementalOptions,
 ): PromiseOrValue<IncrementalExecutionResult> {
@@ -457,8 +462,10 @@ export function executeValidated<Context>(
   const selector = (selected ? selected.name : request.operationName) ?? null;
   // NOTE(@kitten): Staged deadlines include collection checks even without delivery directives.
   const timedStaged = !inline && (request as DeadlineOptions)[operationDeadline] !== undefined;
-  const prior =
-    reuse && !timedStaged ? findOperationRecipe(document, schema, selector, selected) : undefined;
+  let prior =
+    reuse && !timedStaged
+      ? findOperationRecipe(document, schema, selector, selected, cache)
+      : undefined;
   try {
     const asyncLists = prior?.asyncLists ?? schemaProfile(schema)?.incrementalDelivery === true;
     const mode = request.validate;
@@ -475,6 +482,16 @@ export function executeValidated<Context>(
     const checked =
       (validated || prior) && !request.validate ? true : checkRequest(request, inputs);
     if (typeof checked !== 'boolean') return checked;
+    if (
+      !reuse &&
+      checked &&
+      !validated &&
+      !selected &&
+      !timedStaged &&
+      ParsedRoot.fragmentArguments(document) === undefined
+    ) {
+      prior = findOperationRecipe(document, schema, selector);
+    }
     if (prior) {
       if (prior.delivery) {
         const prepared = prepareOperation(
@@ -526,12 +543,12 @@ export function executeValidated<Context>(
         const valid = checked || !validate(schema, document).length;
         const admitted = rememberOperationRecipe(
           template,
-          selector,
           asyncLists,
-          valid
-            ? buildOperationRecipe(template, collectFields, appliesTo, collectIncrementalFields)
-            : undefined,
-          true,
+          valid,
+          collectFields,
+          appliesTo,
+          collectIncrementalFields,
+          cache,
         );
         if (admitted) {
           recipe = admitted;
@@ -561,9 +578,12 @@ export function executeValidated<Context>(
     const valid = checked || !validate(schema, document).length;
     const recipe = rememberOperationRecipe(
       template,
-      selector,
       asyncLists,
-      valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined,
+      valid,
+      collectFields,
+      appliesTo,
+      undefined,
+      cache,
     );
     return executeTemplate(
       request,
@@ -616,6 +636,7 @@ export function executeIncrementally<Context>(
     observeDocument(request.document) === true,
     undefined,
     request.signal,
+    undefined,
     normalized?.inline ?? false,
     normalized,
   );

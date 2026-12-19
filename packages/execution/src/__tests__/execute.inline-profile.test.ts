@@ -315,16 +315,12 @@ it('keeps delivery directives in fragments active across repeated inline and sta
   const parsed = parse(
     '{ viewer { id ...More @defer } } fragment More on Viewer { values @stream(initialCount: 1) }',
   );
-  for (const [document, admits] of [
-    [parsed, true],
-    [{ ...parsed }, false],
-  ] as const) {
+  for (const document of [parsed, { ...parsed }]) {
     const request = { schema: enabled, document, root: { viewer: { id: 7, values } } };
     for (let i = 0; i < 3; i++) {
       expect(await execute(request)).toEqual({ data: { viewer: { id: 7, values: [1, 2] } } });
       const result = await executeIncrementally(request);
-      if (admits) expect(findOperationRecipe(document, enabled, null)).toBeTruthy();
-      else expect(findOperationRecipe(document, enabled, null)).toBeFalsy();
+      expect(findOperationRecipe(document, enabled, null)).toBeTruthy();
       if (!('next' in result)) throw new Error('Expected staged delivery');
       const payloads = [];
       for await (const payload of result) payloads.push(payload);

@@ -2276,3 +2276,92 @@ test('times out each aliased __typename at its own list position on depth cutoff
     clock.mockRestore();
   }
 });
+
+test('a failed admission does not block an eligible sibling or retry on alternation', async () => {
+  const document = parse('query A($show:Boolean!){row @include(if:$show){one}} query B{row{two}}');
+  const request = {
+    schema,
+    document,
+    variables: { show: true },
+    root: { row: { one: 1, two: 2 } },
+  };
+  const validate = vi.spyOn(validation, 'validate');
+  try {
+    for (const operationName of ['A', 'A', 'B', 'A', 'B', 'B']) {
+      expect(await execute({ ...request, operationName })).toEqual({
+        data: { row: operationName === 'A' ? { one: 1 } : { two: 2 } },
+      });
+    }
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(findOperationRecipe(document, schema, 'A')).toBeUndefined();
+    expect(findOperationRecipe(document, schema, 'B')).toBeTruthy();
+  } finally {
+    validate.mockRestore();
+  }
+});
+
+test('bounds attempts across distinct operations and charges a shared document budget', async () => {
+  const document = parse(
+    Array.from({ length: 12 }, (_, i) => 'query A' + i + ' {row{one}}').join(' '),
+  );
+  const request = { schema, document, root: { row: { one: 1 } } };
+  for (let i = 0; i < 24; i++)
+    expect(await execute({ ...request, operationName: 'A' + (i % 12) })).toEqual({
+      data: { row: { one: 1 } },
+    });
+  const programs = Array.from({ length: 12 }, (_, i) =>
+    findOperationRecipe(document, schema, 'A' + i),
+  ).filter(Boolean);
+  expect(programs.length).toBe(8);
+  expect(new Set(programs.map(p => p!.budget)).size).toBe(1);
+  expect(programs[0]!.budget.remaining).toBeGreaterThanOrEqual(0);
+});
+
+test('only explicit standard passes admit caller documents and each call still validates', async () => {
+  const document = structuredClone(parse('{row{one}}'));
+  const request = { schema, document, root: { row: { one: 7 } } };
+  const validate = vi.spyOn(validation, 'validate');
+  try {
+    for (const mode of [false, { maxErrors: 0 }, { rules: [] }] as const)
+      await execute({ ...request, validate: mode });
+    expect(findOperationRecipe(document, schema, null)).toBeNull();
+    validate.mockClear();
+    for (let i = 0; i < 4; i++)
+      expect(await execute({ ...request, validate: true })).toEqual({ data: { row: { one: 7 } } });
+    expect(validate).toHaveBeenCalledTimes(4);
+    expect(findOperationRecipe(document, schema, null)).toBeTruthy();
+    const reject: ValidationRule = ctx => {
+      ctx.report('Rejected');
+      return {};
+    };
+    expect(await execute({ ...request, validate: { additionalRules: [reject] } })).toHaveProperty(
+      'errors',
+    );
+  } finally {
+    validate.mockRestore();
+  }
+});
+
+test('rechecks admission after nested validation fills the document slots', () => {
+  const names = Array.from({ length: 12 }, (_, i) => 'Read' + i);
+  const document = parse(names.map(name => 'query ' + name + ' { row { one } }').join(' '));
+  const run = (i: number) =>
+    execute({
+      schema,
+      document,
+      operationName: names[i],
+      validate: {
+        additionalRules: [
+          () => {
+            if (i + 1 < names.length) expect(run(i + 1)).toEqual({ data: { row: null } });
+            return {};
+          },
+        ],
+      },
+    });
+  execute({ schema, document, operationName: names[0] });
+  expect(run(0)).toEqual({ data: { row: null } });
+  expect(names.filter(name => findOperationRecipe(document, schema, name))).toEqual(
+    names.slice(-8),
+  );
+});

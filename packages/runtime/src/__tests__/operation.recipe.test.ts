@@ -26,12 +26,10 @@ const sdl = 'type Query { row: Row echo(value: Int): Int } type Row { id: Int la
 const schema = buildTestSchema(sdl);
 const host = { context: undefined };
 
-test('admits a bounded recipe only for eligible default FIFO documents', async () => {
+test('admits a bounded recipe only for proven retained documents', async () => {
   const source = { query: '{ row { id } }' };
   for (const options of [
-    { parseCache: new Map() },
     { parseCache: false as const },
-    { parseCache: new Map(), additionalRules: [() => ({})] },
     { trustedDocuments: new Map([['row', source.query]]), parseCache: false as const },
   ]) {
     const excluded = createRunner({ schema, ...options });
@@ -94,12 +92,17 @@ test('reuses open recipes only after every additional rule has passed', async ()
   expect(merges[4]).toBe(merges[3]);
 });
 
-test.each([false, true])(
-  'requires WebSocket admission proof for reuse (trusted %s)',
-  async trusted => {
+test.each([
+  [false, false],
+  [false, true],
+  [true, false],
+])(
+  'requires WebSocket admission proof for reuse (trusted %s, host %s)',
+  async (trusted, cached) => {
     const query = '{ row { id } }';
     const connection = createWebSocketRunner({
       schema,
+      parseCache: cached ? new Map() : undefined,
       additionalRules: [() => ({ enter() {} })],
       trustedDocuments: trusted ? new Map([['row', query]]) : undefined,
     })({ protocol: graphqlTransportWs, send() {}, close: vi.fn() });
@@ -593,4 +596,41 @@ test('checks fresh Fetch inputs after a completed visitor admits a recipe', asyn
   }
   expect(rule).toHaveBeenCalledOnce();
   expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true, true]);
+});
+
+test('host cache reuse follows document ownership, eviction and the runner policy', async () => {
+  const parseCache = new Map();
+  const groups: object[] = [];
+  const rule = vi.fn(() => ({}));
+  const make = () =>
+    createRunner({
+      schema,
+      parseCache,
+      additionalRules: [rule],
+      resolvers: {
+        'Query.row': (_, __, ___, field) => {
+          groups.push(field.mergedNodes!);
+          return { id: 3, label: 'ok' };
+        },
+      },
+    });
+  const input = { query: '{row{id} row{label}}' };
+  const run = make();
+  for (const runner of [run, make(), run]) {
+    attempts.mockClear();
+    for (let i = 0; i < 5; i++)
+      expect((await runner.runOperation(input, host)).result).toEqual({
+        data: { row: { id: 3, label: 'ok' } },
+      });
+    expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true]);
+    expect(groups.at(-1)).toBe(groups.at(-2));
+  }
+  expect(groups[4]).not.toBe(groups[9]);
+  expect(rule).toHaveBeenCalledTimes(3);
+  parseCache.set([...parseCache.keys()][0], parse('{row{label}}'));
+  expect((await run.runOperation(input, host)).result).toEqual({
+    data: { row: { id: 3, label: 'ok' } },
+  });
+  expect(groups.at(-1)).not.toBe(groups.at(-2));
+  expect(rule).toHaveBeenCalledTimes(4);
 });

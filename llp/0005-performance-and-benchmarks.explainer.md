@@ -45,7 +45,9 @@ repeated requests.
 
 Name the existing parent and the event that ends retention before adding
 a lookup. Never introduce a cache keyed by arbitrary caller values, even
-with weak keys. Bind scalar constants to an existing plan under its hook
+with weak keys. A readonly native document with an explicit standard pass
+is an eligible structural plan owner for the duration of its identity
+(LLP 0009). Bind scalar constants to an existing plan under its hook
 environment. Only true, false and null have shared literal records (LLP 0003).
 
 Review module maps, weak collections, captured literal tables and closure-captured

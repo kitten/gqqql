@@ -71,19 +71,27 @@ shared structural plan.
 
 ### Operation recipes
 
-Keep one private WeakMap keyed by the exact native Document object. Do not
-hash or print the document to find a plan. Retain one slot for its selected
-operation and exact schema identity, held weakly. Keep the admitted slot for
-the document's lifetime. An omitted name and the exact name select the same
-operation when it is the document's only operation, regardless of fragment
-definitions. Send a different schema or operation through
-ordinary execution without replacing the slot or retrying admission.
-Choose bounded reuse for warm performance while preserving fresh throughput.
-Allocate a private sighting slot in
-the parser-owned document at construction. Set it on the first direct
-execution without touching the WeakMap or attaching a separate mark.
-Keep caller-supplied structural roots request-local. Attempt bounded admission
-on repeated direct execution or repeated requests with an eligible HTTP reuse proof.
+Key recipes by exact native document identity in a private WeakMap.
+For host caches, keep that map on the runner so a surviving host entry
+cannot keep its recipes alive after runner disposal. Hold the schema key
+weakly. Use ordinary execution on a different schema.
+
+Retain up to eight operation attempts per document, including failures.
+Recheck the selected operation, slots and budget after validation callbacks can reenter execution.
+Give the first operation a direct lookup and allocate the short list of
+other attempts only when needed. A failed compilation costs 64 accounting
+bytes and suppresses retries for that operation. Other operations may
+still qualify within the shared budget. Keep incumbents on a miss. This
+bounds work when callers alternate between unpreparable operations.
+An omitted name and the exact name select the same operation when it is
+the document's only operation, regardless of fragment definitions.
+
+Set the private sighting slot on the first standalone execution without
+touching the WeakMap. Attempt admission on repeated execution. For a
+caller-constructed readonly native document, require a fresh explicit
+standard validation pass on every call that accesses the map. Leave
+unchecked calls request-local. Bounded runner parses have their own proof
+and cannot enter through either direct route.
 A trusted runner using the default FIFO also builds the same bounded recipe during
 registration for each single validated query or mutation, including documents with
 `@defer` or `@stream` selections (LLP 0015). Bind it to the exact operation and
@@ -107,9 +115,8 @@ use its completed success result. A zero error
 budget or replacement rules cannot supply this evidence. Run requested
 checks even on a recipe hit and bind the recipe without rebuilding a plan. Treat completed static checks
 separately from plan eligibility. Keep request-dependent input checks,
-literal coercion and operation selection live. For documents retained in
-the default FIFO, require an eligible HTTP reuse proof before using the same
-WeakMap (a standard-validation stamp hit for open requests or parser proof
+literal coercion and operation selection live. For runner-owned or host-cached documents,
+require an eligible runner reuse proof before looking up a recipe (a standard-validation stamp hit for open requests or parser proof
 matching the registered source and runner policy for trusted requests).
 
 Choose shared or ordinary planning at operation entry. On a miss, use
@@ -167,7 +174,7 @@ positions. Use a temporary binding index for every other wide layout.
 
 Bound the retained recipe by both authored size and an absolute limit.
 Allow 512 accounting bytes per definition or selection up to 128 KiB per
-document. One slot per document therefore limits the default 256-entry
+document across all operations. This limits the default 256-entry
 FIFO to 32 MiB of recipe charges, independent of its source byte budget
 (LLP 0016). Documents held outside the FIFO retain the same per-document
 limit without a shared budget.

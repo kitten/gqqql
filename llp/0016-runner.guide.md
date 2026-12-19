@@ -290,7 +290,10 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   subsets and alternating schema profiles. Never publish incomplete work on
   error cutoff, budget rejection or exception.
   Reuse structural plans for queries and mutations only when the HTTP or
-  WebSocket runner retains the document in its own FIFO. For open requests,
+  WebSocket runner verifies the document in its FIFO or host cache. Use a
+  runner-local weak document map for host recipes. Host eviction releases
+  the entry once the document is unreachable, and releasing the runner
+  drops the map even when the host keeps the document. For open requests,
   require a validation cache hit covering standard admission and every
   configured additional rule. Use ordinary planning on the request that
   completes missing checks. For trusted requests, match the parser proof to the

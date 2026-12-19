@@ -9,6 +9,7 @@ import {
   operationDeadline,
   subscriptionEventDeadline,
   validatedDocument,
+  type RecipeCache,
   type ExecutionDeadline,
   type StreamCancellation,
   type ExecutionIntegrationOptions,
@@ -105,7 +106,8 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     configuredParseCache === undefined
       ? CachedDocument.createParseFIFO(parseQuery, security)
       : undefined;
-  const allowRecipe = fifo !== undefined;
+  const allowRecipe = configuredParseCache !== false;
+  const hostRecipes: RecipeCache | undefined = configuredParseCache ? new WeakMap() : undefined;
   const trusted =
     options.trustedDocuments === undefined
       ? undefined
@@ -266,14 +268,29 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     return readDocument(source);
   }
 
-  const inline = executeValidated<Context>;
+  function inline(
+    request: ExecutionRequest<Context>,
+    reuse: boolean,
+    selected: Operation,
+    cancellation?: Parameters<typeof executeValidated>[3],
+  ) {
+    return executeValidated(request, reuse, selected, cancellation, hostRecipes);
+  }
   function staged(
     request: ExecutionRequest<Context>,
     reuse: boolean,
     selected: Operation,
     cancellation?: StreamCancellation,
   ) {
-    return executeValidated(request, reuse, selected, cancellation, false, incrementalOptions);
+    return executeValidated(
+      request,
+      reuse,
+      selected,
+      cancellation,
+      hostRecipes,
+      false,
+      incrementalOptions,
+    );
   }
   return {
     active,
