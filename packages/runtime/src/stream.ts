@@ -7,7 +7,11 @@ import { maskResult } from './masking';
 
 type Chunk = Uint8Array<ArrayBuffer>;
 const done = { done: true, value: undefined } as const;
-const encoder = new TextEncoder();
+let encoder: TextEncoder | undefined;
+
+export function encodeChunk(text: string): Chunk {
+  return (encoder ??= new TextEncoder()).encode(text);
+}
 
 export function streamBody(
   chunks: AsyncIterable<Chunk>,
@@ -113,7 +117,7 @@ export function subscriptionEvents(
       if (complete) {
         closed = true;
         // NOTE(@kitten): The empty data line dispatches the named EventSource event.
-        return { done: false, value: encoder.encode('event: complete\ndata:\n\n') };
+        return { done: false, value: encodeChunk('event: complete\ndata:\n\n') };
       }
       let result: IteratorResult<GraphQLResult>;
       try {
@@ -135,7 +139,7 @@ export function subscriptionEvents(
       if (closed) return done;
       if (result.done) {
         closed = true;
-        return { done: false, value: encoder.encode('event: complete\ndata:\n\n') };
+        return { done: false, value: encodeChunk('event: complete\ndata:\n\n') };
       }
       const value = result.value;
       return {
@@ -161,5 +165,5 @@ export function subscriptionEvents(
 }
 
 function nextEvent(result: GraphQLResult): Chunk {
-  return encoder.encode('event: next\ndata: ' + JSON.stringify(result) + '\n\n');
+  return encodeChunk('event: next\ndata: ' + JSON.stringify(result) + '\n\n');
 }

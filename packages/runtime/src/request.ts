@@ -18,7 +18,7 @@ export class HTTPRequestError extends Error {
 
 const mediaParameter =
   /\s*;\s*([!#$%&'*+.^_`|~0-9a-z-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([!#$%&'*+.^_`|~0-9a-z-]+))/iy;
-const utf8 = new TextDecoder('utf-8', { fatal: true });
+let utf8: TextDecoder | undefined;
 
 function acceptsJSON(header: string): boolean {
   if (header === 'application/json') return true;
@@ -260,7 +260,11 @@ export async function readParameters(
     if (framed && typeof raw !== 'string' && raw && raw.byteLength > maxBodyBytes) {
       throw new PayloadTooLarge();
     }
-    value = JSON.parse(typeof raw === 'string' ? raw : utf8.decode(raw));
+    value = JSON.parse(
+      typeof raw === 'string'
+        ? raw
+        : (utf8 ??= new TextDecoder('utf-8', { fatal: true })).decode(raw),
+    );
   } catch (cause) {
     if (isPayloadTooLarge(cause)) throw cause;
     throw new HTTPRequestError(400, 'The request body is not valid UTF-8 JSON.');

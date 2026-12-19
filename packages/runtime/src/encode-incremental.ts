@@ -1,7 +1,7 @@
 // @ref LLP 0010#scope
 import type { GraphQLResult, IncrementalPayload } from '@gqqql/execution';
 import { maskDelivery } from './masking';
-import { subscriptionEvents } from './stream';
+import { encodeChunk, subscriptionEvents } from './stream';
 
 type Chunk = Uint8Array<ArrayBuffer>;
 const done = { done: true, value: undefined } as const;
@@ -9,7 +9,6 @@ type Resolve = (result: IteratorResult<Chunk>) => void;
 type Reject = (error: unknown) => void;
 
 const invalidBoundary = /[^a-zA-Z0-9'()+_,.\/:? -]/;
-const encoder = new TextEncoder();
 const headers = '\r\nContent-Type: application/json; charset=utf-8\r\n\r\n';
 
 /** Encodes GraphQL results or incremental payloads as multipart response bytes. */
@@ -47,7 +46,7 @@ export function encodeFrames(
     (payload, delimiter, started, last) => {
       const json = JSON.stringify(mask ? maskDelivery(payload) : payload);
       // NOTE(@kitten): Emit the next boundary with the current part.
-      return encoder.encode(
+      return encodeChunk(
         delimiter === undefined
           ? `data: ${json}\n\n`
           : `${started ? '' : delimiter}${headers}${json}\r\n${delimiter}${last ? '--\r\n' : ''}`,
@@ -112,7 +111,7 @@ function queuedFrames<Payload extends object>(
       pulling = false;
       if (stopped) return;
       if (result.done) {
-        resolve(started ? { value: encoder.encode('--\r\n'), done: false } : done);
+        resolve(started ? { value: encodeChunk('--\r\n'), done: false } : done);
         finish();
         return;
       }
