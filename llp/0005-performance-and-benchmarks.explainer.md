@@ -27,11 +27,27 @@ During the proof of concept, a measured performance gain can justify a public
 API change. Agree the change with the maintainer and verify the affected
 consumer boundary (LLP 0003, LLP 0011).
 
+## Reviewing fast-path eligibility
+
+For each condition that rules out reuse or specialisation, identify what
+would go wrong without it. Check whether validation, operation selection
+or recipe compilation already established the fact the fast path needs.
+Prefer that evidence over a global setting or the presence of syntax
+elsewhere in the document. Preserve document-wide checks, ownership
+boundaries and retention limits.
+
+Test both sides of the decision. For example, a configured validation
+rule can have a cached pass or still need to run (LLP 0016). Verify which
+work runs in each case and measure the cost of deciding on fresh and
+repeated requests.
+
 ## Reuse and retention
 
 Name the existing parent and the event that ends retention before adding
 a lookup. Never introduce a cache keyed by arbitrary caller values, even
-with weak keys. Bind scalar constants to an existing plan under its hook
+with weak keys. A readonly native document with an explicit standard pass
+is an eligible structural plan owner for the duration of its identity
+(LLP 0009). Bind scalar constants to an existing plan under its hook
 environment. Only true, false and null have shared literal records (LLP 0003).
 
 Review module maps, weak collections, captured literal tables and closure-captured
@@ -58,7 +74,7 @@ expire with their keys. Shared bindings/defaults remain within that budget.
 Charge retained source once in UTF-8 bytes. Keep the charge on the admitted
 document and a running total on its FIFO. Do not retain a second encoding
 or maintain a separate source index. The byte budget bounds retained source
-text alone. Host caches own their eviction policy.
+text alone. Hosts own document eviction. Runners separately bound host recipe retention (LLP 0009).
 
 Exact-source, profile and policy proof governs reuse from HTTP and host
 caches ([LLP 0018](0018-runner-security.guide.md#reuse-proof)). Shim identity

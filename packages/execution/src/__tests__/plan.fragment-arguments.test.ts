@@ -1,3 +1,4 @@
+import { findOperationRecipe } from '../operation-recipe';
 import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast/internal';
 import { Kind, type Value } from '@gqqql/ast';
 import { parseWithFragmentArguments as parse } from '@gqqql/query-parser/internal';
@@ -354,7 +355,7 @@ it('uses a separate directive scope for each alias, including forwarded defaults
   const document = parse(`
     query($show: Boolean = false, $omitted: Boolean) {
       a: item { ...Outer(show: true) }
-      b: item { ...Outer(show: false) }
+      b: item { ...Outer(show: $show) }
       c: item { ...Outer(show: $omitted) }
     }
     fragment Outer($show: Boolean = true) on Item {
@@ -365,6 +366,8 @@ it('uses a separate directive scope for each alias, including forwarded defaults
       token @skip(if: $yes)
     }
   `);
+  for (let i = 0; i < 2; i++) await execute({ schema, document });
+  expect(findOperationRecipe(document, schema, null)).toBeTruthy();
   const calls: string[][] = [];
   expect(
     await execute({
@@ -454,4 +457,83 @@ it('preserves source and retained event selections after releasing event binding
   if (!('next' in stream)) throw Error(JSON.stringify(stream));
   for await (const event of stream) expect(event).toEqual({ data: { item: { nested: null } } });
   expect(events.map(field => getSelection(field).names())).toEqual([['value'], ['value']]);
+});
+
+it('isolates sibling features and retains fixed parents above local bindings', async () => {
+  const document = parse(`
+    query Plain { item { echo } }
+    query Bound($n: Int) { item { ...Forward(n: $n) } other: item { ...Read } }
+    query Later { item { ...More } }
+    fragment Forward($n: Int) on Item { ...Read(x: $n) }
+    fragment Read($x: Int = 7) on Item { echo(n: $x) }
+    fragment More on Item { ... @defer { echo } }
+  `);
+  const request = {
+    schema,
+    document,
+    root: { item: {} },
+    plainResolvers: { 'Item.echo': (_: unknown, args: Arguments) => args.n },
+  };
+  for (const n of [1, null, 4, 8]) {
+    expect(await execute({ ...request, operationName: 'Plain' })).toEqual({
+      data: { item: { echo: 9 } },
+    });
+    expect(await execute({ ...request, operationName: 'Bound', variables: { n } })).toEqual({
+      data: { item: { echo: n }, other: { echo: 7 } },
+    });
+    expect(await execute({ ...request, operationName: 'Later' })).toEqual({
+      data: { item: { echo: 9 } },
+    });
+  }
+  expect(findOperationRecipe(document, schema, 'Plain')).toMatchObject({
+    delivery: false,
+    hasFragmentArguments: false,
+  });
+  expect(findOperationRecipe(document, schema, 'Bound')).toMatchObject({
+    delivery: false,
+    hasFragmentArguments: true,
+  });
+  expect(findOperationRecipe(document, schema, 'Later')).toMatchObject({
+    delivery: true,
+    hasFragmentArguments: false,
+  });
+});
+
+it('preserves bound scope coordinates after admission', async () => {
+  const document = parse(
+    'query($n:Int=1){item{...F(n:$n)}} fragment F($n:Int!) on Item {echo(n:$n)}',
+  );
+  for (let i = 0; i < 3; i++) {
+    const result = await execute({
+      schema,
+      document,
+      variables: { n: null },
+      root: { item: {} },
+      validate: true,
+    });
+    expect(result.errors?.[0]).toMatchObject({
+      path: ['item'],
+      extensions: { coordinate: 'Query.item' },
+    });
+  }
+  expect(findOperationRecipe(document, schema, null)).toBeTruthy();
+});
+
+it('preserves per-set spread visits and stream suppression while baking bound operations', async () => {
+  const local = profileSchemaFromSDL(
+    parseSchema('type Query {item:Item} type Item {xs:[Int] echo(n:Int):Int}'),
+    resolveFeatures({ fragmentArguments: true, incrementalDelivery: true }),
+  );
+  const document = parse(
+    '{ item {...F} item {...F} bound:item {...B(n:1)} } fragment F on Item {xs @stream(initialCount:0)} fragment B($n:Int) on Item {echo(n:$n)}',
+  );
+  for (let i = 0; i < 3; i++) {
+    const result = await executeIncrementally({
+      schema: local,
+      document,
+      root: { item: { xs: [1, 2] } },
+    });
+    expect(result).toEqual({ data: { item: { xs: [1, 2] }, bound: { echo: null } } });
+  }
+  expect(findOperationRecipe(document, local, null)).toBeTruthy();
 });

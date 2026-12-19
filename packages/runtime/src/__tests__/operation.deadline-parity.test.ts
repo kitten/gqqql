@@ -1,4 +1,5 @@
 import { createFetchHandler } from '@gqqql/runtime/fetch';
+import { createGraphQL } from '../index';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -606,4 +607,31 @@ test.each(['decoded', 'fetch'])('skips expired %s context without observers', as
       : await (await handle(request)).json();
   expect(result).toEqual({ errors: [timeout] });
   expect(createContext).not.toHaveBeenCalled();
+});
+
+test('timed staged recipes check uncached abstract policy boundaries before dispatch', async () => {
+  const api = createGraphQL({ features: { incrementalDelivery: true } });
+  const schema = api.schemaFromSDL(
+    api.parseSchema(
+      'type Query {item:Item} interface Item {value:Int} type A implements Item {value:Int} type B implements Item {value:Int}',
+    ),
+    { fieldPolicies: { 'Query.item': { costWeight: 2 } } },
+  );
+  const runner = api.createRunner({
+    schema,
+    security,
+    trustedDocuments: new Map([['q', '{item{value}}']]),
+    root: { item: { __typename: 'A', value: 1 } },
+  });
+  const request = new Request('http://localhost/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: JSON.stringify({ documentId: 'q' }),
+  });
+  const time = clock();
+  const handle = createFetchHandler(runner);
+  time.start(6);
+  const response = await handle(request);
+  time.stop();
+  expect(response.status).toBe(408);
 });

@@ -9,7 +9,7 @@ import {
   type SelectionSet,
   type Value,
 } from '@gqqql/ast';
-import { requiresFragmentArguments } from '@gqqql/ast/internal';
+import { requiresFragmentArguments, requiresIncrementalDelivery } from '@gqqql/ast/internal';
 import {
   getField,
   hasPossibleType,
@@ -133,13 +133,14 @@ export interface OperationPlan {
   readonly fragments: ReadonlyMap<string, Fragment>;
   readonly scopes: ScopeIndex;
   readonly hasFragmentArguments?: boolean;
+  readonly delivery?: boolean;
   readonly bindings?: FragmentBindings;
 }
 
 function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionScope {
   const recipe = (index as RecipeScopeIndex)[recipeKey];
   if (recipe) {
-    const baked = recipe.program.read(sets);
+    const baked = recipe.program.read?.(sets);
     if (baked) return baked;
   }
   const local = index instanceof RequestScopeIndex ? index : undefined;
@@ -169,15 +170,41 @@ export function plan(
 
 const emptyFragments: ReadonlyMap<string, Fragment> = new Map();
 
+function reachableFeature(
+  operation: Operation,
+  fragments: ReadonlyMap<string, Fragment>,
+  delivery: boolean,
+): boolean {
+  const seen = new Set<SelectionSet>();
+  const pending = [operation.selectionSet];
+  while (pending.length) {
+    const set = pending.pop()!;
+    if (seen.has(set)) continue;
+    seen.add(set);
+    for (const node of set.selections) {
+      if (delivery && node.directives.some(d => d.name === 'defer' || d.name === 'stream')) {
+        return true;
+      }
+      if (node.kind === Kind.FragmentSpread) {
+        const fragment = fragments.get(node.name);
+        if (!delivery && (node.arguments.length || fragment?.variables.length)) return true;
+        if (fragment) pending.push(fragment.selectionSet);
+      } else if (node.selectionSet) pending.push(node.selectionSet);
+    }
+  }
+  return false;
+}
+
 export function planOperation(
   schema: Schema,
   document: ValidationDocument,
   operation: Operation,
   validated = false,
   indexed = false,
+  checkDelivery = false,
 ): OperationPlan {
   const profile = schemaProfile(schema);
-  const hasFragmentArguments =
+  let hasFragmentArguments =
     (!validated || profile?.fragmentArguments === true) && requiresFragmentArguments(document);
   if (hasFragmentArguments && profile?.fragmentArguments !== true) {
     throw requestProblem('Fragment arguments are disabled.');
@@ -193,8 +220,16 @@ export function planOperation(
     if (!fragments.has(definition.name)) fragments.set(definition.name, definition);
   }
 
+  if (hasFragmentArguments && document.definitions.length > 1) {
+    hasFragmentArguments = reachableFeature(operation, fragments ?? emptyFragments, false);
+  }
+  const delivery =
+    checkDelivery &&
+    requiresIncrementalDelivery(document) &&
+    (document.definitions.length === 1 ||
+      reachableFeature(operation, fragments ?? emptyFragments, true));
   const scopes =
-    indexed && !hasFragmentArguments && operation.operation === 'query'
+    indexed && !delivery && !hasFragmentArguments && operation.operation === 'query'
       ? new RequestScopeIndex()
       : { rest: new WeakMap<SelectionSet, ScopeIndex>() };
   const rootScope =
@@ -210,6 +245,7 @@ export function planOperation(
     fragments: fragments ?? emptyFragments,
     scopes,
     hasFragmentArguments,
+    delivery,
   };
 }
 
@@ -326,6 +362,7 @@ export function collectFields(
   deferred?: DeferredSelection[],
   incremental = deferred !== undefined,
   inspection?: SelectionIndex,
+  prepareSiblings = false,
 ): readonly FieldPlan[] {
   let immediate = inspection?.fields.partition ? scope : undefined;
   inspection?.charge(scope.sets.length);
@@ -334,8 +371,17 @@ export function collectFields(
       inspection?.charge(scope.groups.length);
       const prepared = scope.fields(type);
       if (prepared) return prepared;
+      if (!inspection && scope.conditional && type === operation.rootType) {
+        return scope.conditional.filter(
+          field => !field.node.directives.length || allows(field.node.directives, variables),
+        );
+      }
     }
-    scope = { sets: scope.sets, concrete: recipeCompiledScope(operation, scope) };
+    scope = {
+      sets: scope.sets,
+      coordinate: scope.coordinate,
+      concrete: recipeCompiledScope(operation, scope),
+    };
   }
   const bindings = operation.bindings;
   const local = scope instanceof RequestScope ? scope : undefined;
@@ -372,7 +418,11 @@ export function collectFields(
       }
       const node = nodes[index++];
       if (node.kind === Kind.Field) {
-        if (node.directives.length && !allows(node.directives, currentVariables, inspection)) {
+        if (
+          !prepareSiblings &&
+          node.directives.length &&
+          !allows(node.directives, currentVariables, inspection)
+        ) {
           continue;
         }
 
@@ -516,19 +566,16 @@ export function directScopeFields(
   scope: SelectionScope,
   type: ObjectType,
 ): readonly FieldPlan[] | undefined {
-  if (operation.bindings || scope.sets.length !== 1) return;
+  if (operation.bindings) return;
+  if (scope instanceof RecipeScope) return scope.fields(type);
+  if (scope.sets.length !== 1) return;
 
   const set = scope.sets[0];
   for (const node of set.selections) {
     if (node.kind !== Kind.Field || node.directives.length) return;
   }
 
-  if (scope instanceof RecipeScope) {
-    const prepared = scope.fields(type);
-    if (prepared) return prepared.length === set.selections.length ? prepared : undefined;
-  }
-  const concrete =
-    scope instanceof RecipeScope ? recipeCompiledScope(operation, scope) : scope.concrete;
+  const concrete = scope.concrete;
   const scheduled = concrete.get(type);
   if (scheduled instanceof DirectSchedule) return scheduled.fields;
 
@@ -541,14 +588,16 @@ export function directScopeFields(
 export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefined {
   if (operation.bindings) return;
 
+  const scope = operation.root;
+  const type = operation.rootType;
+  if (scope instanceof RecipeScope) {
+    const fields = scope.fields(type);
+    return fields?.length === 1 ? fields[0] : undefined;
+  }
   const set = operation.operation.selectionSet;
   const nodes = set.selections;
   const node = nodes[0];
   if (nodes.length !== 1 || node?.kind !== Kind.Field || node.directives.length) return;
-
-  const scope = operation.root;
-  const type = operation.rootType;
-  if (scope instanceof RecipeScope) return scope.fields(type)?.[0];
 
   const concrete = scope.concrete;
   const scheduled = concrete.get(type);

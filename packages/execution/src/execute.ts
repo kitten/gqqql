@@ -1,4 +1,4 @@
-import { observeDocument, requiresIncrementalDelivery } from '@gqqql/ast/internal';
+import { ParsedRoot, observeDocument, requiresIncrementalDelivery } from '@gqqql/ast/internal';
 import {
   operationCost,
   preparedVariables,
@@ -59,7 +59,8 @@ import {
 import {
   bindArgumentRecipes,
   preparedArguments,
-  buildOperationRecipe,
+  hasBuiltinArguments,
+  type RecipeCache,
   findOperationRecipe,
   rememberOperationRecipe,
   useOperationRecipe,
@@ -186,10 +187,14 @@ function prepareOperation<Context>(
   const operation = template.hasFragmentArguments
     ? bindFragmentArguments(template, variables, (inputs ??= new InputPlan(scalars)))
     : template;
+  const independentInputs = !inputs && !template.hasFragmentArguments;
   let previous: SchemaField | undefined;
   let slots: ReturnType<typeof compileFieldInputs> | undefined;
   function coerceArguments(field: FieldPlan, values = variables) {
-    if (!scalars?.size && !template.hasFragmentArguments) {
+    if (
+      (!scalars?.size && !template.hasFragmentArguments) ||
+      (independentInputs && recipe && hasBuiltinArguments(field))
+    ) {
       const layout = recipe && preparedArguments(field);
       if (
         layout !== undefined ||
@@ -201,7 +206,11 @@ function prepareOperation<Context>(
           slots = undefined;
         }
         if (same || layout !== undefined) {
-          slots ??= compileFieldInputs(request.schema, field.definition.arguments, inputs);
+          slots ??= compileFieldInputs(
+            request.schema,
+            field.definition.arguments,
+            scalars?.size ? undefined : inputs,
+          );
           return slots(field.node.arguments, values, layout);
         }
       }
@@ -247,7 +256,7 @@ function prepareOperation<Context>(
     : { operation, variables, coercion: prepared };
 }
 
-function prepareEventOperation<Context>(request: ExecutionRequest<Context>) {
+function prepareEventOperation<Context>(request: ExecutionRequest<Context>, asyncLists: boolean) {
   const inputs = inputsFor(request);
   const checked = checkRequest(request, inputs);
   if (typeof checked !== 'boolean') return checked;
@@ -262,7 +271,14 @@ function prepareEventOperation<Context>(request: ExecutionRequest<Context>) {
       : undefined);
   return prepareOperation(
     request,
-    planOperation(schema, document, getOperation(document, operationName)),
+    planOperation(
+      schema,
+      document,
+      getOperation(document, operationName),
+      false,
+      false,
+      asyncLists,
+    ),
     inputs,
     undefined,
     deadline,
@@ -409,6 +425,12 @@ export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<I
 /** Options for incremental execution. */
 export type IncrementalExecutionOptions = IncrementalDeliveryOptions;
 
+function recipeTemplate(plan: OperationPlan): OperationPlan {
+  return plan.hasFragmentArguments
+    ? bindFragmentArguments(plan, EMPTY_VALUES, new InputPlan())
+    : plan;
+}
+
 export function prepareTrustedOperation(schema: Schema, document: ValidationDocument): boolean {
   let operation: Operation | undefined;
   for (const definition of document.definitions) {
@@ -422,12 +444,14 @@ export function prepareTrustedOperation(schema: Schema, document: ValidationDocu
   const asyncLists = schemaProfile(schema)?.incrementalDelivery === true;
   const delivery = asyncLists && requiresIncrementalDelivery(document);
   const template = planOperation(schema, document, operation, true);
-  const compiled = delivery
-    ? buildOperationRecipe(template, collectFields, appliesTo, collectIncrementalFields)
-    : buildOperationRecipe(template, collectFields, appliesTo);
-  if (!compiled) return false;
-
-  return !!rememberOperationRecipe(template, operation.name, asyncLists, compiled, delivery);
+  return !!rememberOperationRecipe(
+    recipeTemplate(template),
+    asyncLists,
+    true,
+    collectFields,
+    appliesTo,
+    delivery ? collectIncrementalFields : undefined,
+  );
 }
 
 export function executeValidated<Context>(
@@ -435,6 +459,7 @@ export function executeValidated<Context>(
   reuse: boolean,
   selected: Operation | undefined,
   cancellation: AbortSource | undefined,
+  cache: RecipeCache | undefined,
   inline: boolean,
   incrementalOptions?: NormalizedIncrementalOptions,
 ): PromiseOrValue<IncrementalExecutionResult>;
@@ -443,12 +468,14 @@ export function executeValidated<Context>(
   reuse: boolean,
   selected?: Operation,
   cancellation?: AbortSource,
+  cache?: RecipeCache,
 ): PromiseOrValue<GraphQLResult>;
 export function executeValidated<Context>(
   request: ExecutionRequest<Context>,
   reuse: boolean,
   selected?: Operation,
   cancellation: AbortSource | undefined = request.signal,
+  cache?: RecipeCache,
   inline = true,
   incrementalOptions?: NormalizedIncrementalOptions,
 ): PromiseOrValue<IncrementalExecutionResult> {
@@ -457,8 +484,7 @@ export function executeValidated<Context>(
   const selector = (selected ? selected.name : request.operationName) ?? null;
   // NOTE(@kitten): Staged deadlines include collection checks even without delivery directives.
   const timedStaged = !inline && (request as DeadlineOptions)[operationDeadline] !== undefined;
-  const prior =
-    reuse && !timedStaged ? findOperationRecipe(document, schema, selector, selected) : undefined;
+  let prior = reuse ? findOperationRecipe(document, schema, selector, selected, cache) : undefined;
   try {
     const asyncLists = prior?.asyncLists ?? schemaProfile(schema)?.incrementalDelivery === true;
     const mode = request.validate;
@@ -475,8 +501,17 @@ export function executeValidated<Context>(
     const checked =
       (validated || prior) && !request.validate ? true : checkRequest(request, inputs);
     if (typeof checked !== 'boolean') return checked;
+    if (
+      !reuse &&
+      checked &&
+      !validated &&
+      !selected &&
+      ParsedRoot.fragmentArguments(document) === undefined
+    ) {
+      prior = findOperationRecipe(document, schema, selector);
+    }
     if (prior) {
-      if (prior.delivery) {
+      if (prior.delivery || timedStaged) {
         const prepared = prepareOperation(
           request,
           useOperationRecipe(schema, document, prior),
@@ -511,27 +546,27 @@ export function executeValidated<Context>(
       );
     }
     const operation = selected ?? getOperation(document, selector);
-    const delivery = asyncLists && (timedStaged || requiresIncrementalDelivery(document));
     const template = planOperation(
       schema,
       document,
       operation,
       validated,
-      !delivery && prior === undefined,
+      !timedStaged && prior === undefined,
+      asyncLists,
     );
-    if (delivery) {
+    if (timedStaged || template.delivery) {
       let plan = template;
       let recipe: CompiledRecipe | undefined;
-      if (prior === null && !timedStaged && operation.operation !== 'subscription') {
+      if (prior === null && operation.operation !== 'subscription') {
         const valid = checked || !validate(schema, document).length;
         const admitted = rememberOperationRecipe(
-          template,
-          selector,
+          recipeTemplate(template),
           asyncLists,
-          valid
-            ? buildOperationRecipe(template, collectFields, appliesTo, collectIncrementalFields)
-            : undefined,
-          true,
+          valid,
+          collectFields,
+          appliesTo,
+          template.delivery ? collectIncrementalFields : undefined,
+          cache,
         );
         if (admitted) {
           recipe = admitted;
@@ -560,10 +595,13 @@ export function executeValidated<Context>(
 
     const valid = checked || !validate(schema, document).length;
     const recipe = rememberOperationRecipe(
-      template,
-      selector,
+      recipeTemplate(template),
       asyncLists,
-      valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined,
+      valid,
+      collectFields,
+      appliesTo,
+      undefined,
+      cache,
     );
     return executeTemplate(
       request,
@@ -616,6 +654,7 @@ export function executeIncrementally<Context>(
     observeDocument(request.document) === true,
     undefined,
     request.signal,
+    undefined,
     normalized?.inline ?? false,
     normalized,
   );
@@ -644,7 +683,7 @@ function prepareSubscription<Context>(
   let prepared: ReturnType<typeof prepareEventOperation<Context>>;
   let fields: readonly FieldPlan[];
   try {
-    prepared = prepareEventOperation(request);
+    prepared = prepareEventOperation(request, asyncLists);
     if ('errors' in prepared) return prepared;
 
     const { operation, variables } = prepared;
@@ -662,7 +701,7 @@ function prepareSubscription<Context>(
     return requestError([error]);
   }
   const { operation, variables, coercion } = prepared;
-  const inlineEvents = asyncLists && requiresIncrementalDelivery(request.document);
+  const inlineEvents = asyncLists && operation.delivery === true;
   const field = fields[0];
   const args = coercion.arguments(field);
   if (!args.ok) return requestError([args.error]);

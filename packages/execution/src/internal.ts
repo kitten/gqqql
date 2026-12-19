@@ -25,3 +25,5 @@ export {
 export { MappedList, pending } from './resolver-values';
 export { StreamCancellation } from './stream';
 export { yieldToHost } from './turn';
+export { createHostRecipeCache, type RecipeCache } from './operation-recipe';
+export type { DeferredSelection } from './plan';

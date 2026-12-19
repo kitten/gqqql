@@ -9,6 +9,7 @@ import {
   operationDeadline,
   subscriptionEventDeadline,
   validatedDocument,
+  createHostRecipeCache,
   type ExecutionDeadline,
   type StreamCancellation,
   type ExecutionIntegrationOptions,
@@ -24,7 +25,7 @@ import {
   type Schema,
 } from '@gqqql/schema/internal';
 import { resolveEnumValues, inputPlan, InputPlan } from '@gqqql/values/internal';
-import { CachedDocument, standardValidationHit } from './document';
+import { CachedDocument, maxDocuments, standardValidationHit } from './document';
 import type { RequestParameters } from './parameters';
 import type { RunnerSettings } from './options';
 import type { RunnerPhase } from './runner';
@@ -114,7 +115,8 @@ export function prepareRunner<Context, Metadata = undefined>(
     configuredParseCache === undefined
       ? CachedDocument.createParseFIFO(parseQuery, security)
       : undefined;
-  const allowRecipe = fifo !== undefined && (options.trustedDocuments !== undefined || !extraRules);
+  const allowRecipe = configuredParseCache !== false;
+  const hostRecipes = configuredParseCache ? createHostRecipeCache(maxDocuments) : undefined;
   const trusted =
     options.trustedDocuments === undefined
       ? undefined
@@ -314,14 +316,29 @@ export function prepareRunner<Context, Metadata = undefined>(
     );
   }
 
-  const inline = executeValidated<Context>;
+  function inline(
+    request: ExecutionRequest<Context>,
+    reuse: boolean,
+    selected: Operation,
+    cancellation?: Parameters<typeof executeValidated>[3],
+  ) {
+    return executeValidated(request, reuse, selected, cancellation, hostRecipes);
+  }
   function staged(
     request: ExecutionRequest<Context>,
     reuse: boolean,
     selected: Operation,
     cancellation?: StreamCancellation,
   ) {
-    return executeValidated(request, reuse, selected, cancellation, false, incrementalOptions);
+    return executeValidated(
+      request,
+      reuse,
+      selected,
+      cancellation,
+      hostRecipes,
+      false,
+      incrementalOptions,
+    );
   }
   return {
     active,

@@ -78,8 +78,8 @@ const cases = [
   },
   {
     rule: 'no-unlisted-document-cache', file: 'packages/execution/src/operation-recipe.ts',
-    allowed: 'const programs = new WeakMap(); function findOperationRecipe(document) { programs.set(document, 1); programs.set(document, 2); }',
-    forbidden: 'const programs = new WeakMap(); function findOperationRecipe(document) { programs.set(document, 1); programs.set(document, 3); }',
+    allowed: 'const programs = new WeakMap(); function findOperationRecipe(document, host) { const cache = host ?? programs; cache.set(document, 1); cache.set(document, 2); }',
+    forbidden: 'const programs = new WeakMap(); function findOperationRecipe(document, host) { const cache = host ?? programs; cache.set(document, 1); cache.set(document, 3); }',
   },
   {
     rule: 'no-unlisted-document-cache', file: 'packages/execution/src/engine.ts',

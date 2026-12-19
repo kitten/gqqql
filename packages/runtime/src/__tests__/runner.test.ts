@@ -154,7 +154,7 @@ test('visits invalid fields with their paths and owners and keeps successful che
   ]);
 });
 
-test('reuses the first parse of exact source in the shared FIFO without refreshing its insertion position', async () => {
+test('protects validated hits across Fetch and decoded operations in the shared FIFO', async () => {
   const rule = vi.fn<ValidationRule>(() => ({}));
   const runner = createRunner({ schema, additionalRules: [rule] });
   const runFetch = createFetchHandler(runner);
@@ -181,10 +181,10 @@ test('reuses the first parse of exact source in the shared FIFO without refreshi
   await runner.run(differentText);
   expect(rule.mock.lastCall?.[0].document).not.toBe(firstDocument);
   expect((await runFetch(request())).status).toBe(200);
-  expect(rule.mock.lastCall?.[0].document).not.toBe(firstDocument);
+  expect(rule).toHaveBeenCalledTimes(257);
 });
 
-test('evicts the oldest source through repeated full FIFO turnovers', async () => {
+test('evicts unused sources through repeated full FIFO turnovers', async () => {
   const { run } = createRunner({ schema });
 
   const source = (index: number) => ({ query: 'query Case' + index + ' { failure }' });
@@ -193,7 +193,6 @@ test('evicts the oldest source through repeated full FIFO turnovers', async () =
     const first = source(start);
     const firstDocument = (await run(first)).operation;
     for (let index = 1; index < 256; index++) await run(source(start + index));
-    expect((await run(first)).operation).toBe(firstDocument);
     await run(source(start + 256));
     expect((await run(first)).operation).not.toBe(firstDocument);
   }

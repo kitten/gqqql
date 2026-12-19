@@ -68,8 +68,8 @@ encoder (default `-`).
 ## Execution and validation decisions
 
 Expose the incremental directives on the enabled schema and omit them
-from the ordinary transport view. Use incremental delivery for documents
-with `@defer` or `@stream` selections, including conditional directives and
+from the ordinary transport view. Use incremental delivery for selected operations
+with reachable `@defer` or `@stream` selections, including conditional directives and
 fragment selections. Complete them inline for ordinary execution and for
 hosts requesting `{ inline: true }`. Accept optional `maxPending` (non-negative safe integer or `Infinity`,
 defaulting to `Infinity` for standalone execution) on `executeIncrementally`
@@ -156,7 +156,7 @@ non-terminal batch. Inline overlapping groups at that position to preserve
 merged field semantics. Inline nested mutation work to preserve serial root
 completion.
 
-Fixed selection partitions may be reused across untimed requests through
+Fixed selection partitions may be reused across requests through
 bounded operation recipes (LLP 0009). Within one delivery, cache later-stage
 partitions by scope and resolved concrete type. The initial stage checks
 that cache before collecting directly. Resolver inspection can supply a

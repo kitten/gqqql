@@ -78,9 +78,9 @@ operation here instead of adding compatibility machinery.
 - Do not require synthetic literal or introspection field locations,
   exact whitespace or escape spelling in rejection messages.
 
-- Do not depend on reuse across nondefault validation modes or custom
-  parallel composites. Recheck these visitors because inner traversal
-  control can hide an incomplete pass.
+- Do not depend on reuse of custom visitors under nondefault validation
+  modes or of parallel composites. Inner traversal control can hide
+  an incomplete pass.
 - Do not depend on a specific diagnostic order or on arbitrary rule
   permutations using the standard dispatch index.
 
@@ -260,20 +260,29 @@ omitted or literal true condition. Leave invalid literal types to ordinary
 coercion. Keep directive availability and execution policy separate.
 
 Keep completed checks only on the parser-owned document view, scoped by schema
-and rule identity under the default validation modes. Reuse the specified list
+and rule identity. Partition native and introspection passes by the effective
+suggestion and empty-selection settings. Retain custom visitor passes only
+under the default modes. Run custom visitors again under other settings. Reuse the specified list
 as a unit only when every member has a reusable pass. Check replacement lists
 and additions by rule identity. Publish successful native groups
 and individually successful custom rules. Never promote a zero error limit,
 an interrupted traversal or an edit into a pass. Exclude parallel composites
 even through type-info wrappers. Reuse ValuesOfCorrectType only when the document
 check called no custom scalar literal hook. Observe current hooks on every
-validation that depends on them. Keep variable-dependent checks at execution.
+validation that depends on them. After successful structural validation,
+retain up to 64 constant scalar occurrences in traversal order, each with
+a scalar name, literal and coordinate of at most 256 code units. When only
+the value rule remains, check these occurrences with current hooks. Never
+retain results. Fall back to traversal on overflow, other pending rules
+or an execution input plan. Remember overflow after a successful pass so
+later walks do not rebuild an unusable list. Keep variable-dependent checks at execution.
 A shim view cannot authorize a runner parse.
 Configured rules retain independent visitor ordering and control.
 When only the introspection depth visitor remains at the shim boundary,
 skip it if the completed native traversal of a parser-owned document
 found neither `__schema` nor `__type`. Run the visitor directly for a
 standalone depth check, mixed custom visitors or caller-constructed documents.
+Recheck introspection depth alongside pending custom visitors that may replace the tree, even on a previously successful document.
 Preserve edits introduced by custom visitors and the evaluation of argument
 defaults during type tracking on caller-constructed documents.
 Keep the mapping between shipped shim rule functions and their native
@@ -434,6 +443,9 @@ Only the default type resolver may use `__typename` to resolve a type
 before constructing resolver info.
 Reuse schema callback bindings only on their operation route while field
 records, installed hooks and subscription source type match by identity.
+For fully enumerated routes, a request fallback that supplies no binding
+does not prevent reuse. Keep abstract routes with custom fallbacks local
+because later expansion can reach a fallback.
 Keep each snapshot stable for overlapping executions. Keep request fallbacks,
 adapter state, context, signals and paths local to the execution or delivery. Let the default property route handle
 unbound fields. Retain concrete composite path steps through inline and named fragments.

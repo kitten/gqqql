@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import * as validation from '@gqqql/validation/internal';
+import { expect, test, vi } from 'vitest';
 import {
   buildSchema,
   defaultFieldResolver,
@@ -294,4 +295,50 @@ test('rolls back lazy concrete routing after a transient getFields or hook-read 
       nodes: [{ secret: 'resolved-by-T0' }, { secret: 'resolved-by-T1' }],
     },
   });
+});
+
+test.each([undefined, 100])('admits standalone fragment grammar with token limit %s', maxTokens => {
+  const schema = buildSchema('type Query {value:Int}');
+  const document = parse('query A {value}', { fragmentArguments: true, maxTokens });
+  const validate = vi.spyOn(validation, 'validate');
+  try {
+    for (const operationName of ['A', undefined, 'A', undefined]) {
+      expect(executeSync({ schema, document, operationName, rootValue: { value: 3 } })).toEqual({
+        data: { value: 3 },
+      });
+    }
+    expect(validate).toHaveBeenCalledOnce();
+  } finally {
+    validate.mockRestore();
+  }
+});
+
+test('rechecks installed resolvers before reusing bindings with a fallback', () => {
+  const schema = buildSchema('type Query { value:Int }');
+  const definition = schema.getQueryType()!.getFields().value;
+  const request = { schema, document: parse('{value}'), rootValue: { value: 1 } };
+  for (const n of [42, 43]) {
+    const fieldResolver = vi.fn(() => n);
+    definition.resolve = () => 7;
+    for (let i = 0; i < 3; i++)
+      expect(executeSync({ ...request, fieldResolver })).toEqual({ data: { value: 7 } });
+    expect(fieldResolver).not.toHaveBeenCalled();
+    definition.resolve = undefined;
+    expect(executeSync({ ...request, fieldResolver })).toEqual({ data: { value: n } });
+    expect(fieldResolver).toHaveBeenCalledOnce();
+    expect(executeSync(request)).toEqual({ data: { value: 1 } });
+  }
+});
+
+test('keeps fallback snapshots local across overlapping concrete routes', async () => {
+  const schema = buildSchema('type Query { row:Row } type Row { n:Int }');
+  const request = { schema, document: parse('{row{n}}') };
+  const field = (schema.getType('Row') as GraphQLObjectType).getFields().n;
+  schema.getQueryType()!.getFields().row.resolve = async () => ({});
+  field.resolve = () => 7;
+  const first = execute({ ...request, fieldResolver: () => 4 });
+  field.resolve = undefined;
+  const second = execute({ ...request, fieldResolver: () => 42 });
+  expect(await first).toEqual({ data: { row: { n: 7 } } });
+  expect(await second).toEqual({ data: { row: { n: 42 } } });
 });

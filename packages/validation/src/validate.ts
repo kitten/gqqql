@@ -6,16 +6,33 @@ import {
   type Document,
   type ExecutableDefinition,
   type Node,
+  type SelectionSet,
   type TypeSystemDefinition,
   type Value,
 } from '@gqqql/ast';
-import { requiresFragmentArguments } from '@gqqql/ast/internal';
+import { ParsedRoot, requiresFragmentArguments } from '@gqqql/ast/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import { printValuePrefix } from '@gqqql/printer/internal';
-import { schemaProfile, type Schema } from '@gqqql/schema/internal';
+import {
+  getField,
+  rootType,
+  schemaProfile,
+  unwrapType,
+  type Object as ObjectType,
+  type Schema,
+} from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { checkLiteral, inputPlan, type InputPlan, type InputSlot } from '@gqqql/values/internal';
-import { Next, compose, visit, visitAll, visitorsOf, type Visitor } from '@gqqql/visitor';
+import {
+  Break,
+  Next,
+  Skip,
+  compose,
+  visit,
+  visitAll,
+  visitorsOf,
+  type Visitor,
+} from '@gqqql/visitor';
 import {
   configured,
   createContext,
@@ -208,11 +225,53 @@ const incrementalMergeGate = schedule(incrementalRoutes, true);
 const defaultVisitInfo = { path: EMPTY };
 const aborted = 'Validation aborted.';
 
+function simpleQuery(schema: Schema, document: ValidationDocument): boolean {
+  if (document.definitions.length !== 1 || ParsedRoot.fragmentArguments(document) !== false) {
+    return false;
+  }
+
+  const operation = document.definitions[0];
+  if (
+    operation.kind !== Kind.Operation ||
+    operation.operation !== 'query' ||
+    operation.variables.length ||
+    operation.directives.length
+  ) {
+    return false;
+  }
+
+  const root = rootType(schema, 'query');
+  if (!root) return false;
+
+  const pending: { set: SelectionSet; parent: ObjectType }[] = [
+    { set: operation.selectionSet, parent: root },
+  ];
+  while (pending.length) {
+    const { set, parent } = pending.pop()!;
+    if (mayMergeFields(set)) return false;
+    for (const node of set.selections) {
+      if (node.kind !== Kind.Field || node.directives.length || node.arguments.length) return false;
+      const field = getField(schema, parent, node.name);
+      if (!field || field.arguments.length) return false;
+      const result = schema.types.get(unwrapType(field.type));
+      if (node.selectionSet) {
+        if (result?.kind !== Kind.ObjectType) return false;
+        pending.push({ set: node.selectionSet, parent: result });
+      } else if (result?.kind !== Kind.ScalarType && result?.kind !== Kind.EnumType) return false;
+    }
+  }
+
+  return true;
+}
+
 export function validate(
   schema: Schema,
   document: ValidationDocument,
   options?: ValidationOptions,
+  replay?: readonly validate.LiteralCheck[],
 ): readonly ErrorRecord[] {
+  if (!options && simpleQuery(schema, document)) return standardPass;
+
   const maxErrors = options?.maxErrors ?? Infinity;
   if (maxErrors !== Infinity && (!Number.isSafeInteger(maxErrors) || maxErrors < 0)) {
     throw new RangeError('maxErrors must be a non-negative integer.');
@@ -264,10 +323,22 @@ export function validate(
   let schemaIntrospection = false;
   const scalars = options?.scalars;
   const checkScalarLiteral = scalars?.size
-    ? (name: string, literal: Value, frames: readonly Frame[], depth: number) => {
+    ? (
+        name: string,
+        literal: Value,
+        frames: readonly Frame[],
+        depth: number,
+        position?: string,
+      ) => {
         const result = checkLiteral(name, scalars.get(name), literal);
         if (!result) return;
         checkedCustomLiteral = true;
+        if (traversal?.literals && !replay) {
+          const coordinate = frames[depth - 1].input?.coordinate ?? name;
+          if (traversal.literals.length === 64 || coordinate.length > 256) {
+            traversal.literals = null;
+          } else traversal.literals.push({ name, literal, coordinate });
+        }
         if (result.ok) {
           const inputs = options?.[inputPlan];
           const slot = inputs && inputSlot(inputs, frames, depth - 2);
@@ -287,7 +358,7 @@ export function validate(
           return report(result.error, true);
         }
 
-        const coordinate = context.frame.input?.coordinate ?? name;
+        const coordinate = position ?? frames[depth - 1].input?.coordinate ?? name;
         const message =
           'Expected value of type "' +
           name +
@@ -305,29 +376,35 @@ export function validate(
         report(options?.literalError?.(issue, literal) ?? issue, true);
       }
     : undefined;
-  const { context, enter, leave, operations, admission } = createContext(
-    schema,
-    document,
-    (message, coordinate) => {
-      report(coordinate === undefined ? { message } : { message, coordinate });
-    },
-    fragmentArguments,
-    standard,
-    checkScalarLiteral,
-    options,
-    external,
-    Math.min(maxErrors, diagnosticLimit),
-  );
-  const routes =
-    replacement ??
-    (profile?.incrementalDelivery
-      ? context.fragments.size
-        ? incrementalSchedule
-        : incrementalMergeGate
-      : context.fragments.size
-        ? standardSchedule
-        : standardMergeGate);
   try {
+    if (replay && checkScalarLiteral && !options?.[inputPlan]) {
+      for (const { name, literal, coordinate } of replay) {
+        checkScalarLiteral(name, literal, EMPTY, 0, coordinate);
+      }
+      return errors ?? EMPTY;
+    }
+    const { context, enter, leave, operations, admission } = createContext(
+      schema,
+      document,
+      (message, coordinate) => {
+        report(coordinate === undefined ? { message } : { message, coordinate });
+      },
+      fragmentArguments,
+      standard,
+      checkScalarLiteral,
+      options,
+      external,
+      Math.min(maxErrors, diagnosticLimit),
+    );
+    const routes =
+      replacement ??
+      (profile?.incrementalDelivery
+        ? context.fragments.size
+          ? incrementalSchedule
+          : incrementalMergeGate
+        : context.fragments.size
+          ? standardSchedule
+          : standardMergeGate);
     const checks =
       standard || replacement ? routes.rules.map(rule => rule.prepare(context)) : undefined;
     let visitors = !replacement && customRules ? customRules.map(rule => rule(context)) : undefined;
@@ -341,16 +418,16 @@ export function validate(
         if (!proof) visitors.push(visitor);
         else {
           for (const part of visitorsOf(visitor)) {
-            const track = (hook: Visitor['enter']): Visitor['enter'] =>
+            const track = (hook: Visitor['enter'], entering: boolean): Visitor['enter'] =>
               hook &&
               ((node, info) => {
                 active = rule;
                 const flow = hook.call(part, node, info);
-                if (flow !== Next) pending.delete(rule);
+                if (flow === Break || (entering && flow === Skip)) pending.delete(rule);
                 active = undefined;
                 return flow;
               });
-            visitors.push({ enter: track(part.enter), leave: track(part.leave) });
+            visitors.push({ enter: track(part.enter, true), leave: track(part.leave, false) });
           }
         }
       }
@@ -441,8 +518,14 @@ export function validate(
 }
 
 export declare namespace validate {
+  interface LiteralCheck {
+    readonly name: string;
+    readonly literal: Value;
+    readonly coordinate: string;
+  }
   interface Options extends ValidationOptions {
     readonly traversal?: {
+      literals?: LiteralCheck[] | null;
       checkedCustomLiteral: boolean;
       schemaIntrospection: boolean;
     };

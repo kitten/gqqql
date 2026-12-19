@@ -30,7 +30,7 @@ function freezeTree(root: Document): void {
   }
 }
 
-const maxDocuments = 256;
+export const maxDocuments = 256;
 const maxBytes = 8 * 1024 * 1024;
 function sourceBytes(source: string) {
   let bytes = source.length;
@@ -63,6 +63,7 @@ export class CachedDocument extends Parsed {
   #source: string;
   #policy: symbol;
   #bytes: number;
+  #chances = 0;
 
   constructor(document: Document, source: string, policy: ResolvedSecurity, bytes = 0) {
     super(document);
@@ -85,10 +86,14 @@ export class CachedDocument extends Parsed {
       if (bytes > maxBytes) return document;
 
       const entry = new CachedDocument(document, source, policy, bytes);
+      let remaining = documents.size;
       while (documents.size === maxDocuments || retained + bytes > maxBytes) {
-        const evicted = (oldest ??= documents.values()).next().value!;
-        retained -= evicted.#bytes;
-        documents.delete(evicted.#source);
+        const candidate = (oldest ??= documents.values()).next().value!;
+        documents.delete(candidate.#source);
+        if (remaining-- > 0 && candidate.#chances && candidate.#bytes + bytes <= maxBytes) {
+          candidate.#chances--;
+          documents.set(candidate.#source, candidate);
+        } else retained -= candidate.#bytes;
       }
 
       documents.set(source, entry);
@@ -152,6 +157,7 @@ export class CachedDocument extends Parsed {
         if (previous) previous.inputs = plan;
         else proofs!.set(schema, { standard, rules: new WeakSet(), inputs: plan });
       }
+      if (owned && owned.#bytes) owned.#chances = 3;
       return recipes ? standardValidationHit : EMPTY;
     }
     if (!additionalRules && !prepare) {

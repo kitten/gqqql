@@ -60,6 +60,7 @@ type Read = IteratorResult<unknown>;
 type SourceScope = ListCursor['scope'];
 type Selection = ReturnType<typeof collectIncrementalFields>;
 
+const noDeferred: Selection['deferred'] = [];
 const defaultMaxPending = Infinity;
 const streamBatchSize = 64;
 const maxConcurrentStages = 64;
@@ -883,6 +884,8 @@ export class IncrementalDelivery<Context> implements StageCollector {
     if (scope instanceof RecipeScope) {
       const prepared = scope.incremental(type);
       if (prepared) return prepared;
+      const fields = scope.fields(type);
+      if (fields) return { fields, deferred: noDeferred };
     }
     const cached = this.collection?.partitionFor(scope, type);
     if (cached) return cached;

@@ -72,6 +72,18 @@ selection metadata on variable-controlled child fields and on a list of
 eight objects to include ordinary collection and multi-row dispatch.
 Check the same authored response before timing each variant.
 
+Run `pnpm run bench reuse.bench.ts` for the reuse matrix. Compare fresh
+parse and execution, the first two calls together under each grammar, and repeated execution.
+Include equivalent and alternating selectors, sibling-only features,
+literal projection, built-in arguments with an unrelated scalar, host
+caches and completed versus interrupted visitors. Check shim fallback
+bindings, validation modes and zero, sparse and over-budget live scalar
+occurrences. Exercise both grammars, alternating inclusion, an eligible
+operation after its sibling fails admission, and timed and untimed staged
+delivery. Before timing, check both alternating results, callback counts,
+scalar order and merged-node identity on each measured runner. Include a
+separate repeated ineligible operation to isolate failed admission.
+
 ## Shim performance parity gate
 
 Run the short matrix and shim scoreboard before a milestone push (LLP 0001).

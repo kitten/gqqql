@@ -26,6 +26,15 @@ Keep the standard success array and the runner's validation cache hit
 distinct from each other and from the shared empty AST list. Freeze these
 shared results in development before exposing them.
 
+For default validation without options, a single parser-owned query with
+no variables or directives can establish a standard pass by walking
+distinct response keys on concrete objects. Require direct fields, no
+declared or supplied arguments, and the matching object or leaf shape at
+every position. These conditions exclude references, value checks and
+merge conflicts. On any uncertainty, run the ordinary rule schedule from
+the beginning so error order and limits are unchanged. Keep configured
+rules, traversal observers and admission policies on that schedule.
+
 Keep builtin dispatch descriptors weakly keyed by rule factory. Descriptors
 contain static kinds and preparation functions, never validation contexts or documents.
 
@@ -52,7 +61,9 @@ Keep the runner's additional rules separate from public replacement lists.
 Prepare missing checks in one walk. Handle unknown fields and types
 in external visitors. A visitor's Skip or Break must not suppress sibling
 checks. Apply one error cap across the walk. Publish completed obligations
-only after traversal returns normally (LLP 0016).
+only after traversal returns normally (LLP 0016). An implicit return continues
+the walk just like Next. Withhold a rule's pass on Break in either hook or
+Skip in enter. Skip in leave has no effect on traversal.
 
 Count operations and anonymous definitions while indexing fragments.
 Preserve the first supplied value and report each subsequent duplicate
@@ -387,7 +398,9 @@ unattributed default. Derive coordinates on demand and use the ordinary
 printer for visible literals. Skip formatting when the host masks a thrown
 error, the shim returns the original GraphQL error, or a rejection only
 signals that the error budget was exceeded. Preserve supplied locations. Never replay
-source to locate an input.
+source to locate an input. The shim may capture bounded typed occurrences
+on a successful walk for subsequent live validation (LLP 0011). Replay
+them through the same rejection, masking and diagnostic limits.
 
 Bound the quoted literal and the embedded hook message independently.
 End each shortened prefix with `... (truncated)`. A

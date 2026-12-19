@@ -71,27 +71,51 @@ shared structural plan.
 
 ### Operation recipes
 
-Keep one private WeakMap keyed by the exact native Document object. Do not
-hash or print the document to find a plan. Retain one slot for its selected
-operation and exact schema identity, held weakly. Keep the admitted slot for
-the document's lifetime. Send a different schema or operation through
-ordinary execution without replacing the slot or retrying admission.
-Choose bounded reuse for warm performance while preserving fresh throughput.
-Allocate a private sighting slot in
-the parser-owned document at construction. Set it on the first direct
-execution without touching the WeakMap or attaching a separate mark.
-Keep caller-supplied structural roots request-local. Attempt bounded admission
-on repeated direct execution or repeated requests with an eligible HTTP reuse proof.
+Key recipes by exact native document identity in a private WeakMap.
+For host caches, keep that map on the runner so a surviving host entry
+cannot keep its recipes alive after runner disposal. Hold the schema key
+weakly. Use ordinary execution on a different schema.
+
+For a host cache, give each runner a clock of 256 weak document references.
+Claim one slot on the first compilation attempt, including a failed one.
+Keep initial sighting counts on weak keys outside the clock so one-off
+requests cannot displace recipes. A successful lookup marks the document
+for one more turn. When full, start successive searches at triangular
+offsets modulo 256 (0, 1, 3, 6, ...). This visits every starting slot in
+256 replacements and avoids following a sequential scan just above capacity.
+Walk backwards past marked slots, clearing their marks, and replace the
+first unmarked or collected slot. Drop all attempts
+for that document together. A later request starts counting sightings again.
+Leave host documents, validation successes and active executions alone.
+
+Retain up to eight operation attempts per document, including failures.
+Recheck the selected operation, slots and budget after validation callbacks can reenter execution.
+Give the first operation a direct lookup and allocate the short list of
+other attempts only when needed. A failed compilation costs 64 accounting
+bytes and suppresses retries for that operation. Other operations may
+still qualify within the shared budget. Keep incumbents on a miss. This
+bounds work when callers alternate between unpreparable operations.
+An omitted name and the exact name select the same operation when it is
+the document's only operation, regardless of fragment definitions.
+
+Set the private sighting slot on the first standalone execution without
+touching the WeakMap. Attempt admission on repeated execution. For a
+caller-constructed readonly native document, require a fresh explicit
+standard validation pass on every call that accesses the map. Leave
+unchecked calls request-local. Bounded runner parses have their own proof
+and cannot enter through either direct route.
 A trusted runner using the default FIFO also builds the same bounded recipe during
 registration for each single validated query or mutation, including documents with
 `@defer` or `@stream` selections (LLP 0015). Bind it to the exact operation and
 schema used for that registration.
-Apply the same admission rules on incremental-enabled schemas for untimed
+Apply the same admission rules on incremental-enabled schemas for all
 requests, including documents with `@defer` or `@stream` selections. Keep
-timed staged requests on the ordinary delivery path so every collection
-scope checks the deadline. Preserve the exact selected operation, delivery
-routing and the schema's list semantics on every hit. Route documents
-containing delivery directives through `IncrementalDelivery` on both hits
+timed staged requests on IncrementalDelivery even without delivery
+directives so every collection scope checks the deadline. Use fixed
+groups as immediate partitions when there are no delivery directives.
+Keep the stored routing decision independent of the request deadline. Preserve the exact selected operation, delivery
+routing and the schema's list semantics on every hit. Route selected operations
+with reachable delivery directives through `IncrementalDelivery` on both hits
 and misses (LLP 0010).
 
 Direct execution borrows readonly documents by identity (LLP 0003).
@@ -105,9 +129,8 @@ use its completed success result. A zero error
 budget or replacement rules cannot supply this evidence. Run requested
 checks even on a recipe hit and bind the recipe without rebuilding a plan. Treat completed static checks
 separately from plan eligibility. Keep request-dependent input checks,
-literal coercion and operation selection live. For documents retained in
-the default FIFO, require an eligible HTTP reuse proof before using the same
-WeakMap (a standard-validation stamp hit for open requests or parser proof
+literal coercion and operation selection live. For runner-owned or host-cached documents,
+require an eligible runner reuse proof before looking up a recipe (a standard-validation stamp hit for open requests or parser proof
 matching the registered source and runner policy for trusted requests).
 
 Choose shared or ordinary planning at operation entry. On a miss, use
@@ -115,21 +138,28 @@ the ordinary collector and executor without plan-specific dispatch
 checks. Both routes use the same field completion.
 
 Retain only fixed projection instructions, fixed-inclusion field groups by selection scope and concrete
-type, their scope index, schema field metadata, input policy coverage,
+type, schema field metadata, input policy coverage,
 cursor eligibility and its concrete root target, and one readonly
 descriptor per prepared field. Bind callbacks from the
 current request's resolver registries once for each grouped field dispatch,
 before walking its parents. Do not retain functions supplied by a request or assume that
 the same schema supplies the same registries.
-Share readonly selection-set lists and merge arrays with resolver views.
+Follow prepared child links directly. Build a selection-set index only for
+dynamic collection or incremental partitioning, once the
+recipe fits. Share readonly selection-set lists and merge arrays with resolver views.
 Create child scope views and their concrete maps lazily per request.
 Keep execution caches private. Recompute variables, arguments, conditional inclusion,
 abstract-type resolution, deadlines, cancellation and response state.
 For incremental documents, recipes may additionally retain fixed
 incremental field partitions and deferred scopes (when neither inclusion
 nor `@defer` directives depend on variables) within the same per-document
-byte budget. Use the ordinary collector for variable-dependent scopes and
-ordinary planning for fragment-argument operations.
+byte budget. Collect scopes that cross a parameterized spread per request,
+including omitted arguments with defaults. Keep fixed parents and bind
+locals anew. For ordinary queries without fragment bindings, a flat root
+of distinct field keys with at least one unconditional field can retain
+descriptors in source order. Filter them against current variables before
+dispatch. Collect other variable-dependent scopes normally. Never cache
+an inclusion outcome or treat a conditional group as fixed for projection.
 
 For a fixed field whose built-in scalar arguments all bind directly to
 variables, a recipe can retain the argument names, variable names,
@@ -165,9 +195,9 @@ positions. Use a temporary binding index for every other wide layout.
 
 Bound the retained recipe by both authored size and an absolute limit.
 Allow 512 accounting bytes per definition or selection up to 128 KiB per
-document. One slot per document therefore limits the default 256-entry
-FIFO to 32 MiB of recipe charges, independent of its source byte budget
-(LLP 0016). Documents held outside the FIFO retain the same per-document
+document across all operations. This limits both the default FIFO and
+a runner's host recipe cache to 32 MiB of recipe charges each, independent
+of source bytes (LLP 0016). Direct execution has the same per-document
 limit without a shared budget.
 These charges estimate structural storage, not heap size.
 Charge the fragment index, selection inspection, concrete expansion,
@@ -186,7 +216,10 @@ root field directly. Dispatch multi-field roots through the ordinary
 record path, including roots with repeated keys. Collect them once per
 dispatch without constructing a separate direct schedule. Cache direct
 child schedules for projection only for directive-free, known fields with
-distinct response keys. Reuse the field array on breadth fallback and
+distinct response keys. On a recipe hit use the fixed concrete group
+directly, including literal directives, merged fields and fragments.
+Require exactly one collected field for the root shortcut.
+Reuse the field array on breadth fallback and
 materialise selection wrappers only for public scope inspection.
 When the input-policy walk collects the ordinary query or mutation root,
 reuse that group within the same request and bindings. Keep nested policy
@@ -223,7 +256,10 @@ the prepared layout proves adjacent reuse. Otherwise wait for the same
 definition to recur and limit reuse to eight declared and supplied
 arguments. Reset the slots on a change of eligible definition. Always
 bind at the field's turn. Use ordinary binding for wider unprepared
-fields, scalar hooks or fragment arguments.
+fields, hook-dependent inputs or fragment arguments. Without a supplied
+input plan, a prepared alias whose argument types all unwrap to built-in
+scalars may use default slots even with a scalar registry. Preserve the
+current plan for previously checked inputs and mapped enums.
 
 Read prepared positions or prefixes directly. Consume supplied arguments
 in order for set presence bits. Discard any temporary name index after
@@ -755,7 +791,8 @@ and the request's resolver registries. Custom scalar leaves, conditional
 or unsupported child shapes and staged work use ordinary breadth completion.
 Resolve selected `__typename` from the concrete parent type without reading
 a source property. Fall back to ordinary completion for timed selections
-containing `__typename` and for timed incremental-profile work, and check
+containing `__typename`, fragments, directives or multiple authored root
+selections and for timed incremental-profile work. Check
 the deadline before adopting projected output.
 Use canonical built-in scalar coercion
 for projected results.

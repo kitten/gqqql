@@ -4,6 +4,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { parse } from '@gqqql/query-parser';
 import { resolveSecurity } from '../security';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
+import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
 import { createGraphQL } from '../index';
 import { createRunner } from '../runner';
@@ -25,12 +26,10 @@ vi.mock('@gqqql/execution/internal', async load => {
 const sdl = 'type Query { row: Row echo(value: Int): Int } type Row { id: Int label: String }';
 const schema = buildTestSchema(sdl);
 
-test('admits a bounded recipe only for eligible default FIFO documents', async () => {
+test('admits a bounded recipe only for proven retained documents', async () => {
   const source = { query: '{ row { id } }' };
   for (const options of [
-    { parseCache: new Map() },
     { parseCache: false as const },
-    { additionalRules: [() => ({})] },
     { trustedDocuments: new Map([['row', source.query]]), parseCache: false as const },
   ]) {
     const excluded = createRunner({ schema, ...options });
@@ -44,6 +43,7 @@ test('admits a bounded recipe only for eligible default FIFO documents', async (
   for (const active of [schema, withIncrementalDirectives(schema)]) {
     const runner = createRunner({
       schema: active,
+      additionalRules: [() => ({ leave() {} })],
       security: { limits: { maxAliasesPerOperation: 256 } },
     });
     const runFetch = createFetchHandler(runner);
@@ -58,12 +58,53 @@ test('admits a bounded recipe only for eligible default FIFO documents', async (
   }
 });
 
-test.each([false, true])(
-  'requires WebSocket admission proof for reuse (trusted %s)',
-  async trusted => {
+test('reuses open recipes only after every additional rule has passed', async () => {
+  const passed = vi.fn<ValidationRule>(() => ({ enter() {}, leave: () => 1 }));
+  const retry = vi
+    .fn<ValidationRule>(() => ({}))
+    .mockImplementationOnce(context => {
+      context.report('Rejected');
+      return {};
+    });
+  const merges: object[] = [];
+  const run = createRunner({
+    schema,
+    additionalRules: [passed, retry],
+    resolvers: {
+      'Query.row': (_, __, ___, field) => {
+        merges.push(field.mergedNodes!);
+        return { id: 1, label: 'ok' };
+      },
+    },
+  });
+  const input = { query: '{ row { id } row { label } }' };
+  attempts.mockClear();
+  expect((await run.run(input)).phase).toBe('validation');
+  expect(attempts).not.toHaveBeenCalled();
+  for (let i = 0; i < 5; i++) {
+    expect((await run.run(input)).result).toEqual({
+      data: { row: { id: 1, label: 'ok' } },
+    });
+  }
+  expect(passed).toHaveBeenCalledOnce();
+  expect(retry).toHaveBeenCalledTimes(2);
+  expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true]);
+  expect(merges[3]).toHaveLength(2);
+  expect(merges[4]).toBe(merges[3]);
+});
+
+test.each([
+  [false, false],
+  [false, true],
+  [true, false],
+])(
+  'requires WebSocket admission proof for reuse (trusted %s, host %s)',
+  async (trusted, cached) => {
     const query = '{ row { id } }';
     const connection = createWebSocketRunner({
       schema,
+      parseCache: cached ? new Map() : undefined,
+      additionalRules: [() => ({ enter() {} })],
       trustedDocuments: trusted ? new Map([['row', query]]) : undefined,
     })({ protocol: graphqlTransportWs, send() {}, close: vi.fn() });
     await connection.receive('{"type":"connection_init"}');
@@ -405,9 +446,9 @@ test('prepares trusted queries, @defer and @stream documents on incremental-enab
     expect(await response.text()).toContain('"other":{"label":"ok"}');
   }
   expect(timedMerges).toHaveLength(2);
-  expect(timedMerges[1]).not.toBe(timedMerges[0]);
+  expect(timedMerges[1]).toBe(timedMerges[0]);
   expect(timedChildMerges).toHaveLength(2);
-  expect(timedChildMerges[1]).not.toBe(timedChildMerges[0]);
+  expect(timedChildMerges[1]).toBe(timedChildMerges[0]);
   for (let i = 0; i < 2; i++) {
     expect((await timed.run({ documentId: 'defer' })).result).toEqual({
       data: { row: { child: { id: 2, label: 'nested' } }, other: { label: 'ok' } },
@@ -415,6 +456,7 @@ test('prepares trusted queries, @defer and @stream documents on incremental-enab
   }
   expect(timedChildMerges).toHaveLength(4);
   expect(timedChildMerges[3]).toBe(timedChildMerges[2]);
+  expect(timedChildMerges[2]).toBe(timedChildMerges[0]);
 });
 
 test('prepares trusted WebSocket queries and @defer documents from the first subscribe message', async () => {
@@ -528,4 +570,173 @@ test('retains ASTs and falls back cleanly for non-preparable trusted documents',
   expect(secondWide.operation).toBe(firstWide.operation);
   expect(wideMerges).toHaveLength(2);
   expect(wideMerges[1]).not.toBe(wideMerges[0]);
+});
+
+test('checks fresh Fetch inputs after a completed visitor admits a recipe', async () => {
+  const rule = vi.fn<ValidationRule>(() => ({ enter() {}, leave() {} }));
+  const runner = createRunner({
+    schema,
+    additionalRules: [rule],
+    resolvers: { 'Query.echo': (_, args) => args.value },
+  });
+  const query = 'query Read($n:Int!){echo(value:$n)}';
+  attempts.mockClear();
+  const handle = createFetchHandler(runner);
+  for (const n of [1, 2, 3, 4, 5, 'bad']) {
+    const response = await handle(
+      new Request('http://localhost/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query, variables: { n } }),
+      }),
+    );
+    const result = await response.json();
+    if (n === 'bad') expect(result).toHaveProperty('errors');
+    else expect(result).toEqual({ data: { echo: n } });
+  }
+  expect(rule).toHaveBeenCalledOnce();
+  expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true, true]);
+});
+
+test('host cache reuse follows document ownership, eviction and the runner policy', async () => {
+  const parseCache = new Map();
+  const groups: object[] = [];
+  const rule = vi.fn(() => ({}));
+  const make = () =>
+    createRunner({
+      schema,
+      parseCache,
+      additionalRules: [rule],
+      resolvers: {
+        'Query.row': (_, __, ___, field) => {
+          groups.push(field.mergedNodes!);
+          return { id: 3, label: 'ok' };
+        },
+      },
+    });
+  const input = { query: '{row{id} row{label}}' };
+  const run = make();
+  for (const runner of [run, make(), run]) {
+    attempts.mockClear();
+    for (let i = 0; i < 5; i++)
+      expect((await runner.run(input)).result).toEqual({
+        data: { row: { id: 3, label: 'ok' } },
+      });
+    expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true]);
+    expect(groups.at(-1)).toBe(groups.at(-2));
+  }
+  expect(groups[4]).not.toBe(groups[9]);
+  expect(rule).toHaveBeenCalledTimes(3);
+  parseCache.set([...parseCache.keys()][0], parse('{row{label}}'));
+  expect((await run.run(input)).result).toEqual({
+    data: { row: { id: 3, label: 'ok' } },
+  });
+  expect(groups.at(-1)).not.toBe(groups.at(-2));
+  expect(rule).toHaveBeenCalledTimes(4);
+});
+
+test('admits a plain operation during timed staged requests and reuses it inline', async () => {
+  const groups: object[] = [];
+  const runner = createRunner({
+    schema: withIncrementalDirectives(schema),
+    security: { deadlines: { queryMs: 5000 } },
+    resolvers: {
+      'Query.row': (_, __, ___, field) => {
+        groups.push(field.mergedNodes!);
+        return { id: 3, label: 'ok' };
+      },
+    },
+  });
+  const input = { query: '{row{id} row{label}}' };
+  const handle = createFetchHandler(runner);
+  for (let i = 0; i < 6; i++) {
+    const response = await handle(
+      new Request('http://localhost/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+        body: JSON.stringify(input),
+      }),
+    );
+    expect(await response.text()).toContain('"id":3,"label":"ok"');
+  }
+  expect(groups[4]).toBe(groups[5]);
+  expect((await runner.run(input)).result).toEqual({
+    data: { row: { id: 3, label: 'ok' } },
+  });
+  expect(groups[6]).toBe(groups[5]);
+});
+
+test('keeps a warm recipe through one-off requests and replaces it as demand shifts', async () => {
+  let merged: object | undefined;
+  const runner = createRunner({
+    schema,
+    resolvers: {
+      'Query.row': (_, __, ___, field) => {
+        merged = field.mergedNodes;
+        return { id: 1, label: 'ok' };
+      },
+    },
+  });
+  async function run(id: number, count: number) {
+    const query = '{ row { id } row { label } } #' + id;
+    for (let i = 0; i < count; i++) {
+      expect((await runner.run({ query })).phase).toBe('execution');
+    }
+    return merged;
+  }
+  const hot = await run(0, 4);
+  expect(hot).toHaveLength(2);
+  for (let i = 1; i <= 800; i++) await run(i, 1);
+  expect(await run(0, 1)).toBe(hot);
+  for (let i = 1; i <= 1024; i++) await run(i, 1);
+  expect(await run(0, 1)).not.toBe(hot);
+});
+
+test('evicts cold host recipes without evicting documents or validation successes', async () => {
+  const parseCache = new Map();
+  const passed = vi.fn<ValidationRule>(() => ({}));
+  let merged: object | undefined;
+  const runner = createRunner({
+    schema,
+    parseCache,
+    additionalRules: [passed],
+    resolvers: {
+      'Query.row': (_, __, ___, field) => {
+        merged = field.mergedNodes;
+        return { id: 1, label: 'ok' };
+      },
+    },
+  });
+  async function run(id: number, count = 1) {
+    const input = { query: '{ row { id } row { label } } #' + id };
+    for (let i = 0; i < count; i++) {
+      merged = undefined;
+      const result = await runner.run(input);
+      expect(result.phase).toBe('execution');
+      expect(merged).toHaveLength(2);
+    }
+    return merged;
+  }
+
+  const groups = [];
+  for (let id = 0; id < 256; id++) groups.push(await run(id, 4));
+  const hot = groups[0];
+  const cold = groups[255];
+  expect(await run(0)).toBe(hot);
+  groups.push(await run(256, 4));
+  expect(await run(0)).toBe(hot);
+  expect(await run(255)).not.toBe(cold);
+  groups[255] = await run(255, 2);
+  expect(await run(255)).toBe(groups[255]);
+
+  for (let pass = 0; pass < 3; pass++) {
+    let hits = 0;
+    for (let id = 0; id < groups.length; id++) {
+      if ((await run(id)) === groups[id]) hits++;
+      else groups[id] = await run(id, 2);
+    }
+    expect(hits).toBeGreaterThan(230);
+  }
+  expect(parseCache.size).toBe(257);
+  expect(passed).toHaveBeenCalledTimes(257);
 });

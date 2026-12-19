@@ -32,7 +32,12 @@ import {
 } from './language/index';
 import { composite, getVisitFn, parallel } from './language/visitor';
 import { visitFragmentSpreads } from './language/spreads';
-import { parsedDocument, validationPasses, viewNativeNode } from './language/conversion';
+import {
+  parsedDocument,
+  validationPasses,
+  viewNativeNode,
+  type ValidationPasses,
+} from './language/conversion';
 import {
   GraphQLEnumType,
   GraphQLInputObjectType,
@@ -691,16 +696,17 @@ export function validate(
     throw new RangeError('maxErrors must be a non-negative integer.');
   }
 
-  const cacheable =
-    rules.length > 0 && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets;
-  const known: WeakSet<ValidationRule | typeof specifiedRules> | undefined = cacheable
-    ? validationPasses(documentAST, schema, false)
-    : undefined;
+  if (!rules.length) return [];
+
+  const mode =
+    (options?.hideSuggestions === false ? 1 : 0) |
+    (options?.allowEmptySelectionSets === true ? 2 : 0);
+  const known = validationPasses(documentAST, schema, false, mode);
   if (rules === specifiedRules && known?.has(specifiedRules)) return [];
   try {
-    const issues = runRules(schema, documentAST, rules, max, options, known, cacheable);
-    if (rules === specifiedRules && cacheable && max > 0 && !issues.length) {
-      const passed = known ?? validationPasses(documentAST, schema, false);
+    const issues = runRules(schema, documentAST, rules, max, options, known, mode);
+    if (rules === specifiedRules && max > 0 && !issues.length) {
+      const passed = known ?? validationPasses(documentAST, schema, false, mode);
       if (passed?.has(ValuesOfCorrectTypeRule) && passed.has(MaxIntrospectionDepthRule)) {
         passed.add(specifiedRules);
       }
@@ -718,8 +724,8 @@ function runRules(
   rules: readonly ValidationRule[],
   max: number,
   options?: ValidationOptions,
-  known?: WeakSet<ValidationRule>,
-  cacheable = false,
+  known?: ValidationPasses,
+  mode?: number,
 ): readonly GraphQLError[] {
   let native: NativeRule[];
   const custom: ValidationRule[] = [];
@@ -728,8 +734,12 @@ function runRules(
     custom.push(MaxIntrospectionDepthRule);
   } else {
     native = [];
+    const mayEdit =
+      rules !== specifiedRules &&
+      known?.has(MaxIntrospectionDepthRule) &&
+      rules.some(rule => !known.has(rule) && !adapters.has(rule));
     for (const rule of rules) {
-      if (known?.has(rule)) continue;
+      if (known?.has(rule) && !(mayEdit && rule === MaxIntrospectionDepthRule)) continue;
       const implementation = adapters.get(rule);
       if (implementation) native.push(implementation);
       else custom.push(rule);
@@ -738,11 +748,26 @@ function runRules(
   if (!native.length && !custom.length) return [];
 
   const parsed = parsedDocument(documentAST);
-  const traversal =
+  const traversal: NativeValidation.Options['traversal'] =
     parsed && native.length ? { checkedCustomLiteral: true, schemaIntrospection: true } : undefined;
   const plan = options?.[inputPlan];
   const hooks = native.includes(valueChecks) ? (plan?.scalars ?? scalarHooks(schema)) : undefined;
   const scalars = hooks?.size ? hooks : undefined;
+  const replay =
+    !plan && scalars && native.length === 1 && native[0] === valueChecks && !custom.length
+      ? (known?.literals ?? undefined)
+      : undefined;
+  if (
+    traversal &&
+    mode !== undefined &&
+    known?.literals === undefined &&
+    !plan &&
+    scalars &&
+    max > 0 &&
+    native.indexOf(valueChecks) === native.lastIndexOf(valueChecks)
+  ) {
+    traversal.literals = [];
+  }
   const document = native.length ? (parsed ?? toNativeDocument(documentAST)) : undefined;
   const nativeOptions: NativeValidation.Options | undefined = document
     ? {
@@ -777,11 +802,20 @@ function runRules(
       }
     : undefined;
   const records = document
-    ? validateNative(compatibilitySchema(toNativeSchema(schema), document), document, nativeOptions)
+    ? validateNative(
+        compatibilitySchema(toNativeSchema(schema), document),
+        document,
+        nativeOptions,
+        replay,
+      )
     : [];
   const passed =
-    cacheable && max > 0 && parsed && (custom.length || !records.length)
-      ? (known ?? validationPasses(documentAST, schema))
+    mode !== undefined &&
+    max > 0 &&
+    parsed &&
+    (custom.length || !records.length) &&
+    (!mode || native.length || custom.includes(MaxIntrospectionDepthRule))
+      ? (known ?? validationPasses(documentAST, schema, true, mode))
       : undefined;
   if (
     traversal &&
@@ -793,6 +827,9 @@ function runRules(
     custom.length = 0;
   }
   if (passed && traversal && !records.length) {
+    if (traversal.literals === null || traversal.literals?.length) {
+      passed.literals = traversal.literals;
+    }
     for (const rule of rules) {
       if (
         adapters.has(rule) &&
@@ -850,7 +887,9 @@ function runRules(
     });
     visit(documentAST, visitWithTypeInfo(typeInfo, parallel(visitors, track)));
     if (passed && track && !track.edited) {
-      for (const rule of track.pending) passed.add(rule);
+      for (const rule of track.pending) {
+        if (!mode || rule === MaxIntrospectionDepthRule) passed.add(rule);
+      }
     }
   } catch (cause) {
     if (cause !== stop) throw cause;

@@ -22,7 +22,8 @@ by default. Bounded calls that omit the name ceiling leave names unrestricted.
 Apply the runner's configurable limits only on bounded entry (LLP 0018).
 A limit error is terminal in either grammar.
 Give the runner a plain document root even for trusted or unlimited inputs.
-Keep the direct-execution sighting slot on standalone parses only (LLP 0009).
+Keep the direct-execution sighting slot on standalone parses only,
+including both fragment argument grammars and counted parses (LLP 0009).
 Preserve packed admission bounds when the runner stamps the first parse
 in place (LLP 0016).
 

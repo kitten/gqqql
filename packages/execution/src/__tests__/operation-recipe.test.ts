@@ -5,6 +5,7 @@ import { Kind, type Operation } from '@gqqql/ast';
 import * as values from '@gqqql/values';
 import { InputPlan } from '@gqqql/values/internal';
 import { parse } from '@gqqql/query-parser';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
@@ -85,8 +86,13 @@ test('projects concrete type names without reading source discriminators', async
   expect(read).not.toHaveBeenCalled();
 });
 
-test('retains timed sibling paths after warming a concrete type projection', () => {
-  const document = parse('{ row { kind: __typename one } }');
+test.each([
+  '{ row { kind: __typename one } }',
+  '{ row { ...More } } fragment More on Row { kind: __typename one }',
+  '{ row { kind: __typename } row { one } }',
+  '{ row { one } row { kind: __typename } }',
+])('retains timed sibling paths after warming %s', source => {
+  const document = parse(source);
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const readOne = vi.fn(() => 1);
   try {
@@ -106,10 +112,13 @@ test('retains timed sibling paths after warming a concrete type projection', () 
     clock.mockReturnValue(0);
     expect(execute({ schema, document, root, ...{ [operationDeadline]: 10 } })).toMatchObject({
       data: { row: null },
-      errors: [
-        { path: ['row', 'kind'], extensions: { code: 'OPERATION_TIMEOUT' } },
-        { path: ['row', 'one'], extensions: { code: 'OPERATION_TIMEOUT' } },
-      ],
+      errors: (source.indexOf('kind') < source.indexOf('one')
+        ? ['kind', 'one']
+        : ['one', 'kind']
+      ).map(name => ({
+        path: ['row', name],
+        extensions: { code: 'OPERATION_TIMEOUT' },
+      })),
     });
     expect(readOne).not.toHaveBeenCalled();
   } finally {
@@ -249,6 +258,30 @@ test('reuses structural work while binding current resolvers and variables only 
   });
 });
 
+test.each([null, 'A'])(
+  'shares a sole operation across selector forms after admission with %s',
+  async operationName => {
+    const document = parseWithFragmentArguments(
+      'query A { ...F } fragment F on Query { row { one } }',
+    );
+    const request = { schema, document, operationName, root: { row: { one: 1 } } };
+    for (let i = 0; i < 2; i++) await execute(request);
+    const program = findOperationRecipe(document, schema, operationName);
+    expect(program).toBeTruthy();
+    for (const name of [undefined, 'A', null, 'A']) {
+      expect(await execute({ ...request, operationName: name })).toEqual({
+        data: { row: { one: 1 } },
+      });
+      expect(findOperationRecipe(document, schema, name ?? null)).toBe(program);
+    }
+    expect(findOperationRecipe(document, schema, operationName === null ? 'A' : null)).toBe(
+      program,
+    );
+    expect(await execute({ ...request, operationName: 'B' })).toHaveProperty('errors');
+    expect(await execute({ ...request, operationName: '' })).toHaveProperty('errors');
+  },
+);
+
 test('keeps the admitted direct recipe while alternating operations and schemas', async () => {
   const document = parse('query A { row { x: one } } query B { row { x: two } }');
   const other = buildTestSchema('type Query { row: Row } type Row { one: String two: String }');
@@ -258,6 +291,7 @@ test('keeps the admitted direct recipe while alternating operations and schemas'
   const recipe = findOperationRecipe(document, schema, 'A');
   expect(recipe).toMatchObject({ operation: document.definitions[0] });
 
+  expect(await execute({ ...a, operationName: null })).toHaveProperty('errors');
   for (let call = 0; call < 5; call++) {
     expect(await execute({ ...a, operationName: 'B' })).toEqual({ data: { row: { x: 8 } } });
     expect(await execute({ ...a, schema: other, root: { row: { one: 'a' } } })).toEqual({
@@ -428,6 +462,16 @@ test('prepares only adjacent aliases and binds each at its own turn', async () =
     return args.i;
   };
   const request = { schema, document, plainResolvers: { 'Query.f': echo, 'Query.g': echo } };
+  const scalars = new Map([['Extra', { coerceLiteral: () => 1 }]]);
+  for (let i = 0; i < 3; i++) {
+    expect(await execute({ ...request, scalars, validate: true })).toEqual({
+      data: { first: 1, second: 2, g: 3, last: 4 },
+    });
+    expect(
+      (await execute({ ...request, scalars, validate: true, variables: { v: null } })).errors?.[0]
+        .path,
+    ).toEqual(['first']);
+  }
   for (let i = 0; i < 2; i++) {
     expect(await execute(request)).toEqual({ data: { first: 1, second: 2, g: 3, last: 4 } });
   }
@@ -2248,5 +2292,197 @@ test('times out each aliased __typename at its own list position on depth cutoff
     });
   } finally {
     clock.mockRestore();
+  }
+});
+
+test('a failed admission does not block an eligible sibling or retry on alternation', async () => {
+  const document = parse('query A($show:Boolean!){row @include(if:$show){one}} query B{row{two}}');
+  const request = {
+    schema,
+    document,
+    variables: { show: true },
+    root: { row: { one: 1, two: 2 } },
+  };
+  const validate = vi.spyOn(validation, 'validate');
+  try {
+    for (const operationName of ['A', 'A', 'B', 'A', 'B', 'B']) {
+      expect(await execute({ ...request, operationName })).toEqual({
+        data: { row: operationName === 'A' ? { one: 1 } : { two: 2 } },
+      });
+    }
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(findOperationRecipe(document, schema, 'A')).toBeUndefined();
+    expect(findOperationRecipe(document, schema, 'B')).toBeTruthy();
+  } finally {
+    validate.mockRestore();
+  }
+});
+
+test('bounds attempts across distinct operations and charges a shared document budget', async () => {
+  const document = parse(
+    Array.from({ length: 12 }, (_, i) => 'query A' + i + ' {row{one}}').join(' '),
+  );
+  const request = { schema, document, root: { row: { one: 1 } } };
+  for (let i = 0; i < 24; i++)
+    expect(await execute({ ...request, operationName: 'A' + (i % 12) })).toEqual({
+      data: { row: { one: 1 } },
+    });
+  const programs = Array.from({ length: 12 }, (_, i) =>
+    findOperationRecipe(document, schema, 'A' + i),
+  ).filter(Boolean);
+  expect(programs.length).toBe(8);
+  expect(new Set(programs.map(p => p!.budget)).size).toBe(1);
+  expect(programs[0]!.budget.remaining).toBeGreaterThanOrEqual(0);
+});
+
+test('only explicit standard passes admit caller documents and each call still validates', async () => {
+  const document = structuredClone(parse('{row{one}}'));
+  const request = { schema, document, root: { row: { one: 7 } } };
+  const validate = vi.spyOn(validation, 'validate');
+  try {
+    for (const mode of [false, { maxErrors: 0 }, { rules: [] }] as const)
+      await execute({ ...request, validate: mode });
+    expect(findOperationRecipe(document, schema, null)).toBeNull();
+    validate.mockClear();
+    for (let i = 0; i < 4; i++)
+      expect(await execute({ ...request, validate: true })).toEqual({ data: { row: { one: 7 } } });
+    expect(validate).toHaveBeenCalledTimes(4);
+    expect(findOperationRecipe(document, schema, null)).toBeTruthy();
+    const reject: ValidationRule = ctx => {
+      ctx.report('Rejected');
+      return {};
+    };
+    expect(await execute({ ...request, validate: { additionalRules: [reject] } })).toHaveProperty(
+      'errors',
+    );
+  } finally {
+    validate.mockRestore();
+  }
+});
+
+test('rechecks admission after nested validation fills the document slots', () => {
+  const names = Array.from({ length: 12 }, (_, i) => 'Read' + i);
+  const document = parse(names.map(name => 'query ' + name + ' { row { one } }').join(' '));
+  const run = (i: number) =>
+    execute({
+      schema,
+      document,
+      operationName: names[i],
+      validate: {
+        additionalRules: [
+          () => {
+            if (i + 1 < names.length) expect(run(i + 1)).toEqual({ data: { row: null } });
+            return {};
+          },
+        ],
+      },
+    });
+  execute({ schema, document, operationName: names[0] });
+  expect(run(0)).toEqual({ data: { row: null } });
+  expect(names.filter(name => findOperationRecipe(document, schema, name))).toEqual(
+    names.slice(-8),
+  );
+});
+
+test('reuses distinct root fields while evaluating conditional siblings in order', async () => {
+  const document = parse(
+    'query($show: Boolean!) { first: row { one } mid: row @include(if:$show) { two } last: row { one } }',
+  );
+  const row = vi.fn(() => ({ one: 1, two: 2 }));
+  for (const show of [true, false, true, false]) {
+    row.mockClear();
+    const result = await execute({
+      schema,
+      document,
+      variables: { show },
+      plainResolvers: { 'Query.row': row },
+    });
+    expect(Object.keys(result.data!)).toEqual(show ? ['first', 'mid', 'last'] : ['first', 'last']);
+    expect(row).toHaveBeenCalledTimes(show ? 3 : 2);
+  }
+  expect(findOperationRecipe(document, schema, null)).toBeTruthy();
+});
+
+test('projects collected literal directives and merged fragment children', async () => {
+  const document = parse(
+    'query { ...Root } fragment Root on Query { row @include(if:true) { ...Columns } row { one } } fragment Columns on Row { one hidden: two @skip(if:true) }',
+  );
+  const request = {
+    schema,
+    document,
+    root: {
+      row: {
+        one: 2,
+        get two() {
+          throw Error('excluded');
+        },
+      },
+    },
+  };
+  for (let i = 0; i < 4; i++) expect(await execute(request)).toEqual({ data: { row: { one: 2 } } });
+  expect(findOperationRecipe(document, schema, null)?.projection?.coordinates).toEqual(
+    new Set(['Row.one']),
+  );
+  expect(
+    await execute({
+      ...request,
+      fallbackResolver: (_, __, ___, field) => (field.name === 'row' ? request.root.row : 42),
+    }),
+  ).toEqual({ data: { row: { one: 42 } } });
+});
+
+test('uses prepared built-in slots beside nested live scalar inputs', async () => {
+  const schema = buildTestSchema(
+    'scalar Extra input Box {value:[Extra]} type Query {echo(n:[Int!]):Int custom(box:Box):Int}',
+  );
+  const document = parse(
+    '{a:echo(n:[1]) b:echo(n:2) c:custom(box:{value:[3]}) d:custom(box:{value:4})}',
+  );
+  const request = {
+    schema,
+    document,
+    plainResolvers: {
+      'Query.echo': (_: unknown, args: any) => args.n[0],
+      'Query.custom': (_: unknown, args: any) => args.box.value[0],
+    },
+  };
+  for (let i = 0; i < 2; i++) await execute(request);
+  const ordinary = vi.spyOn(InputPlan.prototype, 'arguments');
+  try {
+    for (const value of [17, 23]) {
+      ordinary.mockClear();
+      const coerceLiteral = vi.fn(() => value);
+      expect(
+        await execute({ ...request, scalars: new Map([['Extra', { coerceLiteral }]]) }),
+      ).toEqual({ data: { a: 1, b: 2, c: value, d: value } });
+      expect(coerceLiteral).toHaveBeenCalledTimes(2);
+      expect(ordinary).toHaveBeenCalledTimes(2);
+    }
+  } finally {
+    ordinary.mockRestore();
+  }
+});
+
+test('keeps an index only for scopes that can be rediscovered during collection', () => {
+  for (const [source, indexed] of [
+    ['{ row { one two } }', false],
+    ['{ row { one } row { two } }', false],
+    ['query($show:Boolean!) { row { one two @include(if:$show) } }', true],
+  ] as const) {
+    const document = parse(source);
+    for (const show of [false, true, false, true]) {
+      const result = execute({
+        schema,
+        document,
+        root: { row: { one: 1, two: 2 } },
+        variables: { show },
+      });
+      expect(result).toEqual({
+        data: { row: !show && source.includes('@include') ? { one: 1 } : { one: 1, two: 2 } },
+      });
+    }
+    const recipe = findOperationRecipe(document, schema, null);
+    expect(recipe).toBeTruthy();
+    expect(!!recipe?.read).toBe(indexed);
   }
 });

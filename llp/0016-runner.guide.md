@@ -307,9 +307,16 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   preserving resident entries. Otherwise retain the first parser tree in
   place. Treat the document as readonly. Only in development, freeze it
   iteratively to catch accidental writes without another recursive descent.
-  Evict oldest entries until it fits both caps. Subtract each
-  stored charge on eviction. A hit returns the same tree without refreshing
-  its position or charging again. Keep registration independent of FIFO
+  On an open request that reuses a complete validation pass, give the
+  document three chances to survive eviction. Reset the count on reuse.
+  A parse hit alone earns none. On a miss that needs space, move the
+  oldest entry to the back and spend one chance if available. Evict it
+  instead if it cannot fit beside the new source or has no chances left.
+  Limit rotations to one pass over the original residents per insertion,
+  then evict in FIFO order. Subtract charges only on eviction. This keeps
+  recurring queries through short scans of one-off traffic while ensuring
+  stale documents eventually yield their slots. Trusted requests keep
+  plain FIFO order. Keep registration independent of FIFO
   residency (LLP 0015). Disable retention with `parseCache: false` on either transport.
   For trusted documents, ignore a supplied host cache and keep the runner FIFO.
   For open requests, accept a synchronous `get` and `set` cache dedicated to
@@ -330,12 +337,18 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   subsets and alternating schema profiles. Never publish incomplete work on
   error cutoff, budget rejection or exception.
   Reuse structural plans for queries and mutations only when the HTTP or
-  WebSocket runner retains the document in its own FIFO. Require a matching
-  validation stamp for open requests and use ordinary planning when open
-  requests configure `additionalRules`. For trusted requests, match the parser
-  proof to the registered source and runner policy; registration already
-  discharged `additionalRules`, so they do not disable startup preparation or
-  recipe reuse. Apply the same recipe admission rules to untimed incremental
+  WebSocket runner verifies the document in its FIFO or host cache. Use a
+  runner-local weak document map for host recipes. Limit it to 256 documents
+  with attempts, independently of the host's parse cache. Evicting recipes
+  leaves parsing and validation proofs intact (LLP 0009). Host eviction releases
+  the entry once the document is unreachable, and releasing the runner
+  drops the map even when the host keeps the document. For open requests,
+  require a validation cache hit covering standard admission and every
+  configured additional rule. Use ordinary planning on the request that
+  completes missing checks. For trusted requests, match the parser proof to the
+  registered source and runner policy. Registration checks `additionalRules`
+  before startup preparation and recipe reuse.
+  Apply the same recipe admission rules to incremental
   documents (LLP 0009, LLP 0015). An enabled
   profile alone permits reuse. Bind each operation to its own inputs,
   cancellation signal and absolute deadline (LLP 0009). Preserve that

@@ -85,8 +85,11 @@ or a single JSON response. Both adapters handle backpressure and cancellation.
 ### Caching queries
 
 The default cache holds up to 256 parsed documents and 8 MiB of UTF-8
-source. It matches the exact query text and evicts the oldest entry first.
-A hit leaves the eviction order unchanged. Cached nodes are read-only
+source. It matches the exact query text. For open requests, reusing
+successful validation gives a document up to three extra turns in the
+queue before eviction. A miss scans the queue at most once for unused
+entries before falling back to first-in, first-out eviction. Trusted
+documents keep first-in, first-out eviction. Cached nodes are read-only
 and frozen in development.
 
 `parseCache: false` disables caching. The default cache skips individual

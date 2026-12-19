@@ -372,7 +372,8 @@ concrete scope. Charge the sum at every use with its own list multiplicity.
 When the schema declares field policies, omit traversal only with an
 unlimited cost ceiling and proof that every reachable selection is fixed
 and no selected concrete field has a pagination or bulk ID policy. Preserve every scope and final input deadline check.
-When the scope count depends on selection merging, retain the timed walk.
+Retain the timed walk for merged scopes and abstract type expansion, where
+uncached policy boundaries require additional deadline checks.
 Check the operation deadline during policy traversal. Where cost is
 charged, visit each ordered merged selection scope, fragment binding and
 concrete type combination once per request. Charge its subtree cost at
