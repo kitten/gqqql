@@ -287,7 +287,7 @@ export function validate(
         if (traversal?.literals && !replay) {
           const coordinate = frames[depth - 1].input?.coordinate ?? name;
           if (traversal.literals.length === 64 || coordinate.length > 256) {
-            traversal.literals = undefined;
+            traversal.literals = null;
           } else traversal.literals.push({ name, literal, coordinate });
         }
         if (result.ok) {
@@ -476,7 +476,7 @@ export declare namespace validate {
   }
   interface Options extends ValidationOptions {
     readonly traversal?: {
-      literals?: LiteralCheck[];
+      literals?: LiteralCheck[] | null;
       checkedCustomLiteral: boolean;
       schemaIntrospection: boolean;
     };

@@ -363,6 +363,7 @@ test('limits occurrence retention and follows replacement input coercion behind 
     expect(validationPasses(document, schema)?.literals?.length).toBe(
       length <= 64 ? length : undefined,
     );
+    if (length > 64) expect(validationPasses(document, schema)?.literals).toBeNull();
     token.coerceInputValue = () => undefined;
     expect(validate(schema, document)).toHaveLength(length);
     expect(token.parseLiteral).toBe(parser);

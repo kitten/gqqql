@@ -236,7 +236,7 @@ export function isNode(value: unknown): value is ASTNode {
 
 export interface ValidationPasses extends WeakSet<ValidationRule | readonly ValidationRule[]> {
   modes?: ValidationPasses[];
-  literals?: readonly NativeValidation.LiteralCheck[];
+  literals?: readonly NativeValidation.LiteralCheck[] | null;
 }
 
 class DocumentView {

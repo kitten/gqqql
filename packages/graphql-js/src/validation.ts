@@ -755,12 +755,12 @@ function runRules(
   const scalars = hooks?.size ? hooks : undefined;
   const replay =
     !plan && scalars && native.length === 1 && native[0] === valueChecks && !custom.length
-      ? known?.literals
+      ? (known?.literals ?? undefined)
       : undefined;
   if (
     traversal &&
     mode !== undefined &&
-    !replay &&
+    known?.literals === undefined &&
     !plan &&
     scalars &&
     max > 0 &&
@@ -827,7 +827,9 @@ function runRules(
     custom.length = 0;
   }
   if (passed && traversal && !records.length) {
-    if (traversal.literals?.length) passed.literals = traversal.literals;
+    if (traversal.literals === null || traversal.literals?.length) {
+      passed.literals = traversal.literals;
+    }
     for (const rule of rules) {
       if (
         adapters.has(rule) &&

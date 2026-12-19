@@ -78,9 +78,9 @@ operation here instead of adding compatibility machinery.
 - Do not require synthetic literal or introspection field locations,
   exact whitespace or escape spelling in rejection messages.
 
-- Do not depend on reuse across nondefault validation modes or custom
-  parallel composites. Recheck these visitors because inner traversal
-  control can hide an incomplete pass.
+- Do not depend on reuse of custom visitors under nondefault validation
+  modes or of parallel composites. Inner traversal control can hide
+  an incomplete pass.
 - Do not depend on a specific diagnostic order or on arbitrary rule
   permutations using the standard dispatch index.
 
@@ -274,7 +274,8 @@ retain up to 64 constant scalar occurrences in traversal order, each with
 a scalar name, literal and coordinate of at most 256 code units. When only
 the value rule remains, check these occurrences with current hooks. Never
 retain results. Fall back to traversal on overflow, other pending rules
-or an execution input plan. Keep variable-dependent checks at execution.
+or an execution input plan. Remember overflow after a successful pass so
+later walks do not rebuild an unusable list. Keep variable-dependent checks at execution.
 A shim view cannot authorize a runner parse.
 Configured rules retain independent visitor ordering and control.
 When only the introspection depth visitor remains at the shim boundary,
