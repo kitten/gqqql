@@ -160,6 +160,21 @@ export type ContextFactory<C, M = undefined> = (input: {
   readonly signal: AbortSignal;
 }) => PromiseOrValue<C>;
 
+// @ref LLP 0016#decoded-operations
+class LocalContextInput<M> {
+  #signal?: AbortSignal;
+  constructor(
+    readonly metadata: M,
+    readonly operation: Operation,
+    readonly documentId: string | undefined,
+    readonly batchIndex: number | undefined,
+  ) {}
+
+  get signal(): AbortSignal {
+    return (this.#signal ??= new AbortController().signal);
+  }
+}
+
 /** Schema, execution settings and lifecycle callbacks. */
 export type RunnerOptions<C = unknown, M = undefined> = Settings<C, M> &
   (undefined extends C
@@ -329,11 +344,12 @@ export function createRunner<Context = unknown, M = undefined>(
     documentId?: string,
     batchIndex?: number,
   ): PromiseOrValue<Context> {
-    const signal = deadline?.signal ?? parent ?? new AbortController().signal;
+    const signal = deadline?.signal ?? parent;
+    if (!signal) {
+      return context!(new LocalContextInput(metadata, operation, documentId, batchIndex));
+    }
     const input = { metadata, operation, signal, documentId, batchIndex };
-    if (deadline) return deadline.wait(adoptContext(input));
-    if (!parent) return context!(input);
-    return cancellableContext(input);
+    return deadline ? deadline.wait(adoptContext(input)) : cancellableContext(input);
   }
 
   async function cancellableContext(input: Parameters<ContextFactory<Context, M>>[0]) {

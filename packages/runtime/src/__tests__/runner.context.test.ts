@@ -133,3 +133,21 @@ test('cancels an unresolved Fetch context when the request ends', async () => {
   expect(await response.text()).not.toContain('private');
   expect(createContext).toHaveBeenCalledOnce();
 });
+
+test('decoded context creates an isolated signal only on first access', async () => {
+  const createContext = vi.fn();
+  const runner = createRunner({ schema, root: { one: 1 }, createContext });
+  const controller = vi.spyOn(AbortController.prototype, 'signal', 'get');
+  try {
+    await Promise.all([runner.run({ query: '{one}' }), runner.run({ query: '{one}' })]);
+    expect(controller).not.toHaveBeenCalled();
+    const [[first], [second]] = createContext.mock.calls;
+    expect(first.signal).toBeInstanceOf(AbortSignal);
+    expect(first.signal).toBe(first.signal);
+    expect(controller).toHaveBeenCalledOnce();
+    expect(first.signal).not.toBe(second.signal);
+    expect(controller).toHaveBeenCalledTimes(2);
+  } finally {
+    controller.mockRestore();
+  }
+});

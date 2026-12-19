@@ -313,7 +313,9 @@ Other runner options include the following.
   excludes `undefined`. It runs once after validation and observation, before
   variable coercion and cost checks. Early failures skip it. A factory failure
   produces a request error for that operation. For an existing context use
-  `createContext: ({ metadata }) => metadata`.
+  `createContext: ({ metadata }) => metadata`. Read `signal` directly or
+  destructure it by name. Without a caller signal or deadline, a decoded
+  single creates its own signal on first access.
 
 - `trustedDocuments` maps IDs to query text. The runner checks the documents
   at startup and [seeds the default cache](#caching-queries). For `sha256:`

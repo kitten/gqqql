@@ -196,7 +196,10 @@ Never retry writes.
 
 After validation and operation observation, invoke
 `createContext({ metadata, operation, signal, documentId, batchIndex })`
-once if configured. Await promises within the operation deadline. Input
+once if configured. When a decoded single has neither a caller signal nor
+a deadline, create a private signal on first access. Repeated reads return
+the same signal. Never share event listeners across operations.
+Await promises within the operation deadline. Input
 coercion and cost checks follow, so a factory failure takes precedence.
 This preserves the executor's plain-root shortcut and avoids suspending
 prepared inputs across asynchronous host work. Exclude factory work from
