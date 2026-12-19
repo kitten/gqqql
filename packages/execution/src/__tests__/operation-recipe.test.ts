@@ -2365,3 +2365,22 @@ test('rechecks admission after nested validation fills the document slots', () =
     names.slice(-8),
   );
 });
+
+test('reuses distinct root fields while evaluating conditional siblings in order', async () => {
+  const document = parse(
+    'query($show: Boolean!) { first: row { one } mid: row @include(if:$show) { two } last: row { one } }',
+  );
+  const row = vi.fn(() => ({ one: 1, two: 2 }));
+  for (const show of [true, false, true, false]) {
+    row.mockClear();
+    const result = await execute({
+      schema,
+      document,
+      variables: { show },
+      plainResolvers: { 'Query.row': row },
+    });
+    expect(Object.keys(result.data!)).toEqual(show ? ['first', 'mid', 'last'] : ['first', 'last']);
+    expect(row).toHaveBeenCalledTimes(show ? 3 : 2);
+  }
+  expect(findOperationRecipe(document, schema, null)).toBeTruthy();
+});

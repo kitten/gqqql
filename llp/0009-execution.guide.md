@@ -100,8 +100,8 @@ Apply the same admission rules on incremental-enabled schemas for untimed
 requests, including documents with `@defer` or `@stream` selections. Keep
 timed staged requests on the ordinary delivery path so every collection
 scope checks the deadline. Preserve the exact selected operation, delivery
-routing and the schema's list semantics on every hit. Route documents
-containing delivery directives through `IncrementalDelivery` on both hits
+routing and the schema's list semantics on every hit. Route selected operations
+with reachable delivery directives through `IncrementalDelivery` on both hits
 and misses (LLP 0010).
 
 Direct execution borrows readonly documents by identity (LLP 0003).
@@ -137,8 +137,13 @@ abstract-type resolution, deadlines, cancellation and response state.
 For incremental documents, recipes may additionally retain fixed
 incremental field partitions and deferred scopes (when neither inclusion
 nor `@defer` directives depend on variables) within the same per-document
-byte budget. Use the ordinary collector for variable-dependent scopes and
-ordinary planning for fragment-argument operations.
+byte budget. Collect scopes that cross a parameterized spread per request,
+including omitted arguments with defaults. Keep fixed parents and bind
+locals anew. For ordinary queries without fragment bindings, a flat root
+of distinct field keys with at least one unconditional field can retain
+descriptors in source order. Filter them against current variables before
+dispatch. Collect other variable-dependent scopes normally. Never cache
+an inclusion outcome or treat a conditional group as fixed for projection.
 
 For a fixed field whose built-in scalar arguments all bind directly to
 variables, a recipe can retain the argument names, variable names,

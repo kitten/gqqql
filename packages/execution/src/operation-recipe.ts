@@ -53,8 +53,12 @@ export interface IncrementalGroup {
 export class RecipeScope implements SelectionScope {
   readonly groups: { readonly type: ObjectType; readonly fields: readonly FieldPlan[] }[] = [];
   incrementalGroups?: IncrementalGroup[];
+  conditional?: readonly FieldPlan[];
 
-  constructor(readonly sets: readonly SelectionSet[]) {}
+  constructor(
+    readonly sets: readonly SelectionSet[],
+    readonly coordinate?: string,
+  ) {}
 
   get concrete(): SelectionScope['concrete'] {
     throw new TypeError('Expected a request-local selection scope.');
@@ -108,6 +112,7 @@ export interface CompiledRecipe {
 }
 
 interface Program extends CompiledRecipe {
+  readonly hasFragmentArguments: boolean;
   readonly asyncLists: boolean;
   readonly delivery: boolean;
   projection?: DepthPlan | null;
@@ -212,6 +217,7 @@ export function rememberOperationRecipe(
     }
     program = {
       ...compiled,
+      hasFragmentArguments: !!template.hasFragmentArguments,
       asyncLists,
       delivery: collectIncremental !== undefined,
       projection: undefined,
@@ -276,7 +282,7 @@ export function useOperationRecipe(
     root: program.root,
     fragments: program.fragments,
     scopes,
-    hasFragmentArguments: false,
+    hasFragmentArguments: program.hasFragmentArguments,
   };
 }
 
@@ -380,6 +386,19 @@ function hasVariableDirective(
   );
 }
 
+function distinctSiblings(set: SelectionSet): boolean {
+  const keys = new Set<string>();
+  let fixed = false;
+  for (const node of set.selections) {
+    if (node.kind !== Kind.Field) return false;
+    const key = node.alias ?? node.name;
+    if (keys.has(key)) return false;
+    keys.add(key);
+    if (!node.directives.length) fixed = true;
+  }
+  return fixed;
+}
+
 const recipeUnitLimit = 256;
 
 function documentBudget(document: ValidationDocument) {
@@ -412,8 +431,6 @@ function buildOperationRecipe(
   appliesTo: typeof acceptsTypeCondition,
   collectIncremental?: typeof collectIncrementalFields,
 ): CompiledRecipe | undefined {
-  if (operation.hasFragmentArguments) return;
-
   const delivery = collectIncremental !== undefined;
   let remaining = budget.remaining - 160 - operation.fragments.size * 40;
   const index: RecipeIndex = new WeakMap();
@@ -423,7 +440,7 @@ function buildOperationRecipe(
     if (baked) return baked;
 
     const sets = scope.sets;
-    baked = new RecipeScope(sets);
+    baked = new RecipeScope(sets, scope.coordinate);
     scopes.set(scope, baked);
     let bucket = index.get(sets[0]);
     if (!bucket) index.set(sets[0], (bucket = []));
@@ -507,6 +524,7 @@ function buildOperationRecipe(
           inspection.push(node.selectionSet);
         } else if (node.kind === Kind.FragmentSpread) {
           const fragment = operation.fragments.get(node.name);
+          if (node.arguments.length || fragment?.variables.length) fixed = false;
           if (fragment && appliesTo(operation.schema, type, fragment.typeCondition)) {
             inspection.push(fragment.selectionSet);
           }
@@ -516,6 +534,19 @@ function buildOperationRecipe(
 
     if (!fixed) {
       policyFree = false;
+      if (
+        scope === operation.root &&
+        !delivery &&
+        !operation.hasFragmentArguments &&
+        operation.operation.operation === 'query' &&
+        distinctSiblings(scope.sets[0])
+      ) {
+        const fields = bakeFields(
+          collect(operation, scope, type, EMPTY_VALUES, false, undefined, false, undefined, true),
+        );
+        if (!fields) return;
+        bake(scope).conditional = fields;
+      }
       continue;
     }
     if (collectIncremental) {

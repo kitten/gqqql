@@ -54,6 +54,9 @@ arguments. Keep this fact private to the exact readonly root constructed
 through the internal parser contract, including bounded parses (LLP 0018).
 Check foreign and copied roots structurally, including when planning
 without validation. Inspect delivery directives independently of grammar.
+Keep disabled-feature rejection and validation document-wide. After selection,
+narrow positive feature flags to the operation and its transitive fragments,
+visiting each selection set at most once per feature. Leave variable conditions live.
 
 The native parser, validator, Fetch runner and WebSocket runner have no
 separate feature options. The schema carries the selected profile.
