@@ -38,10 +38,12 @@ async function accepts(
   query: string,
   variables: Variables | undefined,
   ceiling: number,
+  unknownListSize?: number | 'reject',
 ): Promise<boolean> {
   const run = apis.get(fragmentArguments)!.createRunner({
     schema,
     security: {
+      unknownListSize,
       limits: {
         maxOperationCost: ceiling,
         maxExpandedSelections: Infinity,
@@ -135,6 +137,9 @@ const shared =
   'fragment F on Item { child { x } items(n: 1) { y } }';
 
 const ordinaryCases: readonly CostCase[] = [
+  shop('an unsized object list', '{ plain { x y } }', 6),
+  shop('an unsized scalar list', '{ item { tags } }', 2),
+  shop('an unsized list under a page', '{ items(n: 3) { tags } }', 6),
   shop('flat scalar fields', '{ x z }', 2),
   shop('nested objects', '{ item { x child { x z } } }', 5),
   shop('costWeight overrides', '{ item { y child { y } } }', 10),
@@ -499,9 +504,62 @@ test.each([
   ['an object list', '{ plain { x } }'],
   ['a scalar list', '{ item { tags } }'],
   ['a list under a page', '{ items(n: 1) { tags } }'],
-])('rejects %s without a pagination policy at any finite cost', async (_, query) => {
+])('rejects %s without a size in strict mode', async (_, query) => {
   for (const fragmentArguments of profiles) {
     const schema = schemaFor(fragmentArguments, shopSDL, shopPolicies);
-    expect(await accepts(fragmentArguments, schema, query, undefined, 2 ** 40)).toBe(false);
+    expect(await accepts(fragmentArguments, schema, query, undefined, 2 ** 40, 'reject')).toBe(
+      false,
+    );
   }
 });
+
+test('charges each unknown wrapper, including after a declared outer size', async () => {
+  const schema = schemaFor(
+    false,
+    'type Query { matrix(n: Int): [[Cell]] } type Cell { values: [Int] }',
+    {
+      'Query.matrix': {
+        pagination: { sizeArgument: 'n', defaultSize: Infinity, maxSize: Infinity },
+      },
+    },
+  );
+  for (const [query, total] of [
+    ['{ matrix { values } }', 3 * 3 * (1 + 3)],
+    ['{ matrix(n: 2) { values } }', 2 * 3 * (1 + 3)],
+  ] as const) {
+    expect(await accepts(false, schema, query, undefined, total, 3)).toBe(true);
+    expect(await accepts(false, schema, query, undefined, total - 1, 3)).toBe(false);
+    expect(await accepts(false, schema, query, undefined, Number.MAX_SAFE_INTEGER, 'reject')).toBe(
+      false,
+    );
+    expect(await accepts(false, schema, query, undefined, Infinity, 'reject')).toBe(true);
+  }
+});
+
+test('keeps the largest safe ceiling inclusive and rejects overflowing sums and products', async () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  const schema = schemaFor(false, 'type Query { x: Int values: [Int] grid: [[Int]] }', {});
+  expect(await accepts(false, schema, '{ values }', undefined, max, max)).toBe(true);
+  expect(await accepts(false, schema, '{ values x }', undefined, max, max)).toBe(false);
+  expect(await accepts(false, schema, '{ grid }', undefined, max, max)).toBe(false);
+});
+
+test('costs introspection and ordinary fields together without annotations', async () => {
+  const schema = schemaFor(false, 'type Query { tags: [String] }', {});
+  const query = '{ tags __schema { types { name } } }';
+  expect(await accepts(false, schema, query, undefined, 4)).toBe(true);
+  expect(await accepts(false, schema, query, undefined, 3)).toBe(false);
+  expect(
+    await accepts(false, schema, '{ __schema { types { name } } }', undefined, 100, 'reject'),
+  ).toBe(false);
+});
+
+test.each([Infinity, 0, -1, 1.5, 2 ** 53, null, 'allow'])(
+  'rejects invalid unknownListSize %s',
+  size => {
+    const schema = schemaFor(false, shopSDL, shopPolicies);
+    expect(() =>
+      apis.get(false)!.createRunner({ schema, security: { unknownListSize: size as number } }),
+    ).toThrow('unknownListSize');
+  },
+);

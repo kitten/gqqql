@@ -1187,6 +1187,7 @@ export function prepareFieldPolicies(
   ceiling: number,
   deadline: DeadlineOptions[typeof operationDeadline],
   validated: boolean,
+  unknownListSize: number | 'reject' = 1,
 ): Coercion | ErrorRecord {
   const schema = operation.schema;
   const policies = schema.fieldPolicies;
@@ -1406,13 +1407,46 @@ export function prepareFieldPolicies(
   }
 
   let cost = 0;
+
+  function chargeField(
+    visit: WalkVisit,
+    definition: SchemaField,
+    policy: FieldPolicy | undefined,
+    applied: AppliedField | undefined,
+  ): number | ErrorRecord {
+    if (ceiling === Infinity) return 1;
+
+    let lists = listDepth(definition);
+    let page = 1;
+    if (lists && applied?.pageSize !== undefined) {
+      page = applied.pageSize;
+      lists--;
+    }
+    if (lists) {
+      if (unknownListSize === 'reject') {
+        return {
+          message: 'GraphQL operation requires an explicit list size for maxOperationCost.',
+          extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+        };
+      }
+      while (lists--) page *= unknownListSize;
+    }
+
+    if (!visit.multiplier) return 0;
+
+    const weight = Math.max(1, page) * (policy?.costWeight ?? 1);
+    visit.cost! += weight;
+    cost += visit.multiplier * weight;
+    return cost > ceiling ? costIssue() : page;
+  }
+
   const plainSingles = new Map<SelectionSet, TotalsTable>();
   const boundSingles = fragmentBindings
     ? new Map<SelectionSet, Map<ValueMap, TotalsTable>>()
     : undefined;
   const mergedTrie: SetTrie = { next: new Map() };
-  // NOTE(@kitten): A validated set has the same checks in every merged scope. Below a zero multiplicity mark it checked as -1.
-  const marks = validated && ceiling !== Infinity;
+  // NOTE(@kitten): Below a zero multiplicity mark a scope checked without a reusable cost.
+  const marks = ceiling !== Infinity;
 
   const rootSets = operation.root.sets;
   const rootEntries: readonly ScopedSelection[] | undefined = fragmentBindings
@@ -1538,18 +1572,8 @@ export function prepareFieldPolicies(
               : undefined;
           if (applied && !applied.result.ok) return applied.result.error;
 
-          let page = 1;
-          if (ceiling !== Infinity) {
-            const lists = listDepth(field.definition);
-            if (lists) {
-              if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
-              page = applied.pageSize;
-            }
-            const weight = Math.max(1, page) * (policy ? (policy.costWeight ?? 1) : 1);
-            visit.cost += weight;
-            cost += visit.multiplier * weight;
-            if (cost > ceiling) return costIssue();
-          }
+          const page = chargeField(visit, field.definition, policy || undefined, applied);
+          if (typeof page !== 'number') return page;
 
           if (!field.children) continue;
 
@@ -1702,18 +1726,8 @@ export function prepareFieldPolicies(
             (rootApplied ??= new Map()).set(field, applied.result);
           }
 
-          let page = 1;
-          if (ceiling !== Infinity) {
-            const lists = listDepth(field.definition);
-            if (lists) {
-              if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
-              page = applied.pageSize;
-            }
-            const weight = Math.max(1, page) * (policy ? (policy.costWeight ?? 1) : 1);
-            visit.cost += weight;
-            cost += multiplier * weight;
-            if (cost > ceiling) return costIssue();
-          }
+          const page = chargeField(visit, field.definition, policy || undefined, applied);
+          if (typeof page !== 'number') return page;
 
           const { children, namedReturnType } = field;
           if (!children || !namedReturnType) continue;
@@ -1747,18 +1761,8 @@ export function prepareFieldPolicies(
             : undefined;
         if (applied && !applied.result.ok) return applied.result.error;
 
-        let page = 1;
-        if (ceiling !== Infinity) {
-          const lists = listDepth(field.definition);
-          if (lists) {
-            if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
-            page = applied.pageSize;
-          }
-          const weight = Math.max(1, page) * (policy ? (policy.costWeight ?? 1) : 1);
-          visit.cost += weight;
-          cost += multiplier * weight;
-          if (cost > ceiling) return costIssue();
-        }
+        const page = chargeField(visit, field.definition, policy || undefined, applied);
+        if (typeof page !== 'number') return page;
 
         if (!field.children) continue;
 

@@ -14,11 +14,12 @@ when they use the same runner. A decoded caller supplies an envelope,
 invocation metadata and an optional abort signal. Policy and validation callbacks are fixed at
 construction.
 
-The policy contains `limits` for source and document work, `introspection`
+The policy contains `limits` for source and document work,
+`unknownListSize` for cost estimation, `introspection`
 for schema introspection, `deadlines` for live work and `maskErrors` for emitted GraphQL errors. Default omitted
 properties individually. Compile readonly policy values and coordinate overrides once and
 keep mutable interfaces private. Reject unknown coordinates and configuration
-keys. Numeric settings accept positive safe integers and `Infinity`.
+keys. Numeric ceilings accept positive safe integers and `Infinity`.
 Execution deadlines (`queryMs`, `mutationMs` and `subscriptionEventMs`) default
 to `Infinity` across `createRunner`, HTTP, decoded `run` and
 `createWebSocketRunner`, including subscription events. Passing `0` or
@@ -341,11 +342,34 @@ policies cover every input controlling the backend page size for that
 field. Resolvers receive the effective values using existing signatures.
 A field with no declaration keeps its usual arguments.
 
-Opt in to weighted costs with schema-owned field weights and a finite
-operation ceiling. Sum weights for selected work with list multiplicity
-from declared effective sizes. Where a safe finite multiplier cannot be
-inferred, require a declared bound or reject the costed operation.
-Conservatively bound unresolved type branches and conditional delivery.
+A finite `limits.maxOperationCost` is an inclusive admission budget for
+the selected operation. Recompute the estimate after variable coercion
+on every invocation, including trusted documents and warm plans. Give each
+batch member its own budget. Charge a subscription once before opening the
+source, using the selection for one event. Include deferred and streamed
+selections in full, regardless of delivery grouping or initial count.
+Evaluate inclusion directives, merge fields by response key and charge
+distinct aliases separately. Count introspection like other selections.
+
+For each field with weight W (default 1), estimated multiplicity M and
+child total C, charge `W * max(1, M) + M * C`. Multiply the effective
+pagination size for the outer list by `security.unknownListSize` for
+each remaining list wrapper. Without an effective size use that fallback
+for every wrapper. An empty page still incurs the field weight.
+Use nonnegative integer additions and multiplications. Stop above the safe
+integer ceiling, including on overflow. Keep zero-multiplicity paths out
+of the charged total even when their theoretical products would overflow.
+
+Default to one item per unknown wrapper. This charges the selected subtree
+once on a partially annotated schema. It gives no upper bound on actual
+fanout, resolver calls, I/O, event count or time. Set a positive safe integer
+to estimate a different fanout, or use `'reject'` to require explicit
+coverage of every selected list layer, including below zero pages.
+An infinite cost ceiling disables both estimation and coverage checks.
+Keep document limits, input controls, actual response budgets, deadlines
+and cancellation independent. The static checks lack request values and
+field prices. Actual output checks may occur after I/O.
+
 For each selection scope and binding, sum the costs of all possible
 objects once per abstract return type. Reuse that sum before enumerating
 objects again. Index where adjacent possible objects differ for each
@@ -856,6 +880,7 @@ native AST provenance.
 | Bulk list argument | `argument` · schema argument name |
 | Bulk list ceiling | `maxIds` · 50 list entries |
 | Cost weight | `costWeight` · integer units per field occurrence before list multiplication, omitted means unit weight |
+| Unknown list size | `security.unknownListSize` · positive safe integer (default 1) or `'reject'` |
 | Cost ceiling | `maxOperationCost` · weighted units, default `Infinity` |
 | Work-limit error code | `OPERATION_LIMIT_EXCEEDED` |
 | Introspection error code | `INTROSPECTION_DISABLED` |

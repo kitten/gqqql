@@ -6,7 +6,12 @@ import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, test } from 'vitest';
 import { execute } from '../index';
-import { operationCost, validatedDocument, type ExecutionIntegrationOptions } from '../integration';
+import {
+  operationCost,
+  unknownListSize,
+  validatedDocument,
+  type ExecutionIntegrationOptions,
+} from '../integration';
 // @ref LLP 0018#before-execution
 
 type Policies = NonNullable<Schema['fieldPolicies']>;
@@ -188,7 +193,12 @@ test('keeps an unbounded list separate from scalar siblings in an unvalidated un
       type C { leaf: Int }
     `),
   );
-  expect(accepted(schema, '{ node { leaf } }', 100, walks[0])).toBe(false);
+  expect(
+    total(schema, '{ node { leaf } }', {
+      name: 'estimated',
+      options: { validate: false, [unknownListSize]: 5 },
+    }),
+  ).toBe(1 + 5 + 1 + 1);
 });
 
 describe('validated policy walks match the merged-scope totals', () => {

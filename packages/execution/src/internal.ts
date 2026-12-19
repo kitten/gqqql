@@ -13,6 +13,7 @@ export {
   subscriptionEventDeadline,
   responseLimits,
   operationCost,
+  unknownListSize,
   defaultMethod,
   directResolver,
   returnedErrors,

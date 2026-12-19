@@ -1,6 +1,7 @@
 import { ParsedRoot, observeDocument, requiresIncrementalDelivery } from '@gqqql/ast/internal';
 import {
   operationCost,
+  unknownListSize,
   preparedVariables,
   subscriptionEventDeadline,
   returnedErrors,
@@ -249,6 +250,7 @@ function prepareOperation<Context>(
     cost,
     deadline,
     (request as ExecutionIntegrationOptions<Context>)[validatedDocument] === true,
+    (request as ExecutionIntegrationOptions<Context>)[unknownListSize],
   );
   if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
   return 'message' in prepared

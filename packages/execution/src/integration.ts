@@ -14,6 +14,7 @@ export interface ExpansionLimits {
   readonly ordinary: number;
   readonly introspection: number;
 }
+export const unknownListSize = Symbol.for('gqqql.execution.unknownListSize');
 export const operationCost = Symbol.for('gqqql.execution.operationCost');
 export const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
 export const returnedErrors = Symbol.for('gqqql.execution.returnedErrors');
@@ -45,6 +46,7 @@ export interface ExecutionIntegrationOptions<Context = unknown>
   readonly [subscriptionEventDeadline]?: number;
   readonly [responseLimits]?: ExpansionLimits;
   [operationCost]?: number;
+  readonly [unknownListSize]?: number | 'reject';
   readonly [defaultMethod]?: MethodAdapter<Context>;
   readonly [directResolver]?: Readonly<Record<string, DirectColumnBinder<Context>>>;
   readonly [returnedErrors]?: boolean;

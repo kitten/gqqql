@@ -447,7 +447,7 @@ or reusing a cached plan. Stream timings cover setup and initial delivery.
 
 ### `interface RunnerSecurityPolicy`
 
-Set `limits`, `introspection`, `deadlines` and `maskErrors` under
+Set `limits`, `unknownListSize`, `introspection`, `deadlines` and `maskErrors` under
 `security`. You can override individual settings within each group.
 Numeric limits accept positive safe integers or `Infinity`. Under `deadlines`,
 all timeouts default to `Infinity` (disabled); `0` or `Infinity` disables a
@@ -485,7 +485,7 @@ fail.
 | `maxValidationErrors` | 20 returned errors |
 | `maxResponseNodes` | `Infinity` for the combined number of fields and list items |
 | `maxNestedListExpansion` | 50,000 response positions across nested lists |
-| `maxOperationCost` | `Infinity` for the combined cost of fields and lists |
+| `maxOperationCost` | `Infinity` for estimated weighted field work before execution |
 
 Set `security.limits.maxResponseNodes` to a positive safe integer to
 limit the whole operation, including flat lists and introspection. Each
@@ -511,6 +511,34 @@ lists and work done before the runner receives them.
 The runner derives `maxVariableListDepth` from field arguments, input object
 fields and directive arguments. Variables inside custom scalar literals may
 need a higher limit, including those passed through fragment arguments.
+
+#### Operation cost
+
+Set `security.limits.maxOperationCost` to a positive safe integer to
+reject estimates above that value before any resolver runs, including the
+first mutation write. The runner returns an `input` error with code
+`OPERATION_LIMIT_EXCEEDED` and no data. Context creation and input coercion
+can run first. The default `Infinity` disables cost checks.
+
+The runner estimates the selected operation on every request, including
+cached queries and trusted IDs. It evaluates `@skip` and `@include`, merges
+matching response keys, charges aliases separately, sums possible concrete
+types and includes all deferred and streamed selections. Each batch member
+has its own budget. Subscriptions pay for one event selection before opening
+the source. Limit event rates and aggregate traffic separately.
+
+Each field costs its schema `costWeight` (default 1) times its estimated
+size, plus that size times the cost of its children. Even a zero-sized list
+pays the field weight once. For `rows(first: 3) { id }` with pagination on
+`first` and unit weights, the estimate is 6. Use the effective page size
+after coercion, defaults and clamping. No argument names are inferred.
+
+**Migration for finite ceilings.** Unsized lists now count one item per
+unknown list layer, including in introspection. Set
+`security.unknownListSize: 'reject'` to retain the previous coverage
+requirement, or supply a positive safe integer to assume a different size.
+An estimate does not bound real list lengths or backend work. Keep
+resolver-side bounds and the independent response and nested list limits.
 
 ### `interface DepthLimits`
 

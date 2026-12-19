@@ -58,6 +58,7 @@ export type IntrospectionPolicy = DepthPolicy & {
 /** Runner settings for resource limits, deadlines, introspection and error masking. */
 export interface RunnerSecurityPolicy {
   readonly limits?: Partial<Limits>;
+  readonly unknownListSize?: number | 'reject';
   readonly introspection?: Partial<IntrospectionPolicy>;
   readonly deadlines?: Partial<Deadlines>;
   readonly maskErrors?: boolean;
@@ -65,6 +66,7 @@ export interface RunnerSecurityPolicy {
 
 export interface ResolvedSecurity {
   readonly identity: symbol;
+  readonly unknownListSize: number | 'reject';
   readonly limits: Readonly<Omit<Limits, 'coordinateOverrides'>>;
   readonly denyIntrospection: boolean;
   readonly introspectionExpansion: number;
@@ -401,8 +403,20 @@ export function resolveSecurity(
   trusted: boolean,
   incremental = false,
 ): ResolvedSecurity {
-  group('security', options, {}, ['limits', 'introspection', 'deadlines', 'maskErrors']);
-  const { limits, introspection, deadlines, maskErrors = true } = options ?? {};
+  group('security', options, {}, [
+    'limits',
+    'introspection',
+    'deadlines',
+    'maskErrors',
+    'unknownListSize',
+  ]);
+  const {
+    limits,
+    introspection,
+    deadlines,
+    maskErrors = true,
+    unknownListSize = 1,
+  } = options ?? {};
   const defaults = { ...defaultLimits, maxVariableListDepth: Infinity };
   group('security.limits', limits, defaults, ['coordinateOverrides']);
   group('security.introspection', introspection, defaultIntrospection, [
@@ -411,6 +425,13 @@ export function resolveSecurity(
   ]);
   group('security.deadlines', deadlines, defaultDeadlines);
   if (typeof maskErrors !== 'boolean') throw new TypeError('maskErrors must be a boolean.');
+
+  if (
+    unknownListSize !== 'reject' &&
+    (!Number.isSafeInteger(unknownListSize) || unknownListSize <= 0)
+  ) {
+    throw new RangeError('unknownListSize must be a positive safe integer or "reject".');
+  }
 
   const mode =
     introspection?.mode === undefined ? (trusted ? 'manifest' : 'bounded') : introspection.mode;
@@ -452,6 +473,7 @@ export function resolveSecurity(
     limitPolicy.maxFieldMergeComparisons !== Infinity;
   return {
     identity: Symbol(),
+    unknownListSize,
     limits: limitPolicy,
     introspectionExpansion: introspectionPolicy.maxNestedListExpansion,
     denyIntrospection,
