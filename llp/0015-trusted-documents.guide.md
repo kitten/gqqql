@@ -41,7 +41,7 @@ validated query or mutation, including documents with `@defer` or `@stream`
 selections (LLP 0009, LLP 0016). Registration checks, including `additionalRules`,
 run once at startup and do not disable recipe preparation or reuse. Documents
 that do not produce a startup recipe (subscriptions, multi-operation documents,
-fragment arguments, variable-dependent root directives or operations over the
+root scopes requiring live fragment bindings or conditional merging, or operations over the
 recipe budget) still retain their parsed AST while they fit and plan on demand.
 Setting `parseCache: false` disables both startup retention and recipe
 preparation. Requests can evict startup entries normally and re-parse or plan
