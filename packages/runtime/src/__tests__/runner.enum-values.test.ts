@@ -42,7 +42,7 @@ test('snapshots mappings per runner and binds nested filters and repeated alias 
       [second, 'queued'],
     ] as const) {
       const variables = { filter: { next: { states: 'IN_QUEUE' } } };
-      const outcome = await runner.runOperation({ query, variables }, {});
+      const outcome = await runner.run({ query, variables });
       expect(outcome.result).toEqual({
         data: {
           a: [{ state: 'IN_QUEUE', label: 'in-queue' }],
@@ -74,16 +74,13 @@ test('keeps introspection and defaults public and rejects domain strings before 
     resolvers: { 'Query.jobs': resolve },
     security: { maskErrors: false },
   });
-  const result = await runner.runOperation(
-    {
-      query: `{
+  const result = await runner.run({
+    query: `{
     state:__type(name:"State"){kind enumValues{name}}
     filter:__type(name:"Filter"){inputFields{name defaultValue}}
     query:__type(name:"Query"){fields{args{name defaultValue}}}
   }`,
-    },
-    {},
-  );
+  });
   expect(result.result).toMatchObject({
     data: {
       state: { kind: 'ENUM', enumValues: [{ name: 'IN_QUEUE' }, { name: 'DONE' }] },
@@ -105,14 +102,11 @@ test('keeps introspection and defaults public and rejects domain strings before 
       },
     },
   });
-  expect(await runner.runOperation({ query: '{jobs(state:queued){state}}' }, {})).toMatchObject({
+  expect(await runner.run({ query: '{jobs(state:queued){state}}' })).toMatchObject({
     phase: 'validation',
   });
   expect(
-    await runner.runOperation(
-      { query, variables: { filter: { next: { states: ['DONE', 'queued'] } } } },
-      {},
-    ),
+    await runner.run({ query, variables: { filter: { next: { states: ['DONE', 'queued'] } } } }),
   ).toMatchObject({
     phase: 'input',
     result: { errors: [{ extensions: { inputPath: ['filter', 'next', 'states', 1] } }] },
@@ -160,7 +154,7 @@ test('shares scalar literal preparation without changing opaque values or remapp
   const query =
     'query($s:State){ ...F(s:$s) } fragment F($s:State = A) on Query { echo(s:$s,token:"A") }';
   for (const variables of [{ s: 'A' }, {}, { s: 'B' }]) {
-    const outcome = await runner.runOperation({ query, variables }, {});
+    const outcome = await runner.run({ query, variables });
     expect(outcome.result).toEqual({ data: { echo: variables.s ?? 'A' } });
   }
   expect(received).toEqual([
@@ -183,7 +177,7 @@ test('binds trusted plans to the runner snapshot on every execution', async () =
     },
   });
   for (let i = 0; i < 2; i++) {
-    expect((await runner.runOperation({ documentId: 'jobs' }, {})).result).toEqual({
+    expect((await runner.run({ documentId: 'jobs' })).result).toEqual({
       data: { jobs: [{ state: 'IN_QUEUE' }] },
     });
   }
@@ -208,8 +202,6 @@ test('shares compiled mappings across direct calls and runners without caching a
     expect(api.execute({ ...options, document, enumValues: values })).toEqual({
       data: { jobs: [{ state: 'IN_QUEUE', label: name }] },
     });
-    expect((await runner.runOperation({ query: '{ jobs { state label } }' }, {})).result).toEqual(
-      expected,
-    );
+    expect((await runner.run({ query: '{ jobs { state label } }' })).result).toEqual(expected);
   }
 });

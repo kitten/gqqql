@@ -21,7 +21,6 @@ vi.mock('@gqqql/validation/internal', async importOriginal => {
 const schema = buildTestSchema('type Query { hello: String }');
 const query = '{ hello }';
 const input = { query };
-const host = { context: undefined };
 
 beforeEach(() => {
   vi.mocked(validate).mockClear();
@@ -29,9 +28,9 @@ beforeEach(() => {
 
 test('a successful standard stamp is reused only for the exact schema', async () => {
   const parseCache = new Map<string, Document>();
-  const run = createRunner({ schema, parseCache });
-  expect((await run.runOperation(input, host)).phase).toBe('execution');
-  expect((await run.runOperation(input, host)).phase).toBe('execution');
+  const runner = createRunner({ schema, parseCache });
+  expect((await runner.run(input)).phase).toBe('execution');
+  expect((await runner.run(input)).phase).toBe('execution');
   expect(validate).toHaveBeenCalledTimes(1);
   const document = parseCache.values().next().value!;
   expect(Object.isFrozen(document)).toBe(process.env.NODE_ENV === 'development');
@@ -39,17 +38,17 @@ test('a successful standard stamp is reused only for the exact schema', async ()
 
   const replacement = buildTestSchema('type Query { other: String }');
   const changed = createRunner({ schema: replacement, parseCache });
-  expect((await changed.runOperation(input, host)).phase).toBe('validation');
+  expect((await changed.run(input)).phase).toBe('validation');
   expect(vi.mocked(validate).mock.lastCall?.[0]).toBe(replacement);
   expect(vi.mocked(validate).mock.lastCall?.[1]).not.toBe(document);
 });
 
 test('the default FIFO stamps the first AST', async () => {
-  const run = createRunner({ schema });
-  const first = await run.runOperation(input, host);
+  const runner = createRunner({ schema });
+  const first = await runner.run(input);
   expect(first.phase).toBe('execution');
-  const second = await run.runOperation(input, host);
-  const third = await run.runOperation(input, host);
+  const second = await runner.run(input);
+  const third = await runner.run(input);
   expect(second.phase).toBe('execution');
   expect(third.operation).toBe(second.operation);
   expect(second.operation).toBe(first.operation);
@@ -61,7 +60,7 @@ test('the default FIFO stamps the first AST', async () => {
 
 test('a completed stateful rule persists only on its admitted parent', async () => {
   const parseCache = new Map<string, Document>();
-  await createRunner({ schema, parseCache }).runOperation(input, host);
+  await createRunner({ schema, parseCache }).run(input);
   let deny = false;
   const configured = createRunner({
     schema,
@@ -73,24 +72,24 @@ test('a completed stateful rule persists only on its admitted parent', async () 
       },
     ],
   });
-  expect((await configured.runOperation(input, host)).phase).toBe('execution');
+  expect((await configured.run(input)).phase).toBe('execution');
   deny = true;
-  expect((await configured.runOperation(input, host)).phase).toBe('execution');
+  expect((await configured.run(input)).phase).toBe('execution');
   expect(validate).toHaveBeenCalledTimes(2);
-  expect((await configured.runOperation({ query: query + ' ' }, host)).result).toEqual({
+  expect((await configured.run({ query: query + ' ' })).result).toEqual({
     errors: [{ message: 'Denied' }],
   });
 });
 
 test('an unproved host AST is replaced by a bounded parse of the supplied source', async () => {
   const parseCache = new Map<string, Document>([['2:' + query, parse(query)]]);
-  const run = createRunner({ schema, parseCache });
-  expect((await run.runOperation(input, host)).phase).toBe('execution');
-  expect((await run.runOperation(input, host)).phase).toBe('execution');
+  const runner = createRunner({ schema, parseCache });
+  expect((await runner.run(input)).phase).toBe('execution');
+  expect((await runner.run(input)).phase).toBe('execution');
   expect(validate).toHaveBeenCalledTimes(1);
 
   parseCache.set('2:' + query, parse('{ missing }'));
-  expect((await run.runOperation(input, host)).phase).toBe('execution');
+  expect((await runner.run(input)).phase).toBe('execution');
   expect(validate).toHaveBeenCalledTimes(2);
 });
 
@@ -167,8 +166,8 @@ test('reuses enum input programs only after a validation hit', () => {
     const runner = prepareRunner({ schema, enumValues, additionalRules });
     const prepare = () => {
       const parameters = { documentKey: query };
-      const document = runner.readDocument(query);
-      expect(runner.checkDocument(schema, document, parameters)).toEqual([]);
+      const document = runner.readDocument(query, undefined);
+      expect(runner.checkDocument(schema, document, parameters, undefined)).toEqual([]);
       return runner.executionRequest(schema, document, parameters, undefined)[inputPlan]!;
     };
     const first = prepare();
@@ -287,8 +286,8 @@ test('unlimited and trusted runner parses retain document identity', () => {
     [open.readDocument, query],
     [trusted.readDocument, 'safe'],
   ] as const) {
-    const document = read(key);
-    expect(read(key)).toBe(document);
+    const document = read(key, undefined);
+    expect(read(key, undefined)).toBe(document);
   }
 });
 
@@ -306,15 +305,13 @@ test('leaves eviction to host maps and never retains parses with caching disable
   const source = { query: padded('host', limit + 1) };
   const parseCache = new Map<string, Document>();
   const security = { limits: { maxSourceCodeUnits: Infinity } };
-  const run = createRunner({ schema, parseCache, security });
-  const first = await run.runOperation(source, host);
+  const runner = createRunner({ schema, parseCache, security });
+  const first = await runner.run(source);
   expect(first.phase).toBe('execution');
-  expect((await run.runOperation(source, host)).operation).toBe(first.operation);
+  expect((await runner.run(source)).operation).toBe(first.operation);
   expect(parseCache.size).toBe(1);
   const uncached = createRunner({ schema, parseCache: false });
-  expect((await uncached.runOperation(input, host)).operation).not.toBe(
-    (await uncached.runOperation(input, host)).operation,
-  );
+  expect((await uncached.run(input)).operation).not.toBe((await uncached.run(input)).operation);
 });
 
 test('eviction and oversized bypass never revoke registration or replay admission', async () => {
@@ -324,10 +321,10 @@ test('eviction and oversized bypass never revoke registration or replay admissio
     ['large', padded('large', limit + 1)],
   ]);
   const rule = vi.fn(() => ({}));
-  const run = createRunner({ schema, trustedDocuments, additionalRules: [rule] });
+  const runner = createRunner({ schema, trustedDocuments, additionalRules: [rule] });
   rule.mockClear();
   async function operation(documentId: string) {
-    const result = await run.runOperation({ documentId }, host);
+    const result = await runner.run({ documentId });
     expect(result.phase).toBe('execution');
     return result.operation;
   }
@@ -368,11 +365,11 @@ test('uses a get/set cache with host-controlled retention', async () => {
   const set = vi.fn((_key: string, document: Document) => {
     retained = document;
   });
-  const run = createRunner({ schema, parseCache: { get: () => retained, set } });
-  const first = await run.runOperation(input, {});
-  expect((await run.runOperation(input, {})).operation).toBe(first.operation);
+  const runner = createRunner({ schema, parseCache: { get: () => retained, set } });
+  const first = await runner.run(input);
+  expect((await runner.run(input)).operation).toBe(first.operation);
   retained = undefined;
-  expect((await run.runOperation(input, {})).operation).not.toBe(first.operation);
+  expect((await runner.run(input)).operation).not.toBe(first.operation);
   expect(set).toHaveBeenCalledTimes(2);
 });
 
@@ -401,7 +398,7 @@ test.each([
     const runner = prepareRunner({ schema, trustedDocuments, ...options });
     for (const [index, id] of [...trustedDocuments.keys()].entries()) {
       const admitted = vi.mocked(validate).mock.calls[index][1];
-      expect(runner.readDocument(id) === admitted, id).toBe(cached);
+      expect(runner.readDocument(id, undefined) === admitted, id).toBe(cached);
     }
     expect(validate).toHaveBeenCalledTimes(trustedDocuments.size);
   },
@@ -415,10 +412,10 @@ test('startup seeding fills the FIFO in registration order and requests can evic
   for (let i = 1; i <= 256; i++) sources.set(String(i), query + ' #' + i);
   const runner = prepareRunner({ schema, trustedDocuments: sources });
   const admitted = vi.mocked(validate).mock.calls.map(call => call[1]);
-  expect(runner.readDocument('duplicate')).toBe(admitted[0]);
-  expect(runner.readDocument('255')).toBe(admitted[256]);
-  expect(runner.readDocument('256')).not.toBe(admitted[257]);
-  expect(runner.readDocument('first')).not.toBe(admitted[0]);
+  expect(runner.readDocument('duplicate', undefined)).toBe(admitted[0]);
+  expect(runner.readDocument('255', undefined)).toBe(admitted[256]);
+  expect(runner.readDocument('256', undefined)).not.toBe(admitted[257]);
+  expect(runner.readDocument('first', undefined)).not.toBe(admitted[0]);
   expect(validate).toHaveBeenCalledTimes(258);
 });
 
@@ -430,7 +427,7 @@ test('startup seeding skips sources that would exceed the UTF-8 budget without e
   ]);
   const runner = prepareRunner({ schema, trustedDocuments: sources });
   const admitted = vi.mocked(validate).mock.calls.map(call => call[1]);
-  expect(runner.readDocument('first')).toBe(admitted[0]);
-  expect(runner.readDocument('overflow')).not.toBe(admitted[1]);
-  expect(runner.readDocument('first')).not.toBe(admitted[0]);
+  expect(runner.readDocument('first', undefined)).toBe(admitted[0]);
+  expect(runner.readDocument('overflow', undefined)).not.toBe(admitted[1]);
+  expect(runner.readDocument('first', undefined)).not.toBe(admitted[0]);
 });

@@ -3,7 +3,6 @@ import { schemaFromSDL } from '@gqqql/schema';
 import { expect, test } from 'vitest';
 import { createRunner } from '../runner';
 
-const host = { context: undefined };
 const limitCode = 'OPERATION_LIMIT_EXCEEDED';
 
 function buildWideInterfaceSchema(implementerCount: number) {
@@ -50,10 +49,10 @@ test('enforces introspection mode rules across open and trusted runners', async 
   ).toThrow(new TypeError('Trusted documents require introspection mode manifest or deny.'));
 
   const manifestRunner = createRunner({ schema: wideSchema, trustedDocuments });
-  expect((await manifestRunner.runOperation({ documentId: 'deep' }, host)).phase).toBe('execution');
-  expect(
-    (await manifestRunner.runOperation({ documentId: 'fragmentIntrospection' }, host)).phase,
-  ).toBe('execution');
+  expect((await manifestRunner.run({ documentId: 'deep' })).phase).toBe('execution');
+  expect((await manifestRunner.run({ documentId: 'fragmentIntrospection' })).phase).toBe(
+    'execution',
+  );
 
   expect(() =>
     createRunner({
@@ -78,7 +77,7 @@ test('enforces introspection mode rules across open and trusted runners', async 
     '{ ... on Query { __schema { queryType { name } } } }',
     '{ ...F } fragment F on Query { __type(name: "Node") { possibleTypes { name } } }',
   ]) {
-    expect(await deniedOpen.runOperation({ query }, host)).toMatchObject({
+    expect(await deniedOpen.run({ query })).toMatchObject({
       phase: 'validation',
       result: {
         errors: [
@@ -91,7 +90,7 @@ test('enforces introspection mode rules across open and trusted runners', async 
     });
   }
   expect(
-    await deniedOpen.runOperation({ query: '{ ...F } fragment F on Query { __typename }' }, host),
+    await deniedOpen.run({ query: '{ ...F } fragment F on Query { __typename }' }),
   ).toMatchObject({ phase: 'execution', result: { data: { __typename: 'Query' } } });
 });
 
@@ -100,7 +99,7 @@ test('enforces default bounded introspection depth, list depth and self-referenc
 
   const toolingQuery =
     '{ __schema { types { kind name fields { name args { name type { kind name ofType { kind name ofType { name } } } } } } } }';
-  expect((await runner.runOperation({ query: toolingQuery }, host)).phase).toBe('execution');
+  expect((await runner.run({ query: toolingQuery })).phase).toBe('execution');
 
   const depthQuery = (depth: number) => {
     const chain = 'ofType { '.repeat(depth - 2) + 'name' + ' }'.repeat(depth - 2);
@@ -114,8 +113,8 @@ test('enforces default bounded introspection depth, list depth and self-referenc
       },
     },
   });
-  expect((await deepRunner.runOperation({ query: depthQuery(15) }, host)).phase).toBe('execution');
-  expect(await deepRunner.runOperation({ query: depthQuery(16) }, host)).toMatchObject({
+  expect((await deepRunner.run({ query: depthQuery(15) })).phase).toBe('execution');
+  expect(await deepRunner.run({ query: depthQuery(16) })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [{ message: 'GraphQL document exceeds maxDepth.', extensions: { code: limitCode } }],
@@ -132,10 +131,10 @@ test('enforces default bounded introspection depth, list depth and self-referenc
   const fragList4 =
     '{ __type(name: "Node") { ...P } } fragment P on __Type { possibleTypes { interfaces { possibleTypes { interfaces { name } } } } }';
 
-  expect((await runner.runOperation({ query: schemaList3 }, host)).phase).toBe('execution');
-  expect((await runner.runOperation({ query: typeList3 }, host)).phase).toBe('execution');
+  expect((await runner.run({ query: schemaList3 })).phase).toBe('execution');
+  expect((await runner.run({ query: typeList3 })).phase).toBe('execution');
   for (const query of [schemaList4, typeList4, fragList4]) {
-    expect(await runner.runOperation({ query }, host)).toMatchObject({
+    expect(await runner.run({ query })).toMatchObject({
       phase: 'validation',
       result: {
         errors: [
@@ -155,8 +154,8 @@ test('enforces default bounded introspection depth, list depth and self-referenc
     'name' +
     ' }'.repeat(repeats + 1) +
     ' } }';
-  expect((await unlimitedLists.runOperation({ query: selfRef(2) }, host)).phase).toBe('execution');
-  expect(await unlimitedLists.runOperation({ query: selfRef(3) }, host)).toMatchObject({
+  expect((await unlimitedLists.run({ query: selfRef(2) })).phase).toBe('execution');
+  expect(await unlimitedLists.run({ query: selfRef(3) })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [
@@ -178,15 +177,12 @@ test('keeps ordinary depth limits separate from bounded introspection budgets', 
   });
   expect(
     (
-      await runner.runOperation(
-        {
-          query: '{ __schema { types { possibleTypes { interfaces { name } } } } }',
-        },
-        host,
-      )
+      await runner.run({
+        query: '{ __schema { types { possibleTypes { interfaces { name } } } } }',
+      })
     ).phase,
   ).toBe('execution');
-  expect(await runner.runOperation({ query: '{ node { next { id } } }' }, host)).toMatchObject({
+  expect(await runner.run({ query: '{ node { next { id } } }' })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [{ message: 'GraphQL document exceeds maxDepth.', extensions: { code: limitCode } }],
@@ -199,10 +195,8 @@ test('applies alias, root-key and expanded-selection limits to introspection amp
 
   const makeAliasedIntrospection = (count: number) =>
     `{ __type(name: "Node") { ${Array.from({ length: count }, (_, i) => `p${i}: possibleTypes { name }`).join(' ')} } }`;
-  expect((await runner.runOperation({ query: makeAliasedIntrospection(30) }, host)).phase).toBe(
-    'execution',
-  );
-  expect(await runner.runOperation({ query: makeAliasedIntrospection(31) }, host)).toMatchObject({
+  expect((await runner.run({ query: makeAliasedIntrospection(30) })).phase).toBe('execution');
+  expect(await runner.run({ query: makeAliasedIntrospection(31) })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [
@@ -218,7 +212,7 @@ test('applies alias, root-key and expanded-selection limits to introspection amp
     { __type(name: "Node") { ...A ...A ...A ...A } }
     fragment A on __Type { ${Array.from({ length: 8 }, (_, i) => `p${i}: possibleTypes { name }`).join(' ')} }
   `;
-  expect(await runner.runOperation({ query: fragAliased }, host)).toMatchObject({
+  expect(await runner.run({ query: fragAliased })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [
@@ -236,10 +230,8 @@ test('applies alias, root-key and expanded-selection limits to introspection amp
   });
   const rootTypes = (count: number) =>
     `{ ${Array.from({ length: count }, (_, i) => `t${i}: __type(name: "Node") { name }`).join(' ')} }`;
-  expect((await manyAliasesRunner.runOperation({ query: rootTypes(50) }, host)).phase).toBe(
-    'execution',
-  );
-  expect(await manyAliasesRunner.runOperation({ query: rootTypes(51) }, host)).toMatchObject({
+  expect((await manyAliasesRunner.run({ query: rootTypes(50) })).phase).toBe('execution');
+  expect(await manyAliasesRunner.run({ query: rootTypes(51) })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [
@@ -261,7 +253,7 @@ test('applies alias, root-key and expanded-selection limits to introspection amp
     fragment L1 on __Type { ...L2 ...L2 ...L2 ...L2 }
     fragment L2 on __Type { possibleTypes { name } interfaces { name } fields { name } }
   `;
-  expect(await narrowExpansion.runOperation({ query: dagQuery }, host)).toMatchObject({
+  expect(await narrowExpansion.run({ query: dagQuery })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [
@@ -286,7 +278,7 @@ test('supports tightening high-fanout introspection fields via coordinate overri
   `;
 
   const defaultRunner = createRunner({ schema: wideSchema });
-  const admitted = await defaultRunner.runOperation({ query: highFanoutQuery }, host);
+  const admitted = await defaultRunner.run({ query: highFanoutQuery });
   expect(admitted.phase).toBe('execution');
   const firstBranch = (
     admitted.result.data as Record<
@@ -306,7 +298,7 @@ test('supports tightening high-fanout introspection fields via coordinate overri
       },
     },
   });
-  expect(await tightenedListDepth.runOperation({ query: highFanoutQuery }, host)).toMatchObject({
+  expect(await tightenedListDepth.run({ query: highFanoutQuery })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [
@@ -315,12 +307,8 @@ test('supports tightening high-fanout introspection fields via coordinate overri
     },
   });
   expect(
-    (
-      await tightenedListDepth.runOperation(
-        { query: '{ __schema { types { fields { args { name } } } } }' },
-        host,
-      )
-    ).phase,
+    (await tightenedListDepth.run({ query: '{ __schema { types { fields { args { name } } } } }' }))
+      .phase,
   ).toBe('execution');
 
   const tightenedInterfaceDepth = createRunner({
@@ -331,9 +319,7 @@ test('supports tightening high-fanout introspection fields via coordinate overri
       },
     },
   });
-  expect(
-    await tightenedInterfaceDepth.runOperation({ query: highFanoutQuery }, host),
-  ).toMatchObject({
+  expect(await tightenedInterfaceDepth.run({ query: highFanoutQuery })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [{ message: 'GraphQL document exceeds maxDepth.', extensions: { code: limitCode } }],
@@ -348,20 +334,15 @@ test('accepts maxSelfReferences: 0 in introspection policy and coordinate overri
   });
   expect(
     (
-      await noSelfRef.runOperation(
-        { query: '{ __type(name: "Node") { possibleTypes { interfaces { name } } } }' },
-        host,
-      )
+      await noSelfRef.run({
+        query: '{ __type(name: "Node") { possibleTypes { interfaces { name } } } }',
+      })
     ).phase,
   ).toBe('execution');
   expect(
-    await noSelfRef.runOperation(
-      {
-        query:
-          '{ __type(name: "Node") { possibleTypes { interfaces { possibleTypes { name } } } } }',
-      },
-      host,
-    ),
+    await noSelfRef.run({
+      query: '{ __type(name: "Node") { possibleTypes { interfaces { possibleTypes { name } } } } }',
+    }),
   ).toMatchObject({
     phase: 'validation',
     result: {
@@ -387,17 +368,16 @@ test('accepts maxSelfReferences: 0 in introspection policy and coordinate overri
   });
   expect(
     (
-      await noReentryOverrides.runOperation(
-        { query: '{ __type(name: "Node") { possibleTypes { interfaces { name } } } }' },
-        host,
-      )
+      await noReentryOverrides.run({
+        query: '{ __type(name: "Node") { possibleTypes { interfaces { name } } } }',
+      })
     ).phase,
   ).toBe('execution');
   for (const query of [
     '{ __type(name: "Node") { possibleTypes { interfaces { possibleTypes { name } } } } }',
     '{ __type(name: "Item0") { interfaces { possibleTypes { interfaces { name } } } } }',
   ]) {
-    expect(await noReentryOverrides.runOperation({ query }, host)).toMatchObject({
+    expect(await noReentryOverrides.run({ query })).toMatchObject({
       phase: 'validation',
       result: {
         errors: [

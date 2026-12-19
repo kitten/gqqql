@@ -34,7 +34,45 @@ const roundTripDefinition: typeof query = oppositeDefinition; void roundTripDefi
 const oppositeRef: OtherObjectRef<'Query', { hello: string }> = Query; void oppositeRef;
 const bundle: BuilderBundle<Context> = t.schema({ query, types: [], root: { hello: 'ok' } });
 const oppositeBundle: OtherBundle<Context> = bundle; saveSDL(oppositeBundle,{path:'x',write:()=>{}});
-createRunner({ ...bundle, context: () => ({ value: 'ok' }), validateSchema: true });
+import { createFetchHandler } from '@gqqql/runtime/fetch';
+import { createNodeHandler } from '@gqqql/runtime/node';
+import type { RequestListener } from 'node:http';
+import type { OperationBody, OperationResult, Runner } from '@gqqql/runtime/runner';
+const prepared = createRunner<Context, string>({ ...bundle, createContext: ({ metadata }) => ({ value: metadata }), validateSchema: true });
+declare const required: Runner<{viewer:string}>;
+// @ts-expect-error
+const widened: Runner<unknown> = required;
+// @ts-expect-error
+createFetchHandler<{viewer?:string}>(required);
+// @ts-expect-error
+createNodeHandler<{viewer?:string}>(required);
+declare const body: OperationBody | readonly OperationBody[];
+const result: Promise<OperationResult | OperationResult[]> = prepared.run(body, { metadata: 'ok' });
+const fetchHandler = createFetchHandler(prepared);
+fetchHandler(new Request('https://localhost'), 'ok');
+const nodeHandler = createNodeHandler(prepared);
+const listener: RequestListener = (req,res) => nodeHandler(req,res,'ok');
+// @ts-expect-error
+const missing: RequestListener = nodeHandler;
+// @ts-expect-error
+prepared.run(body);
+// @ts-expect-error
+prepared.run(body, { signal: new AbortController().signal });
+// @ts-expect-error
+prepared.run(body, { metadata: 'ok', context: {value:'override'} });
+// @ts-expect-error
+fetchHandler(new Request('https://localhost'));
+// @ts-expect-error
+createNodeHandler(fetchHandler);
+// @ts-expect-error
+createFetchHandler(prepared, {createContext: () => ({value:'override'})});
+// @ts-expect-error
+prepared(new Request('https://localhost'));
+const optional = createRunner<Context,string|undefined>({...bundle, createContext:()=>({value:'ok'})});
+optional.run(body);
+optional.run(body,{signal:new AbortController().signal});
+const bare: RequestListener = createNodeHandler(optional);
+createFetchHandler(optional)(new Request('https://localhost'));
 execute({ ...bundle, document: parse('{hello}'), context: { value: 'ok' } });
 saveSDL(bundle, { path: 'schema.graphql', write: (path, sdl) => { const both: string = path + sdl; void both; } });
 `);
@@ -77,9 +115,11 @@ const Query = t.objectRef()('Query');
 const query = t.queryType(Query, {fields:f=>({hello:f.string({nonNull:true,resolve:()=> 'ok'})})});
 const bundle=t.schema({query,types:[]});
 const runner=createRunner({...bundle,validateSchema:true});
-const response=await runner(new Request('http://localhost/graphql?query='+encodeURIComponent('{hello}'),{headers:{'GraphQL-Require-Preflight':'1'}}));
+const {createFetchHandler}=await import("@gqqql/runtime/fetch"); const response=await createFetchHandler(runner)(new Request('http://localhost/graphql?query='+encodeURIComponent('{hello}'),{headers:{'GraphQL-Require-Preflight':'1'}}));
 assert.deepEqual(await response.json(),{data:{hello:'ok'}});
 assert(createWebSocketRunner(bundle));
+const {createNodeHandler}=await import('@gqqql/runtime/node');
+assert.equal(typeof createNodeHandler(runner),'function');
 `;
   writeFileSync(join(directory, 'builder.mjs'), `import assert from 'node:assert/strict'; import * as api from '@gqqql/builder'; import {createRunner} from '@gqqql/runtime/runner'; import {createWebSocketRunner} from '@gqqql/runtime/websocket'; ${usage}`);
   writeFileSync(join(directory, 'builder.cjs'), `const assert=require('node:assert/strict'), api=require('@gqqql/builder'), {createRunner}=require('@gqqql/runtime/runner'), {createWebSocketRunner}=require('@gqqql/runtime/websocket'); (async()=>{${usage}})().catch(error=>{console.error(error);process.exitCode=1;});`);

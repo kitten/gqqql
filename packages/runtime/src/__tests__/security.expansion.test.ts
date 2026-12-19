@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 // @ref LLP 0018#execution-and-delivery
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, test, vi } from 'vitest';
@@ -11,7 +12,7 @@ const schema = buildTestSchema(`
   type Mutation { rows: [Row!] write: Int }
   type Subscription { rows: [Row!] }
 `);
-const host = { context: undefined };
+
 const error = {
   message: 'GraphQL operation exceeds maxNestedListExpansion.',
   extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
@@ -33,9 +34,9 @@ test('validates application and introspection ceilings at construction', () => {
 
 test('leaves first-list items and ordinary descendants free, including across aliases', async () => {
   const rows = Array.from({ length: 80 }, (_, id) => ({ id, owner: { id } }));
-  const run = createRunner({ schema, root: { rows }, security: security(1) });
+  const runner = createRunner({ schema, root: { rows }, security: security(1) });
   const query = '{ rows { id owner { id } } more: rows { id owner { id } } }';
-  expect((await run.runOperation({ query }, host)).result).toEqual({ data: { rows, more: rows } });
+  expect((await runner.run({ query })).result).toEqual({ data: { rows, more: rows } });
 });
 
 test.each(['properties', 'callbacks', 'batches', 'fallback'])(
@@ -45,7 +46,7 @@ test.each(['properties', 'callbacks', 'batches', 'fallback'])(
     const child = { id: mode === 'fallback' ? Promise.resolve(1) : 1, owner: { id: 2 } };
     const root = { rows: [{ owner: { children: [child, child] } }, { owner: { children: [] } }] };
     for (const limit of [10, 9]) {
-      const run = createRunner({
+      const runner = createRunner({
         schema,
         root,
         security: security(limit),
@@ -54,7 +55,7 @@ test.each(['properties', 'callbacks', 'batches', 'fallback'])(
           mode === 'batches' ? { 'Row.id': (_, rows) => rows.map(row => row.id) } : undefined,
       });
       for (let i = 0; i < 3; i++) {
-        const { result } = await run.runOperation({ query }, host);
+        const { result } = await runner.run({ query });
         if (limit === 9) expect(result).toEqual(stopped);
         else
           expect(result).toEqual({
@@ -80,7 +81,7 @@ test.each(['properties', 'callbacks', 'batches', 'fallback'])(
 test('reserves empty list fields before batch dispatch and stops serial mutations', async () => {
   const batch = vi.fn(() => [[], [], []]);
   const write = vi.fn(() => 1);
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     root: { rows: [{}, {}, {}] },
     security: security(2),
@@ -88,7 +89,7 @@ test('reserves empty list fields before batch dispatch and stops serial mutation
     plainResolvers: { 'Mutation.write': write },
   });
   const query = 'mutation { rows { values } write }';
-  expect((await run.runOperation({ query }, host)).result).toEqual(stopped);
+  expect((await runner.run({ query })).result).toEqual(stopped);
   expect(batch).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
 });
@@ -96,12 +97,12 @@ test('reserves empty list fields before batch dispatch and stops serial mutation
 test('shares the budget across aliases, merges, fragments and null list results', async () => {
   const query = '{ rows { values ...F other: values } } fragment F on Row { values }';
   for (const limit of [3, 4]) {
-    const run = createRunner({
+    const runner = createRunner({
       schema,
       root: { rows: [{ values: null }, { values: [] }] },
       security: security(limit),
     });
-    expect((await run.runOperation({ query }, host)).result).toEqual(
+    expect((await runner.run({ query })).result).toEqual(
       limit === 3
         ? stopped
         : {
@@ -119,8 +120,8 @@ test('shares the budget across aliases, merges, fragments and null list results'
 test('counts nested list wrappers, including empty lists and null entries', async () => {
   const root = { matrix: [[null, 2], []] };
   for (const limit of [3, 4]) {
-    const run = createRunner({ schema, root, security: security(limit) });
-    expect((await run.runOperation({ query: '{ matrix }' }, host)).result).toEqual(
+    const runner = createRunner({ schema, root, security: security(limit) });
+    expect((await runner.run({ query: '{ matrix }' })).result).toEqual(
       limit === 3 ? stopped : { data: root },
     );
   }
@@ -131,10 +132,10 @@ test('uses the same default on open and trusted runners and accepts Infinity', a
   const root = { rows: [{ values: new Array(50_000).fill(0) }] };
   const open = createRunner({ schema, root });
   const trusted = createRunner({ schema, root, trustedDocuments: new Map([['id', query]]) });
-  expect((await open.runOperation({ query }, host)).result).toEqual(stopped);
-  expect((await trusted.runOperation({ documentId: 'id' }, host)).result).toEqual(stopped);
+  expect((await open.run({ query })).result).toEqual(stopped);
+  expect((await trusted.run({ documentId: 'id' })).result).toEqual(stopped);
   const unlimited = createRunner({ schema, root, security: security(Infinity) });
-  expect((await unlimited.runOperation({ query }, host)).result.data?.rows).toHaveLength(1);
+  expect((await unlimited.run({ query })).result.data?.rows).toHaveLength(1);
 });
 
 test('keeps introspection charges separate in mixed operations', async () => {
@@ -144,12 +145,12 @@ test('keeps introspection charges separate in mixed operations', async () => {
     [1, 2],
     [2, 1],
   ]) {
-    const run = createRunner({
+    const runner = createRunner({
       schema,
       root: { rows: [{ values: [1] }] },
       security: { ...security(ordinary), introspection: { maxNestedListExpansion: introspection } },
     });
-    const { result } = await run.runOperation({ query }, host);
+    const { result } = await runner.run({ query });
     if (ordinary === 2 && introspection === 2) expect(result.errors).toBeUndefined();
     else expect(result).toEqual(stopped);
   }
@@ -169,12 +170,12 @@ test.each([true, false])('closes iterators on exhaustion (async %s)', async asyn
   async function* asyncItems() {
     yield* items();
   }
-  const run = createRunner({
+  const runner = createRunner({
     schema: withIncrementalDirectives(schema),
     root: { rows: [{ values: asyncList ? asyncItems() : items() }] },
     security: security(2),
   });
-  expect((await run.runOperation({ query: '{ rows { values } }' }, host)).result).toEqual(stopped);
+  expect((await runner.run({ query: '{ rows { values } }' })).result).toEqual(stopped);
   expect(closed).toBe(1);
 });
 
@@ -193,11 +194,13 @@ test.each([
   '{ rows @stream(initialCount: 0) { values } }',
 ])('shares the ceiling with detached stages for %s', async query => {
   const root = { rows: [{ values: [1, 2], children: [{ id: 1 }] }] };
-  const run = createRunner({
-    schema: withIncrementalDirectives(schema),
-    root,
-    security: security(query.includes('@defer') ? 3 : 2),
-  });
+  const run = createFetchHandler(
+    createRunner({
+      schema: withIncrementalDirectives(schema),
+      root,
+      security: security(query.includes('@defer') ? 3 : 2),
+    }),
+  );
   const response = await run(request(query));
   const parts = (await response.text())
     .split(/\r\n\r\n/)
@@ -209,16 +212,18 @@ test.each([
 
 test('resets the budget for each subscription event', async () => {
   const event = { rows: [{ values: [1] }] };
-  const run = createRunner({
-    schema,
-    security: total(4, 2),
-    subscribeResolvers: {
-      'Subscription.rows': async function* () {
-        yield event;
-        yield event;
+  const run = createFetchHandler(
+    createRunner({
+      schema,
+      security: total(4, 2),
+      subscribeResolvers: {
+        'Subscription.rows': async function* () {
+          yield event;
+          yield event;
+        },
       },
-    },
-  });
+    }),
+  );
   const response = await run(request('subscription { rows { values } }', 'text/event-stream'));
   const events = (await response.text())
     .split('\n')
@@ -230,7 +235,7 @@ test('resets the budget for each subscription event', async () => {
 test('cancels pending sibling work and skips deeper resolvers after exhaustion', async () => {
   const cancelled = vi.fn();
   const next = vi.fn(() => 1);
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     root: { rows: [{ children: [{}, {}] }] },
     security: security(2),
@@ -243,7 +248,7 @@ test('cancels pending sibling work and skips deeper resolvers after exhaustion',
     },
   });
   const query = '{ rows { id children { owner { id } } } }';
-  expect((await run.runOperation({ query }, host)).result).toEqual(stopped);
+  expect((await runner.run({ query })).result).toEqual(stopped);
   expect(cancelled).toHaveBeenCalledTimes(1);
   expect(next).not.toHaveBeenCalled();
 });
@@ -268,9 +273,9 @@ test('charges only selected fields on each concrete type across independent root
   };
   const query =
     'query($more:Boolean!) { rows { items { __typename ... on A { id } ... on B { name @include(if:$more) } } } other:rows { items { __typename } } }';
-  const run = createRunner({ schema, root, security: security(11) });
+  const runner = createRunner({ schema, root, security: security(11) });
   for (const more of [false, true, false]) {
-    const { result } = await run.runOperation({ query, variables: { more } }, host);
+    const { result } = await runner.run({ query, variables: { more } });
     if (more) expect(result).toEqual(stopped);
     else expect(result.errors).toBeUndefined();
   }
@@ -278,11 +283,13 @@ test('charges only selected fields on each concrete type across independent root
 
 test('allows exactly the limit across batches of streamed objects', async () => {
   const children = Array.from({ length: 70 }, (_, id) => ({ id }));
-  const run = createRunner({
-    schema: withIncrementalDirectives(schema),
-    root: { rows: [{ children }] },
-    security: security(141),
-  });
+  const run = createFetchHandler(
+    createRunner({
+      schema: withIncrementalDirectives(schema),
+      root: { rows: [{ children }] },
+      security: security(141),
+    }),
+  );
   const response = await run(request('{ rows { children @stream(initialCount: 1) { id } } }'));
   const parts = (await response.text())
     .split(/\r\n\r\n/)
@@ -332,7 +339,7 @@ test.each(['projected', 'callback', 'batch', 'fallback'])(
         ? { rows: [data.rows[0], { id: Promise.resolve(3), owner: null }] }
         : data;
     for (const limit of [8, 7]) {
-      const run = createRunner({
+      const runner = createRunner({
         schema,
         root,
         security: total(limit),
@@ -341,9 +348,7 @@ test.each(['projected', 'callback', 'batch', 'fallback'])(
           mode === 'batch' ? { 'Row.id': (_, rows) => rows.map(row => row.id) } : undefined,
       });
       for (let i = 0; i < 3; i++) {
-        expect((await run.runOperation({ query }, host)).result).toEqual(
-          limit === 8 ? { data } : overTotal,
-        );
+        expect((await runner.run({ query })).result).toEqual(limit === 8 ? { data } : overTotal);
       }
     }
   },
@@ -352,16 +357,16 @@ test.each(['projected', 'callback', 'batch', 'fallback'])(
 test('shares one total for introspection and application fields and skips excluded selections', async () => {
   const query =
     'query($show:Boolean!){ __type(name:"Query") { name } rows { id alias:id @include(if:$show) } }';
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     root: { rows: [{ id: 1 }] },
     security: total(5),
     trustedDocuments: new Map([['op', query]]),
   });
   for (const show of [true, false]) {
-    expect(
-      (await run.runOperation({ documentId: 'op', variables: { show } }, host)).result,
-    ).toEqual(show ? overTotal : { data: { __type: { name: 'Query' }, rows: [{ id: 1 }] } });
+    expect((await runner.run({ documentId: 'op', variables: { show } })).result).toEqual(
+      show ? overTotal : { data: { __type: { name: 'Query' }, rows: [{ id: 1 }] } },
+    );
   }
 });
 
@@ -373,21 +378,19 @@ test('counts every wrapper and keeps nested and total ceilings independent', asy
     [4, 4, overTotal],
     [5, 3, stopped],
   ] as const) {
-    const run = createRunner({ schema, root, security: total(limit, nested) });
-    expect((await run.runOperation({ query }, host)).result).toEqual(expected);
+    const runner = createRunner({ schema, root, security: total(limit, nested) });
+    expect((await runner.run({ query })).result).toEqual(expected);
   }
 });
 
 test('stops before dispatching a root above the total', async () => {
   const write = vi.fn(() => 1);
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: total(1),
     plainResolvers: { 'Mutation.write': write },
   });
-  expect(
-    (await run.runOperation({ query: 'mutation { write other:write }' }, host)).result,
-  ).toEqual(overTotal);
+  expect((await runner.run({ query: 'mutation { write other:write }' })).result).toEqual(overTotal);
   expect(write).toHaveBeenCalledTimes(1);
 });
 
@@ -404,8 +407,8 @@ test('stops pulling a first-level iterable and closes its source', async () => {
       close();
     }
   }
-  const run = createRunner({ schema, root: { rows: rows() }, security: total(3) });
-  expect((await run.runOperation({ query: '{ rows { id } }' }, host)).result).toEqual(overTotal);
+  const runner = createRunner({ schema, root: { rows: rows() }, security: total(3) });
+  expect((await runner.run({ query: '{ rows { id } }' })).result).toEqual(overTotal);
   expect(pulls).toBe(3);
   expect(close).toHaveBeenCalledOnce();
 });
@@ -420,11 +423,13 @@ test.each([
       { id: 3, owner: null },
     ],
   };
-  const run = createRunner({
-    schema: withIncrementalDirectives(schema),
-    root,
-    security: total(query.includes('@stream') ? 4 : 5),
-  });
+  const run = createFetchHandler(
+    createRunner({
+      schema: withIncrementalDirectives(schema),
+      root,
+      security: total(query.includes('@stream') ? 4 : 5),
+    }),
+  );
   const response = await run(request(query));
   const parts = (await response.text())
     .split(/\r\n\r\n/)

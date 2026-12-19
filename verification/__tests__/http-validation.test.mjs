@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { readFileSync } from 'node:fs';
 import { getOperation } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
@@ -13,7 +14,7 @@ test.each(Object.keys(rules))('HTTP rejects a pinned invalid vector for %s', asy
   const vector = vectors.find(item => item.rule === rule &&
     item.expected?.valid === false && Object.hasOwn(item.violations ?? {}, rule));
   expect(vector).toBeDefined();
-  const run = createRunner({ schema: schemaFromSDL(parseSchema(schemas[vector.schema])) });
+  const run = createFetchHandler(createRunner({ schema: schemaFromSDL(parseSchema(schemas[vector.schema])) }));
   let operation;
   if (rule !== 'ExecutableDefinitions') {
     const document = parse(vector.document);

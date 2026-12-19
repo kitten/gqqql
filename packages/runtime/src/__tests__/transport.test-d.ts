@@ -18,7 +18,7 @@ declare const socket: GraphQLWebSocket;
 declare const schema: WebSocketOptions['schema'];
 
 test('supports both Node server callback signatures', () => {
-  const handle = createNodeHandler(() => new Response());
+  const handle = createNodeHandler(createGraphQL().createRunner({ schema }));
   createServer(handle);
   createHttp2Server(handle);
 });

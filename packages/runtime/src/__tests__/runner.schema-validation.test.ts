@@ -70,13 +70,13 @@ test('HTTP and WebSocket both validate the active schema before deriving subscri
 
 test('skipping startup validation preserves HTTP document validation and security admission', async () => {
   const schema = buildTestSchema('type Query { value: Int }');
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     validateSchema: false,
     security: { limits: { maxAliasesPerOperation: 1 } },
   });
   for (const query of ['{ missing }', '{ a: value b: value }']) {
-    expect((await run.runOperation({ query }, { context: undefined })).phase).toBe('validation');
+    expect((await runner.run({ query })).phase).toBe('validation');
   }
 });
 

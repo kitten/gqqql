@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { deadlineExceeded } from '@gqqql/execution/internal';
@@ -9,7 +10,7 @@ import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
 import type { RunnerSecurityPolicy } from '../security';
 
 const endpoint = 'http://localhost/graphql';
-const host = { context: undefined };
+
 const timeout = {
   message: 'The GraphQL operation deadline was exceeded.',
   extensions: { code: 'OPERATION_TIMEOUT' },
@@ -101,17 +102,19 @@ test('prevents later mutation root writes when an earlier mutation exceeds mutat
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const second = vi.fn(() => 'written-second');
-  const run = createRunner({
-    schema: mutationSchema,
-    security: { deadlines: { mutationMs: 15 }, maskErrors: false },
-    plainResolvers: {
-      'Mutation.first': () => {
-        now = 20;
-        return 'written-first';
+  const run = createFetchHandler(
+    createRunner({
+      schema: mutationSchema,
+      security: { deadlines: { mutationMs: 15 }, maskErrors: false },
+      plainResolvers: {
+        'Mutation.first': () => {
+          now = 20;
+          return 'written-first';
+        },
+        'Mutation.second': second,
       },
-      'Mutation.second': second,
-    },
-  });
+    }),
+  );
 
   const response = await run(post('mutation { first second }'));
   expect(second).not.toHaveBeenCalled();
@@ -128,17 +131,19 @@ test('prevents later mutation root writes when an async mutation resolves past m
   const started = deferredPromise<void>();
   const pending = deferredPromise<string>();
   const second = vi.fn(() => 'written-second');
-  const run = createRunner({
-    schema: mutationSchema,
-    security: { deadlines: { mutationMs: 15 }, maskErrors: false },
-    plainResolvers: {
-      'Mutation.first': () => {
-        started.resolve();
-        return pending.promise;
+  const run = createFetchHandler(
+    createRunner({
+      schema: mutationSchema,
+      security: { deadlines: { mutationMs: 15 }, maskErrors: false },
+      plainResolvers: {
+        'Mutation.first': () => {
+          started.resolve();
+          return pending.promise;
+        },
+        'Mutation.second': second,
       },
-      'Mutation.second': second,
-    },
-  });
+    }),
+  );
 
   const responsePromise = run(post('mutation { first second }'));
   await started.promise;
@@ -164,23 +169,25 @@ test('stops an infinite synchronous iterable at 1024 items, closes it, and retur
   const schema = buildTestSchema('type Query { numbers: [Int!] }');
   let yielded = 0;
   let closed = false;
-  const run = createRunner({
-    schema,
-    security: { deadlines: { queryMs: 15 }, maskErrors: false },
-    plainResolvers: {
-      'Query.numbers': () =>
-        (function* () {
-          try {
-            while (true) {
-              if (++yielded === 1) now = 15;
-              yield 1;
+  const run = createFetchHandler(
+    createRunner({
+      schema,
+      security: { deadlines: { queryMs: 15 }, maskErrors: false },
+      plainResolvers: {
+        'Query.numbers': () =>
+          (function* () {
+            try {
+              while (true) {
+                if (++yielded === 1) now = 15;
+                yield 1;
+              }
+            } finally {
+              closed = true;
             }
-          } finally {
-            closed = true;
-          }
-        })(),
-    },
-  });
+          })(),
+      },
+    }),
+  );
 
   const response = await run(post('{ numbers }'));
   expect(closed).toBe(true);
@@ -219,7 +226,7 @@ test('stops policy traversal over a wide union before opening remaining types an
   });
 
   const entry = vi.fn(() => ({ __typename: 'M0', value: 1 }));
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: {
       deadlines: { queryMs: 10 },
@@ -228,11 +235,12 @@ test('stops policy traversal over a wide union before opening remaining types an
     },
     plainResolvers: { 'Query.entry': entry },
   });
+  const runFetch = createFetchHandler(runner);
   const query = `{ entry { ${members.map(name => `... on ${name} { value }`).join(' ')} } }`;
 
   opened.length = 0;
   now = 0;
-  const decoded = await run.runOperation({ query }, host);
+  const decoded = await runner.run({ query });
   expect(decoded.phase).toBe('input');
   expect(decoded.result).toEqual({ errors: [timeout] });
   expect(decoded.result).not.toHaveProperty('data');
@@ -241,7 +249,7 @@ test('stops policy traversal over a wide union before opening remaining types an
 
   opened.length = 0;
   now = 0;
-  const response = await run(post(query));
+  const response = await runFetch(post(query));
   expect(response.status).toBe(408);
   const body = await response.json();
   expect(body).toEqual({ errors: [timeout] });
@@ -257,7 +265,7 @@ test('makes zero performance.now() calls by default and exactly 4 under explicit
   for (const run of itemsRunners()) {
     for (const query of ['{ items { id label } }', '{ hello }']) {
       now.mockClear();
-      const response = await run(post(query));
+      const response = await createFetchHandler(run)(post(query));
       expect(response.status).toBe(200);
       expect(now).toHaveBeenCalledTimes(0);
       expect(vi.getTimerCount()).toBe(0);
@@ -268,7 +276,7 @@ test('makes zero performance.now() calls by default and exactly 4 under explicit
       else expect(body).toEqual({ data: { hello: 'world' } });
 
       now.mockClear();
-      const decoded = await run.runOperation({ query }, host);
+      const decoded = await run.run({ query });
       expect(decoded.phase).toBe('execution');
       expect(now).toHaveBeenCalledTimes(0);
       expect(vi.getTimerCount()).toBe(0);
@@ -283,7 +291,7 @@ test('makes zero performance.now() calls by default and exactly 4 under explicit
 
   for (const run of itemsRunners({ deadlines: { queryMs: 15_000 } })) {
     now.mockClear();
-    const response = await run(post('{ items { id label } }'));
+    const response = await createFetchHandler(run)(post('{ items { id label } }'));
     expect(response.status).toBe(200);
     expect(now).toHaveBeenCalledTimes(4);
     expect(vi.getTimerCount()).toBe(0);
@@ -307,7 +315,7 @@ test('arms zero timers and does not time out past 60,000 ms by default across HT
   let queryGate = pendingGate();
   const mutationGate = pendingGate();
   const sseGate = pendingGate();
-  const run = createRunner({
+  const runner = createRunner({
     schema: opsSchema,
     resolvers: {
       'Query.slow': (...args) => queryGate.resolver(...args),
@@ -320,8 +328,9 @@ test('arms zero timers and does not time out past 60,000 ms by default across HT
       },
     },
   });
+  const runFetch = createFetchHandler(runner);
 
-  const httpQuery = run(post('{ slow }'));
+  const httpQuery = runFetch(post('{ slow }'));
   await assertIdlePast60s(await queryGate.started.promise);
   queryGate.pending.resolve('query-ok');
   const queryRes = await httpQuery;
@@ -329,7 +338,7 @@ test('arms zero timers and does not time out past 60,000 ms by default across HT
   expect(await queryRes.json()).toEqual({ data: { slow: 'query-ok' } });
 
   queryGate = pendingGate();
-  const decodedQuery = run.runOperation({ query: '{ slow }' }, host);
+  const decodedQuery = runner.run({ query: '{ slow }' });
   await assertIdlePast60s(await queryGate.started.promise);
   queryGate.pending.resolve('decoded-ok');
   expect(await decodedQuery).toMatchObject({
@@ -337,7 +346,7 @@ test('arms zero timers and does not time out past 60,000 ms by default across HT
     result: { data: { slow: 'decoded-ok' } },
   });
 
-  const httpMutation = run(post('mutation { write }'));
+  const httpMutation = runFetch(post('mutation { write }'));
   await assertIdlePast60s(await mutationGate.started.promise);
   mutationGate.pending.resolve('mutation-ok');
   const mutationRes = await httpMutation;
@@ -346,14 +355,16 @@ test('arms zero timers and does not time out past 60,000 ms by default across HT
 
   const ctxStarted = deferredPromise<void>();
   const ctxPending = deferredPromise<{ value: string }>();
-  const ctxRun = createRunner({
-    schema: opsSchema,
-    context: () => {
-      ctxStarted.resolve();
-      return ctxPending.promise;
-    },
-    resolvers: { 'Query.slow': (_root, _args, context) => context.value },
-  });
+  const ctxRun = createFetchHandler(
+    createRunner({
+      schema: opsSchema,
+      createContext: () => {
+        ctxStarted.resolve();
+        return ctxPending.promise;
+      },
+      resolvers: { 'Query.slow': (_root, _args, context) => context.value },
+    }),
+  );
   const ctxPromise = ctxRun(post('{ slow }'));
   await ctxStarted.promise;
   await assertIdlePast60s();
@@ -362,7 +373,7 @@ test('arms zero timers and does not time out past 60,000 ms by default across HT
   expect(ctxRes.status).toBe(200);
   expect(await ctxRes.json()).toEqual({ data: { slow: 'context-ok' } });
 
-  const sseRes = await run(post('subscription { tick }', 'text/event-stream'));
+  const sseRes = await runFetch(post('subscription { tick }', 'text/event-stream'));
   expect(sseRes.status).toBe(200);
   const sseTextPromise = sseRes.text();
   await assertIdlePast60s(await sseGate.started.promise);
@@ -473,18 +484,20 @@ test('enforces explicit queryMs, mutationMs, and subscriptionEventMs across HTTP
     },
   };
 
-  const ctxRun = createRunner({
-    schema: opsSchema,
-    security,
-    context: () => new Promise<undefined>(() => {}),
-  });
+  const ctxRun = createFetchHandler(
+    createRunner({
+      schema: opsSchema,
+      security,
+      createContext: () => new Promise<undefined>(() => {}),
+    }),
+  );
   const ctxPromise = ctxRun(post('{ slow }'));
   await vi.advanceTimersByTimeAsync(15);
   const ctxRes = await ctxPromise;
   expect(ctxRes.status).toBe(408);
   expect(await ctxRes.json()).toEqual({ errors: [timeout] });
 
-  const run = createRunner(shared);
+  const run = createFetchHandler(createRunner(shared));
   const queryPromise = run(post('{ fast slow }'));
   await vi.advanceTimersByTimeAsync(15);
   const queryRes = await queryPromise;
@@ -571,7 +584,7 @@ test('preserves timeout path and non-null propagation when a decoded plain scala
     let now = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     const then = vi.fn();
-    const run = createRunner({
+    const runner = createRunner({
       schema: buildTestSchema(sdl),
       security: { deadlines: { queryMs: 10 }, maskErrors: false },
       plainResolvers: {
@@ -582,7 +595,7 @@ test('preserves timeout path and non-null propagation when a decoded plain scala
       },
     });
 
-    const outcome = await run.runOperation({ query: '{ one }' }, host);
+    const outcome = await runner.run({ query: '{ one }' });
     expect(then).not.toHaveBeenCalled();
     expect(outcome.phase).toBe('execution');
     expect(outcome.result).toEqual({
@@ -598,29 +611,31 @@ test('terminates a subscription and closes its source when a non-null event fail
   const schema = buildTestSchema('type Query { ok: Int } type Subscription { item: String! }');
   let yielded = 0;
   let closed = false;
-  const run = createRunner({
-    schema,
-    security: { deadlines: { subscriptionEventMs: 10 }, maskErrors: false },
-    plainResolvers: {
-      'Subscription.item': (event: { item: string }) => {
-        now = 20;
-        if (event.item === 'first') throw new Error('boom');
-        return event.item;
+  const run = createFetchHandler(
+    createRunner({
+      schema,
+      security: { deadlines: { subscriptionEventMs: 10 }, maskErrors: false },
+      plainResolvers: {
+        'Subscription.item': (event: { item: string }) => {
+          now = 20;
+          if (event.item === 'first') throw new Error('boom');
+          return event.item;
+        },
       },
-    },
-    subscribeResolvers: {
-      'Subscription.item': async function* () {
-        try {
-          yielded++;
-          yield { item: 'first' };
-          yielded++;
-          yield { item: 'second' };
-        } finally {
-          closed = true;
-        }
+      subscribeResolvers: {
+        'Subscription.item': async function* () {
+          try {
+            yielded++;
+            yield { item: 'first' };
+            yielded++;
+            yield { item: 'second' };
+          } finally {
+            closed = true;
+          }
+        },
       },
-    },
-  });
+    }),
+  );
 
   const response = await run(post('subscription { item }', 'text/event-stream'));
   expect(response.status).toBe(200);

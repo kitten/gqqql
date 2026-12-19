@@ -45,11 +45,11 @@ const query = t.queryType(Query, { fields: f => ({
 }) });
 
 const bundle = t.schema({ query, types: [user] });
-const handle = createRunner(bundle);
+const runner = createRunner(bundle);
 
-const { result } = await handle.runOperation({
+const { result } = await runner.run({
   query: '{ user(id: "1") { name friends { name } } }',
-}, {});
+});
 
 console.log(JSON.stringify(result));
 // {"data":{"user":{"name":"Ada","friends":[{"name":"Grace"}]}}}

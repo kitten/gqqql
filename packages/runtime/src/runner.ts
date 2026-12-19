@@ -6,6 +6,7 @@ import {
   deadlineError,
   deadlineExceeded,
   ExecutionDeadline,
+  pending,
   inputDeadlineExceeded,
   subscribeWithEventSchema,
 } from '@gqqql/execution/internal';
@@ -47,11 +48,12 @@ import {
   type ResultFormatter,
 } from './format';
 import { encodeFrames } from './encode-incremental';
+import { resolveHTTP, type HTTPPolicy } from './security';
 import { maskResult } from './masking';
 import { assertParameters, ParameterError } from './parameters';
 import { checkRequestBody, HTTPRequestError, readParameters } from './request';
 import { encodeMultipart, httpStatus, serialize, type GraphQLMediaType } from './response';
-import { prepend, streamBody, subscriptionEvents } from './stream';
+import { prepend, subscriptionEvents } from './stream';
 import {
   attachTransport,
   legacyContentType,
@@ -63,8 +65,7 @@ import {
 
 /** A stage timed by the runner's `onPhase` callback. */
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialize';
-/** Handles a Fetch request and returns a promise for its response. */
-export type FetchHandler = (request: Request) => Promise<Response>;
+export { BatchRequestError } from './batching';
 export type {
   CoordinateOverrides,
   Deadlines,
@@ -87,16 +88,28 @@ export type OperationPhase =
   | 'input'
   | 'execution';
 
-type ContextOption<Context, Value> = undefined extends Context
-  ? { readonly context?: Value }
-  : { readonly context: Value };
+/** Metadata and cancellation supplied by a decoded caller. */
+export type RunHost<M = undefined> = { readonly signal?: AbortSignal } & (undefined extends M
+  ? { readonly metadata?: M }
+  : { readonly metadata: M });
 
-/** Host context and optional cancellation signal for a decoded operation. */
-export type OperationContext<Context = unknown> = ContextOption<Context, Context> & {
+/** Host state available to formatters, including before context creation. */
+export interface OperationContext<C = unknown, M = undefined> {
+  readonly context?: C;
   readonly signal?: AbortSignal;
-};
+  readonly metadata: M;
+  readonly batchIndex?: number;
+  readonly documentId?: string;
+}
 
-type ParsedBody = (
+/** Wire policy for one endpoint. Batch arrays require runner bounds and explicit opt-in. */
+export interface HTTPOptions {
+  readonly http?: Partial<HTTPPolicy>;
+  readonly batching?: boolean;
+}
+
+/** One decoded operation, using text or a registered document ID. */
+export type OperationBody = (
   | { readonly query: string; readonly documentId?: never }
   | { readonly documentId: string; readonly query?: never }
 ) & {
@@ -105,14 +118,20 @@ type ParsedBody = (
   readonly extensions?: Readonly<Record<string, unknown>> | null;
 };
 
-/** A Fetch handler with `ready` for startup checks and `runOperation` for decoded requests. */
-export type Runner<Context = unknown> = FetchHandler & {
+type RunArgs<M> = undefined extends M ? [host?: RunHost<M>] : [host: RunHost<M>];
+
+/** Shared operation state and decoded execution. */
+export interface Runner<M = undefined> {
   readonly ready: Promise<void>;
-  readonly runOperation: (
-    parsedBody: ParsedBody,
-    host: OperationContext<Context>,
-  ) => Promise<OperationResult>;
-};
+  readonly run: {
+    (body: OperationBody, ...args: RunArgs<M>): Promise<OperationResult>;
+    (batch: readonly OperationBody[], ...args: RunArgs<M>): Promise<OperationResult[]>;
+    (
+      input: OperationBody | readonly OperationBody[],
+      ...args: RunArgs<M>
+    ): Promise<OperationResult | OperationResult[]>;
+  };
+}
 
 /** The GraphQL result, processing stage and selected operation when available. */
 export interface OperationResult {
@@ -121,20 +140,31 @@ export interface OperationResult {
   readonly result: GraphQLResult;
 }
 
-interface HTTPSettings<Context> extends RunnerSettings<Context> {
+interface Settings<Context, M> extends RunnerSettings<Context, M> {
   // @ref LLP 0016#http-batching
   readonly batching?: Batching;
   // @ref LLP 0016#decoded-operations
-  readonly formatError?: ErrorFormatter<Context>;
+  readonly formatError?: ErrorFormatter<Context, M>;
   readonly formatResult?: (
     outcome: OperationResult,
-    host: OperationContext<Context | undefined>,
+    host: OperationContext<Context | undefined, M>,
   ) => GraphQLResult;
 }
 
-/** Schema, execution settings and request handling options for a runner. */
-export type RunnerOptions<Context = unknown> = HTTPSettings<Context> &
-  ContextOption<Context, (request: Request, batchIndex?: number) => PromiseOrValue<Context>>;
+/** Lazily construct resolver context for one selected operation. */
+export type ContextFactory<C, M = undefined> = (input: {
+  readonly metadata: M;
+  readonly operation: Operation;
+  readonly batchIndex: number | undefined;
+  readonly documentId: string | undefined;
+  readonly signal: AbortSignal;
+}) => PromiseOrValue<C>;
+
+/** Schema, execution settings and lifecycle callbacks. */
+export type RunnerOptions<C = unknown, M = undefined> = Settings<C, M> &
+  (undefined extends C
+    ? { readonly createContext?: ContextFactory<C, M> }
+    : { readonly createContext: ContextFactory<C, M> });
 
 const sse = 'text/event-stream';
 const multipart = 'multipart/mixed';
@@ -148,29 +178,6 @@ const incrementalOffers = [...ordinaryOffers, multipartOffer];
 const allow = 'GET, HEAD, POST';
 
 type Representation = GraphQLMediaType | typeof sse | typeof multipart;
-
-function headers(contentType: string, allowed?: string): HeadersInit {
-  const fields: Record<string, string> = {
-    'Content-Type': contentType,
-    Vary: 'Accept',
-    'Cache-Control': 'no-store',
-  };
-  if (allowed !== undefined) fields.Allow = allowed;
-  return fields;
-}
-
-const okLegacyJSON = { status: 200, headers: headers(legacyContentType) };
-const okJSON = { status: 200, headers: headers(modernContentType) };
-
-const fetchReply: Reply<Response> = (status, type, body, signal, allowed) =>
-  new Response(
-    typeof body === 'string' ? body : streamBody(body, signal!),
-    status === 200 && type === modernContentType && allowed === undefined
-      ? okJSON
-      : status === 200 && type === legacyContentType && allowed === undefined
-        ? okLegacyJSON
-        : { status, headers: headers(type, allowed) },
-  );
 
 function plain<Output>(
   reply: Reply<Output>,
@@ -241,9 +248,16 @@ function requestProblem(phase: OperationPhase, cause: unknown): cause is ErrorRe
   );
 }
 
-/** Creates a runner for Fetch requests and decoded GraphQL operations. */
-export function createRunner<Context = unknown>(options: RunnerOptions<Context>): Runner<Context> {
-  const { context, onPhase, formatError: formatOne, formatResult: formatWhole } = options;
+/** Prepare a shared runner for decoded operations and HTTP adapters. */
+export function createRunner<Context = unknown, M = undefined>(
+  options: RunnerOptions<Context, M>,
+): Runner<M> {
+  const {
+    createContext: context,
+    onPhase,
+    formatError: formatOne,
+    formatResult: formatWhole,
+  } = options;
   if (formatOne && formatWhole) {
     throw new TypeError('Configure only one of formatError and formatResult.');
   }
@@ -264,44 +278,20 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     canReuse,
     inline,
     streaming,
-  } = prepareRunner<Context>(options, !!(formatOne || formatWhole));
+  } = prepareRunner<Context, M>(options, !!(formatOne || formatWhole));
   const formatResult = formatOne
-    ? errorFormatter<Context>(formatOne, security.maskErrors)
+    ? errorFormatter<Context, M>(formatOne, security.maskErrors)
     : formatWhole;
-  const offers: readonly MediaOffer<Representation>[] = incremental
-    ? incrementalOffers
-    : ordinaryOffers;
-  const preflightHeader = security.http.preflightHeader.toLowerCase();
-
-  async function formatHTTP<Output>(
-    request: RunnerRequest | Request,
-    fetchRequest: (() => Promise<Request>) | undefined,
-    reply: Reply<Output>,
-    outcome: OperationResult,
-    send: (result: GraphQLResult) => Output,
-  ): Promise<Output> {
-    const { signal } = request;
-    try {
-      let value: Context | undefined;
-      if (context) {
-        const input = fetchRequest ? await fetchRequest() : (request as Request);
-        try {
-          value = await context(input);
-        } catch (cause) {
-          return send(contextFailure(cause, outcome.operation, signal));
-        }
-      }
-      return send(formatOutcome(outcome, { context: value, signal }));
-    } catch {
-      return plain(reply, 500, 'Unable to produce a GraphQL response.');
-    }
+  // @ref LLP 0016#operation-observation
+  function reportPlan(duration: number, metadata: M, batchIndex?: number) {
+    callHost(() => onPhase!('plan', duration, metadata, batchIndex));
   }
 
-  function contextError(cause: unknown, signal: AbortSignal): GraphQLResult {
+  function contextError(cause: unknown, signal?: AbortSignal): GraphQLResult {
     if (
       cause instanceof HostCallbackFailure ||
       cause === deadlineExceeded ||
-      (signal.aborted && signal.reason === cause)
+      (signal?.aborted && signal.reason === cause)
     ) {
       throw cause;
     }
@@ -309,20 +299,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     return { errors: [formatError({ message, cause })] };
   }
 
-  function contextFailure(
-    cause: unknown,
-    operation: Operation | undefined,
-    signal: AbortSignal,
-  ): GraphQLResult {
-    const result = contextError(cause, signal);
-    return formatResult
-      ? formatOutcome({ phase: 'request', operation, result }, { signal })
-      : result;
-  }
-
   function formatOutcome(
     outcome: OperationResult,
-    host: OperationContext<Context | undefined>,
+    host: OperationContext<Context | undefined, M>,
   ): GraphQLResult {
     const formatted = formatResult!(outcome, host);
     return formatted.errors?.length && security.maskErrors
@@ -332,35 +311,65 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
   function executionFormatter(
     operation: Operation,
-    value: Context | undefined,
-    signal: AbortSignal,
+    host: OperationContext<Context, M>,
   ): ResultFormatter {
-    const host = { context: value, signal };
     return result => formatOutcome({ phase: 'execution', operation, result }, host);
   }
 
-  interface BatchMember {
-    readonly parameters: OperationParameters;
-    readonly request: Request | RunnerRequest;
-    readonly index: number;
-    readonly host: { readonly signal: AbortSignal; context?: Context };
-    deadline?: ExecutionDeadline;
-    contextStarted: boolean;
+  // @ref LLP 0018#execution-and-delivery
+  async function adoptContext(input: Parameters<ContextFactory<Context, M>>[0]) {
+    return context!(input);
+  }
+
+  function produceContext(
+    metadata: M,
+    operation: Operation,
+    parent: AbortSignal | undefined,
+    deadline: ExecutionDeadline | undefined,
+    documentId?: string,
+    batchIndex?: number,
+  ): PromiseOrValue<Context> {
+    const signal = deadline?.signal ?? parent ?? new AbortController().signal;
+    const input = { metadata, operation, signal, documentId, batchIndex };
+    if (deadline) return deadline.wait(adoptContext(input));
+    if (!parent) return context!(input);
+    return cancellableContext(input);
+  }
+
+  async function cancellableContext(input: Parameters<ContextFactory<Context, M>>[0]) {
+    // @ref LLP 0018#execution-and-delivery
+    const value = input.batchIndex === undefined ? context!(input) : adoptContext(input);
+    return pending(value) ? await waitForSignal(value, input.signal) : value;
+  }
+
+  interface Host {
+    readonly metadata: M;
+    readonly signal?: AbortSignal;
+    readonly batchIndex?: number;
+    documentId?: string;
+    context?: Context;
   }
 
   async function runInline(
     parsedBody: unknown,
-    host: OperationContext<Context | undefined>,
-    member?: BatchMember,
+    metadata: M,
+    parent?: AbortSignal,
+    host?: Host,
+    member?: OperationParameters,
   ): Promise<OperationResult> {
+    const batchIndex = host?.batchIndex;
+    let value: Context | undefined;
+    let deadline: ExecutionDeadline | undefined;
     let phase: OperationPhase = 'request';
     let operation: Operation | undefined;
     try {
       const parameters: OperationParameters =
-        member?.parameters ?? assertParameters(parsedBody, trusted !== undefined);
-      if (trusted?.ready) await trusted.ready;
+        member ?? assertParameters(parsedBody, trusted !== undefined);
+      if (!member && trusted?.ready) await trusted.ready;
       phase = trusted ? 'request' : 'parse';
-      const document = readDocument(parameters.documentKey);
+      const document = readDocument(parameters.documentKey, metadata, batchIndex);
+      const documentId = trusted ? parameters.documentKey : undefined;
+      if (host && formatResult) host.documentId = documentId;
       phase = 'operation';
       const start = onPhase ? performance.now() : 0;
       operation = getOperation(document, parameters.operationName);
@@ -373,7 +382,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         };
       }
       phase = 'validation';
-      const issues = checkDocument(active, document, parameters);
+      const issues = checkDocument(active, document, parameters, metadata, batchIndex);
       if (issues?.length) {
         const result = { errors: issues.map(formatError) };
         return {
@@ -384,25 +393,45 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       phase = 'input';
       const expires = deadlineAt(operation);
-      if (onPhase) callHost(() => onPhase('plan', selection));
-      notifyOperation?.(operation);
-      if (member && context) {
-        const failure = await prepareBatchContext(member, expires);
-        if (failure) return { phase: 'request', operation, result: failure };
+      if (onPhase) reportPlan(selection, metadata, batchIndex);
+      notifyOperation?.(operation, metadata, documentId, batchIndex);
+      if (context) {
+        parent?.throwIfAborted();
+        if (expires !== undefined) deadline = new ExecutionDeadline(parent, expires);
+        if (deadline?.expired()) throw inputDeadlineExceeded;
+        try {
+          const created = produceContext(
+            metadata,
+            operation,
+            parent,
+            deadline,
+            documentId,
+            batchIndex,
+          );
+          value = parent || deadline || pending(created) ? await created : created;
+          if (host && formatResult) host.context = value;
+        } catch (cause) {
+          const result = contextError(cause, parent);
+          return {
+            phase: 'request',
+            operation,
+            result: security.maskErrors && !formatResult ? maskResult(result, 'request') : result,
+          };
+        }
       }
       const execution = executionRequest(
         active,
         document,
         parameters,
-        host.context,
-        host.signal,
-        member?.deadline ?? expires,
+        value,
+        parent,
+        deadline ?? expires,
       );
       const executeStart = onPhase ? performance.now() : 0;
       phase = 'execution';
       const work = inline(execution, canReuse(document, parameters, issues), operation);
       const result = 'then' in work ? await work : work;
-      onPhase?.('execute', performance.now() - executeStart);
+      onPhase?.('execute', performance.now() - executeStart, metadata, batchIndex);
       if (!result.errors?.length) return { phase, operation, result };
       phase = resultPhase(result);
       return {
@@ -419,481 +448,521 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         return { phase, operation, result: { errors: [formatError(cause)] } };
       }
       throw cause;
-    }
-  }
-
-  async function handleBatch<Output>(
-    values: unknown[],
-    limits: Required<Batching>,
-    request: RunnerRequest | Request,
-    reply: Reply<Output>,
-    fetchRequest?: () => Promise<Request>,
-  ): Promise<Output> {
-    let members: OperationParameters[];
-    try {
-      members = admitBatch(values, limits, trusted !== undefined);
-    } catch (cause) {
-      if (cause instanceof BatchRequestError) return plain(reply, 400, cause.message);
-      throw cause;
-    }
-    try {
-      if (trusted?.ready) await trusted.ready;
-      const input = fetchRequest ? await fetchRequest() : request;
-      const results = await runBatch(
-        members,
-        limits.maxConcurrency,
-        request.signal,
-        (member, index, signal) => batchMember(member, input, index, signal),
-      );
-      return measured('serialize', () => reply(200, legacyContentType, JSON.stringify(results)));
-    } catch {
-      return plain(reply, 500, 'Unable to produce a GraphQL response.');
-    }
-  }
-
-  async function prepareBatchContext(member: BatchMember, expires?: number) {
-    const { host, request, index } = member;
-    const { signal } = host;
-    member.contextStarted = true;
-    signal.throwIfAborted();
-    const deadline = new ExecutionDeadline(signal, expires ?? Infinity);
-    if (expires !== undefined) member.deadline = deadline;
-    try {
-      host.context = await deadline.wait(produceContext(request, undefined, index));
-    } catch (cause) {
-      const result = contextError(cause, signal);
-      return security.maskErrors && !formatResult ? maskResult(result, 'request') : result;
-    }
-  }
-
-  async function batchMember(
-    parameters: OperationParameters,
-    request: Request | RunnerRequest,
-    index: number,
-    signal: AbortSignal,
-  ): Promise<GraphQLResult> {
-    const host = { signal };
-    const member: BatchMember = { parameters, request, index, host, contextStarted: false };
-    try {
-      const outcome = await runInline(undefined, host, member);
-      signal.throwIfAborted();
-      if (!formatResult) return outcome.result;
-      if (context && !member.contextStarted) {
-        const failure = await prepareBatchContext(member);
-        if (failure) {
-          return formatOutcome(
-            { phase: 'request', operation: outcome.operation, result: failure },
-            { signal },
-          );
-        }
-      }
-      return formatOutcome(outcome, host);
     } finally {
-      member.deadline?.stop();
+      deadline?.stop();
     }
   }
 
-  async function produceContext(
-    request: RunnerRequest | Request,
-    fetchRequest?: () => Promise<Request>,
-    batchIndex?: number,
-  ) {
-    if (batchIndex !== undefined) return context!(request as Request, batchIndex);
-    if (!fetchRequest) return context!(request as Request);
-    let input: Request;
-    try {
-      input = await fetchRequest();
-    } catch (cause) {
-      throw new HostCallbackFailure(cause);
-    }
-    return context!(input);
+  async function formattedInline(body: unknown, host: Host): Promise<OperationResult> {
+    const outcome = await runInline(body, host.metadata, host.signal, host);
+    return { ...outcome, result: formatOutcome(outcome, host) };
   }
 
-  function events<Output>(
-    reply: Reply<Output>,
+  async function decodedBatch(values: unknown[], metadata: M, signal: AbortSignal) {
+    if (!batching) throw new BatchRequestError('disabled', 'Batching is disabled.');
+    const members = admitBatch(values, batching, trusted !== undefined);
+    return executeBatch(members, batching.maxConcurrency, metadata, signal, outcome => outcome);
+  }
+
+  async function executeBatch<T>(
+    members: OperationParameters[],
+    concurrency: number,
+    metadata: M,
     signal: AbortSignal,
-    source: AsyncIterator<GraphQLResult>,
-    phase: OperationPhase,
-    format?: ResultFormatter,
-    abort?: () => void,
+    project: (outcome: OperationResult) => T,
   ) {
-    const maskPhase = security.maskErrors && !formatResult ? phase : undefined;
-    return measured('serialize', () =>
-      reply(
-        200,
-        sse + '; charset=utf-8',
-        subscriptionEvents(source, format, maskPhase, abort),
-        signal,
-      ),
-    );
+    if (trusted?.ready) await waitForSignal(trusted.ready, signal);
+    return runBatch(members, concurrency, signal, async (parameters, batchIndex, signal) => {
+      const host = { metadata, batchIndex, signal };
+      const outcome = await runInline(undefined, metadata, signal, host, parameters);
+      signal.throwIfAborted();
+      return project(formatResult ? { ...outcome, result: formatOutcome(outcome, host) } : outcome);
+    });
   }
 
-  async function handle<Output>(
-    request: RunnerRequest | Request,
-    reply: Reply<Output>,
-    fetchRequest?: () => Promise<Request>,
-    host?: unknown,
-  ): Promise<Output> {
-    const { method } = request;
-    const direct = 'readBody' in request;
-    if (method !== 'POST' && !direct) {
+  function run(body: unknown, host?: RunHost<M>) {
+    const metadata = host?.metadata as M;
+    if (Array.isArray(body)) {
+      return decodedBatch(body, metadata, host?.signal ?? new AbortController().signal);
+    }
+    if (formatResult) return formattedInline(body, { metadata, signal: host?.signal });
+    return runInline(body, metadata, host?.signal);
+  }
+
+  return attachTransport<M>(
+    { ready: trusted?.ready ?? Promise.resolve(), run: run as Runner<M>['run'] },
+    bind,
+  );
+
+  function bind(settings: HTTPOptions) {
+    if (settings.batching !== undefined && typeof settings.batching !== 'boolean') {
+      throw new TypeError('Expected batching to be a boolean.');
+    }
+    if (settings.batching && !batching) {
+      throw new TypeError('HTTP batching requires runner batching limits.');
+    }
+
+    const acceptBatch = settings.batching === true;
+    const http = resolveHTTP(settings.http);
+    const offers: readonly MediaOffer<Representation>[] = incremental
+      ? incrementalOffers
+      : ordinaryOffers;
+    const preflightHeader = http.preflightHeader.toLowerCase();
+    return { run: handle, maxBodyBytes: http.maxBodyBytes };
+
+    function formatHTTP<Output>(
+      request: RunnerRequest | Request,
+      metadata: M,
+      documentId: string | undefined,
+      reply: Reply<Output>,
+      outcome: OperationResult,
+      send: (result: GraphQLResult) => Output,
+    ): Output {
       try {
-        const checked = checkRequestBody(request, security.http.maxBodyBytes, host);
-        if (checked) await checked;
-      } catch (cause) {
-        if (isPayloadTooLarge(cause)) {
-          return plain(reply, 413, 'The request body is too large.');
-        }
-        return plain(reply, 400, 'Unable to read the request body.');
-      }
-    }
-    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
-      return plain(reply, 405, 'Method not allowed.', allow);
-    }
-
-    const targetBytes = requestTargetBytes(request);
-    if (targetBytes === undefined) {
-      const message = 'Invalid request URL.';
-      return method === 'POST'
-        ? rejectPost(request, reply, security.http.maxBodyBytes, 400, message, host)
-        : plain(reply, 400, message);
-    }
-    if (targetBytes > security.http.maxRequestTargetBytes) {
-      const message = 'The request target is too large.';
-      return method === 'POST'
-        ? rejectPost(request, reply, security.http.maxBodyBytes, 414, message, host)
-        : plain(reply, 414, message);
-    }
-    if (method !== 'POST' && !request.headers.get(preflightHeader)?.trim()) {
-      return plain(
-        reply,
-        400,
-        'The ' + security.http.preflightHeader + ' preflight header is required.',
-      );
-    }
-
-    const accept = parseAccept(request.headers.get('accept') ?? undefined);
-    const choice = selectMediaType(accept, offers);
-    if (!choice) {
-      const message = 'No acceptable GraphQL response media type.';
-      return method === 'POST'
-        ? rejectPost(request, reply, security.http.maxBodyBytes, 406, message, host)
-        : plain(reply, 406, message);
-    }
-    let selected: Representation = choice;
-
-    function single(raw: GraphQLResult, status = httpStatus(raw), allowed?: string): Output {
-      const media =
-        choice === legacy || choice === modern
-          ? choice
-          : (selectMediaType(accept, jsonOffers) ?? selected);
-      const result =
-        raw.errors?.length && security.maskErrors && !formatResult ? maskResult(raw, phase) : raw;
-      return measured('serialize', () => {
-        if (media === sse && (status < 300 || status === 400 || status === 422)) {
-          return reply(
-            200,
-            sse + '; charset=utf-8',
-            subscriptionEvents(prepend(result)),
-            request.signal,
-          );
-        }
-        if (media === multipart) {
-          return reply(
-            status,
-            multipart + '; boundary="' + boundary + '"',
-            encodeMultipart(prepend(result), boundary),
-            request.signal,
-            allowed,
-          );
-        }
-        if (media === sse) {
-          return plain(reply, status, result.errors?.[0]?.message ?? 'Request failed.', allowed);
-        }
-        const legacyFailure =
-          media === legacy && status >= 400 && !selectMediaType(accept, modernOffers);
-        return reply(
-          status,
-          (legacyFailure ? modern : media) + '; charset=utf-8',
-          serialize(result),
-          undefined,
-          allowed,
-        );
-      });
-    }
-
-    let operation: Operation | undefined;
-    let phase: OperationPhase = 'request';
-    let deadline: ExecutionDeadline | undefined;
-    let streamOwnsDeadline = false;
-
-    try {
-      const parameters = await readParameters(
-        request,
-        trusted !== undefined,
-        security.http.maxBodyBytes,
-        host,
-        batching !== undefined,
-      );
-      if (Array.isArray(parameters)) {
-        if (!selectMediaType(accept, legacyOffers)) {
-          return plain(reply, 406, 'Batches require an application/json response.');
-        }
-        return handleBatch(parameters, batching!, request, reply, fetchRequest);
-      }
-      if (trusted?.ready) await trusted.ready;
-      phase = trusted ? 'request' : 'parse';
-      const document = readDocument(parameters.documentKey);
-      phase = 'operation';
-      const start = onPhase ? performance.now() : 0;
-      operation = getOperation(document, parameters.operationName);
-      const selection = onPhase ? performance.now() - start : 0;
-      if (operation.operation === 'mutation' && method !== 'POST') {
-        const result = errorResult('A mutation requires POST.');
-        return formatWhole
-          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted =>
-              single(formatted, 405, 'POST'),
-            )
-          : single(result, 405, 'POST');
-      }
-      const subscription = operation.operation === 'subscription';
-      if (subscription) {
-        if (method === 'HEAD' || (choice !== sse && !selectMediaType(accept, sseOffers))) {
-          return plain(reply, 406, 'Subscriptions require Accept: text/event-stream.');
-        }
-        selected = sse;
-      }
-      const activeSchema = subscription ? schema : active;
-      phase = 'validation';
-      const issues = checkDocument(activeSchema, document, parameters);
-      if (issues?.length) {
-        const result = { errors: issues.map(formatError) };
-        if (formatResult) {
-          return formatHTTP(
-            request,
-            fetchRequest,
-            reply,
-            { phase, operation, result },
-            subscription
-              ? formatted => events(reply, request.signal, prepend(formatted), phase)
-              : single,
-          );
-        }
-        return subscription
-          ? events(reply, request.signal, prepend(result), phase)
-          : single(result);
-      }
-
-      phase = 'input';
-      const expires = deadlineAt(operation);
-      if (expires !== undefined && context) {
-        deadline = new ExecutionDeadline(request.signal, expires);
-      }
-      if (onPhase) callHost(() => onPhase('plan', selection));
-      notifyOperation?.(operation);
-      let value: Context | undefined;
-      if (context) {
-        const pending = produceContext(request, fetchRequest);
-        try {
-          value = await (deadline ? deadline.wait(pending) : pending);
-        } catch (cause) {
-          const failure = contextFailure(cause, operation, request.signal);
-          phase = 'request';
-          return subscription
-            ? events(reply, request.signal, prepend(failure), phase)
-            : single(failure);
-        }
-      }
-      const controller = subscription ? new AbortController() : undefined;
-      const stream =
-        !subscription && (selected === sse || selected === multipart) ? selected : undefined;
-      const needsSignal =
-        !direct ||
-        context !== undefined ||
-        formatResult !== undefined ||
-        subscription ||
-        stream !== undefined;
-      const plainLeaf =
-        !needsSignal && options.plainResolvers !== undefined && isPlainLeafQuery(operation);
-      const execution = executionRequest(
-        activeSchema,
-        document,
-        parameters,
-        value,
-        controller
-          ? controller.signal
-          : needsSignal
-            ? request.signal
-            : plainLeaf
-              ? (request.executionSignal?.() ?? request.signal)
-              : undefined,
-        deadline ?? expires,
-      );
-      const executeStart = onPhase ? performance.now() : 0;
-      if (controller) {
-        const signal = request.signal;
-        const abort = () => controller.abort(signal.reason);
-        if (signal.aborted) abort();
-        else signal.addEventListener('abort', abort, { once: true });
-        try {
-          const result = await subscribeWithEventSchema(execution, active, () => {
-            phase = 'execution';
-          });
-          onPhase?.('execute', performance.now() - executeStart);
-          if ('next' in result) {
-            const format = formatResult ? executionFormatter(operation, value, signal) : undefined;
-            return events(reply, signal, result, phase, format, abort);
-          }
-          const failure = formatResult
-            ? formatOutcome({ phase, operation, result }, { context: value, signal })
-            : result;
-          return events(reply, signal, prepend(failure), phase);
-        } finally {
-          signal.removeEventListener('abort', abort);
-        }
-      }
-
-      phase = 'execution';
-      const work = stream
-        ? streaming(execution, canReuse(document, parameters, issues), operation)
-        : inline(
-            execution,
-            canReuse(document, parameters, issues),
-            operation,
-            needsSignal || plainLeaf ? undefined : request.cancellation,
-          );
-      if ('then' in work && direct && !needsSignal) request.watchClose?.();
-      const result = 'then' in work ? await work : work;
-      onPhase?.('execute', performance.now() - executeStart);
-      if (!('next' in result)) {
-        if (formatResult) {
-          return single(
-            formatOutcome(
-              { phase: resultPhase(result), operation, result },
-              { context: value, signal: request.signal },
-            ),
-          );
-        }
-        if (
-          !onPhase &&
-          (selected === modern || selected === legacy) &&
-          Object.hasOwn(result, 'data') &&
-          !result.errors?.length
-        ) {
-          return reply(
-            200,
-            selected === modern ? modernContentType : legacyContentType,
-            serialize(result),
-          );
-        }
-        if (result.errors?.length) phase = resultPhase(result);
-        return single(result);
-      }
-      const initial = await result.next();
-      if (initial.done || !initial.value.hasNext || !('data' in initial.value)) {
-        await result.return?.();
+        return send(formatOutcome(outcome, { metadata, documentId, signal: request.signal }));
+      } catch {
         return plain(reply, 500, 'Unable to produce a GraphQL response.');
       }
-      let payload = initial.value as InitialIncrementalPayload;
-      let subsequent = result;
-      if (formatResult) {
-        const format = executionFormatter(operation, value, request.signal);
-        const { pending, hasNext, ...initialResult } = payload;
-        let formatted: GraphQLResult;
-        try {
-          formatted = format(initialResult);
-        } catch (cause) {
-          await result.return?.();
-          throw cause;
-        }
-        if (!Object.hasOwn(formatted, 'data')) {
-          await result.return?.();
-          return single(formatted);
-        }
-        payload = { ...(formatted as ExecutionResult), pending, hasNext };
-        subsequent = formatIncremental(subsequent, format);
-      }
-      const payloads = prepend<IncrementalPayload>(payload, subsequent);
-      const mask = security.maskErrors && !formatResult;
-      const chunks = encodeFrames(payloads, mask, stream === multipart ? boundary : undefined);
-      const serializeStart = onPhase ? performance.now() : 0;
-      let first: IteratorResult<Uint8Array<ArrayBuffer>>;
-      try {
-        first = await chunks.next();
-      } catch (error) {
-        await chunks.return?.();
-        throw error;
-      }
-      if (first.done) return plain(reply, 500, 'Unable to produce a GraphQL response.');
+    }
 
-      const response = reply(
-        httpStatus(payload),
-        stream === multipart
-          ? multipart + '; boundary="' + boundary + '"'
-          : sse + '; charset=utf-8',
-        prepend(first.value, chunks),
-        request.signal,
+    function events<Output>(
+      metadata: M,
+      reply: Reply<Output>,
+      signal: AbortSignal,
+      source: AsyncIterator<GraphQLResult>,
+      phase: OperationPhase,
+      format?: ResultFormatter,
+      abort?: () => void,
+    ) {
+      const maskPhase = security.maskErrors && !formatResult ? phase : undefined;
+      return measured(
+        'serialize',
+        () =>
+          reply(
+            200,
+            sse + '; charset=utf-8',
+            subscriptionEvents(source, format, maskPhase, abort),
+            signal,
+          ),
+        metadata,
       );
-      streamOwnsDeadline = deadline !== undefined;
-      onPhase?.('serialize', performance.now() - serializeStart);
-      return response;
-    } catch (cause) {
-      if (phase === 'request' && isPayloadTooLarge(cause)) {
-        return plain(reply, 413, 'The request body is too large.');
+    }
+
+    async function handle<Output>(
+      request: RunnerRequest | Request,
+      reply: Reply<Output>,
+      metadata: M,
+    ): Promise<Output> {
+      const host = metadata;
+      let documentId: string | undefined;
+      const { method } = request;
+      const direct = 'readBody' in request;
+      if (method !== 'POST' && !direct) {
+        try {
+          const checked = checkRequestBody(request, http.maxBodyBytes, host);
+          if (checked) await checked;
+        } catch (cause) {
+          if (isPayloadTooLarge(cause)) {
+            return plain(reply, 413, 'The request body is too large.');
+          }
+          return plain(reply, 400, 'Unable to read the request body.');
+        }
       }
-      if (cause === inputDeadlineExceeded || cause === deadlineExceeded) {
-        phase = 'input';
-        return single({ errors: [deadlineError] }, 408);
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
+        return plain(reply, 405, 'Method not allowed.', allow);
       }
-      if (requestProblem(phase, cause)) {
-        const status =
-          phase === 'parse'
-            ? 400
-            : cause instanceof ParameterError
-              ? 422
-              : phase === 'request' && cause instanceof HTTPRequestError
-                ? cause.status
-                : undefined;
+
+      const targetBytes = requestTargetBytes(request);
+      if (targetBytes === undefined) {
+        const message = 'Invalid request URL.';
+        return method === 'POST'
+          ? rejectPost(request, reply, http.maxBodyBytes, 400, message, host)
+          : plain(reply, 400, message);
+      }
+      if (targetBytes > http.maxRequestTargetBytes) {
+        const message = 'The request target is too large.';
+        return method === 'POST'
+          ? rejectPost(request, reply, http.maxBodyBytes, 414, message, host)
+          : plain(reply, 414, message);
+      }
+      if (method !== 'POST' && !request.headers.get(preflightHeader)?.trim()) {
+        return plain(reply, 400, 'The ' + http.preflightHeader + ' preflight header is required.');
+      }
+
+      const accept = parseAccept(request.headers.get('accept') ?? undefined);
+      const choice = selectMediaType(accept, offers);
+      if (!choice) {
+        const message = 'No acceptable GraphQL response media type.';
+        return method === 'POST'
+          ? rejectPost(request, reply, http.maxBodyBytes, 406, message, host)
+          : plain(reply, 406, message);
+      }
+      let selected: Representation = choice;
+
+      function single(raw: GraphQLResult, status = httpStatus(raw), allowed?: string): Output {
+        const media =
+          choice === legacy || choice === modern
+            ? choice
+            : (selectMediaType(accept, jsonOffers) ?? selected);
         const result =
-          phase === 'request' ? errorResult(cause.message) : { errors: [formatError(cause)] };
-        const transportFailure = phase === 'request' && (status === 400 || status === 415);
-        return (transportFailure ? formatWhole : formatResult)
-          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted =>
-              single(formatted, status),
-            )
-          : single(result, status);
+          raw.errors?.length && security.maskErrors && !formatResult ? maskResult(raw, phase) : raw;
+        return measured(
+          'serialize',
+          () => {
+            if (media === sse && (status < 300 || status === 400 || status === 422)) {
+              return reply(
+                200,
+                sse + '; charset=utf-8',
+                subscriptionEvents(prepend(result)),
+                request.signal,
+              );
+            }
+            if (media === multipart) {
+              return reply(
+                status,
+                multipart + '; boundary="' + boundary + '"',
+                encodeMultipart(prepend(result), boundary),
+                request.signal,
+                allowed,
+              );
+            }
+            if (media === sse) {
+              return plain(
+                reply,
+                status,
+                result.errors?.[0]?.message ?? 'Request failed.',
+                allowed,
+              );
+            }
+            const legacyFailure =
+              media === legacy && status >= 400 && !selectMediaType(accept, modernOffers);
+            return reply(
+              status,
+              (legacyFailure ? modern : media) + '; charset=utf-8',
+              serialize(result),
+              undefined,
+              allowed,
+            );
+          },
+          metadata,
+        );
       }
-      return plain(reply, 500, 'Unable to produce a GraphQL response.');
-    } finally {
-      if (!streamOwnsDeadline) deadline?.stop();
+
+      let operation: Operation | undefined;
+      let phase: OperationPhase = 'request';
+      let deadline: ExecutionDeadline | undefined;
+      let streamOwnsDeadline = false;
+
+      try {
+        const parameters = await readParameters(
+          request,
+          trusted !== undefined,
+          http.maxBodyBytes,
+          host,
+          acceptBatch,
+        );
+        if (Array.isArray(parameters)) {
+          if (!selectMediaType(accept, legacyOffers)) {
+            return plain(reply, 406, 'Batches require an application/json response.');
+          }
+          const members = admitBatch(parameters, batching!, trusted !== undefined);
+          try {
+            const results = await executeBatch(
+              members,
+              batching!.maxConcurrency,
+              metadata,
+              request.signal,
+              outcome => outcome.result,
+            );
+            return measured(
+              'serialize',
+              () => reply(200, legacyContentType, JSON.stringify(results)),
+              metadata,
+            );
+          } catch {
+            return plain(reply, 500, 'Unable to produce a GraphQL response.');
+          }
+        }
+        if (trusted?.ready) await trusted.ready;
+        phase = trusted ? 'request' : 'parse';
+        const document = readDocument(parameters.documentKey, metadata);
+        if (trusted) documentId = parameters.documentKey;
+        phase = 'operation';
+        const start = onPhase ? performance.now() : 0;
+        operation = getOperation(document, parameters.operationName);
+        const selection = onPhase ? performance.now() - start : 0;
+        if (operation.operation === 'mutation' && method !== 'POST') {
+          const result = errorResult('A mutation requires POST.');
+          return formatWhole
+            ? formatHTTP(
+                request,
+                metadata,
+                documentId,
+                reply,
+                { phase, operation, result },
+                formatted => single(formatted, 405, 'POST'),
+              )
+            : single(result, 405, 'POST');
+        }
+        const subscription = operation.operation === 'subscription';
+        if (subscription) {
+          if (method === 'HEAD' || (choice !== sse && !selectMediaType(accept, sseOffers))) {
+            return plain(reply, 406, 'Subscriptions require Accept: text/event-stream.');
+          }
+          selected = sse;
+        }
+        const activeSchema = subscription ? schema : active;
+        phase = 'validation';
+        const issues = checkDocument(activeSchema, document, parameters, metadata);
+        if (issues?.length) {
+          const result = { errors: issues.map(formatError) };
+          if (formatResult) {
+            return formatHTTP(
+              request,
+              metadata,
+              documentId,
+              reply,
+              { phase, operation, result },
+              subscription
+                ? formatted => events(metadata, reply, request.signal, prepend(formatted), phase)
+                : single,
+            );
+          }
+          return subscription
+            ? events(metadata, reply, request.signal, prepend(result), phase)
+            : single(result);
+        }
+
+        phase = 'input';
+        const expires = deadlineAt(operation);
+        if (expires !== undefined && context) {
+          deadline = new ExecutionDeadline(request.signal, expires);
+        }
+        if (onPhase) reportPlan(selection, metadata);
+        notifyOperation?.(operation, metadata, documentId);
+        let value: Context | undefined;
+        if (context) {
+          request.signal.throwIfAborted();
+          if (deadline?.expired()) throw inputDeadlineExceeded;
+          try {
+            value = await produceContext(metadata, operation, request.signal, deadline, documentId);
+          } catch (cause) {
+            const result = contextError(cause, request.signal);
+            const failure = formatResult
+              ? formatOutcome(
+                  { phase: 'request', operation, result },
+                  { metadata, documentId, signal: request.signal },
+                )
+              : result;
+            phase = 'request';
+            return subscription
+              ? events(metadata, reply, request.signal, prepend(failure), phase)
+              : single(failure);
+          }
+        }
+        const controller = subscription ? new AbortController() : undefined;
+        const stream =
+          !subscription && (selected === sse || selected === multipart) ? selected : undefined;
+        const needsSignal =
+          !direct ||
+          context !== undefined ||
+          formatResult !== undefined ||
+          subscription ||
+          stream !== undefined;
+        const plainLeaf =
+          !needsSignal && options.plainResolvers !== undefined && isPlainLeafQuery(operation);
+        const execution = executionRequest(
+          activeSchema,
+          document,
+          parameters,
+          value,
+          controller
+            ? controller.signal
+            : needsSignal
+              ? request.signal
+              : plainLeaf
+                ? (request.executionSignal?.() ?? request.signal)
+                : undefined,
+          deadline ?? expires,
+        );
+        const executeStart = onPhase ? performance.now() : 0;
+        if (controller) {
+          const signal = request.signal;
+          const abort = () => controller.abort(signal.reason);
+          if (signal.aborted) abort();
+          else signal.addEventListener('abort', abort, { once: true });
+          try {
+            const result = await subscribeWithEventSchema(execution, active, () => {
+              phase = 'execution';
+            });
+            onPhase?.('execute', performance.now() - executeStart, metadata);
+            if ('next' in result) {
+              const format = formatResult
+                ? executionFormatter(operation, { metadata, documentId, context: value, signal })
+                : undefined;
+              return events(metadata, reply, signal, result, phase, format, abort);
+            }
+            const failure = formatResult
+              ? formatOutcome(
+                  { phase, operation, result },
+                  { metadata, documentId, context: value, signal },
+                )
+              : result;
+            return events(metadata, reply, signal, prepend(failure), phase);
+          } finally {
+            signal.removeEventListener('abort', abort);
+          }
+        }
+
+        phase = 'execution';
+        const work = stream
+          ? streaming(execution, canReuse(document, parameters, issues), operation)
+          : inline(
+              execution,
+              canReuse(document, parameters, issues),
+              operation,
+              needsSignal || plainLeaf ? undefined : request.cancellation,
+            );
+        if ('then' in work && direct && !needsSignal) request.watchClose?.();
+        const result = 'then' in work ? await work : work;
+        onPhase?.('execute', performance.now() - executeStart, metadata);
+        if (!('next' in result)) {
+          if (formatResult) {
+            return single(
+              formatOutcome(
+                { phase: resultPhase(result), operation, result },
+                { metadata, documentId, context: value, signal: request.signal },
+              ),
+            );
+          }
+          if (
+            !onPhase &&
+            (selected === modern || selected === legacy) &&
+            Object.hasOwn(result, 'data') &&
+            !result.errors?.length
+          ) {
+            return reply(
+              200,
+              selected === modern ? modernContentType : legacyContentType,
+              serialize(result),
+            );
+          }
+          if (result.errors?.length) phase = resultPhase(result);
+          return single(result);
+        }
+        const initial = await result.next();
+        if (initial.done || !initial.value.hasNext || !('data' in initial.value)) {
+          await result.return?.();
+          return plain(reply, 500, 'Unable to produce a GraphQL response.');
+        }
+        let payload = initial.value as InitialIncrementalPayload;
+        let subsequent = result;
+        if (formatResult) {
+          const format = executionFormatter(operation, {
+            metadata,
+            documentId,
+            context: value,
+            signal: request.signal,
+          });
+          const { pending, hasNext, ...initialResult } = payload;
+          let formatted: GraphQLResult;
+          try {
+            formatted = format(initialResult);
+          } catch (cause) {
+            await result.return?.();
+            throw cause;
+          }
+          if (!Object.hasOwn(formatted, 'data')) {
+            await result.return?.();
+            return single(formatted);
+          }
+          payload = { ...(formatted as ExecutionResult), pending, hasNext };
+          subsequent = formatIncremental(subsequent, format);
+        }
+        const payloads = prepend<IncrementalPayload>(payload, subsequent);
+        const mask = security.maskErrors && !formatResult;
+        const chunks = encodeFrames(payloads, mask, stream === multipart ? boundary : undefined);
+        const serializeStart = onPhase ? performance.now() : 0;
+        let first: IteratorResult<Uint8Array<ArrayBuffer>>;
+        try {
+          first = await chunks.next();
+        } catch (error) {
+          await chunks.return?.();
+          throw error;
+        }
+        if (first.done) return plain(reply, 500, 'Unable to produce a GraphQL response.');
+
+        const response = reply(
+          httpStatus(payload),
+          stream === multipart
+            ? multipart + '; boundary="' + boundary + '"'
+            : sse + '; charset=utf-8',
+          prepend(first.value, chunks),
+          request.signal,
+        );
+        streamOwnsDeadline = deadline !== undefined;
+        onPhase?.('serialize', performance.now() - serializeStart, metadata);
+        return response;
+      } catch (cause) {
+        if (phase === 'request' && cause instanceof BatchRequestError) {
+          return plain(reply, 400, cause.message);
+        }
+        if (phase === 'request' && isPayloadTooLarge(cause)) {
+          return plain(reply, 413, 'The request body is too large.');
+        }
+        if (cause === inputDeadlineExceeded || cause === deadlineExceeded) {
+          phase = 'input';
+          return single({ errors: [deadlineError] }, 408);
+        }
+        if (requestProblem(phase, cause)) {
+          const status =
+            phase === 'parse'
+              ? 400
+              : cause instanceof ParameterError
+                ? 422
+                : phase === 'request' && cause instanceof HTTPRequestError
+                  ? cause.status
+                  : undefined;
+          const result =
+            phase === 'request' ? errorResult(cause.message) : { errors: [formatError(cause)] };
+          const transportFailure = phase === 'request' && (status === 400 || status === 415);
+          return (transportFailure ? formatWhole : formatResult)
+            ? formatHTTP(
+                request,
+                metadata,
+                documentId,
+                reply,
+                { phase, operation, result },
+                formatted => single(formatted, status),
+              )
+            : single(result, status);
+        }
+        return plain(reply, 500, 'Unable to produce a GraphQL response.');
+      } finally {
+        if (!streamOwnsDeadline) deadline?.stop();
+      }
     }
   }
-
-  async function stripHeadBody(response: Response) {
-    await response.body?.cancel();
-    return new Response(null, { status: response.status, headers: response.headers });
-  }
-
-  const handler = attachTransport(
-    (request: Request, host?: unknown) => {
-      const response = handle(request, fetchReply, undefined, host);
-      return request.method === 'HEAD' ? response.then(stripHeadBody) : response;
-    },
-    handle,
-    security.http.maxBodyBytes,
-    context !== undefined,
-  );
-  return Object.assign(handler, {
-    ready: trusted?.ready ?? Promise.resolve(),
-    runOperation: formatResult
-      ? async (parsedBody: unknown, host: OperationContext<Context>) => {
-          const outcome = await runInline(parsedBody, host);
-          return { ...outcome, result: formatOutcome(outcome, host) };
-        }
-      : (parsedBody: unknown, host: OperationContext<Context>) => runInline(parsedBody, host),
-  });
 }
 
 function resultPhase(result: GraphQLResult): 'input' | 'execution' {
   return Object.hasOwn(result, 'data') ? 'execution' : 'input';
+}
+
+function waitForSignal<T>(work: PromiseLike<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    Promise.resolve(work).then(
+      result => {
+        signal.removeEventListener('abort', abort);
+        resolve(result);
+      },
+      cause => {
+        signal.removeEventListener('abort', abort);
+        reject(cause);
+      },
+    );
+  });
 }

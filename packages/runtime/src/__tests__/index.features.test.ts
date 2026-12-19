@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { printSchema, schemaFromSDL, validateSchema } from '@gqqql/schema';
 import { schemaProfile } from '@gqqql/schema/internal';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
@@ -72,7 +73,7 @@ describe('fragment argument profile', () => {
       fragment Null($n: Int) on Query { nullable: echo(n: $n) }
       fragment Omitted($n: Int) on Query { absent: echo(n: $n) }
     `;
-    const run = fragmentRuntime.createRunner({ schema, resolvers });
+    const run = createFetchHandler(fragmentRuntime.createRunner({ schema, resolvers }));
     expect(await (await run(post(source))).json()).toEqual({
       data: { outside: 5, fallback: 7, nullable: null, absent: 99 },
     });
@@ -140,12 +141,14 @@ describe('fragment argument profile', () => {
   test('keeps fragment syntax confined to its namespace in a shared host cache', async () => {
     const parseCache = new Map<string, Document>();
     const query = '{ ...F(n: 5) } fragment F($n: Int!) on Query { echo(n: $n) }';
-    const off = ordinary.createRunner({
-      schema: ordinary.schemaFromSDL(sdl),
-      resolvers,
-      parseCache,
-    });
-    const on = fragmentRuntime.createRunner({ schema, resolvers, parseCache });
+    const off = createFetchHandler(
+      ordinary.createRunner({
+        schema: ordinary.schemaFromSDL(sdl),
+        resolvers,
+        parseCache,
+      }),
+    );
+    const on = createFetchHandler(fragmentRuntime.createRunner({ schema, resolvers, parseCache }));
     expect(await (await on(post(query))).json()).toEqual({ data: { echo: 5 } });
     expect(parseCache.size).toBe(1);
     const [key, cached] = parseCache.entries().next().value!;
@@ -170,12 +173,16 @@ describe('fragment argument profile', () => {
       };
       const first = createGraphQL({ features });
       const second = createGraphQL({ features });
-      const run = first.createRunner({ schema: first.schemaFromSDL(sdl), resolvers, parseCache });
-      const reuse = second.createRunner({
-        schema: second.schemaFromSDL(sdl),
-        resolvers,
-        parseCache,
-      });
+      const run = createFetchHandler(
+        first.createRunner({ schema: first.schemaFromSDL(sdl), resolvers, parseCache }),
+      );
+      const reuse = createFetchHandler(
+        second.createRunner({
+          schema: second.schemaFromSDL(sdl),
+          resolvers,
+          parseCache,
+        }),
+      );
       expect(await (await run(post(query))).json()).toEqual({ data: { echo: 5 } });
       const [key, document] = [...parseCache].at(-1)!;
       expect(key).toBe(mask + ':' + query);
@@ -204,8 +211,8 @@ describe('OneOf profile', () => {
         types: off.parseSchema(marked).definitions.filter(def => def.kind === Kind.InputObjectType),
       }),
     ).toThrow(/@oneOf.*disabled/);
-    const on = ordinary.createRunner({ schema: onSchema, resolvers });
-    const runOff = off.createRunner({ schema: offSchema, resolvers });
+    const on = createFetchHandler(ordinary.createRunner({ schema: onSchema, resolvers }));
+    const runOff = createFetchHandler(off.createRunner({ schema: offSchema, resolvers }));
     const literal = '{ choice(value: {number: 1 label: "x"}) }';
     expect((await on(post(literal))).status).toBe(422);
     expect(await (await runOff(post(literal))).json()).toEqual({ data: { choice: 2 } });
@@ -236,10 +243,12 @@ describe('incremental delivery profile', () => {
     'yields to the event loop while draining a ready list over %s',
     async accept => {
       const runtime = createGraphQL({ features: { incrementalDelivery: true } });
-      const run = runtime.createRunner({
-        schema: runtime.schemaFromSDL(sdl),
-        root: { values: Array.from({ length: 20_000 }, (_, i) => i) },
-      });
+      const run = createFetchHandler(
+        runtime.createRunner({
+          schema: runtime.schemaFromSDL(sdl),
+          root: { values: Array.from({ length: 20_000 }, (_, i) => i) },
+        }),
+      );
       const response = await run(post('{ values @stream(initialCount: 0) }', undefined, accept));
       const reader = response.body!.getReader();
       let chunks = 0;
@@ -260,8 +269,10 @@ describe('incremental delivery profile', () => {
       const off = createGraphQL({ features: { fragmentArguments: true } });
       const query =
         '{ ...F(count: 2) } fragment F($count: Int!) on Query { values @stream(initialCount: $count) }';
-      const enabled = on.createRunner({ schema: on.schemaFromSDL(sdl), root });
-      const disabled = off.createRunner({ schema: off.schemaFromSDL(sdl), root });
+      const enabled = createFetchHandler(on.createRunner({ schema: on.schemaFromSDL(sdl), root }));
+      const disabled = createFetchHandler(
+        off.createRunner({ schema: off.schemaFromSDL(sdl), root }),
+      );
       const staged = await enabled(post(query, undefined, accept));
       expect(staged.headers.get('content-type')).toContain(accept);
       const text = await staged.text();
@@ -288,7 +299,9 @@ describe('incremental delivery profile', () => {
           incrementalDelivery: !!(i & 4),
         },
       });
-      const run = runtime.createRunner({ schema: runtime.schemaFromSDL(sdl), root });
+      const run = createFetchHandler(
+        runtime.createRunner({ schema: runtime.schemaFromSDL(sdl), root }),
+      );
       expect(await (await run(post('{ values }'))).json()).toEqual({ data: { values: [1, 2, 3] } });
     },
   );
@@ -325,7 +338,9 @@ test('isolates introspection imports from OneOf schema support', () => {
 test('validates and plans trusted sources with the endpoint profile before serving', async () => {
   const source = '{ ...Chosen(n: 4) } fragment Chosen($n: Int!) on Query { echo(n: $n) }';
   const trustedDocuments = new Map([['query', source]]);
-  const enabled = fragmentRuntime.createRunner({ schema, trustedDocuments, resolvers });
+  const enabled = createFetchHandler(
+    fragmentRuntime.createRunner({ schema, trustedDocuments, resolvers }),
+  );
   const url = 'http://localhost/graphql?documentId=query';
   expect(
     await (
@@ -338,11 +353,13 @@ test('validates and plans trusted sources with the endpoint profile before servi
 
   const incremental = createGraphQL({ features: { incrementalDelivery: true } });
   const streamed = new Map([['query', '{ values @stream(initialCount: 1) }']]);
-  const handler = incremental.createRunner({
-    schema: incremental.schemaFromSDL(sdl),
-    root,
-    trustedDocuments: streamed,
-  });
+  const handler = createFetchHandler(
+    incremental.createRunner({
+      schema: incremental.schemaFromSDL(sdl),
+      root,
+      trustedDocuments: streamed,
+    }),
+  );
   const accept = { accept: 'multipart/mixed' };
   expect(
     await (
@@ -437,7 +454,7 @@ test('binds unprofiled graphs without projecting source, rebuilding user records
     expect(bound.possibleTypes.get('__Type')?.[0]).toBe(type);
     expect(type?.kind === Kind.ObjectType && type.fieldMap.has('isOneOf')).toBe(features.oneOf);
     expect([...bound.directives.keys()]).toEqual([...api.schemaFromSDL(input).directives.keys()]);
-    const run = api.createRunner({ schema, root: { value: 7 } });
+    const run = createFetchHandler(api.createRunner({ schema, root: { value: 7 } }));
     expect(await (await run(post('{ value }'))).json()).toEqual({ data: { value: 7 } });
     expect(Object.getOwnPropertyDescriptor(bound, 'source')?.get).toBeDefined();
   }

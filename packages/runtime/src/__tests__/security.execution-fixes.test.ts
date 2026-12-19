@@ -1,10 +1,9 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { describe, expect, test, vi } from 'vitest';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { createRunner } from '../runner';
 import { createWebSocketRunner, graphqlTransportWs, type GraphQLWebSocket } from '../websocket';
-
-const host = { context: undefined };
 
 function post(query: string, accept = 'application/graphql-response+json') {
   return new Request('https://example.test/graphql', {
@@ -45,11 +44,13 @@ describe('F60: runner async-iterable non-null failure', () => {
         yield false;
       },
     });
-    const run = createRunner({
-      schema,
-      security: { deadlines: { queryMs: 5_000 } },
-      resolvers: { 'Query.nn': makeList },
-    });
+    const run = createFetchHandler(
+      createRunner({
+        schema,
+        security: { deadlines: { queryMs: 5_000 } },
+        resolvers: { 'Query.nn': makeList },
+      }),
+    );
 
     const jsonRes = await run(post('{ nn }'));
     expect(jsonRes.status).toBe(294);
@@ -115,16 +116,18 @@ describe('F59: security.limits.maxFieldErrors', () => {
     const leaves = Array.from({ length: 20 }, () => ({}));
     const level2 = Array.from({ length: 20 }, () => ({ c: leaves }));
     const level1 = Array.from({ length: 20 }, () => ({ b: level2 }));
-    const run = createRunner({
-      schema,
-      root: { a: level1 },
-      plainResolvers: {
-        'Leaf.bad': () => {
-          calls++;
-          throw new Error('sensitive db error');
+    const run = createFetchHandler(
+      createRunner({
+        schema,
+        root: { a: level1 },
+        plainResolvers: {
+          'Leaf.bad': () => {
+            calls++;
+            throw new Error('sensitive db error');
+          },
         },
-      },
-    });
+      }),
+    );
 
     const res = await run(post('{ a { b { c { bad } } } }'));
     expect(res.status).toBe(294);
@@ -152,7 +155,7 @@ describe('F59: security.limits.maxFieldErrors', () => {
         },
       },
     });
-    const op = await formattedRun.runOperation({ query: '{ items { bad } }' }, host);
+    const op = await formattedRun.run({ query: '{ items { bad } }' });
     expect(op.phase).toBe('execution');
     expect(op.result).toEqual({
       data: null,
@@ -167,16 +170,18 @@ describe('F59: security.limits.maxFieldErrors', () => {
   });
 
   test('completes post-initial multipart and SSE incremental streams with safe OPERATION_LIMIT_EXCEEDED under maskErrors: true', async () => {
-    const run = createRunner({
-      schema,
-      root: { ok: 1, items: [{}, {}, {}, {}] },
-      security: { limits: { maxFieldErrors: 2 } },
-      plainResolvers: {
-        'Leaf.bad': () => {
-          throw new Error('secret leaf failure');
+    const run = createFetchHandler(
+      createRunner({
+        schema,
+        root: { ok: 1, items: [{}, {}, {}, {}] },
+        security: { limits: { maxFieldErrors: 2 } },
+        plainResolvers: {
+          'Leaf.bad': () => {
+            throw new Error('secret leaf failure');
+          },
         },
-      },
-    });
+      }),
+    );
 
     const mpRes = await run(
       post('{ ok items @stream(initialCount: 0) { bad } }', 'multipart/mixed'),
@@ -230,18 +235,20 @@ describe('F59: security.limits.maxFieldErrors', () => {
       },
     ]);
 
-    const formattedMpRun = createRunner({
-      schema,
-      root: { ok: 1, items: [{}, {}, {}, {}] },
-      security: { limits: { maxFieldErrors: 2 } },
-      formatResult: ({ result }) =>
-        result.errors ? { ...result, errors: [...result.errors] } : result,
-      plainResolvers: {
-        'Leaf.bad': () => {
-          throw new Error('secret leaf failure');
+    const formattedMpRun = createFetchHandler(
+      createRunner({
+        schema,
+        root: { ok: 1, items: [{}, {}, {}, {}] },
+        security: { limits: { maxFieldErrors: 2 } },
+        formatResult: ({ result }) =>
+          result.errors ? { ...result, errors: [...result.errors] } : result,
+        plainResolvers: {
+          'Leaf.bad': () => {
+            throw new Error('secret leaf failure');
+          },
         },
-      },
-    });
+      }),
+    );
     const formattedMpRes = await formattedMpRun(
       post('{ ok items @stream(initialCount: 0) { bad } }', 'multipart/mixed'),
     );
@@ -282,7 +289,7 @@ describe('F59: security.limits.maxFieldErrors', () => {
       },
     });
     await trustedRun.ready;
-    const trustedOp = await trustedRun.runOperation({ documentId: 'q1' }, host);
+    const trustedOp = await trustedRun.run({ documentId: 'q1' });
     expect(trustedOp.result).toEqual({
       data: null,
       errors: [
@@ -303,7 +310,7 @@ describe('F59: security.limits.maxFieldErrors', () => {
         },
       },
     });
-    const unlimitedOp = await unlimitedRun.runOperation({ query: '{ items { bad } }' }, host);
+    const unlimitedOp = await unlimitedRun.run({ query: '{ items { bad } }' });
     expect(unlimitedOp.result).toMatchObject({
       data: { items: [{ bad: null }, { bad: null }, { bad: null }] },
     });

@@ -29,9 +29,9 @@ export interface GraphQLWebSocket {
 }
 
 /** Execution, timeout and connection initialization settings for the WebSocket runner. */
-export type WebSocketOptions<Context = unknown> = Omit<
-  RunnerOptions<Context>,
-  'context' | 'formatError' | 'formatResult' | 'batching'
+export type WebSocketOptions<Context = unknown, M = undefined> = Omit<
+  RunnerOptions<Context, M>,
+  'createContext' | 'formatError' | 'formatResult' | 'batching'
 > & {
   readonly connectionInitWaitTimeout?: number;
   readonly onConnectionInit?: (
@@ -58,7 +58,9 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 /** Creates a function that attaches a GraphQL session to a WebSocket. */
-export function createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>) {
+export function createWebSocketRunner<Context = unknown, M = undefined>(
+  options: WebSocketOptions<Context, M>,
+) {
   const {
     active: schema,
     schema: standardSchema,
@@ -73,7 +75,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
     deadlineAt,
     executionRequest,
     streaming,
-  } = prepareRunner<Context>(options);
+  } = prepareRunner<Context, M>(options);
   const { onConnectionInit, onPhase } = options;
   const timeout = options.connectionInitWaitTimeout ?? 3000;
   if (!Number.isFinite(timeout) || timeout < 0 || timeout > 2_147_483_647) {
@@ -84,9 +86,18 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
 
   function attach(
     socket: GraphQLWebSocket,
-    ...args: undefined extends Context ? [context?: Context] : [context: Context]
+    ...args: undefined extends M
+      ? undefined extends Context
+        ? [context?: Context, metadata?: M]
+        : [context: Context, metadata?: M]
+      : [context: Context, metadata: M]
   ): WebSocketConnection;
-  function attach(socket: GraphQLWebSocket, context?: Context): WebSocketConnection {
+  function attach(
+    socket: GraphQLWebSocket,
+    context?: Context,
+    attachment?: M,
+  ): WebSocketConnection {
+    const metadata = attachment as M;
     const active = new Map<string, Operation>();
     let acknowledgement: Promise<void> | undefined;
     let acknowledgementDispatched = false;
@@ -150,7 +161,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       function next(result: GraphQLResult | IncrementalPayload) {
         const payload = security.maskErrors ? maskDelivery(result) : result;
         const json = onPhase
-          ? measured('serialize', () => JSON.stringify(payload))
+          ? measured('serialize', () => JSON.stringify(payload), metadata, undefined, id)
           : JSON.stringify(payload);
         if (!operation.cancelled) return send(nextPrefix + json + '}');
       }
@@ -211,13 +222,13 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         if (operation.cancelled) return;
         let admitting = true;
         try {
-          const document = readDocument(payload.documentKey);
+          const document = readDocument(payload.documentKey, metadata, undefined, id);
           const planStart = onPhase ? performance.now() : 0;
           const selected = getOperation(document, payload.operationName);
           const selection = onPhase ? performance.now() - planStart : 0;
           admitting = false;
           const activeSchema = selected.operation === 'subscription' ? standardSchema : schema;
-          const issues = checkDocument(activeSchema, document, payload);
+          const issues = checkDocument(activeSchema, document, payload, metadata, undefined, id);
           if (issues?.length) {
             const result = { errors: issues.map(formatError) };
             return terminal(
@@ -237,8 +248,14 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
             signal,
             deadlineAt(selected),
           );
-          onPhase?.('plan', selection);
-          notifyOperation?.(selected);
+          onPhase?.('plan', selection, metadata, undefined, id);
+          notifyOperation?.(
+            selected,
+            metadata,
+            trusted ? payload.documentKey : undefined,
+            undefined,
+            id,
+          );
           if (operation.cancelled) return;
 
           const executeStart = onPhase ? performance.now() : 0;
@@ -267,7 +284,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
                 if (operation.cancelled) return abort(operation);
               }
               if (operation.cancelled) return;
-              onPhase?.('execute', performance.now() - executeStart);
+              onPhase?.('execute', performance.now() - executeStart, metadata, undefined, id);
               if ('next' in result) return void drain(result).catch(failed);
               if (!('data' in result)) {
                 return terminal(

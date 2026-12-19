@@ -96,7 +96,7 @@ for (const [producer, consumer] of [[esm,cjs],[cjs,esm]]) {
   const objectResult=consumer.execute({schema,document:parse('{node{value}}'),root:{node:'one'},objectLoaders});
   assert.deepEqual(JSON.parse(JSON.stringify(objectResult)),{data:{node:{value:4}}});
   const runner=createRunner({schema,objectLoaders,root:{node:'one'}});
-  const response=await runner(new Request('http://localhost/graphql?query='+encodeURIComponent('{node{value}}'),{headers:{'GraphQL-Require-Preflight':'1'}}));
+  const {createFetchHandler}=await import("@gqqql/runtime/fetch"); const response=await createFetchHandler(runner)(new Request('http://localhost/graphql?query='+encodeURIComponent('{node{value}}'),{headers:{'GraphQL-Require-Preflight':'1'}}));
   assert.deepEqual(await response.json(),{data:{node:{value:4}}});
   const ws=createWebSocketRunner({schema,objectLoaders,root:{node:'one'}});
   assert(ws);

@@ -1,8 +1,9 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, test, vi } from 'vitest';
-import { createRunner, type FetchHandler } from '../runner';
+import { createRunner, type Runner } from '../runner';
 
 const schema = buildTestSchema(`
   type Query { greeting: String echo(text: String!): String }
@@ -19,8 +20,8 @@ function post(body: object, accept = 'application/graphql-response+json') {
   });
 }
 
-async function result(run: FetchHandler, body: object) {
-  const response = await run(post(body));
+async function result(run: Runner, body: object) {
+  const response = await createFetchHandler(run)(post(body));
   return [response.status, await response.json()];
 }
 
@@ -30,7 +31,7 @@ test('a trusted runner takes an immutable snapshot and reuses admitted source an
   ]);
   const phases = new Set<string>();
   const onOperation = vi.fn();
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     trustedDocuments: sources,
     onOperation,
@@ -41,32 +42,33 @@ test('a trusted runner takes an immutable snapshot and reuses admitted source an
   sources.set('read', '{ greeting }');
   sources.set('new', '{ greeting }');
   expect(
-    await result(run, { documentId: 'read', operationName: 'Echo', variables: { text: 'Hi' } }),
+    await result(runner, { documentId: 'read', operationName: 'Echo', variables: { text: 'Hi' } }),
   ).toEqual([200, { data: { echo: 'Hi' } }]);
-  expect(await result(run, { documentId: 'read', operationName: 'Greeting' })).toEqual([
+  expect(await result(runner, { documentId: 'read', operationName: 'Greeting' })).toEqual([
     200,
     { data: { greeting: 'Hello' } },
   ]);
-  expect(await result(run, { documentId: 'new' })).toEqual([
+  expect(await result(runner, { documentId: 'new' })).toEqual([
     422,
     { errors: [{ message: 'Unknown documentId.' }] },
   ]);
   expect(phases).toEqual(new Set(['parse', 'plan', 'execute', 'serialize']));
-  expect(onOperation.mock.calls).toStrictEqual([
-    [{ name: 'Echo', kind: 'query' }],
-    [{ name: 'Greeting', kind: 'query' }],
+  expect(onOperation.mock.calls).toEqual([
+    [{ name: 'Echo', kind: 'query', documentId: 'read' }],
+    [{ name: 'Greeting', kind: 'query', documentId: 'read' }],
   ]);
 });
 
 test('query text, missing identifiers, and unregistered identifiers never reach execution', async () => {
   const resolve = vi.fn(() => 'Hello');
   const context = vi.fn();
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     trustedDocuments: new Map([['read', '{ greeting }']]),
-    context,
+    createContext: context,
     resolvers: { 'Query.greeting': resolve },
   });
+  const runFetch = createFetchHandler(runner);
   for (const body of [
     { query: '{ greeting }' },
     { query: null, documentId: 'read' },
@@ -77,7 +79,7 @@ test('query text, missing identifiers, and unregistered identifiers never reach 
     { documentId: 1 },
     {},
   ]) {
-    expect((await result(run, body))[0]).toBe(422);
+    expect((await result(runner, body))[0]).toBe(422);
   }
   for (const search of [
     'query=&documentId=read',
@@ -86,7 +88,7 @@ test('query text, missing identifiers, and unregistered identifiers never reach 
   ]) {
     expect(
       (
-        await run(
+        await runFetch(
           new Request(endpoint + '?' + search, { headers: { 'GraphQL-Require-Preflight': '1' } }),
         )
       ).status,
@@ -97,12 +99,12 @@ test('query text, missing identifiers, and unregistered identifiers never reach 
 });
 
 test('ordinary runners continue to require query text', async () => {
-  const run = createRunner({ schema, root: { greeting: 'Hello' } });
-  expect(await result(run, { documentId: 'read', query: '{ greeting }' })).toEqual([
+  const runner = createRunner({ schema, root: { greeting: 'Hello' } });
+  expect(await result(runner, { documentId: 'read', query: '{ greeting }' })).toEqual([
     200,
     { data: { greeting: 'Hello' } },
   ]);
-  expect((await result(run, { documentId: 'read' }))[0]).toBe(422);
+  expect((await result(runner, { documentId: 'read' }))[0]).toBe(422);
 });
 
 test('trusted HTTP requests share the runner FIFO and bypass the host parse cache', async () => {
@@ -111,7 +113,7 @@ test('trusted HTTP requests share the runner FIFO and bypass the host parse cach
   const read = vi.spyOn(parseCache, 'get');
   const write = vi.spyOn(parseCache, 'set');
   const operations: unknown[] = [];
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     root: { greeting: 'Hello' },
     trustedDocuments: new Map([['read', source]]),
@@ -122,7 +124,7 @@ test('trusted HTTP requests share the runner FIFO and bypass the host parse cach
     },
   });
   for (let i = 0; i < 2; i++) {
-    expect(await result(run, { documentId: 'read' })).toEqual([
+    expect(await result(runner, { documentId: 'read' })).toEqual([
       200,
       { data: { greeting: 'Hello' } },
     ]);
@@ -149,14 +151,15 @@ test('registration verifies the SHA-256 of exact UTF-8 source text before servin
       ['other', '{ greeting }'],
     ]),
   });
+  const invalidFetch = createFetchHandler(invalid);
   await expect(valid.ready).resolves.toBeUndefined();
   await expect(invalid.ready).rejects.toThrow(/SHA-256/);
   for (let i = 0; i < 2; i++) {
     expect(await result(valid, { documentId: id })).toEqual([200, { data: { greeting: 'Hello' } }]);
-    const response = await invalid(post({ documentId: 'other' }));
+    const response = await invalidFetch(post({ documentId: 'other' }));
     expect(response.status).toBe(500);
     expect(await response.text()).toBe('Unable to produce a GraphQL response.');
-    await expect(invalid.runOperation({ documentId: 'other' }, {})).rejects.toThrow(/SHA-256/);
+    await expect(invalid.run({ documentId: 'other' })).rejects.toThrow(/SHA-256/);
   }
   expect(() =>
     createRunner({ schema, trustedDocuments: new Map([['sha256:bad', source]]) }),
@@ -165,13 +168,16 @@ test('registration verifies the SHA-256 of exact UTF-8 source text before servin
 
 test('registration rejects invalid documents and revalidates against a replacement schema', async () => {
   const sources = new Map([['read', '{ greeting }']]);
-  const run = createRunner({ schema, root: { greeting: 'Hello' }, trustedDocuments: sources });
+  const runner = createRunner({ schema, root: { greeting: 'Hello' }, trustedDocuments: sources });
   const replacement = buildTestSchema('type Query { other: String }');
   expect(() => createRunner({ schema: replacement, trustedDocuments: sources })).toThrow(
     /Invalid trusted document/,
   );
   expect(() => createRunner({ schema, trustedDocuments: new Map([['malformed', '{']]) })).toThrow();
-  expect(await result(run, { documentId: 'read' })).toEqual([200, { data: { greeting: 'Hello' } }]);
+  expect(await result(runner, { documentId: 'read' })).toEqual([
+    200,
+    { data: { greeting: 'Hello' } },
+  ]);
 });
 
 test('registration rejects the entire manifest when a later operation has no root', () => {
@@ -203,23 +209,27 @@ test('trusted requests retain method, coercion and incremental execution behavio
   expect(() => createRunner({ schema, root, trustedDocuments: sources })).toThrow(
     /Unknown directive @defer/,
   );
-  const run = createRunner({
+  const runner = createRunner({
     schema: withIncrementalDirectives(schema),
     root,
     trustedDocuments: sources,
   });
+  const runFetch = createFetchHandler(runner);
   expect(
     (
-      await run(
+      await runFetch(
         new Request(endpoint + '?documentId=write', {
           headers: { 'GraphQL-Require-Preflight': '1' },
         }),
       )
     ).status,
   ).toBe(405);
-  expect(await result(run, { documentId: 'write' })).toEqual([200, { data: { write: 'Saved' } }]);
-  expect((await result(run, { documentId: 'echo' }))[0]).toBe(422);
-  expect(await result(run, { documentId: 'defer' })).toEqual([
+  expect(await result(runner, { documentId: 'write' })).toEqual([
+    200,
+    { data: { write: 'Saved' } },
+  ]);
+  expect((await result(runner, { documentId: 'echo' }))[0]).toBe(422);
+  expect(await result(runner, { documentId: 'defer' })).toEqual([
     200,
     { data: { greeting: 'Hello' } },
   ]);
@@ -229,14 +239,14 @@ test('registers additional rules once per required profile and never replays a t
   const rule = vi.fn(() => ({}));
   const active = withIncrementalDirectives(schema);
   const source = 'query A { greeting } subscription S { greeting } query B { greeting }';
-  const run = createRunner({
+  const runner = createRunner({
     schema: active,
     additionalRules: [rule],
     trustedDocuments: new Map([['both', source]]),
   });
   expect(rule).toHaveBeenCalledTimes(2);
   for (const operationName of ['A', 'B']) {
-    expect((await result(run, { documentId: 'both', operationName }))[0]).toBe(200);
+    expect((await result(runner, { documentId: 'both', operationName }))[0]).toBe(200);
   }
   expect(rule).toHaveBeenCalledTimes(2);
   expect(() =>
@@ -250,15 +260,17 @@ test('registers additional rules once per required profile and never replays a t
 });
 
 test('trusted subscriptions are registered under the ordinary profile and stream normally', async () => {
-  const run = createRunner({
-    schema: withIncrementalDirectives(schema),
-    trustedDocuments: new Map([['sub', 'subscription { greeting }']]),
-    subscribeResolvers: {
-      'Subscription.greeting': async function* () {
-        yield { greeting: 'Hello' };
+  const run = createFetchHandler(
+    createRunner({
+      schema: withIncrementalDirectives(schema),
+      trustedDocuments: new Map([['sub', 'subscription { greeting }']]),
+      subscribeResolvers: {
+        'Subscription.greeting': async function* () {
+          yield { greeting: 'Hello' };
+        },
       },
-    },
-  });
+    }),
+  );
   const response = await run(post({ documentId: 'sub' }, 'text/event-stream'));
   expect(await response.text()).toBe(
     'event: next\ndata: {"data":{"greeting":"Hello"}}\n\nevent: complete\ndata:\n\n',

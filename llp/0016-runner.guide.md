@@ -11,12 +11,13 @@
 - The runner lives at `@gqqql/runtime/runner`; the primary package root
   supplies the feature-bound `createGraphQL` facade. The runner entry imports
   its implementation directly, without loading the SDL parser.
-- The runner shares request processing and response encoding across
-  transports. `createRunner` returns a Fetch handler, and the Node adapter
-  can invoke its shared processing directly. Node-only APIs stay in the
-  Node adapter.
+- `createRunner` prepares operation state once. Bind independent Fetch and
+  Node handlers to the same state through a private, versioned symbol.
+  Check runner identity at binding, including across ESM and CommonJS.
+  Keep response construction in each adapter and wire policy in the shared
+  HTTP processor. Keep Node-only APIs in the Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
-  schema, `context` factory, `batching`, `parseCache`, `onPhase`, `onOperation`,
+  schema, `createContext` factory, `batching`, `parseCache`, `onPhase`, `onOperation`,
   `trustedDocuments`, `additionalRules`, `validateSchema`, `formatError`, `formatResult`, `security` and
   execution options, including native objectLoaders. Forward the same loader
   sources/classifiers through Fetch, decoded execution and WebSocket requests;
@@ -52,9 +53,9 @@ The feature-bound `createGraphQL()` runner factories forward both option types.
 Subscription admission uses the standard schema view, while the internal
 subscribeWithEventSchema boundary retains the active profile for event list
 completion (LLP 0017). This does not enable subscription delivery directives.
-`createRunner` returns the Fetch handler; there is no `createFetchHandler` export.
-`createNodeHandler(handle)` and decoded `runOperation` use an existing runner,
-so they accept no startup validation option. Standalone phases and response
+Bind `createFetchHandler(runner, options?)` from `@gqqql/runtime/fetch`
+or `createNodeHandler(runner, options?)` from `@gqqql/runtime/node` after
+construction. Handlers take `http` and `batching` options. Standalone phases and response
 helpers do not construct runners.
 
 ## Scope
@@ -97,15 +98,15 @@ helpers do not construct runners.
 ## Operation observation
 
 On decoded, Fetch, Node and WebSocket requests, call the optional synchronous
-`onOperation({ name, kind })` once after selection, transport and document
+`onOperation({ name, kind, metadata, documentId, batchIndex, operationId })` once after selection, transport and document
 checks and deadline setup. Call it immediately after the optional `plan`
-notification, before HTTP context creation, variable coercion and resolver
+notification, before context creation, variable coercion and resolver
 work. Rejected selections and documents produce no notification. Invalid
 variable values can still fail after notification. Report cache hits and
 trusted requests on each use. Skip registration, subscription events and
 incremental patches.
 
-Pass only the definition's name (a string or `null` for anonymous operations)
+Pass the definition's name (a string or `null` for anonymous operations)
 and operation kind (`query`, `mutation` or `subscription`). Use the selected
 definition even when the request omits `operationName`. Hosts choose anonymous
 labels, correlate requests and track completion. Ignore the return value.
@@ -113,14 +114,25 @@ Treat a throw as a host failure before execution. Reject decoded calls with
 the cause, return a generic HTTP 500 or send a generic terminal WebSocket
 operation error. Keep the cause private on the wire (LLP 0018).
 
+Pass the caller's metadata by identity to observers, context creation and
+formatters, including on early failures where eligible. Keep it out of
+caches, responses and implicit resolver context. Supply
+`onPhase(phase, durationMs, metadata, batchIndex, operationId)`. The original
+zero-based index is undefined for single objects and whole-batch timings.
+A singleton array uses zero. WebSocket observers use the protocol operation
+ID and metadata from `attach(socket, context, metadata)` for that connection.
+Report the case-sensitive `documentId` after successful lookup, including on
+later selection or context errors. Open queries and unknown IDs have no key.
+Several keys can refer to a single cached document.
+
 ## HTTP batching
 
-Batching is a native extension for JSON POST on Fetch and Node. Omit
-`batching` to keep the ordinary single-object contract (422 for an array
-with JSON negotiation). At construction, snapshot a required positive safe
-integer `batching.maxOperations` and optional positive safe integer
-`maxConcurrency` (default 1). Reject unknown keys. Leave single objects,
-GET, HEAD, decoded calls, streaming transports and WebSockets unchanged.
+Set `batching` on the runner to enable decoded arrays and snapshot a required
+positive safe integer `maxOperations` and optional positive safe integer
+`maxConcurrency` (default 1). Reject unknown keys. Enable JSON POST arrays
+per endpoint with `batching: true`. Reject this flag without runner bounds.
+Omission leaves the single-object contract (422 for an array with JSON
+negotiation). Keep GET, HEAD and WebSockets single-operation.
 
 Apply normal body framing, byte, UTF-8 and media checks once, including
 413 and 415. Require an acceptable `application/json` response for an
@@ -141,9 +153,9 @@ serialization of the array once. Registry, formatter and other unexpected
 host failures retain the generic HTTP 500 contract.
 
 Start members in index order with at most `maxConcurrency` active per
-request. Invoke `context(request, batchIndex)` separately with the same
-consumed Request and the zero-based member index. Use ordinary HTTP
-context timing, including early errors when formatting. Each member owns
+request. Share admission and the bounded worker loop between HTTP and
+decoded batches. Invoke `createContext` separately with the same metadata
+and original member index after validation. Each member owns
 its execution, signals, loader state, budgets and deadline (LLP 0018).
 On disconnect stop dispatch and propagate cancellation to active work.
 Mutation root fields remain serial within their operation. Separate members
@@ -151,20 +163,42 @@ can overlap and finish in any order. There is no transaction or rollback.
 
 ## Decoded operations
 
-Return a callable `Runner<Context>` with the digest readiness promise
-defined in LLP 0015. Require the Fetch context factory, decoded host context
-and WebSocket attach context in types when `Context` excludes `undefined`.
+Return a plain `Runner<Metadata>` with `run` and the digest readiness promise
+`ready` defined in LLP 0015. Require `createContext` when the resolver context
+type excludes undefined. WebSocket attachment retains its own context requirement.
 A supplied scalar registry must be a Map. Treat it as readonly.
 Both runner factories validate and snapshot [string enum mappings](0009-execution.guide.md#string-enum-mappings)
 at construction, including when schema validation is disabled. Use that
 snapshot for decoded, Fetch, Node and WebSocket operations, including
 trusted documents and all subsequent deliveries.
 
-Call `handle.runOperation(parsedBody, { context, signal })` on the handler
-returned by `createRunner`. Pass decoded `{ query, operationName?, variables?,
-extensions? }`. Optional parameters may be null. A non-null `extensions`
-value must be an object and is discarded. The host supplies context directly
-and owns batching, media negotiation, status, and encoding. An enabled
+Call `runner.run(body, { metadata, signal })` with an `OperationBody` or
+readonly array. The signal is optional. Allow omission of the host or
+metadata exactly when the metadata type includes undefined. Declare the
+overloads on a readonly function property so widening the metadata type
+cannot bypass the required argument. HTTP handlers
+take metadata directly after the native arguments. Hosts own the original
+envelopes, negotiation, status and encoding for decoded calls. Discard
+optional object extensions after checking their shape. Allow null optional
+parameters. Return one outcome for a single body, including a request
+outcome for invalid parameters. Preserve array shape and input order.
+
+Check size and normalize all slots before awaiting registry readiness.
+Reject disabled, empty, oversized, sparse, nested or malformed arrays before
+dispatch with `BatchRequestError` (`disabled`, `size` or `member` and the
+offending index when known). Unknown IDs, document errors, context failures
+and execution errors stay in their slots. An unexpected host failure stops
+queued operations, cancels active siblings and rejects with the cause.
+Never retry writes.
+
+After validation and operation observation, invoke
+`createContext({ metadata, operation, signal, documentId, batchIndex })`
+once if configured. Await promises within the operation deadline. Input
+coercion and cost checks follow, so a factory failure takes precedence.
+This preserves the executor's plain-root shortcut and avoids suspending
+prepared inputs across asynchronous host work. Exclude factory work from
+execution timing. Perform authentication needed before parsing at the host.
+An enabled
 incremental operation completes inline. A subscription returns an
 operation-phase error. A trusted runner requires `documentId` in both
 the decoded and HTTP entries (LLP 0015). Type the decoded envelope with
@@ -183,7 +217,7 @@ Read `OperationResult.phase` as `request`, `parse`, `operation`,
 classified as `input`. For whole-result policies such as reporting only the
 first error, supply synchronous `formatResult(outcome, host)`
 at construction to replace the result. It receives the phase, selected
-operation when known, original result, context and signal. Read original
+operation when known, original result, metadata, batch index, document ID, context and signal. Read original
 causes with `responseErrorCause` before replacing an error object
 (LLP 0003). The decoded call rejects if execution or formatting throws
 unexpectedly.
@@ -196,7 +230,10 @@ member and delivery below. Skip successes and transport rejections,
 including invalid body encoding or JSON, unsupported media types and
 mutations over GET or HEAD. Preserve existing whole-result handling. Pass
 the private `cause`, `phase`, selected `operation`, `context` and `signal`
-when available. Logging and status policy belong to the host.
+when available. Include the same metadata, batch index and registered key
+as whole-result formatting. Supply the unmodified readonly `errors` array
+and zero-based `errorIndex` for each list independently. Reset indices per
+member, event, initial result, patch and completion list. Logging and status policy belong to the host.
 
 Returning the same error preserves normal masking. For a replacement,
 copy only response fields, supplying the original path and locations when
@@ -208,11 +245,8 @@ Keep an abort reason private even if returned by identity. Correctness
 decides this boundary. See the [formatter tests](../packages/runtime/src/__tests__/runner.format-error.test.ts).
 
 Fetch and Node use the same formatter before default masking and serialization.
-Decoded results apply the same mask (LLP 0018). The HTTP
-context factory also runs for early GraphQL errors when formatting is
-enabled. Before formatting a context failure, rethrow internal host callback
+Decoded results apply the same mask (LLP 0018). Early failures skip context creation. Before formatting a context failure, rethrow internal host callback
 failures, the operation deadline signal and the aborted request's own reason.
-Apply this guard even for early errors, before an operation deadline is armed.
 Never disclose the abort reason through a safe marker (LLP 0018).
 Treat other context throws and rejections as GraphQL request errors.
 Pass the cause to the formatter through `responseErrorCause`, with no context.
@@ -232,7 +266,7 @@ patch with no formatted data sends an empty object. A formatter failure
 during delivery closes the stream.
 Decoded, HTTP and WebSocket runners share synchronous document selection, validation,
 scalar preparation and query dispatch. Select inline or streaming execution at runner
-construction. The transport selects its accepted operation kinds and acquires HTTP
+construction. The transport selects its accepted operation kinds and acquires resolver
 context after validation. Result adaptation runs only when a formatter is configured.
 Keep added options on `createRunner` and share their semantics across
 decoded, Fetch and Node calls. Measure the default path with options
@@ -312,24 +346,14 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Without a retained document, limit reuse to the current request on either
   transport. Discard trusted registration values
   after admission. See LLP 0008 and the retention boundary in LLP 0005.
-- `createNodeHandler(handle)` in `@gqqql/runtime/node` takes the same Fetch
-  handler signature for a runner or custom code. The exact handler returned
-  by `createRunner` uses native headers, uploads and replies. When its
-  context factory runs, it receives a real Fetch Request with the URL,
-  headers, disconnect signal and POST body state it would receive through
-  Fetch. Custom handlers and wrappers receive real Fetch objects.
-  Accept the listener at both HTTP and HTTP/2 server construction.
-  Without socket metadata in a mock, count the incoming bytes directly.
-  Use HTTP/2 `:authority` for the URL when present and omit pseudo-headers
-  from Fetch headers. Trim only the edges of native header values in linear
-  time using HTTP whitespace rules.
-- Both kinds of handler use the same Node response writer. It streams encoded
-  frames with Node write backpressure, preserves separate cookies and
-  custom status text where supported, and cancels the producer on disconnect,
-  including an HTTP/2 stream reset while the session stays open. Hosts own
-  endpoint routing, CORS, request-level authorization and quotas outside the
-  runner's HTTP body and request-target ceilings. The
-  runner never stores response data across requests.
+- The Node adapter accepts native HTTP/1.1 and HTTP/2 pairs. Use a
+  wrapper to supply required metadata per request. Without socket metadata
+  in a mock, count incoming bytes directly. Trim only the edges of native
+  header values in linear time using HTTP whitespace rules.
+- Write directly with Node backpressure and cancel on disconnect, including
+  an HTTP/2 stream reset while the session stays open. Hosts own endpoint
+  routing, CORS, authorization and quotas outside the endpoint's HTTP
+  ceilings. Keep response data local to each request.
 
 Direct Node handling discards unread uploads without destroying the socket
 carrying the reply. Wait for write completion before pulling another frame
@@ -337,10 +361,6 @@ or ending the response. For a backpressured owned frame, either completion
 or `drain` permits the next pull. A corked write can flush without `drain`.
 Always wait for completion before reusing a borrowed response buffer.
 Cancel the producer on write failure or disconnect.
-An optional Fetch context sees an already-consumed body for parsed POST
-parameters. The shared transport symbol recognizes the exact runner
-handler across ESM and CommonJS. Callable wrappers, including proxies,
-use the Fetch entry. That path also accepts callables that block reflection.
 
 Yield to the event loop between bounded batches of frames per HTTP response
 or WebSocket operation so timers and other connections can run even when
@@ -409,9 +429,7 @@ internal request parameters directly from those results.
 
 Reject an absent query key. An empty ordinary query reaches the parser.
 An empty trusted ID or a request with both an ID and query is rejected at
-parameter decoding. Parse Fetch and Node URL and body variants the same way. The Node adapter selects the transport protocol from
-a public handler and a Fetch response can supply a reader instead of a native
-iterator. Body consumption, iterator completion, cancellation and network
+parameter decoding. Parse Fetch and Node URL and body variants the same way. Body consumption, iterator completion, cancellation and network
 errors are runtime states. The HTTP and WebSocket adapters also distinguish
 execution results, streams and missing initial payloads when selecting
 status, framing and cleanup. Correctness decides those guards.
@@ -422,6 +440,7 @@ status, framing and cleanup. Correctness decides those guards.
   exactly at capacity and one byte over. Include multibyte sources, failed
   parses, oversized bypass, multiple evictions and host-controlled eviction.
   Check that a cache hit avoids parsing and a completed pass avoids replay.
+- The [decoded suite](../packages/runtime/src/__tests__/runner.decoded.test.ts) covers invocation isolation, trusted keys, context order and cancellation.
 - The [batch suite](../packages/runtime/src/__tests__/runner.batching.test.ts)
   and Node tests exercise envelope admission, ordered output, member isolation
   and disconnects. Run the [HttpBatch model](../packages/runtime/tla/HttpBatch.tla)

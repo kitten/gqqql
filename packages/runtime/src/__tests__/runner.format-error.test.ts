@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 // @ref LLP 0016#decoded-operations
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -42,9 +43,9 @@ test('maps errors in response order, retaining each cause independently of discl
   const context = { id: 1 };
   const signal = new AbortController().signal;
   const seen: unknown[] = [];
-  const run = graphql.createRunner({
+  const runner = graphql.createRunner({
     schema,
-    context: () => context,
+    createContext: () => context,
     root: { ok: 1, rows: [first, second, third, fourth] },
     resolvers: {
       'Row.value': row => {
@@ -63,9 +64,9 @@ test('maps errors in response order, retaining each cause independently of discl
       return shared;
     },
   });
-  const { result } = await run.runOperation(
+  const { result } = await runner.run(
     { query: 'query Read { ok items: rows { n: value } }' },
-    { context, signal },
+    { signal },
   );
   expect(seen).toEqual([first, second, third, fourth]);
   expect(result).toEqual({
@@ -86,7 +87,7 @@ test('maps errors in response order, retaining each cause independently of discl
 test('retains omitted syntax locations and respects explicit placement without masking', async () => {
   const cause = new Error('private');
   const replacement = Object.freeze({ message: 'Syntax', cause });
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: { maskErrors: false },
     root: {
@@ -98,10 +99,10 @@ test('retains omitted syntax locations and respects explicit placement without m
       return phase === 'parse' ? replacement : { message: 'Field', path: [], locations: [] };
     },
   });
-  expect((await run.runOperation({ query: '{' }, {})).result.errors).toEqual([
+  expect((await runner.run({ query: '{' })).result.errors).toEqual([
     { message: 'Syntax', locations: [{ line: 1, column: 2 }] },
   ]);
-  const { result } = await run.runOperation({ query: '{ fail }' }, {});
+  const { result } = await runner.run({ query: '{ fail }' });
   expect(result.errors).toEqual([{ message: 'Field', path: [], locations: [] }]);
   expect(responseErrorCause(result.errors![0])).toBe(cause);
 });
@@ -112,7 +113,7 @@ test('masks fresh validation and input errors, including those carrying a marked
   function reject() {
     throw cause;
   }
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     scalars: new Map([['Token', { coerceLiteral: reject, coerceInput: reject }]]),
     formatError(_error, info) {
@@ -124,7 +125,7 @@ test('masks fresh validation and input errors, including those carrying a marked
     ['validation', '{ fail(token: "x") }'],
     ['input', 'query($t: Token) { fail(token: $t) }'],
   ]) {
-    const outcome = await run.runOperation({ query, variables: { t: 'x' } }, {});
+    const outcome = await runner.run({ query, variables: { t: 'x' } });
     expect(outcome.phase).toBe(phase);
     expect(outcome.result.errors).toEqual([{ ...masked, message: 'Invalid GraphQL input.' }]);
     expect(responseErrorCause(outcome.result.errors![0])).toBe(cause);
@@ -134,37 +135,39 @@ test('masks fresh validation and input errors, including those carrying a marked
 test('a marked private cause on a new response error cannot authorize it', async () => {
   const cause = markSafeError(new Error('private'));
   const replacement = formatError({ message: 'replacement', cause });
-  const run = createRunner({ schema, formatError: () => replacement });
-  const { result } = await run.runOperation({ query: '{ missing }' }, {});
+  const runner = createRunner({ schema, formatError: () => replacement });
+  const { result } = await runner.run({ query: '{ missing }' });
   expect(result.errors).toEqual([{ ...masked, message: 'Invalid GraphQL input.' }]);
   expect(responseErrorCause(result.errors![0])).toBe(cause);
 });
 
-test('formats a rejected early context once without exposing an abort reason', async () => {
+test('formats a rejected context once without exposing an abort reason', async () => {
   const cause = new Error('private');
   const controller = new AbortController();
   const reason = markSafeError(new Error('private abort'));
   const seen: unknown[] = [];
-  const run = createRunner({
-    schema,
-    context(request) {
-      if (request.headers.has('abort')) {
-        controller.abort(reason);
-        request.signal.throwIfAborted();
-      }
-      throw cause;
-    },
-    formatError(error, info) {
-      seen.push(info);
-      return error;
-    },
-  });
-  const request = post({ query: '{' });
+  const run = createFetchHandler(
+    createRunner({
+      schema,
+      createContext(request) {
+        if (seen.length) {
+          controller.abort(reason);
+          request.signal.throwIfAborted();
+        }
+        throw cause;
+      },
+      formatError(error, info) {
+        seen.push(info);
+        return error;
+      },
+    }),
+  );
+  const request = post({ query: '{ok}' });
   expect(await (await run(request)).json()).toEqual({ errors: [masked] });
   expect(seen).toEqual([
-    { cause, phase: 'request', context: undefined, operation: undefined, signal: request.signal },
+    expect.objectContaining({ cause, phase: 'request', signal: request.signal }),
   ]);
-  const aborted = new Request(post({ query: '{' }), { signal: controller.signal });
+  const aborted = new Request(post({ query: '{ok}' }), { signal: controller.signal });
   aborted.headers.set('abort', 'true');
   const response = await run(aborted);
   expect(response.status).toBe(500);
@@ -174,11 +177,8 @@ test('formats a rejected early context once without exposing an abort reason', a
 
 test('keeps a marked abort reason private even if returned by identity', async () => {
   const reason = markSafeError(new Error('private'));
-  const run = createRunner({ schema, formatError: () => reason });
-  const { result } = await run.runOperation(
-    { query: '{ ok }' },
-    { signal: AbortSignal.abort(reason) },
-  );
+  const runner = createRunner({ schema, formatError: () => reason });
+  const { result } = await runner.run({ query: '{ ok }' }, { signal: AbortSignal.abort(reason) });
   expect(result.errors).toEqual([{ message: 'Execution was aborted.' }]);
   expect(responseErrorCause(result.errors![0])).toBe(reason);
 });
@@ -186,10 +186,10 @@ test('keeps a marked abort reason private even if returned by identity', async (
 test('shares early errors and member context across Fetch and the direct Node adapter', async () => {
   const failure = new Error('private');
   const seen: unknown[] = [];
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     batching: { maxOperations: 3 },
-    context(_request, index) {
+    createContext({ batchIndex: index }) {
       if (index === 2) throw failure;
       return index ?? -1;
     },
@@ -199,13 +199,13 @@ test('shares early errors and member context across Fetch and the direct Node ad
       return info.phase === 'validation' ? error : markSafeError({ message: info.phase });
     },
   });
-  const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+  const server = createServer(createNodeHandler(runner, { batching: true })).listen(0, '127.0.0.1');
   try {
     await once(server, 'listening');
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Expected TCP address');
     for (const send of [
-      run,
+      createFetchHandler(runner, { batching: true }),
       (request: Request) => fetch('http://127.0.0.1:' + address.port, request),
     ]) {
       const one = await send(post({ query: 'query Invalid { unknown }' }));
@@ -224,8 +224,8 @@ test('shares early errors and member context across Fetch and the direct Node ad
         { errors: [{ message: 'request' }] },
       ]);
       expect(seen.splice(0)).toEqual([
-        ['validation', 'Invalid', -1, undefined],
-        ['parse', undefined, 0, undefined],
+        ['validation', 'Invalid', undefined, undefined],
+        ['parse', undefined, undefined, undefined],
         ['request', 'Read', undefined, failure],
       ]);
     }
@@ -243,55 +243,64 @@ test('skips successes and adapter rejections and treats formatter throws as host
   expect(() =>
     createRunner({ schema, formatError: format, formatResult: ({ result }) => result }),
   ).toThrow(/formatError.*formatResult/);
-  const run = createRunner({ schema, formatError: format });
-  expect((await run.runOperation({ query: '{ ok }' }, {})).result.data).toEqual({ ok: null });
-  expect((await run(post({ query: '{ ok }' }))).status).toBe(200);
-  expect((await run(new Request(endpoint, { method: 'PUT' }))).status).toBe(405);
-  expect((await run(post({}, 'text/plain'))).status).toBe(406);
-  expect((await run(new Request(endpoint, { method: 'POST', body: 'text' }))).status).toBe(415);
+  const runner = createRunner({ schema, formatError: format });
+  const runFetch = createFetchHandler(runner);
+  expect((await runner.run({ query: '{ ok }' })).result.data).toEqual({ ok: null });
+  expect((await runFetch(post({ query: '{ ok }' }))).status).toBe(200);
+  expect((await runFetch(new Request(endpoint, { method: 'PUT' }))).status).toBe(405);
+  expect((await runFetch(post({}, 'text/plain'))).status).toBe(406);
+  expect((await runFetch(new Request(endpoint, { method: 'POST', body: 'text' }))).status).toBe(
+    415,
+  );
   const malformed = new Request(endpoint, {
     method: 'POST',
     body: '{',
     headers: { 'content-type': 'application/json' },
   });
-  expect((await run(malformed)).status).toBe(400);
+  expect((await runFetch(malformed)).status).toBe(400);
   const mutation = new Request(endpoint + '?query=mutation%20%7Bwrite%7D', {
     headers: { 'GraphQL-Require-Preflight': '1' },
   });
-  expect((await run(mutation)).status).toBe(405);
+  expect((await runFetch(mutation)).status).toBe(405);
   expect(format).not.toHaveBeenCalled();
-  await expect(run.runOperation({ query: '{ unknown }' }, {})).rejects.toBe(failure);
-  const response = await run(post({ query: '{ unknown }' }));
+  await expect(runner.run({ query: '{ unknown }' })).rejects.toBe(failure);
+  const response = await runFetch(post({ query: '{ unknown }' }));
   expect(response.status).toBe(500);
   expect(await response.text()).not.toContain('private');
   expect(format).toHaveBeenCalledTimes(2);
 });
 
 test('keeps subscription and incremental errors in their original delivery slots', async () => {
+  const metadata = { id: 'private' };
   const cause = new Error('private');
   const seen: unknown[] = [];
   function fail() {
     throw cause;
   }
-  const run = createRunner({
-    schema,
-    root: { ok: 1, rows: [{}], required: [{}] },
-    resolvers: { 'Query.fail': fail, 'Row.value': fail, 'Subscription.tick': fail },
-    subscribeResolvers: {
-      'Subscription.tick': async function* () {
-        yield null;
-        throw cause;
+  const run = createFetchHandler(
+    createRunner<unknown, typeof metadata>({
+      schema,
+      root: { ok: 1, rows: [{}], required: [{}] },
+      resolvers: { 'Query.fail': fail, 'Row.value': fail, 'Subscription.tick': fail },
+      subscribeResolvers: {
+        'Subscription.tick': async function* () {
+          yield null;
+          throw cause;
+        },
       },
-    },
-    formatError(error, info) {
-      expect(info.cause).toBe(cause);
-      expect(info.phase).toBe('execution');
-      seen.push([info.operation?.name, error.path]);
-      return markSafeError({ message: 'Retry' });
-    },
-  });
+      formatError(error, info) {
+        expect(info.metadata).toBe(metadata);
+        expect(info.errorIndex).toBe(0);
+        expect(info.errors).toEqual([error]);
+        expect(info.cause).toBe(cause);
+        expect(info.phase).toBe('execution');
+        seen.push([info.operation?.name, error.path]);
+        return markSafeError({ message: 'Retry' });
+      },
+    }),
+  );
   const events = async (query: string) => {
-    const response = await run(post({ query }, 'text/event-stream'));
+    const response = await run(post({ query }, 'text/event-stream'), metadata);
     const text = await response.text();
     expect(text).not.toContain('private');
     return text

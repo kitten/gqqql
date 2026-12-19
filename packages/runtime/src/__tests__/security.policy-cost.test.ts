@@ -17,7 +17,6 @@ interface CostCase {
   readonly total: number;
 }
 
-const host = { context: undefined };
 const limitCode = 'OPERATION_LIMIT_EXCEEDED';
 const searchBound = 2 ** 40;
 const profiles = [false, true] as const;
@@ -51,10 +50,10 @@ async function accepts(
       },
     },
   });
-  const { phase, result } = await run.runOperation(
-    { query, variables: variables as Record<string, unknown> },
-    host,
-  );
+  const { phase, result } = await run.run({
+    query,
+    variables: variables as Record<string, unknown>,
+  });
   if (phase === 'execution') return true;
   expect({ phase, code: result.errors?.[0]?.extensions?.code }).toEqual({
     phase: 'input',

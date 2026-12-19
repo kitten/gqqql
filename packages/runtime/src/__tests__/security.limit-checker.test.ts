@@ -22,7 +22,7 @@ test('counts authored directives once and propagates shared selections at each s
   const context = vi.fn(() => ({ id: 1 }));
   const options: RunnerOptions<{ id: number }> = {
     schema,
-    context,
+    createContext: context,
     resolvers: { 'Query.value': resolve },
     security: { limits: { maxAliasesPerOperation: 2 } },
   };
@@ -72,7 +72,7 @@ test.each([
     const check = createLimitChecker(options);
     const document = graphql.parse(query);
     const report = check(document);
-    const outcome = await createRunner(options).runOperation({ query }, {});
+    const outcome = await createRunner(options).run({ query });
     expect(outcome.phase).toBe('validation');
     expect(report.errors).toEqual(outcome.result.errors);
     expect(report.errors[0].message).toContain(name);
@@ -100,7 +100,7 @@ test('uses document-wide limits and stops on capped errors or an invalid fragmen
     const report = check(graphql.parse(query));
     expect(report.complete).toBe(false);
     expect(report.errors).toHaveLength(1);
-    const actual = await runner.runOperation({ query, operationName: 'A' }, {});
+    const actual = await runner.run({ query, operationName: 'A' });
     expect(report.errors).toEqual(actual.result.errors);
   }
   expect(check(graphql.parse('query A { value } query A { value }')).complete).toBe(false);

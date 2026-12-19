@@ -55,7 +55,10 @@ export function callHost<T>(call: () => T): T {
 
 const unlimited = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity };
 
-export function prepareRunner<Context>(options: RunnerSettings<Context>, formatting = false) {
+export function prepareRunner<Context, Metadata = undefined>(
+  options: RunnerSettings<Context, Metadata>,
+  formatting = false,
+) {
   if (options.scalars !== undefined && !(options.scalars instanceof Map)) {
     throw new TypeError('scalars must be a Map of scalar names to hooks.');
   }
@@ -192,13 +195,19 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     };
   }
 
-  function measured<T>(phase: RunnerPhase, call: () => T): T {
+  function measured<T>(
+    phase: RunnerPhase,
+    call: () => T,
+    metadata: Metadata,
+    batchIndex?: number,
+    operationId?: string,
+  ): T {
     if (!onPhase) return call();
     const start = performance.now();
     try {
       return call();
     } finally {
-      callHost(() => onPhase(phase, performance.now() - start));
+      callHost(() => onPhase(phase, performance.now() - start, metadata, batchIndex, operationId));
     }
   }
 
@@ -223,10 +232,36 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
             return document;
           };
 
-  const readDocument = onPhase ? (source: string) => measured('parse', () => read(source)) : read;
+  function readDocument(
+    key: string,
+    metadata: Metadata,
+    batchIndex?: number,
+    operationId?: string,
+  ) {
+    const source = trusted ? trusted.sources.get(key) : key;
+    if (source === undefined) throw new UnknownDocument();
+    return onPhase
+      ? measured('parse', () => read(source), metadata, batchIndex, operationId)
+      : read(source);
+  }
   const notifyOperation = onOperation
-    ? (operation: Operation) =>
-        callHost(() => onOperation({ name: operation.name, kind: operation.operation }))
+    ? (
+        operation: Operation,
+        metadata: Metadata,
+        documentId?: string,
+        batchIndex?: number,
+        operationId?: string,
+      ) =>
+        callHost(() =>
+          onOperation({
+            name: operation.name,
+            kind: operation.operation,
+            metadata,
+            documentId,
+            batchIndex,
+            operationId,
+          }),
+        )
     : undefined;
 
   function validate(schema: Schema, document: Document, parameters: OperationParameters) {
@@ -243,10 +278,23 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     );
   }
 
-  function checkDocument(schema: Schema, document: Document, parameters: OperationParameters) {
+  function checkDocument(
+    schema: Schema,
+    document: Document,
+    parameters: OperationParameters,
+    metadata: Metadata,
+    batchIndex?: number,
+    operationId?: string,
+  ) {
     if (trusted) return;
     return onPhase
-      ? measured('validate', () => validate(schema, document, parameters))
+      ? measured(
+          'validate',
+          () => validate(schema, document, parameters),
+          metadata,
+          batchIndex,
+          operationId,
+        )
       : validate(schema, document, parameters);
   }
 
@@ -264,12 +312,6 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
         security,
       )
     );
-  }
-
-  function registeredDocument(id: string): Document {
-    const source = trusted!.sources.get(id);
-    if (source === undefined) throw new UnknownDocument();
-    return readDocument(source);
   }
 
   const inline = executeValidated<Context>;
@@ -292,7 +334,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
     deadlineAt,
     executionRequest,
     checkDocument,
-    readDocument: trusted ? registeredDocument : readDocument,
+    readDocument,
     canReuse,
     inline,
     streaming: incremental ? staged : inline,

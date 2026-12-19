@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { Kind } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
@@ -37,7 +38,7 @@ for (const [label, query, coordinate] of invalid) {
       errors: [{ message, extensions: { coordinate } }],
     });
     const runner = createRunner({ schema, scalars, resolvers });
-    expect(await runner.runOperation({ query }, { context: undefined })).toMatchObject({
+    expect(await runner.run({ query })).toMatchObject({
       phase: 'validation',
       result: { errors: [{ message: 'Invalid GraphQL input.' }] },
     });
@@ -46,10 +47,12 @@ for (const [label, query, coordinate] of invalid) {
 }
 
 test('native Fetch reports undefined coercion as a validation error with its coordinate', async () => {
-  const runner = createRunner({
-    schema,
-    scalars: new Map([['Token', { coerceLiteral: () => undefined }]]),
-  });
+  const runner = createFetchHandler(
+    createRunner({
+      schema,
+      scalars: new Map([['Token', { coerceLiteral: () => undefined }]]),
+    }),
+  );
   const response = await runner(
     new Request('http://localhost/graphql', {
       method: 'POST',
@@ -82,8 +85,8 @@ test('avoids reading private scalar details for masked failures and preserves fo
     ],
   ]);
   const request = { query: '{ single(value: "' + 'x'.repeat(5000) + '") }' };
-  const host = { context: undefined };
-  const masked = await createRunner({ schema, scalars }).runOperation(request, host);
+
+  const masked = await createRunner({ schema, scalars }).run(request);
   expect(masked.result.errors?.[0].message).toBe('Invalid GraphQL input.');
   expect(read).not.toHaveBeenCalled();
   const runner = createRunner({
@@ -94,9 +97,7 @@ test('avoids reading private scalar details for masked failures and preserves fo
       return result;
     },
   });
-  expect((await runner.runOperation(request, host)).result.errors?.[0].message).toBe(
-    'Invalid GraphQL input.',
-  );
+  expect((await runner.run(request)).result.errors?.[0].message).toBe('Invalid GraphQL input.');
   expect(read).toHaveBeenCalled();
 });
 
@@ -116,7 +117,7 @@ test('reuses admitted constants on the parsed document and keeps supplied variab
   const query = 'query Q($v: Token = "a") { single(value: $v) boxed(value: {list: ["b", "c"]}) }';
   for (const v of [undefined, 'one', 'two', undefined]) {
     const parameters = Object.freeze({ query, variables: v ? { v } : undefined });
-    expect(await runner.runOperation(parameters, { context: undefined })).toMatchObject({
+    expect(await runner.run(parameters)).toMatchObject({
       phase: 'execution',
       result: { data: { single: v ?? 'accepted', boxed: 'accepted+accepted' } },
     });
@@ -127,7 +128,7 @@ test('reuses admitted constants on the parsed document and keeps supplied variab
 
 test('retries rejected scalar checks and keeps successful opaque values within their runner', async () => {
   const query = '{ single(value: "token") }';
-  const host = { context: undefined };
+
   const token = Symbol('accepted');
   const check = vi.fn((): unknown => token).mockReturnValueOnce(undefined);
   const rule = vi.fn(() => ({}));
@@ -140,9 +141,9 @@ test('retries rejected scalar checks and keeps successful opaque values within t
     additionalRules: [rule],
     scalars: new Map([['Token', { coerceLiteral: check }]]),
   });
-  expect((await first.runOperation({ query }, host)).phase).toBe('validation');
+  expect((await first.run({ query })).phase).toBe('validation');
   for (let index = 0; index < 2; index++) {
-    expect((await first.runOperation({ query }, host)).result.data).toEqual({ single: 'first' });
+    expect((await first.run({ query })).result.data).toEqual({ single: 'first' });
   }
   expect(check).toHaveBeenCalledTimes(2);
   expect(rule).toHaveBeenCalledOnce();
@@ -152,7 +153,7 @@ test('retries rejected scalar checks and keeps successful opaque values within t
     root,
     scalars: new Map([['Token', { coerceLiteral: other }]]),
   });
-  expect((await second.runOperation({ query }, host)).result.data).toEqual({ single: 'second' });
+  expect((await second.run({ query })).result.data).toEqual({ single: 'second' });
   expect(other).toHaveBeenCalledOnce();
 });
 
@@ -164,10 +165,7 @@ test('keeps literal results request-local without a retained parse entry', async
     scalars: new Map([['Token', { coerceLiteral: check }]]),
   });
   for (let index = 0; index < 2; index++) {
-    const result = await runner.runOperation(
-      { query: '{ single(value: "token") }' },
-      { context: undefined },
-    );
+    const result = await runner.run({ query: '{ single(value: "token") }' });
     expect(result.phase).toBe('execution');
   }
   expect(check).toHaveBeenCalledTimes(2);
@@ -185,14 +183,14 @@ test('releases registration constants and executes trusted inputs without replay
   expect(coerceConstant).toHaveBeenCalledOnce();
   expect(coerceLiteral).not.toHaveBeenCalled();
   const request = { documentId: 'registered' };
-  const result = await runner.runOperation(request, { context: undefined });
+  const result = await runner.run(request);
   expect(result.result.data).toEqual({ single: 'accepted' });
   expect(coerceConstant).toHaveBeenCalledOnce();
   expect(coerceLiteral).toHaveBeenCalledOnce();
 });
 
 test('masks unmarked variable scalar hooks without changing their input phase', async () => {
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     scalars: new Map([
       [
@@ -205,11 +203,12 @@ test('masks unmarked variable scalar hooks without changing their input phase', 
       ],
     ]),
   });
+  const runFetch = createFetchHandler(runner);
   const request = {
     query: 'query($value: Token) { single(value: $value) }',
     variables: { value: 'bad' },
   };
-  const result = await run.runOperation(request, { context: undefined });
+  const result = await runner.run(request);
   expect(result.phase).toBe('input');
   expect(result.result).toEqual({
     errors: [
@@ -219,7 +218,7 @@ test('masks unmarked variable scalar hooks without changing their input phase', 
       },
     ],
   });
-  const response = await run(
+  const response = await runFetch(
     new Request('http://localhost/graphql', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -248,7 +247,7 @@ test('reads fresh variables for a scalar child of an admitted mixed argument', a
   });
   const query = 'query($n: Int) { read(input: { n: $n, token: "x" }) }';
   for (const n of [2, 3]) {
-    const response = await runner.runOperation({ query, variables: { n } }, { context: undefined });
+    const response = await runner.run({ query, variables: { n } });
     expect(response.result).toEqual({ data: { read: n } });
   }
 });
@@ -263,13 +262,13 @@ test('retries a rejected schema default on a retained input plan', async () => {
     scalars: new Map([['Token', { coerceLiteral }]]),
     root: { read: ({ value }: { value: string }) => value },
   });
-  const request = () => runner.runOperation({ query: '{ read }' }, { context: undefined });
+  const request = () => runner.run({ query: '{ read }' });
   expect((await request()).result.errors).toHaveLength(1);
   expect((await request()).result).toEqual({ data: { read: 'ok' } });
 });
 
 test('keeps scalar constants separate at distinct sites sharing a boolean node', async () => {
-  const run = createRunner({
+  const runner = createRunner({
     schema: buildTestSchema('scalar A scalar B type Query { echo(a: A, b: B): String }'),
     scalars: new Map([
       ['A', { coerceLiteral: () => 'left' }],
@@ -278,9 +277,9 @@ test('keeps scalar constants separate at distinct sites sharing a boolean node',
     resolvers: { 'Query.echo': (_, { a, b }) => a + ':' + b },
   });
   for (let i = 0; i < 2; i++) {
-    expect(
-      (await run.runOperation({ query: '{ echo(a:true b:true) }' }, { context: undefined })).result,
-    ).toEqual({ data: { echo: 'left:right' } });
+    expect((await runner.run({ query: '{ echo(a:true b:true) }' })).result).toEqual({
+      data: { echo: 'left:right' },
+    });
   }
 });
 
@@ -313,7 +312,7 @@ test('bounds the diagnostic for an oversized rejected literal within the default
         },
       ],
     });
-    const runner = createRunner({ schema, scalars });
+    const runner = createFetchHandler(createRunner({ schema, scalars }));
     const response = await runner(
       new Request('http://localhost/graphql', {
         method: 'POST',
@@ -361,7 +360,7 @@ test.each(['production', 'development'])(
     const query =
       'query($items: [Filter!]) { a: documents(filter: {}) b: documents(items: $items) }';
     for (let i = 0; i < 2; i++) {
-      const { result } = await runner.runOperation({ query, variables }, { context: undefined });
+      const { result } = await runner.run({ query, variables });
       expect(result).toEqual({ data: { a: true, b: true } });
     }
     expect(filters[0]).toBe(filters[2]);

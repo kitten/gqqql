@@ -138,11 +138,10 @@ Its root exports `createGraphQL`, `markSafeError`, `responseErrorCause`,
 operations, WebSocket connections and security policy.
 Applications embedding individual phases can use their package exports.
 `@gqqql/runtime/runner` exposes `createRunner` through its own implementation
-entry, without importing the SDL facade; `/node`, `/response` and `/websocket`
-are transport entries in that same package.
-Hosts can call the runner as a Fetch handler, pass it to the Node adapter,
-or call its `runOperation` method. The runner also exports a WebSocket
-adapter and response encoders (LLP 0016).
+entry, without importing the SDL facade. A runner owns readiness and
+decoded `run` execution. The independent `/fetch` and `/node` adapters bind
+HTTP endpoints to that state. Keep Node dependencies in the Node entry.
+`/response` and `/websocket` expose encoders and WebSocket sessions (LLP 0016).
 The shim's package export map defines its compatibility paths (LLP 0011).
 
 ## AST shape

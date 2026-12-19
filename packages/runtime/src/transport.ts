@@ -1,3 +1,4 @@
+import type { Runner, HTTPOptions } from './runner';
 // @ref LLP 0016#shape
 export { yieldToHost } from '@gqqql/execution/internal';
 
@@ -49,38 +50,26 @@ export type Reply<Output> = (
   allowed?: string,
 ) => Output;
 
-type FetchHandler = (request: Request) => Response | Promise<Response>;
+type Bind<M> = (options: HTTPOptions) => {
+  readonly maxBodyBytes: number;
+  readonly run: <Output>(
+    request: RunnerRequest | Request,
+    reply: Reply<Output>,
+    metadata: M,
+  ) => Promise<Output>;
+};
 
-type Run = <Output>(
-  request: RunnerRequest,
-  reply: Reply<Output>,
-  fetchRequest?: () => Promise<Request>,
-) => Promise<Output>;
+const transport = Symbol.for('@gqqql/runtime/transport/v2');
 
-const transport = Symbol.for('@gqqql/runtime/transport');
-
-export function attachTransport<Handler extends FetchHandler>(
-  handler: Handler,
-  run: Run,
-  maxBodyBytes: number,
-  needsFetchRequest = true,
-): Handler {
-  Object.defineProperty(handler, transport, {
-    value: { handler, run, maxBodyBytes, needsFetchRequest },
-  });
-  return handler;
+export function attachTransport<M>(runner: Runner<M>, bind: Bind<M>): Runner<M> {
+  Object.defineProperty(runner, transport, { value: { runner, bind } });
+  return runner;
 }
 
-export function transportFor(handler: FetchHandler):
-  | {
-      readonly run: Run;
-      readonly maxBodyBytes: number;
-      readonly needsFetchRequest?: boolean;
-    }
-  | undefined {
-  // NOTE(@kitten): The Node and Fetch builds share this symbol.
-  try {
-    const entry = Object.getOwnPropertyDescriptor(handler, transport)?.value;
-    if (entry?.handler === handler) return entry;
-  } catch {}
+export function transportFor<M>(runner: Runner<M>, options: HTTPOptions = {}): ReturnType<Bind<M>> {
+  const entry = Object.getOwnPropertyDescriptor(runner, transport)?.value;
+  if (!entry || entry.runner !== runner || typeof entry.bind !== 'function') {
+    throw new TypeError('Expected a compatible GraphQL runner.');
+  }
+  return entry.bind(options);
 }

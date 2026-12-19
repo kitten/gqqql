@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { expect, it, vi } from 'vitest';
 import { createLoader } from '@gqqql/execution';
 import { createGraphQL } from '../index';
@@ -29,7 +30,7 @@ it('bound execute and HTTP inline completion accept async-only lists without dir
   const schema = runtime.schemaFromSDL(sdl);
   const request = { schema, document: runtime.parse('{ values }'), root: { values } };
   expect(await runtime.execute(request)).toEqual({ data: { values: [1, 2] } });
-  const run = runtime.createRunner({ schema, root: { values } });
+  const run = createFetchHandler(runtime.createRunner({ schema, root: { values } }));
   expect(await (await run(post('{ values }'))).json()).toEqual({ data: { values: [1, 2] } });
 });
 
@@ -45,7 +46,7 @@ it('facade and SSE subscriptions retain enabled async-list completion after stan
   if (!('next' in direct)) throw new Error('Expected subscription stream');
   expect(await direct.next()).toEqual({ done: false, value: { data: { values: [1, 2] } } });
   await direct.return?.();
-  const run = runtime.createRunner({ schema, subscribeResolvers });
+  const run = createFetchHandler(runtime.createRunner({ schema, subscribeResolvers }));
   const response = await run(post('subscription { values }', 'text/event-stream'));
   expect(response.headers.get('content-type')).toContain('text/event-stream');
   expect(await response.text()).toContain('"data":{"values":[1,2]}');
@@ -65,7 +66,7 @@ it('forwards object loaders through facade, HTTP and SSE subscription requests',
   expect(
     await runtime.execute({ ...options, document: runtime.parse('{ user { id name } }') }),
   ).toEqual({ data: { user: { id: 'u1', name: 'name-u1' } } });
-  const run = runtime.createRunner(options);
+  const run = createFetchHandler(runtime.createRunner(options));
   expect(await (await run(post('{ user { id name } }'))).json()).toEqual({
     data: { user: { id: 'u1', name: 'name-u1' } },
   });

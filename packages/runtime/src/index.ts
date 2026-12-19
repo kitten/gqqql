@@ -41,6 +41,11 @@ export type { IncrementalExecutionOptions } from '@gqqql/execution';
 export { responseErrorCause } from '@gqqql/errors';
 export {
   markSafeError,
+  BatchRequestError,
+  type RunHost,
+  type ContextFactory,
+  type OperationBody,
+  type HTTPOptions,
   type RunnerOptions,
   type Runner,
   type RunnerPhase,
@@ -173,12 +178,12 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
         bound.schema,
       );
     },
-    createRunner<Context>(
-      options: RunnerOptions<Context>,
-    ): ReturnType<typeof createRunner<Context>> {
-      return createRunner<Context>({ ...options, schema: bind(options.schema) });
+    createRunner<Context = unknown, M = undefined>(
+      options: RunnerOptions<Context, M>,
+    ): ReturnType<typeof createRunner<Context, M>> {
+      return createRunner<Context, M>({ ...options, schema: bind(options.schema) });
     },
-    createWebSocketRunner<Context>(options: WebSocketOptions<Context>) {
+    createWebSocketRunner<Context = unknown, M = undefined>(options: WebSocketOptions<Context, M>) {
       return createWebSocketRunner({ ...options, schema: bind(options.schema) });
     },
   } as const;

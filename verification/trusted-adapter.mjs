@@ -1,10 +1,11 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { createRunner } from '@gqqql/runtime/runner';
 import { runAdapter } from './adapter.mjs';
 import { schemaFor } from './schema-adapter.mjs';
 
 function fetchRegistered(options, source, accept, wire) {
   const documentId = 'kit-operation';
-  const handle = createRunner({ ...options, trustedDocuments: new Map([[documentId, source]]), security: { maskErrors: false } });
+  const handle = createFetchHandler(createRunner({ ...options, trustedDocuments: new Map([[documentId, source]]), security: { maskErrors: false } }));
   const parameters = { documentId, operationName: options.operationName };
   // NOTE(@kitten): Forward the original JSON number spellings from the kit.
   const body = wire

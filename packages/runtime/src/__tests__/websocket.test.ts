@@ -276,7 +276,11 @@ test('reports only admitted WebSocket operations and keeps observer failures pri
     await connection.receive(JSON.stringify({ type: 'subscribe', id: 'a', payload: { query } }));
   }
   connection.closed();
-  expect(onOperation).toHaveBeenCalledExactlyOnceWith({ name: 'Read', kind: 'query' });
+  expect(onOperation).toHaveBeenCalledExactlyOnceWith({
+    operationId: 'a',
+    name: 'Read',
+    kind: 'query',
+  });
   expect(greeting).not.toHaveBeenCalled();
   expect(frames).toHaveLength(4);
   expect(frames[3]).toEqual({
@@ -331,7 +335,11 @@ test('waits for promised result writes before pulling the next event', async () 
     release.resolve();
     await complete.promise;
     expect(events).toEqual([1, 2]);
-    expect(onOperation).toHaveBeenCalledExactlyOnceWith({ name: null, kind: 'subscription' });
+    expect(onOperation).toHaveBeenCalledExactlyOnceWith({
+      operationId: 'a',
+      name: null,
+      kind: 'subscription',
+    });
   } finally {
     release.resolve();
     connection.closed();
@@ -941,4 +949,39 @@ test('binds enum inputs and property results to the WebSocket runner snapshot', 
     },
   );
   expect(seen).toEqual(['open', 'open']);
+});
+
+test('scopes observer metadata to each attachment and protocol ID', async () => {
+  const onOperation = vi.fn(),
+    onPhase = vi.fn();
+  const attach = createWebSocketRunner<undefined, { viewer: number }>({
+    schema,
+    onOperation,
+    onPhase,
+  });
+  await Promise.all(
+    [1, 2].map(async viewer => {
+      const metadata = { viewer };
+      const socket = attach(
+        { protocol: graphqlTransportWs, send() {}, close() {} },
+        undefined,
+        metadata,
+      );
+      await socket.receive('{"type":"connection_init"}');
+      await socket.receive(
+        JSON.stringify({ type: 'subscribe', id: String(viewer), payload: { query: '{greeting}' } }),
+      );
+      socket.closed();
+      expect(onOperation).toHaveBeenCalledWith(
+        expect.objectContaining({ metadata, operationId: String(viewer) }),
+      );
+      expect(
+        onPhase.mock.calls.some(
+          ([phase, , value, , id]) =>
+            phase === 'plan' && value === metadata && id === String(viewer),
+        ),
+      ).toBe(true);
+    }),
+  );
+  expect(onOperation).toHaveBeenCalledTimes(2);
 });

@@ -235,11 +235,11 @@ export const deliveryProtocolMutants = [
     suite: 'http.test.ts',
     file: 'packages/runtime/src/runner.ts',
     find: `single(formatted, 405, 'POST'),
-            )
-          : single(result, 405, 'POST');`,
+              )
+            : single(result, 405, 'POST');`,
     replace: `single(formatted, 400, 'POST'),
-            )
-          : single(result, 400, 'POST');`,
+              )
+            : single(result, 400, 'POST');`,
   },
   {
     id: 'http-send-legacy-type-for-modern',

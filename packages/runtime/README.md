@@ -22,18 +22,18 @@ pnpm add @gqqql/runtime
 ```
 
 The same resolver serves a French greeting over HTTP and an English one
-in a direct call. The HTTP handler reads the language from a header. In
-`runOperation`, you supply the context yourself.
+in a direct call. Both hosts pass a language as metadata.
 
 ```ts
 import { createGraphQL } from '@gqqql/runtime';
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 
 const graphql = createGraphQL();
 const schema = graphql.schemaFromSDL('type Query { greeting: String! }');
 
-const handle = graphql.createRunner<{ language: string }>({
+const runner = graphql.createRunner<{ language: string }, string>({
   schema,
-  context: request => ({ language: request.headers.get('Accept-Language') ?? 'en' }),
+  createContext: ({ metadata }) => ({ language: metadata }),
   plainResolvers: {
     'Query.greeting': (_, args, { language }) => language === 'fr' ? 'Bonjour !' : 'Hello!',
   },
@@ -41,14 +41,16 @@ const handle = graphql.createRunner<{ language: string }>({
 
 const operation = { query: '{ greeting }' };
 
-const response = await handle(new Request('https://example.test/graphql', {
+const handle = createFetchHandler(runner);
+const request = new Request('https://example.test/graphql', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', 'Accept-Language': 'fr' },
   body: JSON.stringify(operation),
-}));
+});
+const response = await handle(request, request.headers.get('Accept-Language') ?? 'en');
 console.log(JSON.stringify(await response.json())); // {"data":{"greeting":"Bonjour !"}}
 
-const { phase, result } = await handle.runOperation(operation, { context: { language: 'en' } });
+const { phase, result } = await runner.run(operation, { metadata: 'en' });
 console.log(phase, JSON.stringify(result)); // execution {"data":{"greeting":"Hello!"}}
 ```
 
@@ -109,7 +111,7 @@ request limits and error masking. The HTTP and WebSocket runners apply
 [security defaults](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md)
 to client queries. Execution deadlines (`queryMs`, `mutationMs` and
 `subscriptionEventMs`) default to `Infinity` (disabled) across `createRunner`,
-HTTP, `runOperation` and `createWebSocketRunner`; set positive safe integers
+HTTP, `run` and `createWebSocketRunner`; set positive safe integers
 under `security.deadlines` to enable them. With a
 [trusted registry](https://github.com/kitten/gqqql/blob/main/llp/0015-trusted-documents.guide.md),
 clients can only select operations from documents you registered. Check
@@ -121,13 +123,14 @@ and field input checks still apply.
 
 Import `createGraphQL`, `graphqlTransportWs`, `markSafeError` and
 `responseErrorCause` from `@gqqql/runtime`. The root also exports the
-runtime, runner and WebSocket types except `FetchHandler`. For the
+runtime, runner and WebSocket types. For the
 standalone functions, use these paths.
 
 | Import | Exports |
 |---|---|
-| `@gqqql/runtime/runner` | `createRunner`, `RunnerOptions`, `Runner`, `OperationResult`, `OperationContext`, `OperationPhase`, `RunnerPhase`, `FetchHandler`, `RunnerSecurityPolicy`, `CoordinateOverrides`, `Deadlines`, `DepthLimits`, `DepthPolicy`, `HTTPPolicy`, `IntrospectionMode`, `IntrospectionPolicy`, `Limits`, `markSafeError` |
-| `@gqqql/runtime/node` | `createNodeHandler` |
+| `@gqqql/runtime/runner` | `createRunner`, `RunnerOptions`, `Runner`, `OperationResult`, `OperationContext`, `OperationPhase`, `RunnerPhase`, `OperationBody`, `BatchRequestError`, `RunHost`, `ContextFactory`, `HTTPOptions`, `RunnerSecurityPolicy`, `CoordinateOverrides`, `Deadlines`, `DepthLimits`, `DepthPolicy`, `HTTPPolicy`, `IntrospectionMode`, `IntrospectionPolicy`, `Limits`, `markSafeError` |
+| `@gqqql/runtime/fetch` | `createFetchHandler`, `FetchHandler`, `HTTPOptions` |
+| `@gqqql/runtime/node` | `createNodeHandler`, `NodeHandler` |
 | `@gqqql/runtime/response` | `serialize`, `httpStatus`, `mediaType`, `negotiateMediaType`, `MediaOffer`, `GraphQLMediaType`, `encodeMultipart`, `encodeIncrementalEventStream`, `encodeSubscriptionEventStream` |
 | `@gqqql/runtime/websocket` | `createWebSocketRunner`, `graphqlTransportWs`, `GraphQLWebSocket`, `WebSocketOptions`, `WebSocketConnection`, `RunnerSecurityPolicy`, `markSafeError` |
 
@@ -207,9 +210,9 @@ Opens a subscription and returns a `SubscriptionResult`, directly or as a
 promise. Setup errors appear in a single result. A successful subscription
 yields a GraphQL result for each event.
 
-#### `createRunner<Context>(options: RunnerOptions<Context>): Runner<Context>`
+#### `createRunner<Context, Metadata = undefined>(options: RunnerOptions<Context, Metadata>): Runner<Metadata>`
 
-Returns a Fetch handler with a `runOperation` method for decoded requests.
+Prepares decoded execution and shared state for HTTP handlers.
 
 #### `createWebSocketRunner<Context>(options: WebSocketOptions<Context>): ReturnType<typeof createWebSocketRunner<Context>>`
 
@@ -231,26 +234,28 @@ to override the [defaults](#feature-settings).
 Attach policies by field coordinate in `schemaFromSDL` or `schemaFromConfig`.
 See [pagination, bulk IDs and cost](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md).
 
-### `createRunner<Context = unknown>(options: RunnerOptions<Context>): Runner<Context>`
+### `createRunner<Context = unknown, Metadata = undefined>(options: RunnerOptions<Context, Metadata>): Runner<Metadata>`
 
-The returned handler accepts a Fetch `Request` and resolves to a `Response`.
-Without an `Accept` header, a single operation uses `application/graphql-response+json`.
-If no response format matches, the handler returns 406. HEAD processes the
-query and omits the body.
+Call `runner.run({ query })` for one decoded operation or `runner.run(bodies)`
+for a bounded array. Each body accepts optional `operationName`, `variables`
+and `extensions`. A registered `documentId` replaces `query` in trusted mode.
+The second argument is `{ metadata, signal }`. The signal is optional.
+Omit the entire argument when metadata can be undefined.
 
-For a decoded request, call `handle.runOperation(parsedBody, host)`.
-`parsedBody` contains `query` and optional `operationName`, `variables` and
-`extensions`. With a trusted registry, `documentId` replaces `query`.
-The host can pass a cancellation signal as `host.signal`. If `Context`
-excludes `undefined`, the call also takes `host.context`.
+A single call resolves to an `OperationResult`, including for malformed
+parameters. Arrays resolve to ordered outcomes, even for one member.
+A `BatchRequestError` rejects the entire array before dispatch when batching
+is disabled, the size is invalid or a member is malformed. Inspect `reason`
+(`disabled`, `size` or `member`) and the optional `batchIndex`.
+Cancellation rejects the batch with the abort reason. Serialize only each
+outcome's `result` when you own the transport.
 
-The promise resolves to an `OperationResult`.
 Decoded calls combine incremental results into a single response and return
 an operation error for subscriptions. Unexpected execution or formatter
 failures reject the promise. The Fetch handler reports transport failures
 as HTTP responses.
 
-At startup, `await handle.ready` waits for the runner to verify trusted
+At startup, `await runner.ready` waits for the runner to verify trusted
 document digests. A failed check blocks the entire registry. HTTP requests
 then return a generic 500 and decoded calls reject.
 
@@ -291,7 +296,7 @@ const runner = api.createRunner({
       jobs.filter(job => job.state === filter.state),
   },
 });
-await runner.runOperation({ query: '{ jobs(filter: { state: IN_QUEUE }) { state } }' }, {});
+await runner.run({ query: '{ jobs(filter: { state: IN_QUEUE }) { state } }' });
 ```
 
 For repeated standalone calls to `api.execute`, use
@@ -302,16 +307,20 @@ calls checks and copies them on every call. Runners already do this once.
 Other runner options include the following.
 
 - `validateSchema` controls the startup check and defaults to `true`.
-- `batching` enables [JSON POST arrays](#http-batching) on Fetch and Node.
-- `context(request, batchIndex?)` supplies the Fetch context directly or by promise.
-  It's required when `Context` excludes `undefined`. It may also run to
-  supply context for formatting an early GraphQL error.
+- `batching` enables decoded arrays and sets [batch limits](#http-batching).
+- `createContext({ metadata, operation, documentId, batchIndex, signal })`
+  supplies resolver context directly or by promise. Supply it when `Context`
+  excludes `undefined`. It runs once after validation and observation, before
+  variable coercion and cost checks. Early failures skip it. A factory failure
+  produces a request error for that operation. For an existing context use
+  `createContext: ({ metadata }) => metadata`.
+
 - `trustedDocuments` maps IDs to query text. The runner checks the documents
   at startup and [seeds the default cache](#caching-queries). For `sha256:`
   IDs it verifies the digest of the exact UTF-8 source.
-- `onPhase` receives the phase name and elapsed milliseconds.
-- `onOperation({ name, kind })` runs synchronously once after selection and
-  document checks, before HTTP context creation, variable coercion and
+- `onPhase(phase, durationMs, metadata, batchIndex, operationId)` reports elapsed milliseconds.
+- `onOperation({ name, kind, metadata, documentId, batchIndex, operationId })` runs synchronously once after selection and
+  document checks, before context creation, variable coercion and
   resolvers. It runs even when variables later fail coercion. The definition
   supplies `name` even if the request omits `operationName`. Anonymous
   operations have a `null` name, so you can choose a label with
@@ -334,7 +343,12 @@ Other runner options include the following.
 
 ### Formatting individual errors
 
-The formatter receives a readonly response error and its phase. It also
+The formatter receives a readonly response error and its phase.
+`info.errors` is the original collection before replacement and masking.
+`info.errorIndex` starts at zero for each result, event or patch. Both
+formatters receive the invocation's metadata, member index and registered
+key after a successful lookup. To correlate original inputs, retain them in
+metadata and look up `inputs[batchIndex ?? 0]`. It also
 receives the private cause, selected operation, context and signal when
 available. Return the original error for ordinary handling or return a
 replacement. With default masking, mark a replacement explicitly to expose
@@ -357,7 +371,7 @@ const runner = graphql.createRunner({
   },
 });
 
-const { result } = await runner.runOperation({ query: '{ me: account }' }, {});
+const { result } = await runner.run({ query: '{ me: account }' });
 console.log(result.errors?.[0].path); // ['me']
 ```
 
@@ -373,7 +387,8 @@ error list. Keep logging and status decisions in the host.
 ### HTTP batching
 
 Set `batching: { maxOperations: 20, maxConcurrency: 4 }` on `createRunner`
-to allow up to 20 operations per JSON POST with at most four running at
+and pass `{ batching: true }` to each HTTP handler that accepts arrays.
+This allows up to 20 operations per JSON POST with at most four running at
 once. Both values must be positive safe integers. Only `maxOperations` is
 required. Concurrency defaults to one. Omit `batching` to disable arrays.
 
@@ -386,7 +401,7 @@ array. With trusted documents, use `documentId` in each object.
 An accepted batch returns HTTP 200 with one result per member in input
 order. Inspect each result for errors. Subscriptions produce an error in
 their own slot. Enabled incremental queries complete inline. The context
-factory receives the shared Request and a zero-based index for each member
+factory receives the shared metadata and a zero-based index for each member
 that needs context. Single requests omit the index.
 
 Mutation fields run serially within one operation. Concurrent members may
@@ -395,20 +410,19 @@ apply per operation. Budget total cost and buffered output across members,
 enforce host quotas and set a deadline on the whole request including queue
 time. Aborting the request cancels active work and stops queued operations.
 
-### `type Runner<Context = unknown>`
+### `createFetchHandler(runner, options?)`
 
-Call the runner with a Fetch request. Its `ready` promise and `runOperation`
-method are available even when you have no HTTP server.
+Use `handle(request, metadata)` to return a promise of a Fetch response.
+Metadata is optional when its type includes `undefined`. Single operations
+default to `application/graphql-response+json`. An unacceptable response
+format returns 406. HEAD omits the response body. Each handler has its own
+`http` settings and `batching` flag and shares the runner's cache and registry.
 
-### `type FetchHandler = (request: Request) => Promise<Response>`
+### `interface OperationContext<Context, Metadata>`
 
-The callable part of a runner. The Node adapter also accepts a synchronous
-function returning a `Response`.
-
-### `type OperationContext<Context = unknown>`
-
-The host supplies a decoded operation’s `context` and optional `signal`.
-The context is optional only if its type includes `undefined`.
+Formatters receive the resolved context when available, signal, metadata,
+registered document ID and optional batch index. The metadata stays with
+the host hooks unless the factory explicitly passes it to resolvers.
 
 ### `interface OperationResult`
 
@@ -427,7 +441,7 @@ or reusing a cached plan. Stream timings cover setup and initial delivery.
 
 ### `interface RunnerSecurityPolicy`
 
-Set `limits`, `introspection`, `deadlines`, `http` and `maskErrors` under
+Set `limits`, `introspection`, `deadlines` and `maskErrors` under
 `security`. You can override individual settings within each group.
 Numeric limits accept positive safe integers or `Infinity`. Under `deadlines`,
 all timeouts default to `Infinity` (disabled); `0` or `Infinity` disables a
@@ -528,7 +542,7 @@ resolver's `field.signal` to downstream calls that support cancellation.
 Deadlines cannot interrupt synchronous JavaScript or undo completed writes.
 
 `queryMs`, `mutationMs` and `subscriptionEventMs` all default to `Infinity`
-(disabled across `createRunner`, HTTP, `runOperation` and
+(disabled across `createRunner`, HTTP, `run` and
 `createWebSocketRunner`, including subscription events). Passing `0` or
 `Infinity` disables a deadline, arming no timer and performing no deadline
 `performance.now()` sampling.
@@ -545,6 +559,8 @@ checks and each subscription event.
 
 ### `interface HTTPPolicy`
 
+Set `http` on each Fetch or Node handler.
+
 `maxBodyBytes` defaults to 1,048,576 bytes and `maxRequestTargetBytes` to
 8,192 bytes. The default `preflightHeader` is `GraphQL-Require-Preflight`.
 
@@ -557,21 +573,19 @@ the original error or mark a replacement with `markSafeError`.
 
 ### `responseErrorCause(error: ResponseError): unknown`
 
-If `context(request)` fails, the formatter receives `phase: 'request'` and
+If `createContext` fails, the formatter receives `phase: 'request'` and
 an undefined context. `responseErrorCause(result.errors[0])` returns
 the original error. Cancellation and deadlines take precedence. If the
 factory throws the request's abort reason, the runner skips formatting even
 when that reason is marked safe.
 
-### `createNodeHandler(handle: (request: Request) => Response | Promise<Response>): RequestListener & ((incoming: Http2ServerRequest, outgoing: Http2ServerResponse) => void)`
+### `createNodeHandler(runner, options?)`
 
 Pass the returned listener to `http.createServer` or `http2.createServer`.
-The Node adapter accepts a Fetch handler that returns a `Response` directly
-or by promise. Passing the original runner uses the native Node path.
-A wrapper receives Fetch objects.
-
-The host handles OPTIONS and CORS. The runner reads the POST body before
-calling `context(request)`. In Express, mount it before `express.json()`
+For required metadata, use a wrapper such as
+`(req, res) => handle(req, res, metadataFor(req))`. Node reads native
+requests and writes responses directly. The host handles OPTIONS and CORS.
+In Express, mount it before `express.json()`
 or other middleware that reads the body. While streaming, the adapter waits
 for writes to drain and cancels work on disconnect.
 
@@ -627,9 +641,10 @@ payload closes the response. The boundary defaults to `'-'`. An invalid
 boundary throws on the first read. Calling `return()` cancels the source.
 As with incremental SSE, the encoder leaves error messages intact.
 
-### `createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>): (socket: GraphQLWebSocket, ...args: undefined extends Context ? [context?: Context] : [context: Context]) => WebSocketConnection`
+### `createWebSocketRunner<Context = unknown, Metadata = undefined>(options: WebSocketOptions<Context, Metadata>)`
 
-Returns `attach(socket, context)`. When `Context` excludes `undefined`,
+Returns `attach(socket, context, metadata)`. Metadata belongs to the attachment.
+The observers also receive the protocol operation ID. When `Context` excludes `undefined`,
 pass the initial context even if you supply an initialization hook.
 
 The host negotiates the protocol, checks access and origin, and forwards

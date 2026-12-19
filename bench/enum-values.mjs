@@ -32,7 +32,6 @@ const runner = standalone ? undefined : api.createRunner({
     introspection: { maxNestedListExpansion: Infinity },
   },
 });
-const host = {};
 const rows = [
   ['scalar', '{ count }', { count: 32 }],
   ['projection', '{ jobs { id label } }', { jobs: jobs.map(({ id, label }) => ({ id, label })) }],
@@ -46,7 +45,7 @@ for (const [name, query, data] of rows) {
     }));
     let index = 0;
     const request = standalone ? { ...options, document: api.parse(query), variables: inputs[0].variables } : undefined;
-    const run = standalone ? () => api.execute(request) : () => runner.runOperation(inputs[index++ % size], host);
+    const run = standalone ? () => api.execute(request) : () => runner.run(inputs[index++ % size]);
     const check = result => assert.deepEqual(JSON.parse(JSON.stringify(result)), { data });
     const verify = async () => check(standalone ? run() : (await run()).result);
     for (let i = 0; i < 3; i++) await verify();

@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 // @ref LLP 0005#unnecessary-work
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -41,16 +42,17 @@ test('field-policy and security extra-key checks only receive fixed literal list
     ['pagination', 'bulkIds', 'costWeight'], ['sizeArgument', 'defaultSize', 'maxSize'], ['argument', 'maxIds'],
   ]);
   expect(callerKeys('runtime/src/security.ts', 'group', 3)).toEqual([
-    [], ['limits', 'introspection', 'deadlines', 'http', 'maskErrors'], ['coordinateOverrides'],
+    [], ['limits', 'introspection', 'deadlines', 'maskErrors'], ['coordinateOverrides'],
     ['coordinateOverrides', 'mode'], [], ['preflightHeader'],
   ]);
   const document = parseSchema('type Query { value: Int }');
   expect(() => schemaFromSDL(document, { fieldPolicies: { 'Query.value': { unknown: true } } }))
     .toThrow('Unknown field-policy option: Query.value.unknown.');
   const schema = schemaFromSDL(document);
+  expect(() => createFetchHandler(createRunner({ schema }), { http: { unknown: true } })).toThrow("Unknown security policy setting: unknown.");
   for (const security of [
     { unknown: true }, { limits: { unknown: true } }, { introspection: { unknown: true } },
-    { deadlines: { unknown: true } }, { http: { unknown: true } },
+    { deadlines: { unknown: true } },
     { limits: { coordinateOverrides: { 'Query.value': { unknown: true } } } },
   ]) expect(() => createRunner({ schema, security })).toThrow('Unknown security policy setting: unknown.');
 });

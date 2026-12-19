@@ -1,7 +1,8 @@
+import { createFetchHandler } from '../fetch';
 // @ref LLP 0018#adapter
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createRunner, type Runner } from '../runner';
+import { createRunner } from '../runner';
 
 const endpoint = 'https://example.test/graphql';
 const legacy = 'application/json';
@@ -15,12 +16,15 @@ const defaultMaxBodyBytes = 25;
 type HostFetchHandler = (request: Request, host?: unknown) => Promise<Response>;
 type HeaderSource = HeadersInit | (() => HeadersInit);
 
-function invoke(run: Runner, request: Request, host?: unknown): Promise<Response> {
+function invoke(run: HostFetchHandler, request: Request, host?: unknown): Promise<Response> {
   return host === undefined ? run(request) : (run as HostFetchHandler)(request, host);
 }
 
 function createGreetingRunner(http: { maxBodyBytes: number; maxRequestTargetBytes?: number }) {
-  return createRunner({ schema, root: { greeting: 'Hello' }, security: { http } });
+  return createFetchHandler(
+    createRunner<unknown, unknown>({ schema, root: { greeting: 'Hello' } }),
+    { http },
+  );
 }
 
 function trackedStream(chunks: readonly Uint8Array[]) {
@@ -106,7 +110,7 @@ function forbidBodyAccess(request: Request) {
 }
 
 async function expectEarly413(
-  run: Runner,
+  run: HostFetchHandler,
   options?: {
     url?: string;
     method?: string;
@@ -248,16 +252,18 @@ describe('Bun fixed-frame fast path', () => {
     vi.stubGlobal('Bun', {});
     vi.resetModules();
     const { createRunner: createBunRunner } = await import('../runner');
-    return createBunRunner({
-      schema,
-      root: { greeting: 'Hello' },
-      security: {
+    return createFetchHandler(
+      createBunRunner<unknown, unknown>({
+        schema,
+        root: { greeting: 'Hello' },
+      }),
+      {
         http: {
           maxBodyBytes: options?.maxBodyBytes ?? defaultMaxBodyBytes,
           maxRequestTargetBytes: options?.maxRequestTargetBytes,
         },
       },
-    });
+    );
   }
 
   test.each(['HTTPServer', 'HTTPSServer', 'DebugHTTPServer', 'DebugHTTPSServer'])(

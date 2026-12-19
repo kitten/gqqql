@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0018#admission-pipeline
@@ -36,7 +37,7 @@ const input = parseSchema(`
   type Subscription { one: Int }
 `);
 const schema = schemaFromSDL(input);
-const host = { context: undefined };
+
 const endpoint = 'http://localhost/graphql';
 const bodyHeaders = { 'Content-Type': 'application/json' };
 const preflight = { 'GraphQL-Require-Preflight': '1' };
@@ -46,9 +47,9 @@ const masked = { message: 'Internal server error.', extensions: { code: 'INTERNA
 
 test('accounts for the widest output before first visiting its parent scope', async () => {
   const schema = buildTestSchema('type Query { row: Row } type Row { values: [[[Int!]!]!]! }');
-  const run = createRunner({ schema, security: { limits: { maxListDepth: 2 } } });
+  const runner = createRunner({ schema, security: { limits: { maxListDepth: 2 } } });
   for (const query of ['{ row { values } }', '{ row { alias: values } }']) {
-    expect(await run.runOperation({ query }, host)).toMatchObject({
+    expect(await runner.run({ query })).toMatchObject({
       phase: 'validation',
       result: { errors: [{ message: 'GraphQL document exceeds maxListDepth.' }] },
     });
@@ -57,12 +58,12 @@ test('accounts for the widest output before first visiting its parent scope', as
 
 test('keeps the first field definition for list admission when schema checks are disabled', async () => {
   const schema = buildTestSchema('type Query { values: [[[Int]]] values: Int }');
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     validateSchema: false,
     security: { limits: { maxListDepth: 2 } },
   });
-  expect(await run.runOperation({ query: '{ values }' }, host)).toMatchObject({
+  expect(await runner.run({ query: '{ values }' })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [
@@ -91,12 +92,12 @@ test('bounds ofType on open runners with structural and proven builder schemas',
     ' }'.repeat(n - 1) +
     ' }';
   for (const options of [{ schema: { ...schema }, validateSchema: false }, { schema: proven }]) {
-    const run = createRunner({
+    const runner = createRunner({
       ...options,
       security: { introspection: { maxSelfReferences: Infinity } },
     });
-    expect((await run.runOperation({ query: query(10) }, host)).phase).toBe('execution');
-    expect(await run.runOperation({ query: query(11) }, host)).toMatchObject({
+    expect((await runner.run({ query: query(10) })).phase).toBe('execution');
+    expect(await runner.run({ query: query(11) })).toMatchObject({
       phase: 'validation',
       result: {
         errors: [
@@ -112,7 +113,7 @@ test('bounds ofType on open runners with structural and proven builder schemas',
 
 test('does not echo an operation selector supplied outside the parsed source', async () => {
   const request = { query: 'query Q { one }', operationName: 'other'.repeat(1024) };
-  const { result } = await createRunner({ schema }).runOperation(request, host);
+  const { result } = await createRunner({ schema }).run(request);
   expect(result).toEqual({ errors: [{ message: 'Unknown operation.' }] });
 });
 
@@ -127,7 +128,7 @@ test('reports the containing input without echoing an unknown variable key', asy
   ]) {
     const query = 'query($x:' + type + '){ f(' + name + ':$x) }';
     const variables = { x: { ['k'.repeat(10000)]: 0 } };
-    const { result } = await runner.runOperation({ query, variables }, host);
+    const { result } = await runner.run({ query, variables });
     expect(result).toMatchObject({ errors: [{ extensions: { inputPath: ['x'] } }] });
     expect(JSON.stringify(result)).not.toContain('kkk');
   }
@@ -147,12 +148,12 @@ afterEach(() => {
 });
 
 test('reports extreme nesting as a parse limit even when the configured ceiling is infinite', async () => {
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: { limits: { maxSyntaxNesting: Infinity, maxTokens: Infinity } },
   });
   const query = '{ child '.repeat(8192) + 'value' + '}'.repeat(8192);
-  expect(await run.runOperation({ query }, host)).toMatchObject({
+  expect(await runner.run({ query })).toMatchObject({
     phase: 'parse',
     result: {
       errors: [
@@ -190,24 +191,21 @@ test.each([
   ],
   ['maxFieldMergeComparisons', 2, '{ one one }', '{ one one one }', 'validation'],
 ] as const)('%s accepts its boundary and rejects above it', async (name, value, ok, bad, phase) => {
-  const run = createRunner({ schema, security: { limits: { [name]: value } } });
-  expect((await run.runOperation({ query: ok }, host)).phase).toBe('execution');
-  expect(await run.runOperation({ query: bad }, host)).toMatchObject({
+  const runner = createRunner({ schema, security: { limits: { [name]: value } } });
+  const runFetch = createFetchHandler(runner);
+  expect((await runner.run({ query: ok })).phase).toBe('execution');
+  expect(await runner.run({ query: bad })).toMatchObject({
     phase,
     result: {
       errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }],
     },
   });
-  const response = await run(post(bad));
+  const response = await runFetch(post(bad));
   expect(response.status).toBe(phase === 'parse' ? 400 : 422);
   expect(await response.json()).not.toHaveProperty('data');
   expect(
-    (
-      await createRunner({ schema, security: { limits: { [name]: Infinity } } }).runOperation(
-        { query: bad },
-        host,
-      )
-    ).phase,
+    (await createRunner({ schema, security: { limits: { [name]: Infinity } } }).run({ query: bad }))
+      .phase,
   ).toBe('execution');
   const allowsZero = [
     'maxSelfReferences',
@@ -296,11 +294,11 @@ test.each([
 ] as const)(
   '%s preserves the limit minus one, exact limit and limit plus one',
   async (name, limit, below, at, above, phase) => {
-    const run = createRunner({ schema, security: { limits: { [name]: limit } } });
+    const runner = createRunner({ schema, security: { limits: { [name]: limit } } });
     for (const query of [below, at]) {
-      expect((await run.runOperation({ query }, host)).phase).toBe('execution');
+      expect((await runner.run({ query })).phase).toBe('execution');
     }
-    expect(await run.runOperation({ query: above }, host)).toMatchObject({
+    expect(await runner.run({ query: above })).toMatchObject({
       phase,
       result: {
         errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }],
@@ -337,7 +335,7 @@ test.each([
 ] as const)(
   'keeps stricter coordinate overrides at the %s boundary',
   async (name, coordinate, below, at, above, limit) => {
-    const run = createRunner({
+    const runner = createRunner({
       schema,
       security: {
         limits: {
@@ -347,9 +345,9 @@ test.each([
       },
     });
     for (const query of [below, at]) {
-      expect((await run.runOperation({ query }, host)).phase).toBe('execution');
+      expect((await runner.run({ query })).phase).toBe('execution');
     }
-    expect(await run.runOperation({ query: above }, host)).toMatchObject({
+    expect(await runner.run({ query: above })).toMatchObject({
       phase: 'validation',
       result: {
         errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }],
@@ -452,7 +450,8 @@ describe('maxVariableListDepth', () => {
   ] as const)(
     'rejects variables nested beyond every schema input position with %s',
     async (_, options) => {
-      const run = createRunner({ schema: lists, ...options });
+      const runner = createRunner({ schema: lists, ...options });
+      const runFetch = createFetchHandler(runner);
       const variables = { v: [0, 0, 0] };
       for (const query of [
         inList(3),
@@ -460,11 +459,11 @@ describe('maxVariableListDepth', () => {
         'query($v: [[[Int!]!]!]!) { events(after: { key: $v }) }',
         'query($v: [[[Int]]] = [1]) { events(after: [$v]) }',
       ]) {
-        const outcome = await run.runOperation({ query, variables }, host);
+        const outcome = await runner.run({ query, variables });
         expect(outcome).toMatchObject(rejection);
         expect(outcome.result).not.toHaveProperty('data');
       }
-      const response = await run(
+      const response = await runFetch(
         new Request(endpoint, {
           method: 'POST',
           headers: { ...bodyHeaders, Accept: 'application/graphql-response+json' },
@@ -477,12 +476,12 @@ describe('maxVariableListDepth', () => {
   );
 
   test('admits variables at the deepest schema input list depth', async () => {
-    const run = createRunner({ schema: lists });
+    const runner = createRunner({ schema: lists });
     for (const [query, variables] of [
       ['query($v: [[Int!]]!) { grid(input: { rows: $v }) }', { v: [[1, 2], [3]] }],
       ['query($v: [ID]) { flat(ids: $v) }', { v: ['a'] }],
     ] as const) {
-      const outcome = await run.runOperation({ query, variables }, host);
+      const outcome = await runner.run({ query, variables });
       expect(outcome.phase).toBe('execution');
       expect(outcome.result.errors).toBeUndefined();
     }
@@ -492,7 +491,7 @@ describe('maxVariableListDepth', () => {
       scalars: new Map([['JSON', { coerceLiteral: (_, variables) => seen.push(variables.v) }]]),
     });
     for (const query of ['query($v: [[Int!]!]!) { events(after: [$v]) }', inList(1)]) {
-      const outcome = await hooked.runOperation({ query, variables: { v: [0, 0] } }, host);
+      const outcome = await hooked.run({ query, variables: { v: [0, 0] } });
       expect(outcome.phase).toBe('execution');
       expect(outcome.result.errors).toBeUndefined();
     }
@@ -503,13 +502,13 @@ describe('maxVariableListDepth', () => {
   });
 
   test('admits one list wrapper when the schema has no list input position', async () => {
-    const run = createRunner({ schema: flat });
-    expect(
-      (await run.runOperation({ query: inList(1), variables: { v: [0, 0] } }, host)).phase,
-    ).toBe('execution');
-    expect(
-      await run.runOperation({ query: inList(2), variables: { v: [0, 0] } }, host),
-    ).toMatchObject(rejection);
+    const runner = createRunner({ schema: flat });
+    expect((await runner.run({ query: inList(1), variables: { v: [0, 0] } })).phase).toBe(
+      'execution',
+    );
+    expect(await runner.run({ query: inList(2), variables: { v: [0, 0] } })).toMatchObject(
+      rejection,
+    );
   });
 
   test('accepts an explicit ceiling in place of the schema depth', async () => {
@@ -523,8 +522,7 @@ describe('maxVariableListDepth', () => {
       [Infinity, 127, 'execution'],
     ] as const) {
       expect(
-        (await limited(limit).runOperation({ query: inList(depth), variables: { v: [0] } }, host))
-          .phase,
+        (await limited(limit).run({ query: inList(depth), variables: { v: [0] } })).phase,
       ).toBe(phase);
     }
     for (const invalid of [0, -1, 1.5]) expect(() => limited(invalid)).toThrow(RangeError);
@@ -560,22 +558,20 @@ describe('maxVariableListDepth', () => {
       security: { limits: { maxVariableListDepth: 3 } },
     });
     for (let i = 0; i < 2; i++) {
-      expect((await lax.runOperation({ query, variables }, host)).phase).toBe('execution');
-      expect(await strict.runOperation({ query, variables }, host)).toMatchObject(rejection);
+      expect((await lax.run({ query, variables })).phase).toBe('execution');
+      expect(await strict.run({ query, variables })).toMatchObject(rejection);
     }
     const trusted = createRunner({ schema: lists, trustedDocuments: new Map([['deep', query]]) });
-    expect((await trusted.runOperation({ documentId: 'deep', variables }, host)).phase).toBe(
-      'execution',
-    );
+    expect((await trusted.run({ documentId: 'deep', variables })).phase).toBe('execution');
   });
 
   test('applies to fragment variable definitions', async () => {
     const schema = createGraphQL({ features: { fragmentArguments: true } }).schemaFromSDL(listSDL);
-    const run = createRunner({ schema });
+    const runner = createRunner({ schema });
     const query = (depth: number) =>
       '{ ...F(a: [0, 0]) } fragment F($a: ' + wrapped(depth) + ') on Query { events(after: [$a]) }';
-    expect((await run.runOperation({ query: query(2) }, host)).phase).toBe('execution');
-    expect(await run.runOperation({ query: query(3) }, host)).toMatchObject(rejection);
+    expect((await runner.run({ query: query(2) })).phase).toBe('execution');
+    expect(await runner.run({ query: query(3) })).toMatchObject(rejection);
   });
 
   test('bounds declarations without compiling field admission', async () => {
@@ -584,8 +580,8 @@ describe('maxVariableListDepth', () => {
       introspection: unlimitedIntrospection,
     };
     expect(resolveSecurity(lists, security, false).validation.admission).toBeUndefined();
-    const run = createRunner({ schema: lists, security });
-    expect(await run.runOperation({ query: inList(3) }, host)).toMatchObject(rejection);
+    const runner = createRunner({ schema: lists, security });
+    expect(await runner.run({ query: inList(3) })).toMatchObject(rejection);
   });
 
   test('rejects over the WebSocket runner', async () => {
@@ -625,22 +621,20 @@ describe('maxVariableListDepth', () => {
 });
 
 test('does not use authored bounds for expanded fragments', async () => {
-  const run = createRunner({ schema, security: { limits: { maxExpandedSelections: 4 } } });
+  const runner = createRunner({ schema, security: { limits: { maxExpandedSelections: 4 } } });
   const fragment = ' fragment F on Query { one }';
-  expect((await run.runOperation({ query: '{ ...F ...F }' + fragment }, host)).phase).toBe(
-    'execution',
-  );
-  expect(await run.runOperation({ query: '{ ...F ...F ...F }' + fragment }, host)).toMatchObject({
+  expect((await runner.run({ query: '{ ...F ...F }' + fragment })).phase).toBe('execution');
+  expect(await runner.run({ query: '{ ...F ...F ...F }' + fragment })).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: expect.stringContaining('maxExpandedSelections') }] },
   });
 });
 
 test('rechecks failed admission on each use of a cached parse', async () => {
-  const run = createRunner({ schema, security: { limits: { maxAliasesPerOperation: 1 } } });
+  const runner = createRunner({ schema, security: { limits: { maxAliasesPerOperation: 1 } } });
   const body = { query: '{ a: one b: two }' };
   for (let i = 0; i < 3; i++) {
-    expect(await run.runOperation(body, host)).toMatchObject({
+    expect(await runner.run(body)).toMatchObject({
       phase: 'validation',
       result: { errors: [{ message: expect.stringContaining('maxAliasesPerOperation') }] },
     });
@@ -649,7 +643,7 @@ test('rechecks failed admission on each use of a cached parse', async () => {
 
 test('rejects repeated expansion and merge overflows before publishing passes for fused visitors', async () => {
   const rule = vi.fn(() => ({}));
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     additionalRules: [rule],
     security: { limits: { maxExpandedSelections: 4, maxFieldMergeComparisons: 1 } },
@@ -659,7 +653,7 @@ test('rejects repeated expansion and merge overflows before publishing passes fo
     ['{ one one one }', 'maxFieldMergeComparisons'],
   ]) {
     for (let i = 0; i < 2; i++) {
-      expect((await run.runOperation({ query }, host)).result.errors?.[0].message).toContain(name);
+      expect((await runner.run({ query })).result.errors?.[0].message).toContain(name);
     }
   }
   expect(rule).toHaveBeenCalledTimes(4);
@@ -667,8 +661,8 @@ test('rejects repeated expansion and merge overflows before publishing passes fo
 
 test('codes fixed merge work exhaustion even without admission ceilings', async () => {
   const query = '{ ' + 'one '.repeat(166_667) + '}';
-  const run = createRunner({ schema, security: { limits: unlimited } });
-  expect(await run.runOperation({ query }, host)).toMatchObject({
+  const runner = createRunner({ schema, security: { limits: unlimited } });
+  expect(await runner.run({ query })).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: 'Validation aborted.', extensions: { code: limitCode } }] },
   });
@@ -681,11 +675,11 @@ test('codes fixed merge work exhaustion even without admission ceilings', async 
 test('codes the text cutoff while retaining preceding validation errors', async () => {
   const query =
     '{ ' + Array.from({ length: 400 }, (_, i) => 'missing' + i + 'x'.repeat(160)).join(' ') + ' }';
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: { limits: { ...unlimited, maxValidationErrors: Infinity } },
   });
-  const { phase, result } = await run.runOperation({ query }, host);
+  const { phase, result } = await runner.run({ query });
   expect(phase).toBe('validation');
   expect(result.errors?.[0].message).toContain('missing0');
   expect(result.errors?.at(-1)).toEqual({
@@ -695,24 +689,20 @@ test('codes the text cutoff while retaining preceding validation errors', async 
 });
 
 test('the validation error cap still applies to a document proved below other budgets', async () => {
-  const run = createRunner({ schema, security: { limits: { maxValidationErrors: 2 } } });
+  const runner = createRunner({ schema, security: { limits: { maxValidationErrors: 2 } } });
   for (const [query, count] of [
     ['{ missing }', 1],
     ['{ missing absent }', 2],
     ['{ missing absent nope }', 2],
   ] as const) {
-    expect((await run.runOperation({ query }, host)).result.errors).toHaveLength(count);
+    expect((await runner.run({ query })).result.errors).toHaveLength(count);
   }
 });
 
 test('counts distinct root keys across inline fragments when the outer set fits the ceiling', async () => {
-  const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2 } } });
-  expect((await run.runOperation({ query: '{ one ... on Query { one two } }' }, host)).phase).toBe(
-    'execution',
-  );
-  expect(
-    await run.runOperation({ query: '{ one ... on Query { two third: one } }' }, host),
-  ).toMatchObject({
+  const runner = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2 } } });
+  expect((await runner.run({ query: '{ one ... on Query { one two } }' })).phase).toBe('execution');
+  expect(await runner.run({ query: '{ one ... on Query { two third: one } }' })).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: 'GraphQL document exceeds maxQueryRootKeys.' }] },
   });
@@ -722,7 +712,6 @@ test.each([
   ['limits', 'maxDepth'],
   ['introspection', 'maxListDepth'],
   ['deadlines', 'queryMs'],
-  ['http', 'maxBodyBytes'],
 ])('rejects null %s policies and numeric settings', (group, key) => {
   expect(() => createRunner({ schema, security: { [group]: null } })).toThrow(
     new TypeError('Expected security.' + group + ' to be an object.'),
@@ -747,16 +736,11 @@ test('snapshots policy settings, validates coordinate overrides and caps collect
   const runner = createRunner({ schema, security: config });
   config.limits.maxValidationErrors = 1;
   config.limits.coordinateOverrides['Item.child'].maxSelfReferences = 1;
-  const issues = await runner.runOperation({ query: '{ missing absent nope }' }, host);
+  const issues = await runner.run({ query: '{ missing absent nope }' });
   expect(issues.phase).toBe('validation');
   expect(issues.result.errors).toHaveLength(2);
   expect(
-    (
-      await runner.runOperation(
-        { query: '{ child { child { child { child { value } } } } }' },
-        host,
-      )
-    ).phase,
+    (await runner.run({ query: '{ child { child { child { child { value } } } } }' })).phase,
   ).toBe('execution');
   expect(() =>
     createRunner({
@@ -782,17 +766,14 @@ test('trusted policies validate overrides without compiling open admission scope
 });
 
 test('applies a meta field ceiling only on the constrained fragment parent', async () => {
-  const run = createRunner({
+  const runner = createRunner({
     schema: buildTestSchema('type Query { a: A b: B } type A { n: Int } type B { n: Int }'),
     security: { limits: { coordinateOverrides: { 'A.__typename': { maxDepth: 1 } } } },
   });
   const read = (key: string) =>
-    run.runOperation(
-      {
-        query: `{ ${key} { ...F } } fragment F on ${key.toUpperCase()} { __typename }`,
-      },
-      host,
-    );
+    runner.run({
+      query: `{ ${key} { ...F } } fragment F on ${key.toUpperCase()} { __typename }`,
+    });
   expect(await read('a')).toMatchObject({
     phase: 'validation',
     result: { errors: [{ extensions: { code: limitCode } }] },
@@ -801,7 +782,7 @@ test('applies a meta field ceiling only on the constrained fragment parent', asy
 });
 
 test('keeps overrides distinct when schema types share a meta field', async () => {
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: {
       limits: {
@@ -813,19 +794,19 @@ test('keeps overrides distinct when schema types share a meta field', async () =
       },
     },
   });
-  expect(
-    (await run.runOperation({ query: '{ __typename child { __typename } }' }, host)).phase,
-  ).toBe('execution');
-  expect(await run.runOperation({ query: '{ child { value } }' }, host)).toMatchObject({
+  expect((await runner.run({ query: '{ __typename child { __typename } }' })).phase).toBe(
+    'execution',
+  );
+  expect(await runner.run({ query: '{ child { value } }' })).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: 'GraphQL document exceeds maxDepth.' }] },
   });
 });
 
 test('counts UTF-16 source and nested type and literal containers on the parse path', async () => {
-  const run = createRunner({ schema, security: { limits: { maxSyntaxNesting: 3 } } });
+  const runner = createRunner({ schema, security: { limits: { maxSyntaxNesting: 3 } } });
   for (const query of ['query Q($ids: [[[ID]]]) { bulk(ids: $ids) }', '{ bulk(ids: [[[1]]]) }']) {
-    expect((await run.runOperation({ query }, host)).phase).toBe('parse');
+    expect((await runner.run({ query })).phase).toBe('parse');
     expect(() => parse(query)).not.toThrow();
   }
   const query = '{ one } # 🚀';
@@ -833,7 +814,7 @@ test('counts UTF-16 source and nested type and literal containers on the parse p
     schema,
     security: { limits: { maxSourceCodeUnits: query.length - 1 } },
   });
-  expect((await limited.runOperation({ query }, host)).phase).toBe('parse');
+  expect((await limited.run({ query })).phase).toBe('parse');
 });
 
 test('does not trust a cached AST under a different policy or exact source', async () => {
@@ -841,12 +822,12 @@ test('does not trust a cached AST under a different policy or exact source', asy
   const query = '{ one two }';
   const ordinary = createRunner({ schema, parseCache });
   const strict = createRunner({ schema, parseCache, security: { limits: { maxTokens: 3 } } });
-  expect((await ordinary.runOperation({ query }, host)).phase).toBe('execution');
+  expect((await ordinary.run({ query })).phase).toBe('execution');
   const document = parseCache.get('2:' + query);
-  expect((await strict.runOperation({ query }, host)).phase).toBe('parse');
+  expect((await strict.run({ query })).phase).toBe('parse');
   const other = '{ one }';
   parseCache.set('2:' + other, document);
-  expect(await ordinary.runOperation({ query: other }, host)).toMatchObject({
+  expect(await ordinary.run({ query: other })).toMatchObject({
     result: { data: { one: null } },
   });
   expect(parseCache.get('2:' + other)).not.toBe(document);
@@ -860,46 +841,43 @@ test('bounds each name by default on every sighting without echoing it', async (
     locations: [{ line: 1, column: 7 }],
     extensions: { code: limitCode },
   };
-  const run = createRunner({ schema });
+  const runner = createRunner({ schema });
+  const runFetch = createFetchHandler(runner);
   for (let sighting = 0; sighting < 3; sighting++) {
-    expect(await run.runOperation({ query: `{ ${at}: one }` }, host)).toMatchObject({
+    expect(await runner.run({ query: `{ ${at}: one }` })).toMatchObject({
       phase: 'execution',
       result: { data: { [at]: null } },
     });
-    expect(await run.runOperation({ query }, host)).toEqual({
+    expect(await runner.run({ query })).toEqual({
       phase: 'parse',
       result: { errors: [rejection] },
     });
-    expect((await run.runOperation({ query: `{ ${at}a }` }, host)).phase).toBe('parse');
+    expect((await runner.run({ query: `{ ${at}a }` })).phase).toBe('parse');
   }
-  const response = await run(post(query));
+  const response = await runFetch(post(query));
   expect(response.status).toBe(400);
   expect(JSON.parse(await response.text())).toEqual({ errors: [rejection] });
   const url = endpoint + '?' + new URLSearchParams({ query });
-  expect((await run(new Request(url, { headers: preflight }))).status).toBe(400);
+  expect((await runFetch(new Request(url, { headers: preflight }))).status).toBe(400);
 });
 
 test('keeps the name ceiling when every other parser ceiling is disabled', async () => {
   const limits = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity };
   const query = `{ ${'a'.repeat(257)}: one }`;
-  expect(
-    (await createRunner({ schema, security: { limits } }).runOperation({ query }, host)).phase,
-  ).toBe('parse');
+  expect((await createRunner({ schema, security: { limits } }).run({ query })).phase).toBe('parse');
   expect(
     (
       await createRunner({
         schema,
         security: { limits: { ...limits, maxNameCodeUnits: 257 } },
-      }).runOperation({ query }, host)
+      }).run({ query })
     ).phase,
   ).toBe('execution');
   const unbounded = createRunner({
     schema,
     security: { limits: { ...limits, maxNameCodeUnits: Infinity } },
   });
-  expect(
-    (await unbounded.runOperation({ query: `{ ${'a'.repeat(4096)}: one }` }, host)).phase,
-  ).toBe('execution');
+  expect((await unbounded.run({ query: `{ ${'a'.repeat(4096)}: one }` })).phase).toBe('execution');
 });
 
 test('does not reuse a host-cached AST admitted under a wider name ceiling', async () => {
@@ -912,8 +890,8 @@ test('does not reuse a host-cached AST admitted under a wider name ceiling', asy
   });
   const strict = createRunner({ schema, parseCache });
   for (let sighting = 0; sighting < 2; sighting++) {
-    expect((await wide.runOperation({ query }, host)).phase).toBe('execution');
-    expect((await strict.runOperation({ query }, host)).phase).toBe('parse');
+    expect((await wide.run({ query })).phase).toBe('execution');
+    expect((await strict.run({ query })).phase).toBe('parse');
   }
   expect(parseCache.size).toBe(1);
 });
@@ -949,18 +927,18 @@ test('reports an over-long name as a WebSocket operation error and exempts regis
     connection.closed();
   }
   const manifest = createRunner({ schema, trustedDocuments: new Map([['long', query]]) });
-  expect((await manifest.runOperation({ documentId: 'long' }, host)).phase).toBe('execution');
+  expect((await manifest.run({ documentId: 'long' })).phase).toBe('execution');
 });
 
 test('bounds introspection by mode and always allows typename', async () => {
   const query = '{ alias: __type(name: "Query") { fields { name } } }';
   const bounded = createRunner({ schema, security: { introspection: { maxDepth: 2 } } });
-  expect(await bounded.runOperation({ query }, host)).toMatchObject({
+  expect(await bounded.run({ query })).toMatchObject({
     phase: 'validation',
     result: { errors: [{ extensions: { code: limitCode } }] },
   });
   const denied = createRunner({ schema, security: { introspection: { mode: 'deny' } } });
-  expect(await denied.runOperation({ query }, host)).toMatchObject({
+  expect(await denied.run({ query })).toMatchObject({
     phase: 'validation',
     result: { errors: [{ extensions: { code: 'INTROSPECTION_DISABLED' } }] },
   });
@@ -973,14 +951,14 @@ test('bounds introspection by mode and always allows typename', async () => {
     trustedDocuments,
     security: { limits: { maxTokens: 1 } },
   });
-  expect((await manifest.runOperation({ documentId: 'schema' }, host)).phase).toBe('execution');
+  expect((await manifest.run({ documentId: 'schema' })).phase).toBe('execution');
   expect(() =>
     createRunner({ schema, trustedDocuments, security: { introspection: { mode: 'deny' } } }),
   ).toThrow(/introspection/);
-  expect(await denied.runOperation({ query: '{ __typename }' }, host)).toMatchObject({
+  expect(await denied.run({ query: '{ __typename }' })).toMatchObject({
     result: { data: { __typename: 'Query' } },
   });
-  expect(await manifest.runOperation({ documentId: 'typename' }, host)).toMatchObject({
+  expect(await manifest.run({ documentId: 'typename' })).toMatchObject({
     result: { data: { __typename: 'Query' } },
   });
 });
@@ -990,12 +968,14 @@ test.each(['GET', 'HEAD'])(
   async method => {
     const resolve = vi.fn(() => 8);
     for (const trusted of [false, true]) {
-      const runner = createRunner({
-        schema,
-        resolvers: { 'Query.one': resolve },
-        trustedDocuments: trusted ? new Map([['one', '{ one }']]) : undefined,
-        security: { http: { preflightHeader: 'X-Require-Preflight' } },
-      });
+      const runner = createFetchHandler(
+        createRunner({
+          schema,
+          resolvers: { 'Query.one': resolve },
+          trustedDocuments: trusted ? new Map([['one', '{ one }']]) : undefined,
+        }),
+        { http: { preflightHeader: 'X-Require-Preflight' } },
+      );
       const url =
         endpoint +
         '?' +
@@ -1018,7 +998,9 @@ test.each(['GET', 'HEAD', 'POST'])(
   async method => {
     const context = vi.fn();
     for (const maxRequestTargetBytes of [8192, Infinity]) {
-      const run = createRunner({ schema, context, security: { http: { maxRequestTargetBytes } } });
+      const run = createFetchHandler(createRunner({ schema, createContext: context }), {
+        http: { maxRequestTargetBytes },
+      });
       const request = new Request(endpoint, {
         method,
         headers: { ...preflight, ...bodyHeaders, Accept: 'application/json' },
@@ -1038,15 +1020,17 @@ describe('byte ceilings', () => {
   const json = JSON.stringify({ query: '{ one }' });
   const url = endpoint + '?query=%7B+one+%7D';
   const maxRequestTargetBytes = new URL(url).pathname.length + new URL(url).search.length;
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     root: { one: 8 },
-    security: { http: { maxBodyBytes: json.length, maxRequestTargetBytes } },
+  });
+  const runFetch = createFetchHandler(runner, {
+    http: { maxBodyBytes: json.length, maxRequestTargetBytes },
   });
 
   test('Fetch counts the visible encoded target and reads the body only up to the rejection', async () => {
-    expect((await run(new Request(url, { headers: preflight }))).status).toBe(200);
-    expect((await run(new Request(url + '&', { headers: preflight }))).status).toBe(414);
+    expect((await runFetch(new Request(url, { headers: preflight }))).status).toBe(200);
+    expect((await runFetch(new Request(url + '&', { headers: preflight }))).status).toBe(414);
     const cancelled = vi.fn();
     const chunks = [json.slice(0, 5), json.slice(5), ' ', ' extra'];
     const body = new ReadableStream(
@@ -1065,16 +1049,18 @@ describe('byte ceilings', () => {
       body,
       duplex: 'half',
     } as RequestInit);
-    expect((await run(request)).status).toBe(413);
+    expect((await runFetch(request)).status).toBe(413);
     expect(cancelled).toHaveBeenCalledOnce();
     expect(chunks).toEqual([' extra']);
-    expect((await run(post('{ one }'))).status).toBe(200);
+    expect((await runFetch(post('{ one }'))).status).toBe(200);
   });
 
   test.each([json.length - 1, json.length, json.length + 1])(
     'checks Node fixed-length bodies with a declaration of %d bytes',
     async length => {
-      const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+      const server = createServer(
+        createNodeHandler(runner, { http: { maxBodyBytes: json.length, maxRequestTargetBytes } }),
+      ).listen(0, '127.0.0.1');
       try {
         await once(server, 'listening');
         const address = server.address();
@@ -1104,7 +1090,9 @@ describe('byte ceilings', () => {
   );
 
   test('Node rejects an oversized chunked body before the upload ends and checks the raw target', async () => {
-    const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+    const server = createServer(
+      createNodeHandler(runner, { http: { maxBodyBytes: json.length, maxRequestTargetBytes } }),
+    ).listen(0, '127.0.0.1');
     try {
       await once(server, 'listening');
       const address = server.address();
@@ -1153,7 +1141,7 @@ test('masks unexpected failures by default while retaining paths, partial data a
   const safe = markSafeError(
     Object.assign(new Error('Try again after signing in.'), { extensions: { action: 'sign-in' } }),
   );
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     resolvers: {
       'Query.one': () => {
@@ -1164,8 +1152,9 @@ test('masks unexpected failures by default while retaining paths, partial data a
       },
     },
   });
+  const runFetch = createFetchHandler(runner);
   const query = '{ one two __typename }';
-  const decoded = await run.runOperation({ query }, host);
+  const decoded = await runner.run({ query });
   expect(decoded.result).toEqual({
     data: { one: null, two: null, __typename: 'Query' },
     errors: [
@@ -1174,8 +1163,8 @@ test('masks unexpected failures by default while retaining paths, partial data a
     ],
   });
   expect(responseErrorCause(decoded.result.errors![0])).toBe(cause);
-  expect(await (await run(post(query))).json()).toEqual(decoded.result);
-  const port = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+  expect(await (await runFetch(post(query))).json()).toEqual(decoded.result);
+  const port = createServer(createNodeHandler(runner)).listen(0, '127.0.0.1');
   try {
     await once(port, 'listening');
     const address = port.address();
@@ -1242,15 +1231,17 @@ test.each(['input', 'execution'])(
 
     for (const format of [false, true]) {
       const observed = vi.fn();
-      const run = createRunner({
-        ...options,
-        formatResult: format
-          ? outcome => {
-              observed(outcome.phase, responseErrorCause(outcome.result.errors![0]));
-              return outcome.result;
-            }
-          : undefined,
-      });
+      const run = createFetchHandler(
+        createRunner({
+          ...options,
+          formatResult: format
+            ? outcome => {
+                observed(outcome.phase, responseErrorCause(outcome.result.errors![0]));
+                return outcome.result;
+              }
+            : undefined,
+        }),
+      );
       const response = await run(
         new Request(endpoint, {
           method: 'POST',
@@ -1308,7 +1299,7 @@ test.each(['sse', 'ws'])(
       connection.closed();
       expect(frames.at(-1)).toMatchObject({ type: 'error', payload: [timeout] });
     } else {
-      const run = api.createRunner(options);
+      const run = createFetchHandler(api.createRunner(options));
       clock.mockReturnValue(0);
       const response = await run(post(query, 'text/event-stream'));
       expect(response.status).toBe(200);
@@ -1390,29 +1381,33 @@ test.each([undefined, () => false])(
       throw new Error('private patch failure');
     });
     const returned = vi.fn(async () => ({ done: true as const, value: undefined }));
-    const run = createRunner<false | undefined>({
-      schema: withIncrementalDirectives(schema),
-      context,
-      security: { deadlines: { queryMs: 15 } },
-      root: {
-        one: 1,
-        child: {},
-        list: {
-          [Symbol.asyncIterator]() {
-            let index = 0;
-            return {
-              next: async () =>
-                index++ === 0 ? { done: false, value: { value: 1 } } : new Promise<never>(() => {}),
-              return: returned,
-            };
+    const run = createFetchHandler(
+      createRunner<false | undefined>({
+        schema: withIncrementalDirectives(schema),
+        createContext: context,
+        security: { deadlines: { queryMs: 15 } },
+        root: {
+          one: 1,
+          child: {},
+          list: {
+            [Symbol.asyncIterator]() {
+              let index = 0;
+              return {
+                next: async () =>
+                  index++ === 0
+                    ? { done: false, value: { value: 1 } }
+                    : new Promise<never>(() => {}),
+                return: returned,
+              };
+            },
           },
         },
-      },
-      resolvers: {
-        'Item.value': value =>
-          value && Object.hasOwn(value, 'value') ? (value as { value: number }).value : defers(),
-      },
-    });
+        resolvers: {
+          'Item.value': value =>
+            value && Object.hasOwn(value, 'value') ? (value as { value: number }).value : defers(),
+        },
+      }),
+    );
     const response = await run(
       post(
         '{ one child { ... @defer { value } } list @stream(initialCount: 1) { value } }',
@@ -1435,11 +1430,13 @@ test.each([undefined, () => false])(
 test('counts input preparation in the deadline and propagates an abort to a pending mutation', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const stalled = new Promise<never>(() => {});
-  const run = createRunner({
-    schema,
-    security: { deadlines: { queryMs: 10, mutationMs: 20 } },
-    context: () => stalled,
-  });
+  const run = createFetchHandler(
+    createRunner({
+      schema,
+      security: { deadlines: { queryMs: 10, mutationMs: 20 } },
+      createContext: () => stalled,
+    }),
+  );
   const request = run(post('{ one }'));
   await vi.advanceTimersByTimeAsync(10);
   expect((await request).status).toBe(408);
@@ -1454,7 +1451,7 @@ test('counts input preparation in the deadline and propagates an abort to a pend
       },
     },
   });
-  const result = mutation.runOperation({ query: 'mutation { one }' }, host);
+  const result = mutation.run({ query: 'mutation { one }' });
   await vi.advanceTimersByTimeAsync(20);
   expect(await result).toMatchObject({
     phase: 'execution',
@@ -1471,7 +1468,7 @@ test('clamps declared page sizes and rejects oversized bulk IDs or cost before a
   const policySchema = schemaFromSDL(input, { fieldPolicies });
   const load = vi.fn<FieldResolver>(() => []);
   const resolve = vi.fn(() => 1);
-  const run = createRunner({
+  const runner = createRunner({
     schema: policySchema,
     resolvers: { 'Query.page': load, 'Query.bulk': resolve, 'Query.one': resolve },
   });
@@ -1480,16 +1477,14 @@ test('clamps declared page sizes and rejects oversized bulk IDs or cost before a
     ['(n: 200)', 100],
     ['(n: 0)', 0],
   ] as const) {
-    expect((await run.runOperation({ query: '{ page' + input + ' { value } }' }, host)).phase).toBe(
+    expect((await runner.run({ query: '{ page' + input + ' { value } }' })).phase).toBe(
       'execution',
     );
     expect(load.mock.lastCall?.[1]).toEqual({ n: effective });
   }
-  expect((await run.runOperation({ query: '{ bulk(ids: ["a", "b"]) }' }, host)).phase).toBe(
-    'execution',
-  );
+  expect((await runner.run({ query: '{ bulk(ids: ["a", "b"]) }' })).phase).toBe('execution');
   resolve.mockClear();
-  const invalid = await run.runOperation({ query: '{ one bulk(ids: ["a", "b", "c"]) }' }, host);
+  const invalid = await runner.run({ query: '{ one bulk(ids: ["a", "b", "c"]) }' });
   expect(invalid).toMatchObject({
     phase: 'input',
     result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
@@ -1501,11 +1496,9 @@ test('clamps declared page sizes and rejects oversized bulk IDs or cost before a
     resolvers: { 'Query.page': load, 'Query.one': resolve },
     security: { limits: { maxOperationCost: 6 } } satisfies RunnerSecurityPolicy,
   });
-  expect((await costed.runOperation({ query: '{ page(n: 2) { value } }' }, host)).phase).toBe(
-    'execution',
-  );
+  expect((await costed.run({ query: '{ page(n: 2) { value } }' })).phase).toBe('execution');
   load.mockClear();
-  expect(await costed.runOperation({ query: '{ one page(n: 2) { value } }' }, host)).toMatchObject({
+  expect(await costed.run({ query: '{ one page(n: 2) { value } }' })).toMatchObject({
     phase: 'input',
     result: { errors: [{ extensions: { code: limitCode } }] },
   });
@@ -1560,11 +1553,11 @@ test('masks an incremental WebSocket patch and retains its response path', async
 });
 
 test('allows four list wrappers by default and rejects the fifth', async () => {
-  const run = createRunner({ schema });
+  const runner = createRunner({ schema });
   const boundary = '{ list { list { deepList } } }';
   const over = '{ list { list { list { deepList } } } }';
-  expect((await run.runOperation({ query: boundary }, host)).phase).toBe('execution');
-  expect(await run.runOperation({ query: over }, host)).toMatchObject({
+  expect((await runner.run({ query: boundary })).phase).toBe('execution');
+  expect(await runner.run({ query: over })).toMatchObject({
     phase: 'validation',
     result: {
       errors: [
@@ -1575,17 +1568,17 @@ test('allows four list wrappers by default and rejects the fifth', async () => {
 });
 
 test('checks recursive coordinates and cumulative list depth across named fragment boundaries', async () => {
-  const run = createRunner({ schema, security: { limits: { maxListDepth: 2 } } });
+  const runner = createRunner({ schema, security: { limits: { maxListDepth: 2 } } });
   const listQuery =
     '{ list { ...L } } fragment L on Item { list { ...M } } fragment M on Item { list { value } }';
-  expect(await run.runOperation({ query: listQuery }, host)).toMatchObject({
+  expect(await runner.run({ query: listQuery })).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: expect.stringContaining('maxListDepth') }] },
   });
   const recursive =
     '{ child { ...A } } fragment A on Item { child { ...B } } ' +
     'fragment B on Item { child { ...C } } fragment C on Item { child { value } }';
-  expect(await run.runOperation({ query: recursive }, host)).toMatchObject({
+  expect(await runner.run({ query: recursive })).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: expect.stringContaining('maxSelfReferences') }] },
   });
@@ -1593,18 +1586,14 @@ test('checks recursive coordinates and cumulative list depth across named fragme
     schema,
     security: { limits: { coordinateOverrides: { 'Item.child': { maxSelfReferences: 2 } } } },
   });
-  expect((await allowed.runOperation({ query: recursive }, host)).phase).toBe('execution');
+  expect((await allowed.run({ query: recursive })).phase).toBe('execution');
 });
 
 test('replays an authored fragment under each caller’s list depth', async () => {
-  const run = createRunner({ schema, security: { limits: { maxListDepth: 1 } } });
+  const runner = createRunner({ schema, security: { limits: { maxListDepth: 1 } } });
   const fragment = ' fragment F on Item { list { value } }';
-  expect((await run.runOperation({ query: '{ child { ...F } }' + fragment }, host)).phase).toBe(
-    'execution',
-  );
-  expect(
-    await run.runOperation({ query: '{ child { ...F } list { ...F } }' + fragment }, host),
-  ).toMatchObject({
+  expect((await runner.run({ query: '{ child { ...F } }' + fragment })).phase).toBe('execution');
+  expect(await runner.run({ query: '{ child { ...F } list { ...F } }' + fragment })).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: 'GraphQL document exceeds maxListDepth.' }] },
   });
@@ -1612,7 +1601,7 @@ test('replays an authored fragment under each caller’s list depth', async () =
 
 test('synchronous decoded and HTTP results still observe the absolute deadline', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: { deadlines: { queryMs: 10 } },
     plainResolvers: {
@@ -1622,11 +1611,12 @@ test('synchronous decoded and HTTP results still observe the absolute deadline',
       },
     },
   });
-  expect(await run.runOperation({ query: '{ one }' }, host)).toMatchObject({
+  const runFetch = createFetchHandler(runner);
+  expect(await runner.run({ query: '{ one }' })).toMatchObject({
     phase: 'execution',
     result: { data: { one: null }, errors: [{ ...timeout, path: ['one'] }] },
   });
-  const response = await run(post('{ one }'));
+  const response = await runFetch(post('{ one }'));
   expect(response.status).toBe(294);
   expect(await response.json()).toMatchObject({
     data: { one: null },
@@ -1644,25 +1634,20 @@ test('named-fragment admission shares authored paths across operations without c
   const query = operations + ' ' + fragments + leaf;
   const params = { query, operationName: 'Q0' };
   const bounded = createRunner({ schema });
-  expect((await bounded.runOperation(params, host)).result.errors?.[0].message).toContain(
-    'maxExpandedSelections',
-  );
+  expect((await bounded.run(params)).result.errors?.[0].message).toContain('maxExpandedSelections');
   const enabled = createRunner({
     schema,
     security: { limits: { maxExpandedSelections: Infinity } },
   });
-  expect((await enabled.runOperation(params, host)).result).toEqual({ data: { one: null } });
+  expect((await enabled.run(params)).result).toEqual({ data: { one: null } });
 
   const perOperation = createRunner({ schema, security: { limits: { maxExpandedSelections: 3 } } });
   expect(
     (
-      await perOperation.runOperation(
-        {
-          query: 'query A { ...F two } query B { ...F three } fragment F on Query { one }',
-          operationName: 'A',
-        },
-        host,
-      )
+      await perOperation.run({
+        query: 'query A { ...F two } query B { ...F three } fragment F on Query { one }',
+        operationName: 'A',
+      })
     ).phase,
   ).toBe('execution');
 });
@@ -1675,9 +1660,9 @@ test('a named fragment retains independent coordinate and depth checks through e
     schema,
     security: { limits: { maxExpandedSelections: Infinity, maxListDepth: 1 } },
   });
-  expect(
-    (await runner.runOperation({ query, operationName: 'A' }, host)).result.errors?.[0].message,
-  ).toContain('maxListDepth');
+  expect((await runner.run({ query, operationName: 'A' })).result.errors?.[0].message).toContain(
+    'maxListDepth',
+  );
 
   const allowed = createRunner({
     schema,
@@ -1692,7 +1677,7 @@ test('a named fragment retains independent coordinate and depth checks through e
       },
     },
   });
-  expect((await allowed.runOperation({ query, operationName: 'A' }, host)).phase).toBe('execution');
+  expect((await allowed.run({ query, operationName: 'A' })).phase).toBe('execution');
 
   const strict = createRunner({
     schema,
@@ -1705,22 +1690,22 @@ test('a named fragment retains independent coordinate and depth checks through e
   const recurse =
     '{ child { child { ...F ...G } } } fragment F on Item { child { value } } ' +
     'fragment G on Item { child { ...F } }';
-  expect(
-    (await strict.runOperation({ query: recurse }, host)).result.errors?.[0].message,
-  ).toContain('maxSelfReferences');
+  expect((await strict.run({ query: recurse })).result.errors?.[0].message).toContain(
+    'maxSelfReferences',
+  );
 });
 
 test('counts cached root-key unions beyond the limit even when the last spread overflows', async () => {
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: { limits: { maxQueryRootKeys: 1, maxMutationRootKeys: 1 } },
   });
+  expect((await runner.run({ query: '{ ...F ...F } fragment F on Query { one }' })).phase).toBe(
+    'execution',
+  );
   expect(
-    (await run.runOperation({ query: '{ ...F ...F } fragment F on Query { one }' }, host)).phase,
-  ).toBe('execution');
-  expect(
-    (await run.runOperation({ query: '{ ...F } fragment F on Query { one two }' }, host)).result
-      .errors?.[0].message,
+    (await runner.run({ query: '{ ...F } fragment F on Query { one two }' })).result.errors?.[0]
+      .message,
   ).toContain('maxQueryRootKeys');
 });
 
@@ -1733,10 +1718,11 @@ test.each([
 ])(
   'keeps independent diagnostics when rejecting an invalid named-fragment graph',
   async (query, fragmentDiagnostic) => {
-    const run = createRunner({ schema });
-    expect(
-      (await run.runOperation({ query }, host)).result.errors?.map(issue => issue.message),
-    ).toEqual(['Field nope is not defined on Query.', fragmentDiagnostic]);
+    const runner = createRunner({ schema });
+    expect((await runner.run({ query })).result.errors?.map(issue => issue.message)).toEqual([
+      'Field nope is not defined on Query.',
+      fragmentDiagnostic,
+    ]);
   },
 );
 
@@ -1748,7 +1734,9 @@ test('uses the absolute deadline for a pending input rejection even before its t
     reject = fail;
   });
   const context = vi.fn(() => failing);
-  const run = createRunner({ schema, security: { deadlines: { queryMs: 10 } }, context });
+  const run = createFetchHandler(
+    createRunner({ schema, security: { deadlines: { queryMs: 10 } }, createContext: context }),
+  );
   const pending = run(post('{ one }'));
   for (let i = 0; i < 20 && !context.mock.calls.length; i++) await Promise.resolve();
   expect(context).toHaveBeenCalledOnce();
@@ -1765,12 +1753,14 @@ test.each([
   { kind: 'syntax', source: 'secret', offset: 0, message: 'private context details' },
   { [Symbol.for('@gqqql/runtime/bodyLimit')]: true, message: 'private context details' },
 ])('does not expose context exceptions shaped like engine or adapter diagnostics', async cause => {
-  const run = createRunner({
-    schema,
-    context: () => {
-      throw cause;
-    },
-  });
+  const run = createFetchHandler(
+    createRunner({
+      schema,
+      createContext: () => {
+        throw cause;
+      },
+    }),
+  );
   const response = await run(post('{ one }'));
   expect(response.status).toBe(422);
   expect(await response.json()).toEqual({ errors: [masked] });
@@ -1791,9 +1781,10 @@ test('does not report parse observer and host cache exceptions as client syntax 
     },
     { parseCache: new FailingCache() },
   ]) {
-    const run = createRunner({ schema, ...options });
-    await expect(run.runOperation({ query: '{ one }' }, host)).rejects.toBe(cause);
-    const response = await run(post('{ one }'));
+    const runner = createRunner({ schema, ...options });
+    const runFetch = createFetchHandler(runner);
+    await expect(runner.run({ query: '{ one }' })).rejects.toBe(cause);
+    const response = await runFetch(post('{ one }'));
     expect(response.status).toBe(500);
     expect(await response.text()).toBe('Unable to produce a GraphQL response.');
   }
@@ -1819,7 +1810,7 @@ test.each([false, true])(
   `),
       { fieldPolicies: { 'Entry.count': policy } },
     );
-    const run = api.createRunner({
+    const runner = api.createRunner({
       schema,
       root: { entry: null },
       security: { limits: { maxOperationCost: fragmentArguments ? Infinity : 15 } },
@@ -1828,11 +1819,11 @@ test.each([false, true])(
     const query = fragmentArguments
       ? '{ entry { ...F(ids: [1]) } } fragment F($ids: [ID]) on Entry { next { next { count(ids: $ids) } } }'
       : '{ entry { next { next { count(ids: [1]) } } } }';
-    expect((await run.runOperation({ query }, host)).phase).toBe('execution');
+    expect((await runner.run({ query })).phase).toBe('execution');
     expect(read).toHaveBeenCalledTimes(1);
     if (!fragmentArguments) {
       const lower = api.createRunner({ schema, security: { limits: { maxOperationCost: 14 } } });
-      expect(await lower.runOperation({ query }, host)).toMatchObject({
+      expect(await lower.run({ query })).toMatchObject({
         phase: 'input',
         result: { errors: [{ extensions: { code: limitCode } }] },
       });
@@ -1844,11 +1835,11 @@ test('charges a shared subtree at each effective page size, including zero', asy
   const schema = schemaFromSDL(input, {
     fieldPolicies: { 'Query.page': { pagination: { sizeArgument: 'n' } } },
   });
-  const run = createRunner({ schema, security: { limits: { maxOperationCost: 7 } } });
+  const runner = createRunner({ schema, security: { limits: { maxOperationCost: 7 } } });
   const query =
     'query($n: Int) { page(n: 2) { ...F } other: page(n: $n) { ...F } } fragment F on Item { child { value } }';
-  expect((await run.runOperation({ query, variables: { n: 0 } }, host)).phase).toBe('execution');
-  expect(await run.runOperation({ query, variables: { n: 1 } }, host)).toMatchObject({
+  expect((await runner.run({ query, variables: { n: 0 } })).phase).toBe('execution');
+  expect(await runner.run({ query, variables: { n: 1 } })).toMatchObject({
     phase: 'input',
     result: { errors: [{ extensions: { code: limitCode } }] },
   });
@@ -1872,9 +1863,9 @@ test('charges nested pages under every implementation of an abstract type', asyn
   const query = '{ entry { list(n: 2) { list(n: 3) { value } } } }';
   // NOTE(@kitten): 1 + 2 * 2 + 2 * 2 * 2 * 3 + 2 * 2 * 6 * (1 + 2)
   const accepted = createRunner({ schema, security: { limits: { maxOperationCost: 101 } } });
-  expect((await accepted.runOperation({ query }, host)).phase).toBe('execution');
+  expect((await accepted.run({ query })).phase).toBe('execution');
   const rejected = createRunner({ schema, security: { limits: { maxOperationCost: 100 } } });
-  expect(await rejected.runOperation({ query }, host)).toMatchObject({
+  expect(await rejected.run({ query })).toMatchObject({
     phase: 'input',
     result: { errors: [{ extensions: { code: limitCode } }] },
   });
@@ -1897,13 +1888,13 @@ test('stops policy preparation when the operation deadline expires', async () =>
   const schema = schemaFromSDL(input, {
     fieldPolicies: { 'Query.one': first, 'Item.value': second },
   });
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: { deadlines: { queryMs: 10 }, limits: { maxOperationCost: 10 } },
   });
   clock.mockReturnValue(0);
   later.mockClear();
-  expect(await run.runOperation({ query: '{ one child { value } }' }, host)).toMatchObject({
+  expect(await runner.run({ query: '{ one child { value } }' })).toMatchObject({
     phase: 'input',
     result: { errors: [timeout] },
   });
@@ -1926,9 +1917,9 @@ test('input-only policy checks distinguish concrete types when abstract paths re
     },
   );
   const load = vi.fn(() => null);
-  const run = createRunner({ schema: abstractSchema, plainResolvers: { 'Query.entry': load } });
+  const runner = createRunner({ schema: abstractSchema, plainResolvers: { 'Query.entry': load } });
   const query = '{ entry { next { count(ids: ["a","b"]) } } }';
-  expect(await run.runOperation({ query }, host)).toMatchObject({
+  expect(await runner.run({ query })).toMatchObject({
     phase: 'input',
     result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
   });
@@ -2122,17 +2113,17 @@ test('masks WebSocket validation callback exceptions that resemble syntax diagno
 });
 
 test('does not count selections under an unresolved field as root keys', async () => {
-  const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2 } } });
+  const runner = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2 } } });
   const query = '{ ... on Query { one } nope { ... on Query { two three } } }';
-  expect(
-    (await run.runOperation({ query }, host)).result.errors?.map(issue => issue.message),
-  ).toContain('Field nope is not defined on Query.');
+  expect((await runner.run({ query })).result.errors?.map(issue => issue.message)).toContain(
+    'Field nope is not defined on Query.',
+  );
 });
 
 test('cuts off deeper synchronous resolvers at depth boundaries and reports leaf expiry at publication', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const unseen = vi.fn(() => 3);
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: { deadlines: { queryMs: 10 } },
     plainResolvers: {
@@ -2149,9 +2140,7 @@ test('cuts off deeper synchronous resolvers at depth boundaries and reports leaf
       'Query.three': () => 3,
     },
   });
-  expect(
-    await run.runOperation({ query: '{ completed: one child { value } }' }, host),
-  ).toMatchObject({
+  expect(await runner.run({ query: '{ completed: one child { value } }' })).toMatchObject({
     phase: 'execution',
     result: {
       data: { completed: 1, child: { value: null } },
@@ -2159,9 +2148,7 @@ test('cuts off deeper synchronous resolvers at depth boundaries and reports leaf
     },
   });
   expect(unseen).not.toHaveBeenCalled();
-  expect(
-    await run.runOperation({ query: '{ completed: one late: two sibling: three }' }, host),
-  ).toMatchObject({
+  expect(await runner.run({ query: '{ completed: one late: two sibling: three }' })).toMatchObject({
     phase: 'execution',
     result: {
       data: { completed: 1, late: 2, sibling: 3 },
@@ -2174,7 +2161,7 @@ test('keeps completed nested fields and reports all still-pending paths exactly 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const late = deferredPromise<number>();
   const controls: AbortSignal[] = [];
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: { deadlines: { queryMs: 10 } },
     root: { one: 1, child: { child: { value: 3 } } },
@@ -2185,10 +2172,7 @@ test('keeps completed nested fields and reports all still-pending paths exactly 
       },
     },
   });
-  const result = run.runOperation(
-    { query: '{ one child { a: value b: value child { value } } }' },
-    host,
-  );
+  const result = runner.run({ query: '{ one child { a: value b: value child { value } } }' });
   await vi.advanceTimersByTimeAsync(10);
   const outcome = await result;
   expect(outcome).toMatchObject({
@@ -2212,13 +2196,13 @@ test('reports late promise fulfillment as a partial timeout before the timer can
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const late = deferredPromise<number>();
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: { deadlines: { queryMs: 10 } },
     root: { one: 1 },
     plainResolvers: { 'Query.two': () => late.promise },
   });
-  const result = run.runOperation({ query: '{ one two }' }, host);
+  const result = runner.run({ query: '{ one two }' });
   clock.mockReturnValue(10);
   late.resolve(2);
   expect(await result).toMatchObject({
@@ -2239,18 +2223,19 @@ test('classifies variable coercion crossing the deadline as input on decoded, HT
     vi.advanceTimersByTime(10);
     return value;
   });
-  const run = createRunner({
+  const runner = createRunner({
     schema: dataSchema,
     security: { deadlines: { queryMs: 10 } },
     scalars: new Map([['Key', { coerceInput }]]),
     plainResolvers: { 'Query.lookup': resolve },
   });
+  const runFetch = createFetchHandler(runner);
   const params = { query: 'query($key: Key!) { lookup(id: $key) }', variables: { key: 'value' } };
-  expect(await run.runOperation(params, host)).toMatchObject({
+  expect(await runner.run(params)).toMatchObject({
     phase: 'input',
     result: { errors: [timeout] },
   });
-  const response = await run(
+  const response = await runFetch(
     new Request(endpoint, { method: 'POST', headers: bodyHeaders, body: JSON.stringify(params) }),
   );
   expect(response.status).toBe(408);
@@ -2294,7 +2279,7 @@ test.each(['query', 'mutation'])(
   `);
     const lookup = vi.fn(() => 2);
     let writes = 0;
-    const run = createRunner({
+    const runner = createRunner({
       schema: dataSchema,
       security: { deadlines: { queryMs: 10, mutationMs: 10 } },
       scalars: new Map([
@@ -2315,6 +2300,7 @@ test.each(['query', 'mutation'])(
         'Mutation.lookup': lookup,
       },
     });
+    const runFetch = createFetchHandler(runner);
     const first = operation === 'query' ? 'one' : 'write';
     const params = {
       query: `${operation}($key: Int!) { ${first} late: lookup(id: { key: $key }) }`,
@@ -2325,13 +2311,13 @@ test.each(['query', 'mutation'])(
       errors: [{ ...argumentTimeout, path: ['late'] }],
     };
     if (operation === 'query') {
-      expect(await run.runOperation(params, host)).toEqual({
+      expect(await runner.run(params)).toEqual({
         phase: 'execution',
         operation: parse(params.query).definitions[0],
         result: expected,
       });
     } else {
-      const response = await run(
+      const response = await runFetch(
         new Request(endpoint, {
           method: 'POST',
           headers: {
@@ -2351,17 +2337,19 @@ test.each(['query', 'mutation'])(
 
 test('publishes a late synchronous scalar as a timeout in its deferred payload', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const run = createRunner({
-    schema: withIncrementalDirectives(schema),
-    security: { deadlines: { queryMs: 10 } },
-    root: { one: 1, child: {} },
-    resolvers: {
-      'Item.value': () => {
-        clock.mockReturnValue(10);
-        return 1;
+  const run = createFetchHandler(
+    createRunner({
+      schema: withIncrementalDirectives(schema),
+      security: { deadlines: { queryMs: 10 } },
+      root: { one: 1, child: {} },
+      resolvers: {
+        'Item.value': () => {
+          clock.mockReturnValue(10);
+          return 1;
+        },
       },
-    },
-  });
+    }),
+  );
   const response = await run(post('{ one ... @defer { child { value } } }', 'text/event-stream'));
   expect(response.status).toBe(200);
   const events = (await response.text())
@@ -2390,23 +2378,25 @@ test('keeps completed deferred fields when argument coercion expires', async () 
     'scalar Key type Query { one: Int two: Int lookup(id: Key!): Int }',
   );
   const lookup = vi.fn(() => 3);
-  const run = createRunner({
-    schema: withIncrementalDirectives(dataSchema),
-    security: { deadlines: { queryMs: 10 } },
-    root: { one: 1, two: 2 },
-    plainResolvers: { 'Query.lookup': lookup },
-    scalars: new Map([
-      [
-        'Key',
-        {
-          coerceLiteral: (_, variables) => {
-            clock.mockReturnValue(10);
-            return variables.key;
+  const run = createFetchHandler(
+    createRunner({
+      schema: withIncrementalDirectives(dataSchema),
+      security: { deadlines: { queryMs: 10 } },
+      root: { one: 1, two: 2 },
+      plainResolvers: { 'Query.lookup': lookup },
+      scalars: new Map([
+        [
+          'Key',
+          {
+            coerceLiteral: (_, variables) => {
+              clock.mockReturnValue(10);
+              return variables.key;
+            },
           },
-        },
-      ],
-    ]),
-  });
+        ],
+      ]),
+    }),
+  );
   const query = 'query($key: Int! = 7) { one ... @defer { two late: lookup(id: { key: $key }) } }';
   const response = await run(post(query, 'text/event-stream'));
   expect(response.status).toBe(200);
@@ -2431,7 +2421,7 @@ test('classifies shared argument binding at field dispatch as execution', async 
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const dataSchema = buildTestSchema('type Query { lookup(id: Int! = 9): Int }');
   const resolve = vi.fn(() => 1);
-  const run = createRunner({
+  const runner = createRunner({
     schema: dataSchema,
     security: { deadlines: { queryMs: 10 } },
     plainResolvers: { 'Query.lookup': resolve },
@@ -2439,7 +2429,7 @@ test('classifies shared argument binding at field dispatch as execution', async 
   const params = { query: 'query($key: Int!) { lookup(id: $key) }', variables: { key: 7 } };
   const operation = parse(params.query).definitions[0];
   for (let i = 0; i < 6; i++) {
-    expect(await run.runOperation(params, host)).toEqual({
+    expect(await runner.run(params)).toEqual({
       phase: 'execution',
       operation,
       result: { data: { lookup: 1 } },
@@ -2451,7 +2441,7 @@ test('classifies shared argument binding at field dispatch as execution', async 
     if (new Error().stack?.includes('Engine.resolveField') && ++insideField === 1) return 10;
     return 0;
   });
-  expect(await run.runOperation(params, host)).toEqual({
+  expect(await runner.run(params)).toEqual({
     phase: 'execution',
     operation,
     result: {
@@ -2467,18 +2457,20 @@ test('keeps the first partial result and nulls deferred fields even before the f
   const stalled = deferredPromise<number>();
   const started = deferredPromise<void>();
   const lateDefer = vi.fn(() => 3);
-  const run = createRunner({
-    schema: withIncrementalDirectives(schema),
-    security: { deadlines: { queryMs: 10 } },
-    root: { one: 1, child: {} },
-    plainResolvers: {
-      'Query.two': () => {
-        started.resolve();
-        return stalled.promise;
+  const run = createFetchHandler(
+    createRunner({
+      schema: withIncrementalDirectives(schema),
+      security: { deadlines: { queryMs: 10 } },
+      root: { one: 1, child: {} },
+      plainResolvers: {
+        'Query.two': () => {
+          started.resolve();
+          return stalled.promise;
+        },
+        'Item.value': lateDefer,
       },
-      'Item.value': lateDefer,
-    },
-  });
+    }),
+  );
   const pendingResponse = run(
     post('{ one two child { ... @defer { value } } }', 'text/event-stream'),
   );
@@ -2500,12 +2492,14 @@ test.each(['GET', 'HEAD', 'PUT', 'TRACE'])(
   'counts every framed Node %s body before dispatch',
   async method => {
     const resolve = vi.fn(() => 1);
-    const run = createRunner({
+    const runner = createRunner({
       schema,
-      security: { http: { maxBodyBytes: 8 } },
       plainResolvers: { 'Query.one': resolve },
     });
-    const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+    const server = createServer(createNodeHandler(runner, { http: { maxBodyBytes: 8 } })).listen(
+      0,
+      '127.0.0.1',
+    );
     await once(server, 'listening');
     const address = server.address();
     if (!address || typeof address === 'string') throw Error('Expected a TCP address');
@@ -2555,7 +2549,7 @@ test.each(['GET', 'HEAD', 'PUT', 'TRACE'])(
 );
 
 test('enforces the Fetch body ceiling even when the method is not a GraphQL method', async () => {
-  const run = createRunner({ schema, security: { http: { maxBodyBytes: 8 } } });
+  const run = createFetchHandler(createRunner({ schema }), { http: { maxBodyBytes: 8 } });
   expect((await run(new Request(endpoint, { method: 'PUT', body: '12345678' }))).status).toBe(405);
   expect(
     (
@@ -2573,18 +2567,20 @@ test('enforces the Fetch body ceiling even when the method is not a GraphQL meth
 test('sends completed deferred fields with a null and path for the late field', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const started = deferredPromise<void>();
-  const run = createRunner({
-    schema: withIncrementalDirectives(schema),
-    security: { deadlines: { queryMs: 10 } },
-    root: { one: 1, child: {} },
-    resolvers: {
-      'Item.value': (_source, _args, _context, info) => {
-        if (info.responseKey === 'kept') return 2;
-        started.resolve();
-        return new Promise<never>(() => {});
+  const run = createFetchHandler(
+    createRunner({
+      schema: withIncrementalDirectives(schema),
+      security: { deadlines: { queryMs: 10 } },
+      root: { one: 1, child: {} },
+      resolvers: {
+        'Item.value': (_source, _args, _context, info) => {
+          if (info.responseKey === 'kept') return 2;
+          started.resolve();
+          return new Promise<never>(() => {});
+        },
       },
-    },
-  });
+    }),
+  );
   const response = await run(
     post('{ one child { ... @defer { kept: value late: value } } }', 'text/event-stream'),
   );
@@ -2605,21 +2601,23 @@ test('Fetch cancellation aborts a blocked subscription without waiting for gener
   const pulling = deferredPromise<AbortSignal>();
   const cleanup = deferredPromise<void>();
   const closed = deferredPromise<void>();
-  const run = createRunner({
-    schema,
-    subscribeResolvers: {
-      'Subscription.one': async function* (_root, _args, _context, field) {
-        try {
-          yield { one: 1 };
-          pulling.resolve(field.signal);
-          await once(field.signal, 'abort');
-        } finally {
-          await cleanup.promise;
-          closed.resolve();
-        }
+  const run = createFetchHandler(
+    createRunner({
+      schema,
+      subscribeResolvers: {
+        'Subscription.one': async function* (_root, _args, _context, field) {
+          try {
+            yield { one: 1 };
+            pulling.resolve(field.signal);
+            await once(field.signal, 'abort');
+          } finally {
+            await cleanup.promise;
+            closed.resolve();
+          }
+        },
       },
-    },
-  });
+    }),
+  );
   const request = post('subscription { one }', 'text/event-stream');
   const reader = (await run(request)).body!.getReader();
   await reader.read();
@@ -2640,26 +2638,28 @@ test('subscription cancellation clears the event deadline and observes late clea
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const active = deferredPromise<AbortSignal>();
   const cleanup = vi.fn();
-  const run = createRunner({
-    schema,
-    security: { deadlines: { subscriptionEventMs: 10 } },
-    subscribeResolvers: {
-      'Subscription.one': async function* () {
-        try {
-          yield 1;
-        } finally {
-          cleanup();
-          throw new Error('cleanup failed');
-        }
+  const run = createFetchHandler(
+    createRunner({
+      schema,
+      security: { deadlines: { subscriptionEventMs: 10 } },
+      subscribeResolvers: {
+        'Subscription.one': async function* () {
+          try {
+            yield 1;
+          } finally {
+            cleanup();
+            throw new Error('cleanup failed');
+          }
+        },
       },
-    },
-    resolvers: {
-      'Subscription.one': (_root, _args, _context, field) => {
-        active.resolve(field.signal);
-        return new Promise<never>(() => {});
+      resolvers: {
+        'Subscription.one': (_root, _args, _context, field) => {
+          active.resolve(field.signal);
+          return new Promise<never>(() => {});
+        },
       },
-    },
-  });
+    }),
+  );
   const reader = (await run(post('subscription { one }', 'text/event-stream'))).body!.getReader();
   const pending = reader.read();
   const signal = await active.promise;
@@ -2674,16 +2674,18 @@ test('subscription cancellation clears the event deadline and observes late clea
 
 test('forwards a request abort while opening a subscription', async () => {
   const opening = deferredPromise<AbortSignal>();
-  const run = createRunner({
-    schema,
-    subscribeResolvers: {
-      'Subscription.one': async (_root, _args, _context, field) => {
-        opening.resolve(field.signal);
-        await once(field.signal, 'abort');
-        throw field.signal.reason;
+  const run = createFetchHandler(
+    createRunner({
+      schema,
+      subscribeResolvers: {
+        'Subscription.one': async (_root, _args, _context, field) => {
+          opening.resolve(field.signal);
+          await once(field.signal, 'abort');
+          throw field.signal.reason;
+        },
       },
-    },
-  });
+    }),
+  );
   const controller = new AbortController();
   const request = new Request(post('subscription { one }', 'text/event-stream'), {
     signal: controller.signal,
@@ -2698,18 +2700,20 @@ test('forwards a request abort while opening a subscription', async () => {
 test('canceling a timed incremental reply still aborts its active resolver', async () => {
   const started = deferredPromise<void>();
   const aborted = deferredPromise<void>();
-  const run = createRunner({
-    schema: withIncrementalDirectives(schema),
-    security: { deadlines: { queryMs: 1000 } },
-    root: { one: 1, child: {} },
-    resolvers: {
-      'Item.value': (_source, _args, _context, info) => {
-        info.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
-        started.resolve();
-        return new Promise<never>(() => {});
+  const run = createFetchHandler(
+    createRunner({
+      schema: withIncrementalDirectives(schema),
+      security: { deadlines: { queryMs: 1000 } },
+      root: { one: 1, child: {} },
+      resolvers: {
+        'Item.value': (_source, _args, _context, info) => {
+          info.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+          started.resolve();
+          return new Promise<never>(() => {});
+        },
       },
-    },
-  });
+    }),
+  );
   const response = await run(post('{ one child { ... @defer { value } } }', 'text/event-stream'));
   const reader = response.body!.getReader();
   await reader.read();
@@ -2725,7 +2729,7 @@ test('retains siblings outside the nearest nullable boundary on timeout', async 
   const strictSchema = buildTestSchema(
     'type Query { keep: Int child: Child } type Child { required: Int! optional: Int }',
   );
-  const run = createRunner({
+  const runner = createRunner({
     schema: strictSchema,
     root: { keep: 1, child: {} },
     security: { deadlines: { queryMs: 10 } },
@@ -2734,7 +2738,7 @@ test('retains siblings outside the nearest nullable boundary on timeout', async 
       'Child.optional': () => new Promise<never>(() => {}),
     },
   });
-  const result = run.runOperation({ query: '{ keep child { required optional } }' }, host);
+  const result = runner.run({ query: '{ keep child { required optional } }' });
   await vi.advanceTimersByTimeAsync(10);
   expect(await result).toMatchObject({
     phase: 'execution',
@@ -2749,8 +2753,11 @@ test('retains siblings outside the nearest nullable boundary on timeout', async 
 });
 
 test('rejects an oversized chunked Node GET before the client ends its upload', async () => {
-  const run = createRunner({ schema, security: { http: { maxBodyBytes: 8 } } });
-  const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+  const runner = createRunner({ schema });
+  const server = createServer(createNodeHandler(runner, { http: { maxBodyBytes: 8 } })).listen(
+    0,
+    '127.0.0.1',
+  );
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') throw Error('Expected a TCP address');
@@ -2777,7 +2784,7 @@ test('rejects an oversized chunked Node GET before the client ends its upload', 
 });
 
 test('rejects an oversized Fetch POST body before a media rejection', async () => {
-  const run = createRunner({ schema, security: { http: { maxBodyBytes: 8 } } });
+  const run = createFetchHandler(createRunner({ schema }), { http: { maxBodyBytes: 8 } });
   for (const headers of [
     { 'Content-Type': 'text/plain' },
     { ...bodyHeaders, Accept: 'image/png' },
@@ -2815,7 +2822,7 @@ test('enforces inherited costs on a new implementor without disturbing a warm pa
       root: { item: { x: 5 } },
       security: { limits: { maxOperationCost: 3 } },
     });
-    const runParent = () => parent.runOperation({ query: '{item{x}}' }, host);
+    const runParent = () => parent.run({ query: '{item{x}}' });
     const expected = { phase: 'execution', result: { data: { item: { x: 5 } } } };
     expect(await runParent()).toMatchObject(expected);
     expect(await runParent()).toMatchObject(expected);
@@ -2833,12 +2840,12 @@ test('enforces inherited costs on a new implementor without disturbing a warm pa
     const accepted = makeRunner({ ...options, security: { limits: { maxOperationCost: 3 } } });
     for (const field of ['item', 'other']) {
       const query = '{' + field + '{x}}';
-      expect(await rejected.runOperation({ query }, host)).toMatchObject({
+      expect(await rejected.run({ query })).toMatchObject({
         phase: 'input',
         result: { errors: [{ extensions: { code: limitCode } }] },
       });
       expect(load).not.toHaveBeenCalled();
-      expect(await accepted.runOperation({ query }, host)).toMatchObject({
+      expect(await accepted.run({ query })).toMatchObject({
         phase: 'execution',
         result: { data: { [field]: { x: 7 } } },
       });
@@ -2870,7 +2877,7 @@ test('rebinds structural policy and type replacements before enforcing inherited
         plainResolvers: { 'Query.x': resolve },
         security: { limits: { maxOperationCost: 2 } },
       });
-      expect(await runner.runOperation({ query: '{ x }' }, host)).toMatchObject({
+      expect(await runner.run({ query: '{ x }' })).toMatchObject({
         phase: 'input',
         result: { errors: [{ extensions: { code: limitCode } }] },
       });
@@ -2915,21 +2922,22 @@ describe('incremental label ceiling', () => {
     'rejects an over-long %s label before any resolver runs',
     async (_, document) => {
       const resolve = vi.fn(() => 1);
-      const run = createRunner({
+      const runner = createRunner({
         schema: incremental,
         root: { child: {}, list: [{}] },
         resolvers: { 'Item.value': resolve },
       });
+      const runFetch = createFetchHandler(runner);
       const query = document('a'.repeat(257));
       for (let sighting = 0; sighting < 3; sighting++) {
-        expect(await run.runOperation({ query }, host)).toMatchObject(rejection);
+        expect(await runner.run({ query })).toMatchObject(rejection);
       }
       for (const accept of [
         'application/graphql-response+json',
         'multipart/mixed',
         'text/event-stream',
       ]) {
-        const response = await run(post(query, accept));
+        const response = await runFetch(post(query, accept));
         expect(response.status).toBe(accept === 'text/event-stream' ? 200 : 422);
         const text = await response.text();
         expect(text).toContain(limitCode);
@@ -2940,7 +2948,7 @@ describe('incremental label ceiling', () => {
 
       const boundary = 'a'.repeat(256);
       for (let sighting = 0; sighting < 3; sighting++) {
-        const response = await run(post(document(boundary), 'multipart/mixed'));
+        const response = await runFetch(post(document(boundary), 'multipart/mixed'));
         expect(response.status).toBe(200);
         expect(await response.text()).toContain('"label":"' + boundary + '"');
       }
@@ -2952,25 +2960,19 @@ describe('incremental label ceiling', () => {
     const strict = createRunner({ schema: incremental, security: { limits: { [name]: 4 } } });
     for (const label of ['\\u00e9é🚀', '\\u0061\\u0061\\u0061\\u0061']) {
       for (const document of Object.values(documents)) {
-        expect((await strict.runOperation({ query: document(label) }, host)).phase).toBe(
-          'execution',
-        );
-        expect(await strict.runOperation({ query: document(label + 'a') }, host)).toMatchObject(
-          rejection,
-        );
+        expect((await strict.run({ query: document(label) })).phase).toBe('execution');
+        expect(await strict.run({ query: document(label + 'a') })).toMatchObject(rejection);
       }
     }
     expect(
-      await strict.runOperation({ query: '{ list @stream(label: """abcde""") { value } }' }, host),
+      await strict.run({ query: '{ list @stream(label: """abcde""") { value } }' }),
     ).toMatchObject(rejection);
     const disabled = createRunner({
       schema: incremental,
       security: { limits: { [name]: Infinity } },
     });
     for (const document of Object.values(documents)) {
-      expect((await disabled.runOperation({ query: document('a'.repeat(257)) }, host)).phase).toBe(
-        'execution',
-      );
+      expect((await disabled.run({ query: document('a'.repeat(257)) })).phase).toBe('execution');
     }
     for (const invalid of [0, -1, 1.5]) {
       expect(() =>
@@ -2983,16 +2985,14 @@ describe('incremental label ceiling', () => {
   test.each(['stream', 'inline defer'] as const)(
     'checks inactive and unreachable %s labels',
     async directive => {
-      const run = createRunner({ schema: incremental, security: { limits: { [name]: 4 } } });
+      const runner = createRunner({ schema: incremental, security: { limits: { [name]: 4 } } });
       const selection = documents[directive]('abcd\\u0065');
       for (const query of [
         'query Selected ' + selection.replace('label:', 'if: false, label:'),
         'query Selected { one } query Other ' + selection,
         'query Selected { one } fragment Unused on Query ' + selection,
       ]) {
-        expect(await run.runOperation({ query, operationName: 'Selected' }, host)).toMatchObject(
-          rejection,
-        );
+        expect(await runner.run({ query, operationName: 'Selected' })).toMatchObject(rejection);
       }
     },
   );
@@ -3001,8 +3001,8 @@ describe('incremental label ceiling', () => {
     const ordinary = schemaFromSDL(
       parseSchema('directive @stream(label: String) on FIELD type Query { one: Int }'),
     );
-    const run = createRunner({ schema: ordinary, security: { limits: { [name]: 4 } } });
-    expect((await run.runOperation({ query: '{ one @stream(label: "abcde") }' }, host)).phase).toBe(
+    const runner = createRunner({ schema: ordinary, security: { limits: { [name]: 4 } } });
+    expect((await runner.run({ query: '{ one @stream(label: "abcde") }' })).phase).toBe(
       'execution',
     );
   });
@@ -3037,23 +3037,22 @@ describe('incremental label ceiling', () => {
     for (const document of Object.values(documents)) {
       const query = document('abcde');
       for (let sighting = 0; sighting < 3; sighting++) {
-        expect((await lax.runOperation({ query }, host)).phase).toBe('execution');
-        for (const run of configured)
-          expect(await run.runOperation({ query }, host)).toMatchObject(rejection);
+        expect((await lax.run({ query })).phase).toBe('execution');
+        for (const run of configured) expect(await run.run({ query })).toMatchObject(rejection);
       }
       for (const run of configured)
-        expect((await run.runOperation({ query: document('abcd') }, host)).phase).toBe('execution');
+        expect((await run.run({ query: document('abcd') })).phase).toBe('execution');
     }
   });
 
   test('keeps rejecting variable labels and admits registered documents', async () => {
-    const run = createRunner({ schema: incremental });
+    const runner = createRunner({ schema: incremental });
     const variables = { label: 'a'.repeat(257) };
     for (const query of [
       'query ($label: String) { list @stream(label: $label) { value } }',
       'query ($label: String) { child { ... @defer(label: $label) { value } } }',
     ]) {
-      expect(await run.runOperation({ query, variables }, host)).toMatchObject({
+      expect(await runner.run({ query, variables })).toMatchObject({
         phase: 'validation',
         result: {
           errors: [{ message: 'An incremental directive label must be a string literal.' }],
@@ -3064,7 +3063,7 @@ describe('incremental label ceiling', () => {
       schema: incremental,
       trustedDocuments: new Map([['long', documents.stream(variables.label)]]),
     });
-    expect((await trusted.runOperation({ documentId: 'long' }, host)).phase).toBe('execution');
+    expect((await trusted.run({ documentId: 'long' })).phase).toBe('execution');
   });
 
   test('rejects an over-long label as a WebSocket operation error', async () => {
@@ -3121,14 +3120,15 @@ describe('incremental directive and pending ceilings', () => {
 
   test('enforces default ceiling 16, custom values, 0, Infinity and invalid settings', async () => {
     const resolve = vi.fn(() => 1);
-    const run = createRunner({
+    const runner = createRunner({
       schema: incremental,
       root: { one: 1, list: [{ value: 1 }] },
       resolvers: { 'Query.one': resolve },
     });
-    expect((await run.runOperation({ query: defers(16) }, host)).phase).toBe('execution');
+    const runFetch = createFetchHandler(runner);
+    expect((await runner.run({ query: defers(16) })).phase).toBe('execution');
     resolve.mockClear();
-    expect(await run.runOperation({ query: defers(17) }, host)).toMatchObject(rejection);
+    expect(await runner.run({ query: defers(17) })).toMatchObject(rejection);
     expect(resolve).not.toHaveBeenCalled();
 
     for (const accept of [
@@ -3136,7 +3136,7 @@ describe('incremental directive and pending ceilings', () => {
       'multipart/mixed',
       'text/event-stream',
     ]) {
-      const response = await run(post(defers(17), accept));
+      const response = await runFetch(post(defers(17), accept));
       expect(response.status).toBe(accept === 'text/event-stream' ? 200 : 422);
       const text = await response.text();
       expect(text).toContain(limitCode);
@@ -3145,33 +3145,25 @@ describe('incremental directive and pending ceilings', () => {
 
     const custom = createRunner({ schema: incremental, security: { limits: { [name]: 2 } } });
     expect(
-      (await custom.runOperation({ query: '{ ... @defer { one } list @stream { value } }' }, host))
-        .phase,
+      (await custom.run({ query: '{ ... @defer { one } list @stream { value } }' })).phase,
     ).toBe('execution');
     expect(
-      await custom.runOperation(
-        { query: '{ ... @defer { one } ... @defer { two } list @stream { value } }' },
-        host,
-      ),
+      await custom.run({
+        query: '{ ... @defer { one } ... @defer { two } list @stream { value } }',
+      }),
     ).toMatchObject(rejection);
 
     const zero = createRunner({ schema: incremental, security: { limits: { [name]: 0 } } });
-    expect((await zero.runOperation({ query: '{ one two }' }, host)).phase).toBe('execution');
-    expect(await zero.runOperation({ query: '{ ... @defer { one } }' }, host)).toMatchObject(
-      rejection,
-    );
-    expect(await zero.runOperation({ query: '{ list @stream { value } }' }, host)).toMatchObject(
-      rejection,
-    );
-    expect(
-      await zero.runOperation({ query: '{ ... @defer(if: false) { one } }' }, host),
-    ).toMatchObject(rejection);
+    expect((await zero.run({ query: '{ one two }' })).phase).toBe('execution');
+    expect(await zero.run({ query: '{ ... @defer { one } }' })).toMatchObject(rejection);
+    expect(await zero.run({ query: '{ list @stream { value } }' })).toMatchObject(rejection);
+    expect(await zero.run({ query: '{ ... @defer(if: false) { one } }' })).toMatchObject(rejection);
 
     const disabled = createRunner({
       schema: incremental,
       security: { limits: { [name]: Infinity } },
     });
-    expect((await disabled.runOperation({ query: defers(20) }, host)).phase).toBe('execution');
+    expect((await disabled.run({ query: defers(20) })).phase).toBe('execution');
 
     for (const invalid of [-1, 1.5, Number.NaN]) {
       expect(() =>
@@ -3181,24 +3173,24 @@ describe('incremental directive and pending ceilings', () => {
   });
 
   test('counts expanded occurrences across fragment spreads and unused fragments', async () => {
-    const run = createRunner({ schema: incremental, security: { limits: { [name]: 3 } } });
+    const runner = createRunner({ schema: incremental, security: { limits: { [name]: 3 } } });
     const repeatedOk = '{ ...F ...F ...F } fragment F on Query { ... @defer { one } }';
     const repeatedOver = '{ ...F ...F ...F ...F } fragment F on Query { ... @defer { one } }';
-    expect((await run.runOperation({ query: repeatedOk }, host)).phase).toBe('execution');
-    expect(await run.runOperation({ query: repeatedOver }, host)).toMatchObject(rejection);
+    expect((await runner.run({ query: repeatedOk })).phase).toBe('execution');
+    expect(await runner.run({ query: repeatedOver })).toMatchObject(rejection);
 
     const nestedOver = `
       { ...G ...G }
       fragment G on Query { ...F ...F }
       fragment F on Query { list @stream { value } }
     `;
-    expect(await run.runOperation({ query: nestedOver }, host)).toMatchObject(rejection);
+    expect(await runner.run({ query: nestedOver })).toMatchObject(rejection);
 
     const spreadAndBody = `
       { ...F @defer ...F @defer }
       fragment F on Query { list @stream { value } }
     `;
-    expect(await run.runOperation({ query: spreadAndBody }, host)).toMatchObject(rejection);
+    expect(await runner.run({ query: spreadAndBody })).toMatchObject(rejection);
 
     const unusedOver = `
       query Selected { one }
@@ -3209,17 +3201,15 @@ describe('incremental directive and pending ceilings', () => {
         ... @defer { d: one }
       }
     `;
-    expect(
-      await run.runOperation({ query: unusedOver, operationName: 'Selected' }, host),
-    ).toMatchObject(rejection);
+    expect(await runner.run({ query: unusedOver, operationName: 'Selected' })).toMatchObject(
+      rejection,
+    );
 
     const perOperation = `
       query A { ... @defer { a: one } ... @defer { b: one } ... @defer { c: one } }
       query B { ... @defer { a: one } ... @defer { b: one } ... @defer { c: one } }
     `;
-    expect((await run.runOperation({ query: perOperation, operationName: 'A' }, host)).phase).toBe(
-      'execution',
-    );
+    expect((await runner.run({ query: perOperation, operationName: 'A' })).phase).toBe('execution');
 
     const wideRoots = createRunner({
       schema: incremental,
@@ -3232,13 +3222,10 @@ describe('incremental directive and pending ceilings', () => {
       },
     });
     expect(
-      await wideRoots.runOperation(
-        {
-          query:
-            '{ ...A ...A ...A ...A ...A } fragment A on Query { a: list @stream { value } b: list @stream { value } c: list @stream { value } d: list @stream { value } e: list @stream { value } }',
-        },
-        host,
-      ),
+      await wideRoots.run({
+        query:
+          '{ ...A ...A ...A ...A ...A } fragment A on Query { a: list @stream { value } b: list @stream { value } c: list @stream { value } d: list @stream { value } e: list @stream { value } }',
+      }),
     ).toMatchObject(rejection);
 
     const ordinaryUnlimited = resolveSecurity(
@@ -3299,15 +3286,15 @@ describe('incremental directive and pending ceilings', () => {
     const ordinary = schemaFromSDL(
       parseSchema('directive @stream on FIELD type Query { one: Int }'),
     );
-    const run = createRunner({ schema: ordinary, security: { limits: { [name]: 0 } } });
-    expect((await run.runOperation({ query: '{ one @stream }' }, host)).phase).toBe('execution');
+    const runner = createRunner({ schema: ordinary, security: { limits: { [name]: 0 } } });
+    expect((await runner.run({ query: '{ one @stream }' })).phase).toBe('execution');
 
     const trusted = createRunner({
       schema: incremental,
       trustedDocuments: new Map([['many', defers(20)]]),
       security: { limits: { [name]: 1 } },
     });
-    expect((await trusted.runOperation({ documentId: 'many' }, host)).phase).toBe('execution');
+    expect((await trusted.run({ documentId: 'many' })).phase).toBe('execution');
   });
 
   test('rejects excess incremental directives as a WebSocket operation error', async () => {
@@ -3351,7 +3338,7 @@ describe('incremental directive and pending ceilings', () => {
   test('bounds runtime pending fan-out with maxPendingIncremental and inlines excess @defer work', async () => {
     const rows = Array.from({ length: 300 }, (_, i) => ({ value: i }));
     const query = '{ list { ... @defer { value } } }';
-    const run = createRunner({ schema: incremental, root: { list: rows } });
+    const run = createFetchHandler(createRunner({ schema: incremental, root: { list: rows } }));
     const response = await run(post(query, 'multipart/mixed'));
     expect(response.status).toBe(200);
     const text = await response.text();
@@ -3365,11 +3352,13 @@ describe('incremental directive and pending ceilings', () => {
     expect(parts[1].incremental).toHaveLength(256);
     expect(parts[1].hasNext).toBe(false);
 
-    const zeroPending = createRunner({
-      schema: incremental,
-      root: { list: rows.slice(0, 5) },
-      security: { limits: { maxPendingIncremental: 0 } },
-    });
+    const zeroPending = createFetchHandler(
+      createRunner({
+        schema: incremental,
+        root: { list: rows.slice(0, 5) },
+        security: { limits: { maxPendingIncremental: 0 } },
+      }),
+    );
     const inlined = await zeroPending(
       post(query, 'multipart/mixed, application/graphql-response+json'),
     );
@@ -3440,7 +3429,7 @@ describe('incremental directive and pending ceilings', () => {
         },
         security: { limits: { maxPendingIncremental: 1 } },
       };
-      const run = createRunner(options);
+      const run = createFetchHandler(createRunner(options));
 
       const multipartRes = await run(post(query, 'multipart/mixed'));
       expect(multipartRes.status).toBe(294);
@@ -3493,16 +3482,18 @@ describe('incremental directive and pending ceilings', () => {
 
     const nestedQuery =
       '{ s1 @stream(initialCount: 1) box { ... @defer { s2 @stream(initialCount: 1) } ... @defer { s3 @stream(initialCount: 1) } } }';
-    const nestedRun = createRunner({
-      schema: streamSchema,
-      resolvers: {
-        'Query.s1': () => makeSync(),
-        'Query.box': () => ({}),
-        'Box.s2': () => makeSync(),
-        'Box.s3': () => makeSync(),
-      },
-      security: { limits: { maxPendingIncremental: 3 } },
-    });
+    const nestedRun = createFetchHandler(
+      createRunner({
+        schema: streamSchema,
+        resolvers: {
+          'Query.s1': () => makeSync(),
+          'Query.box': () => ({}),
+          'Box.s2': () => makeSync(),
+          'Box.s3': () => makeSync(),
+        },
+        security: { limits: { maxPendingIncremental: 3 } },
+      }),
+    );
     const nestedRes = await nestedRun(post(nestedQuery, 'multipart/mixed'));
     expect(nestedRes.status).toBe(200);
     const nestedParts = (await nestedRes.text())
@@ -3557,7 +3548,7 @@ describe('incremental directive and pending ceilings', () => {
       `),
     );
     const safeHookErr = markSafeError(new Error('Safe scalar error.'), { code: 'SAFE_SCALAR' });
-    const run = createRunner({
+    const runner = createRunner({
       schema: inputSchema,
       scalars: new Map([
         [
@@ -3584,8 +3575,9 @@ describe('incremental directive and pending ceilings', () => {
         },
       },
     });
+    const runFetch = createFetchHandler(runner);
 
-    const nullFieldRes = await run(
+    const nullFieldRes = await runFetch(
       new Request(endpoint, {
         method: 'POST',
         headers: bodyHeaders,
@@ -3607,13 +3599,10 @@ describe('incremental directive and pending ceilings', () => {
       ],
     });
 
-    const batchNullField = await run.runOperation(
-      {
-        query: 'query($n: Int = 1) { rows { p(p: { a: $n }) } }',
-        variables: { n: null },
-      },
-      host,
-    );
+    const batchNullField = await runner.run({
+      query: 'query($n: Int = 1) { rows { p(p: { a: $n }) } }',
+      variables: { n: null },
+    });
     expect(batchNullField.result).toEqual({
       data: { rows: [{ p: null }, { p: null }] },
       errors: [
@@ -3630,13 +3619,10 @@ describe('incremental directive and pending ceilings', () => {
       ],
     });
 
-    const directArgNull = await run.runOperation(
-      {
-        query: 'query($n: Int = 1) { direct(a: $n) }',
-        variables: { n: null },
-      },
-      host,
-    );
+    const directArgNull = await runner.run({
+      query: 'query($n: Int = 1) { direct(a: $n) }',
+      variables: { n: null },
+    });
     expect(directArgNull.result).toEqual({
       data: { direct: null },
       errors: [
@@ -3648,13 +3634,10 @@ describe('incremental directive and pending ceilings', () => {
       ],
     });
 
-    const oneOfNull = await run.runOperation(
-      {
-        query: 'query($n: Int = 1) { oneOf(p: { a: $n }) }',
-        variables: { n: null },
-      },
-      host,
-    );
+    const oneOfNull = await runner.run({
+      query: 'query($n: Int = 1) { oneOf(p: { a: $n }) }',
+      variables: { n: null },
+    });
     expect(oneOfNull.result).toEqual({
       data: { oneOf: null },
       errors: [
@@ -3666,7 +3649,7 @@ describe('incremental directive and pending ceilings', () => {
       ],
     });
 
-    const negStreamRes = await run(
+    const negStreamRes = await runFetch(
       new Request(endpoint, {
         method: 'POST',
         headers: bodyHeaders,
@@ -3688,13 +3671,10 @@ describe('incremental directive and pending ceilings', () => {
       ],
     });
 
-    const nullStreamCount = await run.runOperation(
-      {
-        query: 'query($n: Int = 1) { list @stream(initialCount: $n) }',
-        variables: { n: null },
-      },
-      host,
-    );
+    const nullStreamCount = await runner.run({
+      query: 'query($n: Int = 1) { list @stream(initialCount: $n) }',
+      variables: { n: null },
+    });
     expect(nullStreamCount.result).toEqual({
       data: { list: null },
       errors: [
@@ -3706,25 +3686,19 @@ describe('incremental directive and pending ceilings', () => {
       ],
     });
 
-    const secretScalar = await run.runOperation(
-      {
-        query: 'query($mode: String) { custom(x: { a: $mode }) }',
-        variables: { mode: 'secret' },
-      },
-      host,
-    );
+    const secretScalar = await runner.run({
+      query: 'query($mode: String) { custom(x: { a: $mode }) }',
+      variables: { mode: 'secret' },
+    });
     expect(secretScalar.result).toEqual({
       data: { custom: null },
       errors: [{ ...masked, path: ['custom'] }],
     });
 
-    const safeScalar = await run.runOperation(
-      {
-        query: 'query($mode: String) { custom(x: { a: $mode }) }',
-        variables: { mode: 'safe' },
-      },
-      host,
-    );
+    const safeScalar = await runner.run({
+      query: 'query($mode: String) { custom(x: { a: $mode }) }',
+      variables: { mode: 'safe' },
+    });
     expect(safeScalar.result).toEqual({
       data: { custom: null },
       errors: [
@@ -3732,7 +3706,7 @@ describe('incremental directive and pending ceilings', () => {
       ],
     });
 
-    const resolverThrow = await run.runOperation({ query: '{ broken }' }, host);
+    const resolverThrow = await runner.run({ query: '{ broken }' });
     expect(resolverThrow.result).toEqual({
       data: { broken: null },
       errors: [{ ...masked, path: ['broken'] }],
@@ -3746,13 +3720,10 @@ describe('incremental directive and pending ceilings', () => {
       },
       security: { limits: { maxFieldErrors: 2 } },
     });
-    const cappedInputErrors = await cappedRun.runOperation(
-      {
-        query: 'query($n: Int = 1) { rows { p(p: { a: $n }) } }',
-        variables: { n: null },
-      },
-      host,
-    );
+    const cappedInputErrors = await cappedRun.run({
+      query: 'query($n: Int = 1) { rows { p(p: { a: $n }) } }',
+      variables: { n: null },
+    });
     expect(cappedInputErrors.result).toEqual({
       data: null,
       errors: [
@@ -3785,13 +3756,11 @@ describe('incremental directive and pending ceilings', () => {
       },
       security: { limits: { maxFieldErrors: 2, maxPendingIncremental: 0 } },
     });
-    const cappedNegStream = await cappedStreamRun.runOperation(
-      {
-        query: 'query($n: Int!) { rows { list @stream(initialCount: $n) } }',
-        variables: { n: -1 },
-      },
-      host,
-    );
+    const cappedStreamRunFetch = createFetchHandler(cappedStreamRun);
+    const cappedNegStream = await cappedStreamRun.run({
+      query: 'query($n: Int!) { rows { list @stream(initialCount: $n) } }',
+      variables: { n: -1 },
+    });
     expect(cappedNegStream.result).toEqual({
       data: null,
       errors: [
@@ -3801,7 +3770,7 @@ describe('incremental directive and pending ceilings', () => {
         },
       ],
     });
-    const cappedPendingStream = await cappedStreamRun(
+    const cappedPendingStream = await cappedStreamRunFetch(
       post(
         '{ rows { list @stream(initialCount: 1) } }',
         'multipart/mixed, application/graphql-response+json',
@@ -3821,9 +3790,12 @@ describe('incremental directive and pending ceilings', () => {
 });
 
 test('an unresolved root starts its own admission path after a resolved sibling', async () => {
-  const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2, maxDepth: 2 } } });
+  const runner = createRunner({
+    schema,
+    security: { limits: { maxQueryRootKeys: 2, maxDepth: 2 } },
+  });
   const query = '{ child { value } missing { ... on Query { child { value } } } child { value } }';
-  const { result } = await run.runOperation({ query }, host);
+  const { result } = await runner.run({ query });
   expect(result.errors?.[0].message).toContain('missing');
 });
 
@@ -3839,18 +3811,20 @@ test.each([1, 2])(
     vi.spyOn(performance, 'now').mockImplementation(() =>
       samples !== undefined && ++samples >= limit ? 10 : 0,
     );
-    const run = createRunner({
-      schema,
-      root: { box: { rows: [{}] } },
-      security: { deadlines: { queryMs: 10 } },
-      abstractResolvers: {
-        Item: () => {
-          samples = 0;
-          return 'Row';
+    const run = createFetchHandler(
+      createRunner({
+        schema,
+        root: { box: { rows: [{}] } },
+        security: { deadlines: { queryMs: 10 } },
+        abstractResolvers: {
+          Item: () => {
+            samples = 0;
+            return 'Row';
+          },
         },
-      },
-      resolvers: { 'Row.n': () => 3 },
-    });
+        resolvers: { 'Row.n': () => 3 },
+      }),
+    );
     const query = '{ box { rows { n } } }';
     for (let i = 0; i < 5; i++) expect((await run(post(query))).status).toBe(200);
     expect(samples).toBe(2);
@@ -3878,18 +3852,20 @@ test.each([1, 2])(
     vi.spyOn(performance, 'now').mockImplementation(() =>
       samples !== undefined && ++samples >= cutoff ? 10 : 0,
     );
-    const run = createRunner({
-      schema,
-      root: { boxes: [{ rows: [{}, null] }, { rows: [{}] }] },
-      security: { deadlines: { queryMs: 10 } },
-      abstractResolvers: {
-        Item: () => {
-          samples = 0;
-          return 'A';
+    const run = createFetchHandler(
+      createRunner({
+        schema,
+        root: { boxes: [{ rows: [{}, null] }, { rows: [{}] }] },
+        security: { deadlines: { queryMs: 10 } },
+        abstractResolvers: {
+          Item: () => {
+            samples = 0;
+            return 'A';
+          },
         },
-      },
-      resolvers: { 'A.n': () => 3 },
-    });
+        resolvers: { 'A.n': () => 3 },
+      }),
+    );
     const response = await run(post('{ boxes { rows { n } } }'));
     expect(response.status).toBe(294);
     expect(await response.json()).toEqual({
@@ -3910,17 +3886,19 @@ test.each(['query', 'mutation'])(
       'type Query { rows: [Row] } type Mutation { rows: [Row] } type Row { f: Float }',
     );
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-    const run = createRunner({
-      schema,
-      root: { rows: [{}, {}] },
-      security: { deadlines: { queryMs: 10, mutationMs: 10 } },
-      resolvers: {
-        'Row.f': () => {
-          clock.mockReturnValue(10);
-          return 1;
+    const run = createFetchHandler(
+      createRunner({
+        schema,
+        root: { rows: [{}, {}] },
+        security: { deadlines: { queryMs: 10, mutationMs: 10 } },
+        resolvers: {
+          'Row.f': () => {
+            clock.mockReturnValue(10);
+            return 1;
+          },
         },
-      },
-    });
+      }),
+    );
     const response = await run(post(operation + ' { rows { kind: __typename f } }'));
     expect(response.status).toBe(294);
     expect(await response.json()).toEqual({
@@ -3976,7 +3954,7 @@ test.each([
     };
     const runners = [
       createRunner(options),
-      createRunner({ ...options, context: () => undefined }),
+      createRunner({ ...options, createContext: () => undefined }),
       createRunner({
         ...options,
         schema: incremental ? withIncrementalDirectives(unrelated) : unrelated,
@@ -3985,8 +3963,7 @@ test.each([
     if (trusted) runners.push(createRunner({ ...options, parseCache: new Map() }));
     const params = trusted ? { documentId: 'id' } : { query };
     for (const run of runners) {
-      for (let i = 0; i < 5; i++)
-        expect((await run.runOperation(params, host)).result.errors).toBeUndefined();
+      for (let i = 0; i < 5; i++) expect((await run.run(params)).result.errors).toBeUndefined();
     }
     const frames: unknown[] = [];
     const connection = createWebSocketRunner(options)({
@@ -4009,7 +3986,7 @@ test.each([
     ]);
     connection.closed();
     for (const run of runners) {
-      const response = await run(
+      const response = await createFetchHandler(run)(
         new Request(endpoint, {
           method: 'POST',
           headers: bodyHeaders,
@@ -4231,7 +4208,7 @@ test('stops a warm incremental-profile plain resolver when planning consumed the
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   let expire = false;
   const one = vi.fn(() => 1);
-  const run = createRunner({
+  const runner = createRunner({
     schema: withIncrementalDirectives(schema),
     security: { deadlines: { queryMs: 10 } },
     plainResolvers: { 'Query.one': one },
@@ -4239,9 +4216,9 @@ test('stops a warm incremental-profile plain resolver when planning consumed the
       if (expire && phase === 'plan') clock.mockReturnValue(10);
     },
   });
-  for (let i = 0; i < 5; i++) await run.runOperation({ query: '{ one }' }, host);
+  for (let i = 0; i < 5; i++) await runner.run({ query: '{ one }' });
   expire = true;
-  expect((await run.runOperation({ query: '{ one }' }, host)).result).toEqual({
+  expect((await runner.run({ query: '{ one }' })).result).toEqual({
     data: { one: null },
     errors: [{ ...argumentTimeout, path: ['one'] }],
   });
@@ -4254,12 +4231,13 @@ test('expires a warm inline async list and closes its pending read exactly once'
   const closed = vi.fn();
   const query = '{ one list { value } }';
   const root = { one: 1, list: [] as unknown };
-  const run = createRunner({
+  const runner = createRunner({
     schema: withIncrementalDirectives(schema),
     root,
     security: { deadlines: { queryMs: 10 } },
   });
-  for (let i = 0; i < 5; i++) await run.runOperation({ query }, host);
+  const runFetch = createFetchHandler(runner);
+  for (let i = 0; i < 5; i++) await runner.run({ query });
   root.list = {
     [Symbol.asyncIterator]() {
       return {
@@ -4271,7 +4249,7 @@ test('expires a warm inline async list and closes its pending read exactly once'
       };
     },
   };
-  const pending = run(post(query));
+  const pending = runFetch(post(query));
   await started.promise;
   await vi.advanceTimersByTimeAsync(10);
   const response = await pending;
@@ -4297,15 +4275,16 @@ test('reports publication timeout on warm incremental-profile property expiry', 
       },
     ],
   };
-  const run = createRunner({
+  const runner = createRunner({
     schema: withIncrementalDirectives(schema),
     root,
     security: { deadlines: { queryMs: 10 } },
   });
+  const runFetch = createFetchHandler(runner);
   const query = '{ list { value } }';
-  for (let i = 0; i < 5; i++) await run.runOperation({ query }, host);
+  for (let i = 0; i < 5; i++) await runner.run({ query });
   expire = true;
-  const response = await run(post(query));
+  const response = await runFetch(post(query));
   expect(response.status).toBe(294);
   expect(await response.json()).toEqual({
     data: { list: [{ value: 1 }, { value: 2 }] },
@@ -4316,7 +4295,7 @@ test('reports publication timeout on warm incremental-profile property expiry', 
 test('reports expiry after completing a warm incremental-profile scalar root', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   let expire = false;
-  const run = createRunner({
+  const runner = createRunner({
     schema: withIncrementalDirectives(schema),
     security: { deadlines: { queryMs: 10 } },
     plainResolvers: {
@@ -4326,9 +4305,9 @@ test('reports expiry after completing a warm incremental-profile scalar root', a
       },
     },
   });
-  for (let i = 0; i < 5; i++) await run.runOperation({ query: '{ one }' }, host);
+  for (let i = 0; i < 5; i++) await runner.run({ query: '{ one }' });
   expire = true;
-  expect((await run.runOperation({ query: '{ one }' }, host)).result).toEqual({
+  expect((await runner.run({ query: '{ one }' })).result).toEqual({
     data: { one: 1 },
     errors: [argumentTimeout],
   });
@@ -4339,20 +4318,21 @@ test('retains input deadline checks for each fixed policy-free scope and at hand
     fieldPolicies: { 'Query.page': { pagination: { sizeArgument: 'n' } } },
   });
   const child = vi.fn(() => ({ value: 1 }));
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     security: { deadlines: { queryMs: 10 } },
     plainResolvers: { 'Query.child': child },
   });
+  const runFetch = createFetchHandler(runner);
   const query = '{ child { value } }';
-  for (let i = 0; i < 6; i++) await run.runOperation({ query }, host);
+  for (let i = 0; i < 6; i++) await runner.run({ query });
   child.mockClear();
   const clock = vi.spyOn(performance, 'now');
   for (const cutoff of [2, 3, 4]) {
     const request = post(query);
     let count = 0;
     clock.mockImplementation(() => (++count >= cutoff ? 10 : 0));
-    const response = await run(request);
+    const response = await runFetch(request);
     expect(response.status).toBe(408);
     expect(await response.json()).toEqual({ errors: [argumentTimeout] });
   }
@@ -4371,7 +4351,7 @@ test.each([true, false])(
       { fieldPolicies: { 'Entry.page': { pagination: { sizeArgument: 'n' } } } },
     );
     const entry = vi.fn(() => ({ __typename: 'Row', page: [] }));
-    const run = createRunner({
+    const runner = createRunner({
       schema,
       plainResolvers: { 'Query.entry': entry },
       security: { deadlines: { queryMs: Infinity } },
@@ -4379,15 +4359,12 @@ test.each([true, false])(
     const query = conditional
       ? 'query($show: Boolean!, $n: Int) { entry { page(n: $n) @include(if: $show) } }'
       : 'query($n: Int) { entry { page(n: $n) } }';
-    for (let i = 0; i < 6; i++)
-      await run.runOperation({ query, variables: { show: false, n: 1 } }, host);
+    for (let i = 0; i < 6; i++) await runner.run({ query, variables: { show: false, n: 1 } });
     entry.mockClear();
-    expect(await run.runOperation({ query, variables: { show: true, n: -1 } }, host)).toMatchObject(
-      {
-        phase: 'input',
-        result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
-      },
-    );
+    expect(await runner.run({ query, variables: { show: true, n: -1 } })).toMatchObject({
+      phase: 'input',
+      result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
+    });
     expect(entry).not.toHaveBeenCalled();
   },
 );
@@ -4399,10 +4376,8 @@ test.each([
   ['maxSelfReferences', '{ child { child { child { value } } } }'],
 ])('zero forbids %s without forbidding an ordinary selection', async (name, query) => {
   const runner = createRunner({ schema, security: { limits: { [name]: 0 } } });
-  expect((await runner.runOperation({ query: '{ child { child { value } } }' }, host)).phase).toBe(
-    'execution',
-  );
-  expect(await runner.runOperation({ query }, host)).toMatchObject({
+  expect((await runner.run({ query: '{ child { child { value } } }' })).phase).toBe('execution');
+  expect(await runner.run({ query })).toMatchObject({
     phase: 'validation',
     result: { errors: [{ message: expect.stringContaining(name) }] },
   });

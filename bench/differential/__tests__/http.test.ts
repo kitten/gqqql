@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 // @ref LLP 0016#verification-and-completion
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -43,10 +44,10 @@ function fail(calls: string[], field: string) {
   throw new Error('generated field failure');
 }
 
-const run = createRunner({
+const run = createRunner<string,string>({
   schema: schemaFromSDL(parseSchema(sdl)),
   security: { maskErrors: false },
-  context: req => req.headers.get('x-case') ?? '',
+  createContext: ({metadata})=>metadata,
   resolvers: {
     'Query.read': (_parent, args, context) => read(nativeCalls, 'read', args.value, context),
     'Query.asyncRead': (_parent, args, context) => read(nativeCalls, 'asyncRead', args.value, context),
@@ -67,7 +68,7 @@ queryFields.fatal.resolve = () => fail(stockCalls, 'fatal');
 referenceMutation.getFields().write.resolve = (_parent, args, context) =>
   read(stockCalls, 'write', args.value, context);
 
-const native = createNodeHandler(run);
+const native = createNodeHandler(run);const handle=createFetchHandler(run);
 const reference = createHandler({
   schema: referenceSchema,
   context: ({ raw }) => {
@@ -76,7 +77,7 @@ const reference = createHandler({
   },
 });
 const server = createServer((req, res) => {
-  if (req.url?.startsWith('/native')) native(req, res);
+  if (req.url?.startsWith('/native')) native(req,res,String(req.headers['x-case']??''));
   else void reference(req, res);
 });
 const agent = new Agent({ keepAlive: true });
@@ -132,7 +133,7 @@ function sendNode(route: 'native' | 'reference', input: RequestCase): Promise<Re
 
 async function sendFetch(input: RequestCase): Promise<Reply> {
   const search = input.search ? '?' + input.search : '';
-  const result = await run(new Request(origin + '/native' + search, { ...input, headers: { ...input.headers, 'GraphQL-Require-Preflight': '1' } }));
+  const req=new Request(origin + '/native' + search, { ...input, headers: { ...input.headers, 'GraphQL-Require-Preflight': '1' } }); const result=await handle(req,req.headers.get('x-case')??'');
   return {
     status: result.status,
     contentType: result.headers.get('content-type'),

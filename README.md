@@ -48,17 +48,19 @@ product returns `null`, which distinguishes it from a product with no stock.
 
 ```ts
 import { createGraphQL } from '@gqqql/runtime';
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 
 const gql = createGraphQL();
 const schema = gql.schemaFromSDL('type Query { stock(id: ID!): Int }');
 const inventory = new Map([['pen', 12], ['pad', 0]]);
-const handle = gql.createRunner({
+const runner = gql.createRunner({
   schema,
   plainResolvers: {
     'Query.stock': (_, { id }: { id: string }) => inventory.get(id) ?? null,
   },
 });
 
+const handle = createFetchHandler(runner);
 for (const id of ['pen', 'pad', 'book']) {
   const response = await handle(new Request('https://example.test/graphql', {
     method: 'POST',
@@ -80,7 +82,7 @@ book {"data":{"stock":null}}
 
 The example calls the Fetch handler in memory. In a server, pass the
 incoming `Request` to `handle` and return its `Response`. For a host that
-already decoded the body, [`runOperation`](packages/runtime/README.md)
+already decoded the body, [`runner.run`](packages/runtime/README.md)
 accepts the query and variables directly.
 
 ## How a request runs
@@ -115,7 +117,7 @@ and execution agree on which extensions are available.
 For client-supplied queries, native runners limit request size, query
 complexity and introspection.
 Execution deadlines (`queryMs`, `mutationMs` and `subscriptionEventMs`) are
-disabled by default (`Infinity`) across `createRunner`, HTTP, `runOperation`
+disabled by default (`Infinity`) across `createRunner`, HTTP, `runner.run`
 and WebSockets (including subscription events), so default execution arms no
 timer and performs no deadline clock sampling; configure finite millisecond
 budgets under `security.deadlines` to enforce per-depth deadlines.

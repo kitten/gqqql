@@ -439,7 +439,7 @@ const subscription = t.subscriptionType(Subscription, { fields: f => ({
 }) });
 const bundle = t.schema({ query, subscription, types: [user] });
 export function app(context: Context) {
-  return createRunner({ ...bundle, context: () => context, validateSchema: true });
+  return createRunner({ ...bundle, createContext: () => context, validateSchema: true });
 }
 ```
 

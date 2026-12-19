@@ -99,7 +99,7 @@ if(coldArm){
  const value=coldArm.endsWith('runner')?createRunner({...bundle,validateSchema:true,security:benchmarkSecurity}):bundle;
  const ns=(performance.now()-start)*1e6;
  const usedCPU=process.cpuUsage(startCPU),cpuUs=usedCPU.user+usedCPU.system;
- assert(coldArm.endsWith('runner')?typeof value==='function':!!value.schema);
+ assert(coldArm.endsWith('runner')?typeof value.run==='function':!!value.schema);
  console.log(JSON.stringify({ns,cpuUs}));process.exit(0);
 }
 ({createBuilder}=await load('builder'));
@@ -128,10 +128,10 @@ for(const [name,run,check] of ordered([
  ['startup/builder-natural-schema',()=>buildNatural(),b=>assert.equal(printSchema(b.schema),printSchema(twin.schema))],
  ['startup/sdl-schema',()=>fromSDL(),b=>assert.equal(printSchema(b.schema),printSchema(twin.schema))],
  ['startup/sdl-bound-schema',()=>fromSDL('default',true),b=>assert.equal(printSchema(b.schema),printSchema(twin.schema))],
- ['startup/builder-runner',()=>createRunner({...build(),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v,'function')],
- ['startup/builder-natural-runner',()=>createRunner({...buildNatural(),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v,'function')],
- ['startup/sdl-runner',()=>createRunner({...fromSDL(),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v,'function')],
- ['startup/sdl-bound-runner',()=>createRunner({...fromSDL('default',true),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v,'function')],
+ ['startup/builder-runner',()=>createRunner({...build(),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v.run,'function')],
+ ['startup/builder-natural-runner',()=>createRunner({...buildNatural(),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v.run,'function')],
+ ['startup/sdl-runner',()=>createRunner({...fromSDL(),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v.run,'function')],
+ ['startup/sdl-bound-runner',()=>createRunner({...fromSDL('default',true),validateSchema:true,security:benchmarkSecurity}),v=>assert.equal(typeof v.run,'function')],
 ]))await measure(name,run,check);
 for(const [name,bundle]of ordered([['builder',built],['sdl',twin]]))
  await measure('printing/'+name,()=>printSchema(bundle.schema),v=>assert.equal(v,printSchema(twin.schema)));

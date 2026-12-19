@@ -6,23 +6,29 @@ import type { GraphQLResult, IncrementalPatch, IncrementalPayload } from '@gqqql
 
 export type ResultFormatter = (result: GraphQLResult) => GraphQLResult;
 
-export type ErrorFormatter<Context> = (
+export type ErrorFormatter<Context, Metadata> = (
   error: ResponseError,
   info: Pick<OperationResult, 'phase' | 'operation'> &
-    OperationContext<Context | undefined> & {
+    OperationContext<Context | undefined, Metadata> & {
       readonly cause: unknown;
+      readonly errors: readonly ResponseError[];
+      readonly errorIndex: number;
     },
 ) => ResponseError;
 
-export function errorFormatter<Context>(
-  format: ErrorFormatter<Context>,
+export function errorFormatter<Context, Metadata>(
+  format: ErrorFormatter<Context, Metadata>,
   maskErrors: boolean,
-): (outcome: OperationResult, host: OperationContext<Context | undefined>) => GraphQLResult {
-  return ({ result, phase, operation }, { context, signal }) => {
+): (
+  outcome: OperationResult,
+  host: OperationContext<Context | undefined, Metadata>,
+) => GraphQLResult {
+  return ({ result, phase, operation }, host) => {
     if (!result.errors?.length) return result;
-    const errors = result.errors.map(error => {
+    const { signal } = host;
+    const errors = result.errors.map((error, errorIndex, errors) => {
       const cause = responseErrorCause(error);
-      const next = format(error, { cause, phase, operation, context, signal });
+      const next = format(error, { ...host, cause, phase, operation, errorIndex, errors });
       if (next === error || (signal?.aborted && next === signal.reason)) return error;
       if (!next || typeof next.message !== 'string') {
         throw new TypeError('formatError must return a response error.');

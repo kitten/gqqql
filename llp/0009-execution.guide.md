@@ -20,7 +20,7 @@ preparation. Standalone `execute` leaves pagination and bulk-ID policies
 to the runner. Reuse prepared policy arguments for collected root fields and
 apply declared policies on demand for deeper fields during execution (LLP 0018). Runner
 deadlines default to `Infinity` (disabled across `createRunner`, HTTP, decoded
-`runOperation` and WebSocket, including subscription events; LLP 0018). When a
+`run` and WebSocket, including subscription events; LLP 0018). When a
 finite deadline is configured, observe it at depth-wave, serial-mutation,
 argument-coercion, loader-batch, async settlement and publication boundaries
 (plus every 1,024 items on synchronous iterables), with synchronous overrun

@@ -70,10 +70,10 @@ it('executes distinct-tuple fan-out queries under field policies without weakeni
   const node = recursiveNode(levels, {
     misc: (args: { xs: number[] }) => args.xs.reduce((sum, n) => sum + n, 0),
   });
-  const run = api.createRunner({ schema, root: { node } });
+  const runner = api.createRunner({ schema, root: { node } });
 
   const query = buildFanoutDocument('query', levels, 4, true, 'misc(xs: [$v0, $v1, $v2, $v3])');
-  const ok = await run.runOperation({ query }, { context: undefined });
+  const ok = await runner.run({ query });
   expect(ok.phase).toBe('execution');
   expect(ok.result).toMatchObject({
     data: {
@@ -91,7 +91,7 @@ it('executes distinct-tuple fan-out queries under field policies without weakeni
     true,
     'misc(xs: [$v0, $v1, $v2, $v3]) bulk(ids: ["a", "b", "c", "d", "e"])',
   );
-  const rejected = await run.runOperation({ query: oversized }, { context: undefined });
+  const rejected = await runner.run({ query: oversized });
   expect(rejected.phase).toBe('input');
   expect(rejected.result).toMatchObject({
     errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }],
@@ -147,7 +147,7 @@ it('preserves cost totals across equal values, distinct values, and custom scala
       scalars: configuredScalars,
       security: { limits: { maxOperationCost: expectedTotal } },
     });
-    expect((await pass.runOperation({ query }, { context: undefined })).phase).toBe('execution');
+    expect((await pass.run({ query })).phase).toBe('execution');
 
     const fail = api.createRunner({
       schema,
@@ -155,7 +155,7 @@ it('preserves cost totals across equal values, distinct values, and custom scala
       scalars: configuredScalars,
       security: { limits: { maxOperationCost: expectedTotal - 1 } },
     });
-    expect(await fail.runOperation({ query }, { context: undefined })).toMatchObject({
+    expect(await fail.run({ query })).toMatchObject({
       phase: 'input',
       result: { errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }] },
     });

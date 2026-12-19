@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { createRunner, type RunnerOptions } from '@gqqql/runtime/runner';
 import { createWebSocketRunner, graphqlTransportWs } from '@gqqql/runtime/websocket';
 import { schemaFromSDL } from '@gqqql/schema';
@@ -5,15 +6,14 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { afterAll, bench } from 'vitest';
 import { matrixOptions, preflight } from './execution-preflight.js';
 
-const options: RunnerOptions = {
+const options = {
   security: {
     limits: { maxNestedListExpansion: Infinity, maxResponseNodes: Infinity },
     introspection: { maxNestedListExpansion: Infinity },
   },
   schema: schemaFromSDL(parseSchema('type Query { echo(n: Int!): Int! }')),
   plainResolvers: { 'Query.echo': (_root, args) => args.n },
-};
-const host = { context: null };
+} satisfies RunnerOptions;
 function pending() {
   let resolve!: (value: unknown) => void;
   let reject!: (cause: unknown) => void;
@@ -29,7 +29,7 @@ for (const size of [1, 512]) {
     return { payload, body, sliced: framed.subarray(1, -1), frame: JSON.stringify({ type: 'subscribe', id: 'q', payload }) };
   });
   const decoded = createRunner(options);
-  const fetch = createRunner(options);
+  const fetch = createFetchHandler(createRunner(options));
   let completed = pending();
   let value: unknown;
   const socket = createWebSocketRunner(options)({
@@ -48,7 +48,7 @@ for (const size of [1, 512]) {
 
   type Source = (typeof documents)[number];
   const transports = {
-    decoded: async ({ payload }: Source) => (await decoded.runOperation(payload, host)).result,
+    decoded: async ({ payload }: Source) => (await decoded.run(payload)).result,
     fetch: async ({ body }: Source) => (await fetch(new Request('http://localhost/graphql', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
     }))).json(),
@@ -86,9 +86,9 @@ for (const [name, settings] of [
   }],
   ['additional rule', { additionalRules: [() => ({})] }],
 ] as const) {
-  const runner = createRunner({ ...options, ...settings });
+  const runner = createRunner<unknown>({ ...options, ...settings });
   const input = { query: 'query Echo($n:Int!){echo(n:$n)}', variables: { n: 7 } };
-  const run = async () => (await runner.runOperation(input, host)).result;
+  const run = async () => (await runner.run(input)).result;
   const label = 'runner repeated document with ' + name;
   await preflight(label, run, { data: { echo: name === 'output hook' ? 'day 7' : 7 } }, true);
   bench(label, async () => { await run(); }, matrixOptions);
@@ -96,9 +96,9 @@ for (const [name, settings] of [
 
 const bundle = Array.from({ length: 256 }, (_, i) => 'query Q' + i + '{ echo(n:' + i + ') }').join('\n');
 const trusted = { ...options, trustedDocuments: new Map([['bundle', bundle]]) };
-await preflight('trusted bundle', async () => (await createRunner(trusted).runOperation({
+await preflight('trusted bundle', async () => (await createRunner(trusted).run({
   documentId: 'bundle', operationName: 'Q255',
-}, host)).result, { data: { echo: 255 } }, true);
+})).result, { data: { echo: 255 } }, true);
 bench('register 256 operations in one document', () => { createRunner(trusted); }, matrixOptions);
 
 const trustedDocuments = new Map<string, string>();
@@ -111,7 +111,7 @@ for (const [label, parseCache] of [['prepared', undefined], ['uncached', false]]
   const firstPass = async () => {
     const runner = createRunner(settings);
     const results = [];
-    for (const request of requests) results.push((await runner.runOperation(request, host)).result);
+    for (const request of requests) results.push((await runner.run(request)).result);
     return results;
   };
   await preflight(label, firstPass, requests.map(() => ({ data: { echo: 7 } })), true);

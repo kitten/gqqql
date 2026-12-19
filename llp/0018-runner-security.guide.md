@@ -9,19 +9,18 @@
 
 Accept one optional `security` object at `createRunner` and
 `createWebSocketRunner`. Resolve both with the same internal policy
-constructor. Fetch, Node and `runOperation` use the same normalized policy
+constructor. Fetch, Node and `run` use the same normalized policy
 when they use the same runner. A decoded caller supplies an envelope,
-context and an abort signal. Policy and validation callbacks are fixed at
+invocation metadata and an optional abort signal. Policy and validation callbacks are fixed at
 construction.
 
 The policy contains `limits` for source and document work, `introspection`
-for schema introspection, `deadlines` for live work, `http` for HTTP adapter
-checks and `maskErrors` for emitted GraphQL errors. Default omitted
+for schema introspection, `deadlines` for live work and `maskErrors` for emitted GraphQL errors. Default omitted
 properties individually. Compile readonly policy values and coordinate overrides once and
 keep mutable interfaces private. Reject unknown coordinates and configuration
 keys. Numeric settings accept positive safe integers and `Infinity`.
 Execution deadlines (`queryMs`, `mutationMs` and `subscriptionEventMs`) default
-to `Infinity` across `createRunner`, HTTP, decoded `runOperation` and
+to `Infinity` across `createRunner`, HTTP, decoded `run` and
 `createWebSocketRunner`, including subscription events. Passing `0` or
 `Infinity` disables a deadline: no timer is armed and no deadline
 `performance.now()` sampling runs. Passing a positive safe integer enables the
@@ -63,6 +62,11 @@ no runtime guarantee for invalid schemas.
 ## Admission pipeline
 
 ### Adapter
+
+Resolve and snapshot `http` independently when binding each Fetch or Node
+handler. Reject `security.http` at runner construction. Wire policy applies
+only at the HTTP boundary. Use one set of operation limits and deadlines
+across all bindings. Each endpoint opts into array admission separately.
 
 Check the HTTP request target before parsing parameters. Reject relative Fetch
 URLs with a plain bad request response even when the target limit is disabled.
@@ -418,7 +422,7 @@ application. Recommend finite deadlines for public endpoints, chosen from
 observed operation latency, and propagation of cancellation to downstream work.
 
 By default, execution deadlines are disabled (`Infinity`) across `createRunner`,
-HTTP, decoded `runOperation` and `createWebSocketRunner` (including subscription
+HTTP, decoded `run` and `createWebSocketRunner` (including subscription
 events). When disabled (`Infinity` or `0`), skip deadline `performance.now()`
 sampling and timer arming entirely and pass through caller or transport
 cancellation only. Leave optional phase measurements at their own boundaries.
@@ -426,10 +430,12 @@ cancellation only. Leave optional phase measurements at their own boundaries.
 When a positive safe integer is configured for `queryMs`, `mutationMs` or
 `subscriptionEventMs`, enforce a monotonic deadline (`performance.now()`) and
 compose its `AbortSignal` with the caller or transport signal, covering defer
-and stream from the originating query or mutation. Check expiry at context
-return and settlement, including on failure.
+and stream from the originating query or mutation. Check expiry before starting context even when observers are absent,
+then again on context return and settlement, including on failure.
 Preserve the ordering of context adoption, cancellation and resolver
-dispatch so a queued abort can still prevent a mutation write. Keep the
+dispatch so a queued abort can still prevent a mutation write. This
+includes untimed HTTP requests and the separate adoption step for batch
+members. Keep the
 context deadline active through execution so it takes precedence over
 equal-time cancellation scheduled by a resolver.
 Preserve the original expiry when a transport or executor takes ownership
@@ -740,7 +746,7 @@ supported Node runtime; leave the other ceilings infinite for isolated arms.
 
 Compare default and static-admission-off routes in both orders. Skip admission
 walk allocation when owned packed parser bounds discharge its checks, including
-on `runOperation` and the first cache insertion. Fresh ASTs carry packed bounds
+on `run` and the first cache insertion. Fresh ASTs carry packed bounds
 without a separate proof allocation. For exact walks use one result
 object for policy state and compiled field information. Carry repeat counts
 from matching ancestors and derive diagnostic coordinates on demand (LLP 0008).

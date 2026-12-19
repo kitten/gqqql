@@ -1,3 +1,4 @@
+import { createFetchHandler } from '@gqqql/runtime/fetch';
 // @ref LLP 0018#execution-and-delivery
 import { responseErrorCause, type ErrorRecord } from '@gqqql/errors';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
@@ -10,7 +11,7 @@ const schema = buildTestSchema(`
   type Query { value: Token list: [Token] required: [Token!] rows: [Row] }
   type Row { value: Token! }
 `);
-const host = { context: undefined };
+const host = {};
 const approved = { message: 'Token expired.', extensions: { code: 'EXPIRED' } };
 const marked = markSafeError(
   Object.freeze(Object.assign(new Error(approved.message), { extensions: { secret: 'private' } })),
@@ -47,7 +48,7 @@ test.each([false, true])(
   'preserves scalar disclosure on a plain root with formatResult=%s',
   async format => {
     const records: unknown[] = [];
-    const run = createRunner({
+    const runner = createRunner({
       schema,
       scalars,
       plainResolvers: { 'Query.value': () => 'expired' },
@@ -60,15 +61,16 @@ test.each([false, true])(
           }
         : undefined,
     });
+    const runFetch = createFetchHandler(runner);
     const query = '{ token: value }';
     const expected = { data: { token: null }, errors: [{ ...approved, path: ['token'] }] };
-    const { result } = await run.runOperation({ query }, host);
+    const { result } = await runner.run({ query }, host);
     expect(result).toEqual(expected);
     const record = responseErrorCause(result.errors![0]) as ErrorRecord;
     expect(record.message).toBe(rejection);
     expect(record.cause).toBe(marked);
     if (format) expect(record).toBe(records[0]);
-    expect(await (await run(post(query))).json()).toEqual(expected);
+    expect(await (await runFetch(post(query))).json()).toEqual(expected);
     if (format) expect(records).toHaveLength(2);
   },
 );
@@ -80,20 +82,20 @@ test.each([true, false])(
     function reject() {
       throw failure;
     }
-    const run = createRunner({
+    const runner = createRunner({
       schema,
       security: { maskErrors },
       scalars: new Map([['Token', { coerceResult: reject }]]),
       resolvers: { 'Query.value': async () => 'expired' },
     });
-    const { result } = await run.runOperation({ query: '{ token: value }' }, host);
+    const { result } = await runner.run({ query: '{ token: value }' }, host);
     expect(result.errors).toEqual([maskErrors ? { ...failure, path: ['token'] } : diagnostic]);
     expect((responseErrorCause(result.errors![0]) as ErrorRecord).cause).toBe(failure);
   },
 );
 
 test('keeps scalar authorization local to the thrown object on fresh and reused plans', async () => {
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     scalars,
     root: {
@@ -106,7 +108,7 @@ test('keeps scalar authorization local to the thrown object on fresh and reused 
   });
   const query = '{ tokens: list value rows { token: value } }';
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { result } = await run.runOperation({ query }, host);
+    const { result } = await runner.run({ query }, host);
     expect(result).toEqual({
       data: { tokens: ['ok', null, null], value: null, rows: [{ token: 'ok' }, null] },
       errors: [
@@ -121,19 +123,19 @@ test('keeps scalar authorization local to the thrown object on fresh and reused 
 });
 
 test('a formatter clone needs its own authorization after scalar coercion', async () => {
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     scalars,
     root: { value: 'expired' },
     formatResult: ({ result }) => ({ ...result, errors: [{ ...result.errors![0] }] }),
   });
-  const { result } = await run.runOperation({ query: '{ value }' }, host);
+  const { result } = await runner.run({ query: '{ value }' }, host);
   expect(result.errors).toEqual([{ ...masked, path: ['value'] }]);
 });
 
 test('keeps a marked abort reason private when a scalar hook aborts execution', async () => {
   const controller = new AbortController();
-  const run = createRunner({
+  const runner = createRunner({
     schema,
     root: { value: 'expired' },
     scalars: new Map([
@@ -148,7 +150,7 @@ test('keeps a marked abort reason private when a scalar hook aborts execution', 
       ],
     ]),
   });
-  const { result } = await run.runOperation(
+  const { result } = await runner.run(
     { query: '{ value }' },
     { ...host, signal: controller.signal },
   );
@@ -159,12 +161,14 @@ test('keeps a marked abort reason private when a scalar hook aborts execution', 
 test.each([false, true])(
   'preserves scalar disclosure in patches and completions with formatResult=%s',
   async format => {
-    const run = createRunner({
-      schema: withIncrementalDirectives(schema),
-      scalars,
-      root: { value: 'expired', list: ['ok', 'expired'], required: ['ok', 'expired'] },
-      formatResult: format ? ({ result }) => result : undefined,
-    });
+    const run = createFetchHandler(
+      createRunner({
+        schema: withIncrementalDirectives(schema),
+        scalars,
+        root: { value: 'expired', list: ['ok', 'expired'], required: ['ok', 'expired'] },
+        formatResult: format ? ({ result }) => result : undefined,
+      }),
+    );
     const query =
       '{ ... @defer { token: value } tokens: list @stream(initialCount: 1) required @stream(initialCount: 1) }';
     const response = await run(post(query, 'text/event-stream'));

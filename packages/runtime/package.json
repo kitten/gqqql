@@ -63,6 +63,17 @@
         "types": "./dist/websocket.d.cts",
         "default": "./dist/websocket.cjs"
       }
+    },
+    "./fetch": {
+      "gqqql-source": "./src/fetch.ts",
+      "import": {
+        "types": "./dist/fetch.d.ts",
+        "default": "./dist/fetch.js"
+      },
+      "require": {
+        "types": "./dist/fetch.d.cts",
+        "default": "./dist/fetch.cjs"
+      }
     }
   },
   "files": [

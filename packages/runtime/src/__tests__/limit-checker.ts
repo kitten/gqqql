@@ -117,7 +117,7 @@ export function createLimitChecker(options: Options) {
 
     if (!views.size) views.add(runner.active);
     for (const view of views) {
-      const issues = runner.checkDocument(view, document, { documentKey: '' });
+      const issues = runner.checkDocument(view, document, { documentKey: '' }, undefined);
       if (issues?.length) {
         const result = { errors: issues.map(formatError) };
         return incomplete(

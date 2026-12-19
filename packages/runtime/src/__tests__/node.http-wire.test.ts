@@ -14,10 +14,10 @@ const schema = buildTestSchema(`
 `);
 const change = vi.fn(() => 1);
 const echo = vi.fn((_root, args) => args.text);
-const run = createRunner({
+const runner = createRunner<void, boolean>({
   schema,
-  context(request) {
-    if (request.headers.has('x-fail-context')) throw new Error('host context failed');
+  createContext({ metadata }) {
+    if (metadata) throw new Error('host context failed');
   },
   resolvers: {
     'Mutation.change': change,
@@ -27,12 +27,12 @@ const run = createRunner({
     },
   },
 });
-const handle = createNodeHandler(run);
+const handle = createNodeHandler(runner);
 const server = createServer((request, response) => {
   if (request.url!.startsWith('/restricted?') && request.headers.authorization === undefined) {
     response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
   } else {
-    handle(request, response);
+    handle(request, response, !!request.headers['x-fail-context']);
   }
 });
 let endpoint: string;

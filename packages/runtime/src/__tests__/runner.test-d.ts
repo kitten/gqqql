@@ -1,18 +1,16 @@
 import { expectTypeOf, test } from 'vitest';
 import { createGraphQL } from '@gqqql/runtime';
-import { createRunner, type RunnerOptions } from '@gqqql/runtime/runner';
+import { createRunner, type OperationResult, type RunnerOptions } from '@gqqql/runtime/runner';
 import { createWebSocketRunner, type WebSocketOptions } from '@gqqql/runtime/websocket';
 import { createNodeHandler } from '@gqqql/runtime/node';
 
-test('both runners report only the selected operation name and kind', () => {
-  type Observer = (operation: {
-    readonly name: string | null;
-    readonly kind: 'query' | 'mutation' | 'subscription';
-  }) => void;
-  expectTypeOf<RunnerOptions['onOperation']>().toEqualTypeOf<Observer | undefined>();
-  expectTypeOf<WebSocketOptions['onOperation']>().toEqualTypeOf<Observer | undefined>();
+test('observers receive typed metadata', () => {
+  type Observer = NonNullable<RunnerOptions<unknown, string>['onOperation']>;
+  expectTypeOf<Parameters<Observer>[0]['metadata']>().toEqualTypeOf<string>();
+  expectTypeOf<WebSocketOptions<unknown, string>['onOperation']>().toEqualTypeOf<
+    Observer | undefined
+  >();
 });
-
 test('startup schema validation is available on both runners and feature-bound forwarders', () => {
   expectTypeOf<RunnerOptions['validateSchema']>().toEqualTypeOf<boolean | undefined>();
   expectTypeOf<WebSocketOptions['validateSchema']>().toEqualTypeOf<boolean | undefined>();
@@ -44,25 +42,28 @@ test('context follows the declared type at construction and on decoded calls', (
   createRunner<Context>({ schema });
   // @ts-expect-error
   graphql.createRunner<Context>({ schema });
-  const runner = graphql.createRunner({ schema, context: () => ({ id: 'request' }) });
+  const runner = graphql.createRunner<Context, Context>({
+    schema,
+    createContext: ({ metadata }) => metadata,
+  });
   const body = { query: '{ value }', extensions: null, variables: null, operationName: null };
   // @ts-expect-error
-  runner.runOperation(body, {});
-  runner.runOperation(body, { context: { id: 'decoded' } });
+  runner.run(body, {});
+  runner.run(body, { metadata: { id: 'decoded' } });
   const optional = createRunner<Context | undefined>({
     schema,
     parseCache: { get: () => undefined, set() {} },
   });
-  optional.runOperation({ documentId: 'registered' }, {});
+  optional.run({ documentId: 'registered' }, {});
   // @ts-expect-error
-  optional.runOperation({ variables: {} }, {});
+  optional.run({ variables: {} }, {});
   // @ts-expect-error
-  optional.runOperation({ query: '{ value }', variables: [] }, {});
+  optional.run({ query: '{ value }', variables: [] }, {});
   // @ts-expect-error
   createRunner({ schema, validationRules: [] });
 });
 
-test('only HTTP enables batch arrays and passes an optional context index', () => {
+test('decoded batches preserve their result shape and pass a member index', () => {
   const graphql = createGraphQL();
   const schema = graphql.schemaFromSDL('type Query { value: Int }');
   // @ts-expect-error
@@ -71,16 +72,18 @@ test('only HTTP enables batch arrays and passes an optional context index', () =
   const handle = graphql.createRunner({
     schema,
     batching: { maxOperations: 2 },
-    context(request, index) {
-      expectTypeOf(request).toEqualTypeOf<Request>();
-      expectTypeOf(index).toEqualTypeOf<number | undefined>();
-      return index ?? 0;
+    createContext({ batchIndex, documentId, operation }) {
+      expectTypeOf(batchIndex).toEqualTypeOf<number | undefined>();
+      expectTypeOf(documentId).toEqualTypeOf<string | undefined>();
+      expectTypeOf(operation).not.toBeNullable();
+      return batchIndex ?? 0;
     },
   });
-  // @ts-expect-error
-  handle.runOperation([{ query: '{ value }' }], { context: 0 });
+  expectTypeOf(handle.run([{ query: '{value}' }] as const)).toEqualTypeOf<
+    Promise<OperationResult[]>
+  >();
+  expectTypeOf(handle.run({ query: '{value}' })).toEqualTypeOf<Promise<OperationResult>>();
 });
-
 test('both runners accept readonly string enum mappings', () => {
   type Values = ReadonlyMap<string, ReadonlyMap<string, string>>;
   type GraphQL = ReturnType<typeof createGraphQL>;
@@ -95,7 +98,7 @@ test('formatError receives a readonly response error and optional host context',
   expectTypeOf<'formatError'>().not.toExtend<keyof WebSocketOptions>();
   graphql.createRunner({
     schema,
-    context: () => ({ id: 1 }),
+    createContext: () => ({ id: 1 }),
     formatError(error, info) {
       expectTypeOf(info.context).toEqualTypeOf<{ id: number } | undefined>();
       expectTypeOf(info.cause).toBeUnknown();

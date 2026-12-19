@@ -55,12 +55,11 @@ export type IntrospectionPolicy = DepthPolicy & {
   readonly maxNestedListExpansion: number;
 };
 
-/** Runner settings for resource limits, deadlines, introspection, HTTP and error masking. */
+/** Runner settings for resource limits, deadlines, introspection and error masking. */
 export interface RunnerSecurityPolicy {
   readonly limits?: Partial<Limits>;
   readonly introspection?: Partial<IntrospectionPolicy>;
   readonly deadlines?: Partial<Deadlines>;
-  readonly http?: Partial<HTTPPolicy>;
   readonly maskErrors?: boolean;
 }
 
@@ -70,7 +69,6 @@ export interface ResolvedSecurity {
   readonly denyIntrospection: boolean;
   readonly introspectionExpansion: number;
   readonly deadlines: Deadlines;
-  readonly http: HTTPPolicy;
   readonly maskErrors: boolean;
   readonly validation: ValidationOptions;
 }
@@ -403,8 +401,8 @@ export function resolveSecurity(
   trusted: boolean,
   incremental = false,
 ): ResolvedSecurity {
-  group('security', options, {}, ['limits', 'introspection', 'deadlines', 'http', 'maskErrors']);
-  const { limits, introspection, deadlines, http, maskErrors = true } = options ?? {};
+  group('security', options, {}, ['limits', 'introspection', 'deadlines', 'maskErrors']);
+  const { limits, introspection, deadlines, maskErrors = true } = options ?? {};
   const defaults = { ...defaultLimits, maxVariableListDepth: Infinity };
   group('security.limits', limits, defaults, ['coordinateOverrides']);
   group('security.introspection', introspection, defaultIntrospection, [
@@ -412,7 +410,6 @@ export function resolveSecurity(
     'mode',
   ]);
   group('security.deadlines', deadlines, defaultDeadlines);
-  group('security.http', http, defaultHTTP, ['preflightHeader']);
   if (typeof maskErrors !== 'boolean') throw new TypeError('maskErrors must be a boolean.');
 
   const mode =
@@ -422,19 +419,6 @@ export function resolveSecurity(
       trusted
         ? 'Trusted documents require introspection mode manifest or deny.'
         : 'Open queries require introspection mode bounded or deny.',
-    );
-  }
-
-  const preflightHeader =
-    http?.preflightHeader === undefined ? 'GraphQL-Require-Preflight' : http.preflightHeader;
-  if (
-    typeof preflightHeader !== 'string' ||
-    !headerToken.test(preflightHeader) ||
-    unavailableHeaders.has(preflightHeader.toLowerCase()) ||
-    /^(?:sec-|proxy-)/i.test(preflightHeader)
-  ) {
-    throw new TypeError(
-      'preflightHeader must be a browser-settable, non-safelisted HTTP header name.',
     );
   }
 
@@ -472,7 +456,6 @@ export function resolveSecurity(
     introspectionExpansion: introspectionPolicy.maxNestedListExpansion,
     denyIntrospection,
     deadlines: numbers(defaultDeadlines, deadlines, 'deadlines'),
-    http: { ...numbers(defaultHTTP, http), preflightHeader },
     maskErrors,
     validation: {
       maxErrors: limitPolicy.maxValidationErrors,
@@ -502,4 +485,22 @@ export function resolveSecurity(
           : undefined,
     },
   };
+}
+
+export function resolveHTTP(http?: Partial<HTTPPolicy>): HTTPPolicy {
+  group('http', http, defaultHTTP, ['preflightHeader']);
+  const preflightHeader =
+    http?.preflightHeader === undefined ? 'GraphQL-Require-Preflight' : http.preflightHeader;
+  if (
+    typeof preflightHeader !== 'string' ||
+    !headerToken.test(preflightHeader) ||
+    unavailableHeaders.has(preflightHeader.toLowerCase()) ||
+    /^(?:sec-|proxy-)/i.test(preflightHeader)
+  ) {
+    throw new TypeError(
+      'preflightHeader must be a browser-settable, non-safelisted HTTP header name.',
+    );
+  }
+
+  return { ...numbers(defaultHTTP, http), preflightHeader };
 }
