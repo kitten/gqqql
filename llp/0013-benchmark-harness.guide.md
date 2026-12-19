@@ -328,6 +328,8 @@ Keep the original shared-options-helper builder fixture and its losing rows.
 Report a separate natural fixture using scalar shorthands and direct field option
 literals. Run both fixtures against every source snapshot with the same driver;
 do not replace the original fixture or mix the natural result into its history.
+In the startup driver only, recognize callable runners from older snapshots
+when verifying decoded and Fetch results outside the measured interval.
 Also collect one first construction in each of seven fresh Node processes per arm,
 including the initial builder factory call and full runner initialization where
 requested. Exclude module loading equally from those clocks, and label these

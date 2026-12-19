@@ -81,11 +81,13 @@ function runConstruction(fixture, arm) {
   return arm.endsWith('-runner') ? createRunner({ ...bundle, validateSchema: true, security: benchmarkSecurity }) : bundle;
 }
 async function checkRunner(runner, fixture) {
-  assert.equal(typeof runner, 'function');
-  const outcome = await runner.runOperation({ query: fixture.source }, { context: undefined });
+  const legacy = typeof runner === 'function';
+  const body = { query: fixture.source };
+  const outcome = legacy ? await runner.runOperation(body, {}) : await runner.run(body);
   assert.equal(outcome.phase, 'execution');
   assert.deepEqual(normalize(outcome.result), fixture.expected);
-  const response = await runner(new Request('http://benchmark.invalid/graphql', {
+  const handle = legacy ? runner : (await load('runtime', 'fetch')).createFetchHandler(runner);
+  const response = await handle(new Request('http://benchmark.invalid/graphql', {
     method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/graphql-response+json' },
     body: JSON.stringify({ query: fixture.source }),
   }));
@@ -153,7 +155,7 @@ if (coldArm !== undefined) {
     assert.equal(bundle.schema.roots.query, 'Query');
     assert.ok(bundle.schema.types.size >= fixture.descriptor.explicitTypeCount);
     assert.equal(bundle.schema.buildErrors.length, 0);
-    if (coldArm.endsWith('-runner')) assert.equal(typeof value, 'function');
+    if (coldArm.endsWith('-runner')) assert.equal(typeof (typeof value === 'function' ? value.runOperation : value.run), 'function');
   }
   console.log(JSON.stringify({ ns, cpuUs: usedCPU.user + usedCPU.system }));
   process.exit(0);
