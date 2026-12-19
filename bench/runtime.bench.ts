@@ -78,6 +78,8 @@ for (const size of [1, 512]) {
 }
 
 for (const [name, settings] of [
+  ['sync context', { createContext: () => ({ viewer: 1 }) }],
+  ['async context', { createContext: async () => ({ viewer: 1 }) }],
   ['phase observer', { onPhase: () => {} }],
   ['operation observer', { onOperation: () => {} }],
   ['output hook', {
@@ -91,6 +93,22 @@ for (const [name, settings] of [
   const run = async () => (await runner.run(input)).result;
   const label = 'runner repeated document with ' + name;
   await preflight(label, run, { data: { echo: name === 'output hook' ? 'day 7' : 7 } }, true);
+  bench(label, async () => { await run(); }, matrixOptions);
+}
+
+for (const maxConcurrency of [1, 4]) {
+  const runner = createRunner<unknown, { viewer: number }>({
+    ...options,
+    batching: { maxOperations: 4, maxConcurrency },
+    createContext: ({ metadata }) => metadata,
+  });
+  const host = { metadata: { viewer: 1 } };
+  const inputs = Array.from({ length: 4 }, (_, n) => ({
+    query: 'query Echo($n:Int!){echo(n:$n)}', variables: { n },
+  }));
+  const label = 'decoded batch with identity context, concurrency ' + maxConcurrency;
+  const run = async () => (await runner.run(inputs, host)).map(outcome => outcome.result);
+  await preflight(label, run, inputs.map(({ variables }) => ({ data: { echo: variables.n } })), true);
   bench(label, async () => { await run(); }, matrixOptions);
 }
 
