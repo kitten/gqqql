@@ -182,6 +182,7 @@
             "packages/runtime/src/document.ts": {
               "CachedDocument.source": "@ref LLP 0018#reuse-proof",
               "CachedDocument.policy": "@ref LLP 0018#reuse-proof",
+              "CachedDocument.chances": "@ref LLP 0016#decisions",
               "CachedDocument.bytes": "@ref LLP 0018#reuse-proof",
               "CachedDocument.validatedSchema": "@ref LLP 0016#decisions",
               "CachedDocument.createParseFIFO/documents": "@ref LLP 0016#decisions"

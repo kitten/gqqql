@@ -265,6 +265,50 @@ test('evicts as many oldest entries as needed without refreshing hits or leaving
   expect(read(b)).not.toBe(second);
 });
 
+test('bounds second chances and makes room for a new working set', () => {
+  const read = CachedDocument.createParseFIFO(parse, policy);
+  const old = Array.from({ length: 128 }, (_, i) => query + ' #old' + i);
+  const next = Array.from({ length: 129 }, (_, i) => query + ' #new' + i);
+  const previous = old.map(read);
+  for (const doc of previous) {
+    expect(CachedDocument.validateStandard(schema, doc, policy, true)).toEqual([]);
+    expect(CachedDocument.validateStandard(schema, doc, policy, true)).toEqual([]);
+  }
+  old.forEach(read);
+  for (let i = 0; i < 5; i++) next.forEach(read);
+  const current = next.map(read);
+  for (let i = 0; i < next.length; i++) expect(read(next[i])).toBe(current[i]);
+  expect(read(old[0])).not.toBe(previous[0]);
+});
+
+test('falls back to the oldest entry after one pass over a fully reused cache', () => {
+  const read = CachedDocument.createParseFIFO(parse, policy);
+  const sources = Array.from({ length: 256 }, (_, i) => query + ' #' + i);
+  const documents = sources.map(read);
+  for (const doc of documents) {
+    for (let i = 0; i < 2; i++) CachedDocument.validateStandard(schema, doc, policy, true);
+  }
+  const newcomer = read(query);
+  expect(read(query)).toBe(newcomer);
+  expect(read(sources[0])).not.toBe(documents[0]);
+  expect(read(sources[1])).toBe(documents[1]);
+  expect(read(query)).not.toBe(newcomer);
+});
+
+test('rotating reused entries preserves byte charges and skips entries too large to coexist', () => {
+  const read = CachedDocument.createParseFIFO(parse, policy);
+  const a = padded('é', 4 * MiB);
+  const b = padded('漢', 4 * MiB);
+  const first = read(a);
+  const second = read(b);
+  for (let i = 0; i < 2; i++) CachedDocument.validateStandard(schema, first, policy, true);
+  read(query);
+  expect(read(a)).toBe(first);
+  expect(read(b)).not.toBe(second);
+  read(padded('all', limit));
+  expect(read(a)).not.toBe(first);
+});
+
 test('leaves a full cache untouched after syntax, Unicode or parser-limit rejection', () => {
   const limits = { maxSourceCodeUnits: limit, maxTokens: 3, maxSyntaxNesting: 1 };
   const read = CachedDocument.createParseFIFO(

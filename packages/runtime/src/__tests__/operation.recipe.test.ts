@@ -666,6 +666,32 @@ test('admits a plain operation during timed staged requests and reuses it inline
   expect(groups[6]).toBe(groups[5]);
 });
 
+test('keeps a warm recipe through one-off requests and replaces it as demand shifts', async () => {
+  let merged: object | undefined;
+  const runner = createRunner({
+    schema,
+    resolvers: {
+      'Query.row': (_, __, ___, field) => {
+        merged = field.mergedNodes;
+        return { id: 1, label: 'ok' };
+      },
+    },
+  });
+  async function run(id: number, count: number) {
+    const query = '{ row { id } row { label } } #' + id;
+    for (let i = 0; i < count; i++) {
+      expect((await runner.runOperation({ query }, host)).phase).toBe('execution');
+    }
+    return merged;
+  }
+  const hot = await run(0, 4);
+  expect(hot).toHaveLength(2);
+  for (let i = 1; i <= 800; i++) await run(i, 1);
+  expect(await run(0, 1)).toBe(hot);
+  for (let i = 1; i <= 1024; i++) await run(i, 1);
+  expect(await run(0, 1)).not.toBe(hot);
+});
+
 test('evicts cold host recipes without evicting documents or validation successes', async () => {
   const parseCache = new Map();
   const passed = vi.fn<ValidationRule>(() => ({}));

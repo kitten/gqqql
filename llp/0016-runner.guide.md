@@ -267,9 +267,16 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   preserving resident entries. Otherwise retain the first parser tree in
   place. Treat the document as readonly. Only in development, freeze it
   iteratively to catch accidental writes without another recursive descent.
-  Evict oldest entries until it fits both caps. Subtract each
-  stored charge on eviction. A hit returns the same tree without refreshing
-  its position or charging again. Keep registration independent of FIFO
+  On an open request that reuses a complete validation pass, give the
+  document three chances to survive eviction. Reset the count on reuse.
+  A parse hit alone earns none. On a miss that needs space, move the
+  oldest entry to the back and spend one chance if available. Evict it
+  instead if it cannot fit beside the new source or has no chances left.
+  Limit rotations to one pass over the original residents per insertion,
+  then evict in FIFO order. Subtract charges only on eviction. This keeps
+  recurring queries through short scans of one-off traffic while ensuring
+  stale documents eventually yield their slots. Trusted requests keep
+  plain FIFO order. Keep registration independent of FIFO
   residency (LLP 0015). Disable retention with `parseCache: false` on either transport.
   For trusted documents, ignore a supplied host cache and keep the runner FIFO.
   For open requests, accept a synchronous `get` and `set` cache dedicated to
