@@ -310,3 +310,61 @@ test('applies live scalar hooks when a visitor invokes ValuesOfCorrectTypeRule d
   };
   expect(validate(schema, document, [delegate])[0]).toBe(failure);
 });
+
+test('replays typed occurrences in order against live hooks and preserves error cutoffs', () => {
+  const schema = buildSchema(sdl);
+  const token = schema.getType('Token') as GraphQLScalarType;
+  const source =
+    'query Q($v:Token="default"){a:single(value:$v) b:boxed(value:{list:["x","y"]}) c:boxed(value:{list:"z"})}';
+  const document = parse(source);
+  const seen: string[] = [];
+  token.parseLiteral = node => {
+    seen.push(print(node));
+    return 'ok';
+  };
+  expect(validate(schema, document)).toEqual([]);
+  const passes = validationPasses(document, schema)!;
+  expect(passes.literals?.map(l => l.coordinate)).toEqual([
+    'Token',
+    'Box.list',
+    'Box.list',
+    'Box.list',
+  ]);
+  expect(seen).toEqual(['"default"', '"x"', '"y"', '"z"']);
+  const original = new GraphQLError('rejected');
+  token.parseLiteral = node => {
+    seen.push(print(node));
+    if (print(node) === '"x"') throw original;
+    return undefined;
+  };
+  for (const maxErrors of [0, 1, 2, 10]) {
+    seen.length = 0;
+    const actual = validate(schema, document, undefined, { maxErrors });
+    const warm = seen.slice();
+    seen.length = 0;
+    const cold = validate(schema, parse(source), undefined, { maxErrors });
+    expect(actual.map(e => e.toJSON())).toEqual(cold.map(e => e.toJSON()));
+    expect(warm).toEqual(seen);
+    if (maxErrors >= 2) expect(actual[1]).toBe(original);
+  }
+  token.parseLiteral = () => 1;
+  expect(validate(schema, document)).toEqual([]);
+  expect(passes.has(ValuesOfCorrectTypeRule)).toBe(false);
+});
+
+test('limits occurrence retention and follows replacement input coercion behind the default parser', () => {
+  const schema = buildSchema(sdl);
+  const token = schema.getType('Token') as GraphQLScalarType;
+  const parser = token.parseLiteral;
+  for (const length of [1, 64, 65]) {
+    const document = parse('{boxed(value:{list:[' + 'true '.repeat(length) + ']})}');
+    token.coerceInputValue = () => true;
+    expect(validate(schema, document)).toEqual([]);
+    expect(validationPasses(document, schema)?.literals?.length).toBe(
+      length <= 64 ? length : undefined,
+    );
+    token.coerceInputValue = () => undefined;
+    expect(validate(schema, document)).toHaveLength(length);
+    expect(token.parseLiteral).toBe(parser);
+  }
+});

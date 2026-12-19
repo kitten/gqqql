@@ -389,7 +389,9 @@ unattributed default. Derive coordinates on demand and use the ordinary
 printer for visible literals. Skip formatting when the host masks a thrown
 error, the shim returns the original GraphQL error, or a rejection only
 signals that the error budget was exceeded. Preserve supplied locations. Never replay
-source to locate an input.
+source to locate an input. The shim may capture bounded typed occurrences
+on a successful walk for subsequent live validation (LLP 0011). Replay
+them through the same rejection, masking and diagnostic limits.
 
 Bound the quoted literal and the embedded hook message independently.
 End each shortened prefix with `... (truncated)`. A

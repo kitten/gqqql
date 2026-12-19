@@ -192,6 +192,17 @@ test('checks introspection in foreign trees and replacements introduced by custo
     parse('{ __schema { types { fields { type { fields { type { fields { name } } } } } } } }'),
   );
   const replace: ValidationRule = () => ({ Document: () => deep });
+  for (const options of [
+    undefined,
+    { hideSuggestions: false },
+    { allowEmptySelectionSets: true },
+  ]) {
+    const parsed = parse('{value}');
+    expect(validate(schema, parsed, undefined, options)).toEqual([]);
+    expect(
+      validate(schema, parsed, [...specifiedRules, replace], options).map(error => error.message),
+    ).toEqual(['Maximum introspection depth exceeded']);
+  }
   expect(validate(schema, ordinary)).toEqual([]);
   expect(
     validate(schema, ordinary, [...specifiedRules, replace]).map(error => error.message),

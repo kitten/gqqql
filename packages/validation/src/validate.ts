@@ -221,6 +221,7 @@ export function validate(
   schema: Schema,
   document: ValidationDocument,
   options?: ValidationOptions,
+  replay?: readonly validate.LiteralCheck[],
 ): readonly ErrorRecord[] {
   const maxErrors = options?.maxErrors ?? Infinity;
   if (maxErrors !== Infinity && (!Number.isSafeInteger(maxErrors) || maxErrors < 0)) {
@@ -273,10 +274,22 @@ export function validate(
   let schemaIntrospection = false;
   const scalars = options?.scalars;
   const checkScalarLiteral = scalars?.size
-    ? (name: string, literal: Value, frames: readonly Frame[], depth: number) => {
+    ? (
+        name: string,
+        literal: Value,
+        frames: readonly Frame[],
+        depth: number,
+        position?: string,
+      ) => {
         const result = checkLiteral(name, scalars.get(name), literal);
         if (!result) return;
         checkedCustomLiteral = true;
+        if (traversal?.literals && !replay) {
+          const coordinate = frames[depth - 1].input?.coordinate ?? name;
+          if (traversal.literals.length === 64 || coordinate.length > 256) {
+            traversal.literals = undefined;
+          } else traversal.literals.push({ name, literal, coordinate });
+        }
         if (result.ok) {
           const inputs = options?.[inputPlan];
           const slot = inputs && inputSlot(inputs, frames, depth - 2);
@@ -296,7 +309,7 @@ export function validate(
           return report(result.error, true);
         }
 
-        const coordinate = context.frame.input?.coordinate ?? name;
+        const coordinate = position ?? frames[depth - 1].input?.coordinate ?? name;
         const message =
           'Expected value of type "' +
           name +
@@ -314,29 +327,35 @@ export function validate(
         report(options?.literalError?.(issue, literal) ?? issue, true);
       }
     : undefined;
-  const { context, enter, leave, operations, admission } = createContext(
-    schema,
-    document,
-    (message, coordinate) => {
-      report(coordinate === undefined ? { message } : { message, coordinate });
-    },
-    fragmentArguments,
-    standard,
-    checkScalarLiteral,
-    options,
-    external,
-    Math.min(maxErrors, diagnosticLimit),
-  );
-  const routes =
-    replacement ??
-    (profile?.incrementalDelivery
-      ? context.fragments.size
-        ? incrementalSchedule
-        : incrementalMergeGate
-      : context.fragments.size
-        ? standardSchedule
-        : standardMergeGate);
   try {
+    if (replay && checkScalarLiteral && !options?.[inputPlan]) {
+      for (const { name, literal, coordinate } of replay) {
+        checkScalarLiteral(name, literal, EMPTY, 0, coordinate);
+      }
+      return errors ?? EMPTY;
+    }
+    const { context, enter, leave, operations, admission } = createContext(
+      schema,
+      document,
+      (message, coordinate) => {
+        report(coordinate === undefined ? { message } : { message, coordinate });
+      },
+      fragmentArguments,
+      standard,
+      checkScalarLiteral,
+      options,
+      external,
+      Math.min(maxErrors, diagnosticLimit),
+    );
+    const routes =
+      replacement ??
+      (profile?.incrementalDelivery
+        ? context.fragments.size
+          ? incrementalSchedule
+          : incrementalMergeGate
+        : context.fragments.size
+          ? standardSchedule
+          : standardMergeGate);
     const checks =
       standard || replacement ? routes.rules.map(rule => rule.prepare(context)) : undefined;
     let visitors = !replacement && customRules ? customRules.map(rule => rule(context)) : undefined;
@@ -450,8 +469,14 @@ export function validate(
 }
 
 export declare namespace validate {
+  interface LiteralCheck {
+    readonly name: string;
+    readonly literal: Value;
+    readonly coordinate: string;
+  }
   interface Options extends ValidationOptions {
     readonly traversal?: {
+      literals?: LiteralCheck[];
       checkedCustomLiteral: boolean;
       schemaIntrospection: boolean;
     };

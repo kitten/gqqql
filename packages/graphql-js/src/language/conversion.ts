@@ -26,6 +26,7 @@ import type {
   VariableDefinitionNode,
 } from './ast';
 import type { GraphQLSchema } from '../schema/index';
+import type { validate as NativeValidation } from '@gqqql/validation/internal';
 import type { ValidationRule } from '../validation';
 import { Kind } from './kinds';
 import { foldLists } from './lists';
@@ -233,8 +234,13 @@ export function isNode(value: unknown): value is ASTNode {
   );
 }
 
+export interface ValidationPasses extends WeakSet<ValidationRule | readonly ValidationRule[]> {
+  modes?: ValidationPasses[];
+  literals?: readonly NativeValidation.LiteralCheck[];
+}
+
 class DocumentView {
-  passes?: WeakMap<GraphQLSchema, WeakSet<ValidationRule | readonly ValidationRule[]>>;
+  passes?: WeakMap<GraphQLSchema, ValidationPasses>;
   constructor(readonly native: NativeDocument) {}
 }
 
@@ -776,15 +782,25 @@ export function parsedDocument(document: DocumentNode): NativeDocument | undefin
   if (view instanceof DocumentView) return view.native;
 }
 
-export function validationPasses(document: DocumentNode, schema: GraphQLSchema, create = true) {
+export function validationPasses(
+  document: DocumentNode,
+  schema: GraphQLSchema,
+  create = true,
+  mode = 0,
+) {
   const owner = nativeByView.get(document);
   if (!(owner instanceof DocumentView)) return;
-  if (!create) return owner.passes?.get(schema);
 
-  const passes = (owner.passes ??= new WeakMap());
-  let rules = passes.get(schema);
-  if (!rules) passes.set(schema, (rules = new WeakSet()));
-  return rules;
+  let rules = owner.passes?.get(schema);
+  if (!create) return mode ? rules?.modes?.[mode] : rules;
+  if (!rules) {
+    const passes = (owner.passes ??= new WeakMap());
+    passes.set(schema, (rules = new WeakSet()));
+  }
+  if (!mode) return rules;
+
+  const modes = (rules.modes ??= []);
+  return (modes[mode] ??= new WeakSet<ValidationRule | readonly ValidationRule[]>());
 }
 
 /** Returns the native representation of a GraphQL.js document. */
