@@ -105,6 +105,7 @@ interface SharedPlan extends Attempt {
   readonly sole: boolean;
   readonly budget: { remaining: number };
   others?: Attempt[];
+  recent?: boolean;
 }
 
 type VariableArguments = NonNullable<ReturnType<typeof compileArgumentRecipe>>;
@@ -130,7 +131,51 @@ interface Program extends CompiledRecipe {
   readonly fragments: OperationPlan['fragments'];
 }
 
-export type RecipeCache = WeakMap<ValidationDocument, 1 | 2 | SharedPlan>;
+type RecipeEntry = 1 | 2 | SharedPlan;
+export type RecipeCache = WeakMap<ValidationDocument, RecipeEntry>;
+
+// @ref LLP 0009#operation-recipes
+class HostRecipeCache extends WeakMap<ValidationDocument, RecipeEntry> {
+  readonly slots: WeakRef<ValidationDocument>[] = [];
+  next = 0;
+  stride = 0;
+
+  constructor(readonly capacity: number) {
+    super();
+  }
+
+  override set(document: ValidationDocument, entry: RecipeEntry): this {
+    if (typeof entry === 'object') {
+      const slots = this.slots;
+      if (slots.length < this.capacity) slots.push(new WeakRef(document));
+      else {
+        let index = this.next;
+        this.stride = (this.stride + 1) % this.capacity;
+        this.next = (index + this.stride) % this.capacity;
+        for (;;) {
+          const previous = slots[index].deref();
+          if (previous) {
+            const plan = super.get(previous);
+            if (typeof plan === 'object' && plan.recent) {
+              plan.recent = false;
+              index = index === 0 ? this.capacity - 1 : index - 1;
+              continue;
+            }
+            super.delete(previous);
+          }
+          slots[index] = new WeakRef(document);
+          break;
+        }
+      }
+    }
+    return super.set(document, entry);
+  }
+}
+
+export function createHostRecipeCache(capacity: number): RecipeCache {
+  return new HostRecipeCache(capacity);
+}
+
 const programs: RecipeCache = new WeakMap();
 const maxAttempts = 8;
 
@@ -161,12 +206,14 @@ export function findOperationRecipe(
         ? entry.sole
         : entry.operation.name === selector
   ) {
+    if (host && entry.program) entry.recent = true;
     return entry.program;
   }
   if (entry.sole || (!selected && selector === null)) return;
   if (entry.others) {
     for (const other of entry.others) {
       if (selected ? other.operation === selected : other.operation.name === selector) {
+        if (host && other.program) entry.recent = true;
         return other.program;
       }
     }

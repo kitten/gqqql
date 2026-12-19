@@ -291,7 +291,9 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   error cutoff, budget rejection or exception.
   Reuse structural plans for queries and mutations only when the HTTP or
   WebSocket runner verifies the document in its FIFO or host cache. Use a
-  runner-local weak document map for host recipes. Host eviction releases
+  runner-local weak document map for host recipes. Limit it to 256 documents
+  with attempts, independently of the host's parse cache. Evicting recipes
+  leaves parsing and validation proofs intact (LLP 0009). Host eviction releases
   the entry once the document is unreachable, and releasing the runner
   drops the map even when the host keeps the document. For open requests,
   require a validation cache hit covering standard admission and every

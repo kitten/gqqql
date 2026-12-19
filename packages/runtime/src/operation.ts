@@ -9,7 +9,7 @@ import {
   operationDeadline,
   subscriptionEventDeadline,
   validatedDocument,
-  type RecipeCache,
+  createHostRecipeCache,
   type ExecutionDeadline,
   type StreamCancellation,
   type ExecutionIntegrationOptions,
@@ -25,7 +25,7 @@ import {
   type Schema,
 } from '@gqqql/schema/internal';
 import { resolveEnumValues, inputPlan, InputPlan } from '@gqqql/values/internal';
-import { CachedDocument, standardValidationHit } from './document';
+import { CachedDocument, maxDocuments, standardValidationHit } from './document';
 import { HTTPRequestError, type RequestParameters } from './request';
 import type { RunnerSettings } from './options';
 import type { RunnerPhase } from './runner';
@@ -107,7 +107,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
       ? CachedDocument.createParseFIFO(parseQuery, security)
       : undefined;
   const allowRecipe = configuredParseCache !== false;
-  const hostRecipes: RecipeCache | undefined = configuredParseCache ? new WeakMap() : undefined;
+  const hostRecipes = configuredParseCache ? createHostRecipeCache(maxDocuments) : undefined;
   const trusted =
     options.trustedDocuments === undefined
       ? undefined

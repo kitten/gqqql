@@ -186,9 +186,6 @@
               "CachedDocument.validatedSchema": "@ref LLP 0016#decisions",
               "CachedDocument.createParseFIFO/documents": "@ref LLP 0016#decisions"
             },
-            "packages/runtime/src/operation.ts": {
-              "prepareRunner/hostRecipes": "@ref LLP 0016#decisions"
-            },
             "packages/runtime/src/index.ts": {
               "createGraphQL/imports": "@ref LLP 0017#profile-boundaries"
             },

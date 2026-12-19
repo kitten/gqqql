@@ -30,7 +30,7 @@ function freezeTree(root: Document): void {
   }
 }
 
-const maxDocuments = 256;
+export const maxDocuments = 256;
 const maxBytes = 8 * 1024 * 1024;
 function sourceBytes(source: string) {
   let bytes = source.length;

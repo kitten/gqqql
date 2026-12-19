@@ -76,6 +76,18 @@ For host caches, keep that map on the runner so a surviving host entry
 cannot keep its recipes alive after runner disposal. Hold the schema key
 weakly. Use ordinary execution on a different schema.
 
+For a host cache, give each runner a clock of 256 weak document references.
+Claim one slot on the first compilation attempt, including a failed one.
+Keep initial sighting counts on weak keys outside the clock so one-off
+requests cannot displace recipes. A successful lookup marks the document
+for one more turn. When full, start successive searches at triangular
+offsets modulo 256 (0, 1, 3, 6, ...). This visits every starting slot in
+256 replacements and avoids following a sequential scan just above capacity.
+Walk backwards past marked slots, clearing their marks, and replace the
+first unmarked or collected slot. Drop all attempts
+for that document together. A later request starts counting sightings again.
+Leave host documents, validation successes and active executions alone.
+
 Retain up to eight operation attempts per document, including failures.
 Recheck the selected operation, slots and budget after validation callbacks can reenter execution.
 Give the first operation a direct lookup and allocate the short list of
@@ -183,9 +195,9 @@ positions. Use a temporary binding index for every other wide layout.
 
 Bound the retained recipe by both authored size and an absolute limit.
 Allow 512 accounting bytes per definition or selection up to 128 KiB per
-document across all operations. This limits the default 256-entry
-FIFO to 32 MiB of recipe charges, independent of its source byte budget
-(LLP 0016). Documents held outside the FIFO retain the same per-document
+document across all operations. This limits both the default FIFO and
+a runner's host recipe cache to 32 MiB of recipe charges each, independent
+of source bytes (LLP 0016). Direct execution has the same per-document
 limit without a shared budget.
 These charges estimate structural storage, not heap size.
 Charge the fragment index, selection inspection, concrete expansion,

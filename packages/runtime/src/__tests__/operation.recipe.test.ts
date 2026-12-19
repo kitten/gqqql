@@ -665,3 +665,52 @@ test('admits a plain operation during timed staged requests and reuses it inline
   });
   expect(groups[6]).toBe(groups[5]);
 });
+
+test('evicts cold host recipes without evicting documents or validation successes', async () => {
+  const parseCache = new Map();
+  const passed = vi.fn<ValidationRule>(() => ({}));
+  let merged: object | undefined;
+  const runner = createRunner({
+    schema,
+    parseCache,
+    additionalRules: [passed],
+    resolvers: {
+      'Query.row': (_, __, ___, field) => {
+        merged = field.mergedNodes;
+        return { id: 1, label: 'ok' };
+      },
+    },
+  });
+  async function run(id: number, count = 1) {
+    const input = { query: '{ row { id } row { label } } #' + id };
+    for (let i = 0; i < count; i++) {
+      merged = undefined;
+      const result = await runner.runOperation(input, host);
+      expect(result.phase).toBe('execution');
+      expect(merged).toHaveLength(2);
+    }
+    return merged;
+  }
+
+  const groups = [];
+  for (let id = 0; id < 256; id++) groups.push(await run(id, 4));
+  const hot = groups[0];
+  const cold = groups[255];
+  expect(await run(0)).toBe(hot);
+  groups.push(await run(256, 4));
+  expect(await run(0)).toBe(hot);
+  expect(await run(255)).not.toBe(cold);
+  groups[255] = await run(255, 2);
+  expect(await run(255)).toBe(groups[255]);
+
+  for (let pass = 0; pass < 3; pass++) {
+    let hits = 0;
+    for (let id = 0; id < groups.length; id++) {
+      if ((await run(id)) === groups[id]) hits++;
+      else groups[id] = await run(id, 2);
+    }
+    expect(hits).toBeGreaterThan(230);
+  }
+  expect(parseCache.size).toBe(257);
+  expect(passed).toHaveBeenCalledTimes(257);
+});

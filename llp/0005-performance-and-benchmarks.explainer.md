@@ -72,7 +72,7 @@ expire with their keys. Shared bindings/defaults remain within that budget.
 Charge retained source once in UTF-8 bytes. Keep the charge on the admitted
 document and a running total on its FIFO. Do not retain a second encoding
 or maintain a separate source index. The byte budget bounds retained source
-text alone. Host caches own their eviction policy.
+text alone. Hosts own document eviction. Runners separately bound host recipe retention (LLP 0009).
 
 Exact-source, profile and policy proof governs reuse from HTTP and host
 caches ([LLP 0018](0018-runner-security.guide.md#reuse-proof)). Shim identity
