@@ -208,7 +208,11 @@ when investigating projection or recipe module layout (LLP 0009).
 
 ## Security policy comparisons
 
-Compare baseline and policy builds using the same schema, inputs, Node runtime,
+Run `GQQQL_BENCH_FULL=1 pnpm run bench runtime.bench.ts -t "operation cost"`
+for the decoded connection rows. Use the same two-item page with a weighted
+connection and unsized edges. Check disabled, admitted at eight and rejected
+at seven on warm, uncached and trusted documents. Keep response limits
+enabled in these policy probes. Compare baseline and policy builds using the same schema, inputs, Node runtime,
 launch path, heap settings, warmup and timing windows. Measure decoded operations
 first, then adapter and WebSocket end-to-end paths; verify rejection shapes on
 both decoded and wire boundaries. [LLP 0018](0018-runner-security.guide.md#benchmark-and-release-checks)
