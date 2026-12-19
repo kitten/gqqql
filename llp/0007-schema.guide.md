@@ -25,7 +25,9 @@
 Set `fieldPolicies` at schema construction for native runner pagination,
 bulk-ID inputs and opt-in operation cost. Check coordinate declarations and numeric
 limits at schema construction. Reject unknown field policy keys, including
-nested pagination and bulk-ID options. Report the coordinate and option path.
+nested pagination, bulk-ID and cost multiplier options. Check the declared
+size arguments against the field's Int arguments and reject competing
+pagination and cost multipliers on one field (LLP 0018). Report the coordinate and option path.
 Borrow readonly explicit policy declarations and
 their nested options by reference. Derive an effective coordinate map for each
 new schema graph, retaining the explicit declarations as private, non-enumerable

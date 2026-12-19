@@ -563,3 +563,90 @@ test.each([Infinity, 0, -1, 1.5, 2 ** 53, null, 'allow'])(
     ).toThrow('unknownListSize');
   },
 );
+
+const catalog = `
+  type Query {
+    feed(first: Int, last: Int): Feed
+    popular(n: Int = 3): [Item]
+    filtered(n: Int): [Item]
+    recent(n: Int): Feed
+    totals: [[Int]]
+  }
+  type Feed { edges: [Edge] count: Int }
+  type Edge { node: Item }
+  type Item { id: ID tags: [String] }
+`;
+const prices: Policies = {
+  'Query.feed': {
+    costWeight: 2,
+    costMultiplier: { sizeArguments: ['first', 'last'], defaultSize: 4 },
+  },
+  'Query.popular': { costMultiplier: { sizeArguments: ['n'], defaultSize: 7 } },
+  'Query.filtered': { costMultiplier: { sizeArguments: ['n'] } },
+  'Query.recent': { pagination: { sizeArgument: 'n', maxSize: 5 } },
+  'Query.totals': { costMultiplier: 6 },
+  'Item.tags': { costMultiplier: 3 },
+};
+
+test.each([
+  ['{ totals }', 6],
+  ['{ feed(first: 2) { edges { node { id tags } } } }', 2 * (2 + 1 + 1 + 1 + 3)],
+  ['{ feed(last: 500) { edges { node { id } } } }', 500 * 5],
+  ['{ feed(first: 8, last: 2) { count } }', 8 * 3],
+  ['{ feed(first: 0) { count } }', 3],
+  ['{ feed { count } }', 12],
+  ['{ feed(last: null) { count } }', 12],
+  ['{ popular { id } }', 6],
+  ['{ popular(n: null) { id } }', 14],
+  ['{ popular(n: 0) { id } }', 1],
+  ['{ recent(n: 9) { edges { node { id } } } }', 5 * 4],
+  ['query($n: Int = 2) { popular(n:$n) { id } }', 4],
+  ['query($n: Int) { popular(n:$n) { id } }', 6],
+  ['{ popular(n:2) { id } popular(n:2) { tags } }', 2 * (1 + 1 + 3)],
+  ['{ popular(n:2) { ...F } more: popular(n:3) { ...F } } fragment F on Item { tags }', 5 * 4],
+] as const)('prices explicit multipliers in %s', async (query, total) => {
+  await expectPinned(false, { name: query, sdl: catalog, policies: prices, query, total });
+});
+
+test('uses the fallback only for absent sizes and permits explicit flattened estimates in strict mode', async () => {
+  const schema = schemaFor(false, catalog, prices);
+  const query = '{ filtered { tags } }';
+  expect(await accepts(false, schema, query, undefined, 12, 3)).toBe(true);
+  expect(await accepts(false, schema, query, undefined, 11, 3)).toBe(false);
+  expect(await accepts(false, schema, query, undefined, 100, 'reject')).toBe(false);
+  expect(await accepts(false, schema, '{ totals popular { tags } }', undefined, 18, 'reject')).toBe(
+    true,
+  );
+});
+
+test('uses the concrete defaults and size argument choices on abstract branches', async () => {
+  await expectPinned(false, {
+    name: 'concrete sizes',
+    sdl: `
+      interface Group { items(first: Int, last: Int): [Int] }
+      type A implements Group { items(first: Int = 2, last: Int): [Int] }
+      type B implements Group { items(first: Int = 3, last: Int): [Int] }
+      type C implements Group { items(first: Int = 3, last: Int): [Int] }
+      type Query { group: Group }
+    `,
+    policies: {
+      'Group.items': { costMultiplier: { sizeArguments: ['first'] } },
+      'C.items': { costMultiplier: { sizeArguments: ['last'] } },
+    },
+    query: '{ group { items(last: 7) } }',
+    total: 1 + 2 + 3 + 7,
+  });
+});
+
+test('binds cost arguments through nested fragment scopes', async () => {
+  await expectPinned(true, {
+    name: 'cost bindings',
+    sdl: catalog,
+    policies: prices,
+    query: `query($size:Int) { ...F(n:$size) }
+      fragment F($n:Int) on Query { ...G(n:$n) }
+      fragment G($n:Int) on Query { popular(n:$n) { tags } }`,
+    variables: { size: 5 },
+    total: 20,
+  });
+});

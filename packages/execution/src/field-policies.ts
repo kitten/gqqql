@@ -144,10 +144,30 @@ function hasInputPolicy(policy: FieldPolicy | undefined): boolean {
   return policy !== undefined && ('pagination' in policy || 'bulkIds' in policy);
 }
 
+function usesArguments(policy: FieldPolicy | undefined): boolean {
+  return hasInputPolicy(policy) || typeof policy?.costMultiplier === 'object';
+}
+
 function samePolicy(a: FieldPolicy | undefined, b: FieldPolicy | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   if ((a.costWeight ?? 1) !== (b.costWeight ?? 1)) return false;
+
+  const ma = a.costMultiplier;
+  const mb = b.costMultiplier;
+  if (ma !== mb) {
+    if (
+      typeof ma !== 'object' ||
+      typeof mb !== 'object' ||
+      ma.defaultSize !== mb.defaultSize ||
+      ma.sizeArguments.length !== mb.sizeArguments.length
+    ) {
+      return false;
+    }
+    for (let i = 0; i < ma.sizeArguments.length; i++) {
+      if (ma.sizeArguments[i] !== mb.sizeArguments[i]) return false;
+    }
+  }
 
   const pa = a.pagination;
   const pb = b.pagination;
@@ -280,6 +300,7 @@ interface SchemaPolicyCache {
   derivedCount: number;
   readonly argKeys: WeakMap<SchemaField, string>;
   policyFieldNames?: ReadonlySet<string>;
+  costArguments?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 const DERIVED_GROUP_CAP = 256;
@@ -412,7 +433,7 @@ function boundaries(
     const returnType = field ? schema.types.get(unwrapType(field.type)) : undefined;
     const depth = field ? listDepth(field) : 0;
     const policy = schema.fieldPolicies?.[object.name + '.' + name];
-    const input = hasInputPolicy(policy);
+    const input = usesArguments(policy);
 
     if (i) {
       let split =
@@ -487,7 +508,7 @@ function boundaries(
         const ret = field ? schema.types.get(unwrapType(field.type)) : undefined;
         const depth = field ? listDepth(field) : 0;
         const policy = schema.fieldPolicies?.[object.name + '.' + name];
-        const input = hasInputPolicy(policy);
+        const input = usesArguments(policy);
         if (
           i &&
           (Boolean(prevF) !== Boolean(field) ||
@@ -610,6 +631,26 @@ function policyFieldNames(schema: Schema, cache: SchemaPolicyCache): ReadonlySet
   return names;
 }
 
+function costArgumentNames(schema: Schema, cache: SchemaPolicyCache) {
+  if (cache.costArguments) return cache.costArguments;
+
+  const names = new Map<string, Set<string>>();
+  const policies = schema.fieldPolicies;
+  if (policies) {
+    for (const coordinate of Object.keys(policies)) {
+      const multiplier = policies[coordinate].costMultiplier;
+      if (typeof multiplier !== 'object') continue;
+
+      const field = coordinate.slice(coordinate.indexOf('.') + 1);
+      let args = names.get(field);
+      if (!args) names.set(field, (args = new Set()));
+      for (const name of multiplier.sizeArguments) args.add(name);
+    }
+  }
+  cache.costArguments = names;
+  return names;
+}
+
 function collectVariablesInValue(value: Value, target: Set<string>): void {
   if (value.kind === Kind.Variable) {
     target.add(value.name);
@@ -708,6 +749,7 @@ function analyzeFragmentArguments(
   cache: SchemaPolicyCache,
   scalars: ReadonlyMap<string, ScalarHooks> | undefined,
   validated: boolean,
+  costed: boolean,
 ): FragmentAnalysis {
   const relevant = new Map<Fragment, readonly VariableDefinition[]>();
   const spreads = new Map<
@@ -754,6 +796,7 @@ function analyzeFragmentArguments(
 
   const schema = operation.schema;
   const fieldNames = policyFieldNames(schema, cache);
+  const costArguments = costed ? costArgumentNames(schema, cache) : undefined;
   const hasScalars = Boolean(scalars?.size);
   const opVarDefs = new Map<string, VariableDefinition>();
   for (const def of operation.operation.variables) opVarDefs.set(def.name, def);
@@ -797,6 +840,19 @@ function analyzeFragmentArguments(
               for (const arg of node.arguments) collectVariablesInValue(arg.value, usedVars);
               for (const name of usedVars) {
                 if (ownerVars.has(name)) ownerRelevant.add(name);
+              }
+            }
+          } else if (ownerRelevant && costArguments) {
+            const names = costArguments.get(node.name);
+            if (names) {
+              for (const arg of node.arguments) {
+                if (
+                  names.has(arg.name) &&
+                  arg.value.kind === Kind.Variable &&
+                  ownerVars.has(arg.value.name)
+                ) {
+                  ownerRelevant.add(arg.value.name);
+                }
               }
             }
           }
@@ -1116,6 +1172,37 @@ type WalkVisit =
       groupCost?: number;
     };
 
+function estimatedSize(
+  policy: Exclude<FieldPolicy['costMultiplier'], number | undefined>,
+  field: FieldPlan | WalkField,
+  variables: ValueMap,
+): number | ErrorRecord | undefined {
+  const args = field.node.arguments;
+  const indexed = args.length > 1 ? new Map(args.map(arg => [arg.name, arg.value])) : undefined;
+  const single = args[0];
+  let size: number | undefined;
+  for (const name of policy.sizeArguments) {
+    const supplied = indexed ? indexed.get(name) : single?.name === name ? single.value : undefined;
+    let value =
+      supplied?.kind === Kind.Int
+        ? Number(supplied.value)
+        : supplied?.kind === Kind.Null
+          ? null
+          : literal(supplied, variables);
+    if (value === undefined) {
+      const fallback = field.definition.argumentMap.get(name)?.defaultValue;
+      if (fallback?.kind === Kind.Int) value = Number(fallback.value);
+    }
+    if (value == null) continue;
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      return inputIssue('The GraphQL cost size must be a non-negative integer.');
+    }
+    size = Math.max(size ?? 0, value);
+  }
+
+  return size ?? policy.defaultSize;
+}
+
 function applyFieldPolicy(
   coercion: Coercion,
   policies: Readonly<Record<string, FieldPolicy>>,
@@ -1194,7 +1281,13 @@ export function prepareFieldPolicies(
   const cache = schemaCache(schema);
   const fragmentBindings = operation.bindings;
   const analysis = fragmentBindings
-    ? analyzeFragmentArguments(operation, cache, fragmentBindings.inputs.scalars, validated)
+    ? analyzeFragmentArguments(
+        operation,
+        cache,
+        fragmentBindings.inputs.scalars,
+        validated,
+        ceiling !== Infinity,
+      )
     : undefined;
 
   let walkApplied: Map<Field, Map<string, Map<ValueMap, AppliedField>>> | undefined;
@@ -1410,17 +1503,27 @@ export function prepareFieldPolicies(
 
   function chargeField(
     visit: WalkVisit,
-    definition: SchemaField,
+    field: FieldPlan | WalkField,
+    bound: ValueMap,
     policy: FieldPolicy | undefined,
     applied: AppliedField | undefined,
   ): number | ErrorRecord {
     if (ceiling === Infinity) return 1;
 
-    let lists = listDepth(definition);
+    const multiplier = policy?.costMultiplier;
+    let lists = listDepth(field.definition);
+    const size =
+      typeof multiplier === 'object'
+        ? estimatedSize(multiplier, field, bound)
+        : (multiplier ?? applied?.pageSize);
+    if (typeof size === 'object') return size;
+
     let page = 1;
-    if (lists && applied?.pageSize !== undefined) {
-      page = applied.pageSize;
-      lists--;
+    if (size !== undefined) {
+      page = lists ? size : Math.max(1, size);
+      lists = multiplier !== undefined ? 0 : Math.max(0, lists - 1);
+    } else if (!lists && (multiplier !== undefined || (applied && policy?.pagination))) {
+      lists = 1;
     }
     if (lists) {
       if (unknownListSize === 'reject') {
@@ -1572,7 +1675,7 @@ export function prepareFieldPolicies(
               : undefined;
           if (applied && !applied.result.ok) return applied.result.error;
 
-          const page = chargeField(visit, field.definition, policy || undefined, applied);
+          const page = chargeField(visit, field, field.variables, policy || undefined, applied);
           if (typeof page !== 'number') return page;
 
           if (!field.children) continue;
@@ -1726,7 +1829,7 @@ export function prepareFieldPolicies(
             (rootApplied ??= new Map()).set(field, applied.result);
           }
 
-          const page = chargeField(visit, field.definition, policy || undefined, applied);
+          const page = chargeField(visit, field, bound, policy || undefined, applied);
           if (typeof page !== 'number') return page;
 
           const { children, namedReturnType } = field;
@@ -1761,7 +1864,7 @@ export function prepareFieldPolicies(
             : undefined;
         if (applied && !applied.result.ok) return applied.result.error;
 
-        const page = chargeField(visit, field.definition, policy || undefined, applied);
+        const page = chargeField(visit, field, field.variables, policy || undefined, applied);
         if (typeof page !== 'number') return page;
 
         if (!field.children) continue;

@@ -218,8 +218,9 @@ metadata even for rest/default parameters whose length is zero. A required fourt
 parameter is incompatible with true or a dynamic boolean override. No resolver
 wrapper or resolver-view construction belongs on a plain path.
 
-Store typed fieldPolicies on schema metadata. Pagination sizeArgument accepts only
-that field's Int/Int! args; bulkIds.argument accepts one ID-list layer with either
+Store typed fieldPolicies on schema metadata. Restrict pagination.sizeArgument
+and costMultiplier.sizeArguments to that field's Int/Int! arguments.
+bulkIds.argument accepts one ID-list layer with either
 nullability. Runtime normalization owns positive safe integer/Infinity checks,
 default sizes/limits and finite costWeight (LLP 0018). Do not infer policy validity
 from TypeScript number alone or store a separate bundle policy registry.

@@ -360,6 +360,28 @@ Use nonnegative integer additions and multiplications. Stop above the safe
 integer ceiling, including on overflow. Keep zero-multiplicity paths out
 of the charged total even when their theoretical products would overflow.
 
+Use `costMultiplier` for estimates that must leave resolver arguments
+unchanged. A fixed positive safe integer represents the flattened size
+of the field across all its list layers. Alternatively, declare a nonempty
+`sizeArguments` array of Int argument names. Use the largest non-null
+value to model alternative sizes such as first and last. Read only those
+validated integer literals, coerced variable bindings and concrete schema
+defaults. Apply a schema default to omission, including a missing variable,
+and keep explicit null distinct. Reject negative sizes as input errors.
+If none supplies a size, use the optional positive safe integer `defaultSize`,
+then the unknown-size policy. Never coerce unrelated arguments for an
+estimate. Reserve pagination for actual argument defaults and clamps.
+Reject simultaneous declarations on one field.
+
+A non-list field ordinarily has M = 1. With pagination or a cost multiplier,
+scale its weight and entire subtree by the effective size, at least one
+even for a zero page. This prices a connection even when only metadata
+is selected. If the size is missing, use the unknown-size policy once.
+Each selected child list still has its own multiplier. Use one on a child
+whose fanout is already priced by the parent. This trades precision on
+connection metadata for one uniform traversal and reuse of subtree totals
+independent of the incoming page size.
+
 Default to one item per unknown wrapper. This charges the selected subtree
 once on a partially annotated schema. It gives no upper bound on actual
 fanout, resolver calls, I/O, event count or time. Set a positive safe integer
@@ -379,7 +401,7 @@ type lists. Combine boundaries for the current selection within the request.
 Stop indexing the scope as soon as every object has its own group.
 Collect fields together for adjacent objects that agree on field presence,
 return-type compatibility, list nesting, effective policy, fragment applicability
-and—when a pagination or bulk-ID policy applies—concrete argument definitions
+and, for argument-dependent policies, concrete argument definitions
 (argument names, types and default values). Group adjacent concrete object
 return types narrowed from an abstract field within a bounded per-schema
 derived-group cache (reusing identical possible-type lists such as
@@ -393,7 +415,8 @@ Finish the first object in traversal order before charging the rest of
 its group. Preserve deadline checks and input error order. Check the
 deadline when indexing a new field or condition and on each newly opened
 concrete scope. Charge the sum at every use with its own list multiplicity.
-When the schema declares field policies, omit traversal only with an
+With an unlimited ceiling and only cost declarations, skip the walk
+entirely. When the schema declares input policies, omit traversal only with an
 unlimited cost ceiling and proof that every reachable selection is fixed
 and no selected concrete field has a pagination or bulk ID policy. Preserve every scope and final input deadline check.
 Retain the timed walk for merged scopes and abstract type expansion, where
@@ -413,9 +436,10 @@ Apply the same reuse rule to abstract return types when no cost is charged.
 Share operation variables and equivalent fragment inputs within the
 request (LLP 0017). For validated fragment-argument operations, restrict
 policy-walk fragment coercion and binding deduplication to the fixed-point
-subset of fragment variables relevant to inclusion directives, pagination or
-bulk-ID field arguments, custom-scalar scopes and fallible spread coercions;
-retain full binding checks on unvalidated documents. Charge every path even
+subset of fragment variables relevant to inclusion directives, cost size arguments
+under a finite ceiling, pagination or bulk-ID field arguments, custom-scalar
+scopes and fallible spread coercions.
+Retain full binding checks on unvalidated documents. Charge every path even
 when it shares a binding.
 Check the deadline throughout traversal, including for trusted
 documents. Do not reuse subtree costs from
@@ -880,6 +904,7 @@ native AST provenance.
 | Bulk list argument | `argument` · schema argument name |
 | Bulk list ceiling | `maxIds` · 50 list entries |
 | Cost weight | `costWeight` · integer units per field occurrence before list multiplication, omitted means unit weight |
+| Cost multiplier | `costMultiplier` · fixed estimate or `{ sizeArguments, defaultSize? }` |
 | Unknown list size | `security.unknownListSize` · positive safe integer (default 1) or `'reject'` |
 | Cost ceiling | `maxOperationCost` · weighted units, default `Infinity` |
 | Work-limit error code | `OPERATION_LIMIT_EXCEEDED` |

@@ -1,6 +1,6 @@
 // @ref LLP 0018#before-execution
 import { Kind } from '@gqqql/ast';
-import { unwrapType, type NamedType, type Schema } from './model';
+import { unwrapType, type Field, type NamedType, type Schema } from './model';
 
 type Policies = NonNullable<Schema['fieldPolicies']>;
 type FieldPolicy = Policies[string];
@@ -36,6 +36,20 @@ function checkLimit(value: number | undefined, coordinate: string, name: string)
   }
 }
 
+function checkSizeArgument(field: Field, name: string, path: string): void {
+  const definition = field.argumentMap.get(name);
+  const arg = definition?.type.kind === Kind.NonNullType ? definition.type.type : definition?.type;
+  if (arg?.kind !== Kind.NamedType || arg.name !== 'Int') {
+    throw new TypeError(path + ' requires an Int size argument.');
+  }
+}
+
+function checkCost(value: number, path: string): void {
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new RangeError(path + ' must be a positive safe integer.');
+  }
+}
+
 function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Policies): Policies {
   const policies: Record<string, FieldPolicy> = Object.create(null);
   let hasInterfacePolicies = false;
@@ -49,20 +63,14 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
     if (!field || extra !== undefined) {
       throw new TypeError('Unknown field-policy coordinate: ' + coordinate + '.');
     }
-    checkKeys(value, coordinate, ['pagination', 'bulkIds', 'costWeight']);
+    checkKeys(value, coordinate, ['pagination', 'bulkIds', 'costWeight', 'costMultiplier']);
     if (value.pagination !== undefined) {
       checkKeys(value.pagination, coordinate + '.pagination', [
         'sizeArgument',
         'defaultSize',
         'maxSize',
       ]);
-      const { sizeArgument } = value.pagination;
-      const definition = field.argumentMap.get(sizeArgument);
-      const arg =
-        definition?.type.kind === Kind.NonNullType ? definition.type.type : definition?.type;
-      if (arg?.kind !== Kind.NamedType || arg.name !== 'Int') {
-        throw new TypeError(coordinate + ' pagination requires an Int size argument.');
-      }
+      checkSizeArgument(field, value.pagination.sizeArgument, coordinate + ' pagination');
       checkLimit(value.pagination.defaultSize, coordinate, 'defaultSize');
       checkLimit(value.pagination.maxSize, coordinate, 'maxSize');
     }
@@ -83,10 +91,26 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
       }
       checkLimit(value.bulkIds.maxIds, coordinate, 'maxIds');
     }
-    if (value.costWeight !== undefined) {
-      checkLimit(value.costWeight, coordinate, 'costWeight');
-      if (value.costWeight === Infinity) {
-        throw new RangeError(coordinate + ' costWeight must be finite.');
+    if (value.costWeight !== undefined) checkCost(value.costWeight, coordinate + ' costWeight');
+    const multiplier = value.costMultiplier;
+    if (multiplier !== undefined) {
+      const path = coordinate + '.costMultiplier';
+      if (value.pagination) throw new TypeError(path + ' cannot be combined with pagination.');
+      if (typeof multiplier === 'number') {
+        checkCost(multiplier, path);
+      } else {
+        if (
+          !multiplier ||
+          !Array.isArray(multiplier.sizeArguments) ||
+          !multiplier.sizeArguments.length
+        ) {
+          throw new TypeError(path + ' requires a nonempty sizeArguments array.');
+        }
+        checkKeys(multiplier, path, ['sizeArguments', 'defaultSize']);
+        for (const argument of multiplier.sizeArguments) checkSizeArgument(field, argument, path);
+        if (multiplier.defaultSize !== undefined) {
+          checkCost(multiplier.defaultSize, path + '.defaultSize');
+        }
       }
     }
     if (type.kind === Kind.InterfaceType) hasInterfacePolicies = true;

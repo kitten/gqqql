@@ -257,4 +257,6 @@ The event source determines the type passed to the field’s `resolve` callback.
 ### `type FieldPolicy<A>`
 
 The argument map `A` restricts which argument names can serve as page sizes
-or lists of IDs. A policy can also assign a cost to each field use.
+or lists of IDs. Use `costWeight` for the cost of each field use and
+`costMultiplier` for a fixed estimate or an estimate from one or more
+`Int` arguments. See [field policies](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md#fieldpolicy).

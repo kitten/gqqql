@@ -533,10 +533,44 @@ pays the field weight once. For `rows(first: 3) { id }` with pagination on
 `first` and unit weights, the estimate is 6. Use the effective page size
 after coercion, defaults and clamping. No argument names are inferred.
 
+For a fixed list, use a numeric `costMultiplier`. For alternative page
+arguments, name them on the field that accepts them. This example charges
+`{ feed(last: 2) { edges { id } } }` 8 units, including 4 for `feed`.
+It leaves the arguments untouched. The estimate uses the larger of two
+sizes if both are present. Keep any exclusivity check in your service.
+
+```ts
+import { createGraphQL } from '@gqqql/runtime';
+
+const api = createGraphQL();
+const schema = api.schemaFromSDL(`
+  type Query { feed(first: Int, last: Int): Feed tags: [String] }
+  type Feed { edges: [Row] }
+  type Row { id: ID }
+`, {
+  fieldPolicies: {
+    'Query.feed': {
+      costWeight: 2,
+      costMultiplier: { sizeArguments: ['first', 'last'], defaultSize: 10 },
+    },
+    'Feed.edges': { costMultiplier: 1 },
+    'Query.tags': { costMultiplier: 4 },
+  },
+});
+const runner = api.createRunner({
+  schema,
+  security: { limits: { maxOperationCost: 100 }, unknownListSize: 'reject' },
+});
+```
+
 **Migration for finite ceilings.** Unsized lists now count one item per
 unknown list layer, including in introspection. Set
 `security.unknownListSize: 'reject'` to retain the previous coverage
 requirement, or supply a positive safe integer to assume a different size.
+Review pagination on non-list fields. It now multiplies the whole selection,
+including metadata, by at least one. A missing declared page size uses the
+fallback. Each child list still counts independently. Set its multiplier
+to 1 if the parent already accounts for that list.
 An estimate does not bound real list lengths or backend work. Keep
 resolver-side bounds and the independent response and nested list limits.
 
