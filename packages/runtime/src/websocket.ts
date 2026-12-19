@@ -9,11 +9,11 @@ import {
 } from '@gqqql/execution/internal';
 import type { GraphQLResult, IncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
-import { prepareRunner, type OperationParameters } from './operation';
+import { UnknownDocument, prepareRunner, type OperationParameters } from './operation';
 import type { RunnerOptions } from './runner';
 import { maskDelivery, maskResult } from './masking';
 import { framesPerTurn, yieldToHost } from './transport';
-import { assertParameters, HTTPRequestError } from './request';
+import { assertParameters, ParameterError } from './parameters';
 
 export type { RunnerSecurityPolicy } from './security';
 export { markSafeError } from './masking';
@@ -296,7 +296,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
             admitting &&
             (isSyntaxError(cause) ||
               cause instanceof ParserLimitError ||
-              cause instanceof HTTPRequestError ||
+              cause instanceof UnknownDocument ||
               isRequestProblem(cause))
           ) {
             return terminal('error', [formatError(cause)]);
@@ -382,7 +382,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         } catch (cause) {
           return close(
             4400,
-            cause instanceof HTTPRequestError ? cause.message : 'Invalid subscribe payload',
+            cause instanceof ParameterError ? cause.message : 'Invalid subscribe payload',
           );
         }
         if (!acknowledgementDispatched) return close(4401, 'Unauthorized');

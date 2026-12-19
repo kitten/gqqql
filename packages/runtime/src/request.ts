@@ -1,11 +1,6 @@
 // @ref LLP 0016#scope
 import { isPayloadTooLarge, PayloadTooLarge, type RunnerRequest } from './transport';
-
-export interface RequestParameters {
-  readonly documentKey: string;
-  readonly operationName?: string;
-  readonly variables?: Readonly<Record<string, unknown>>;
-}
+import { assertParameters, isObject, type RequestParameters } from './parameters';
 
 export class HTTPRequestError extends Error {
   constructor(
@@ -43,40 +38,6 @@ function acceptsJSON(header: string): boolean {
   }
 
   return true;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-export function assertParameters(value: unknown, trusted: boolean): RequestParameters {
-  if (!isObject(value)) throw new HTTPRequestError(422, 'Expected a GraphQL request object.');
-
-  const documentKey = trusted ? value.documentId : value.query;
-  const { operationName, variables, extensions } = value;
-  if (
-    typeof documentKey !== 'string' ||
-    (trusted && (!documentKey || Object.hasOwn(value, 'query')))
-  ) {
-    throw new HTTPRequestError(
-      422,
-      trusted ? 'Expected a nonempty documentId and no query.' : 'Expected a query string.',
-    );
-  }
-  if (operationName != null && typeof operationName !== 'string') {
-    throw new HTTPRequestError(422, 'The operationName parameter must be a string or null.');
-  }
-  if (variables != null && !isObject(variables)) {
-    throw new HTTPRequestError(422, 'The variables parameter must be an object or null.');
-  }
-  if (extensions != null && !isObject(extensions)) {
-    throw new HTTPRequestError(422, 'The extensions parameter must be an object or null.');
-  }
-  return {
-    documentKey,
-    operationName: operationName ?? undefined,
-    variables: variables ?? undefined,
-  };
 }
 
 function getObject(search: URLSearchParams, key: string): Record<string, unknown> | undefined {

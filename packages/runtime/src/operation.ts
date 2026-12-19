@@ -25,7 +25,7 @@ import {
 } from '@gqqql/schema/internal';
 import { resolveEnumValues, inputPlan, InputPlan } from '@gqqql/values/internal';
 import { CachedDocument, standardValidationHit } from './document';
-import { HTTPRequestError, type RequestParameters } from './request';
+import type { RequestParameters } from './parameters';
 import type { RunnerSettings } from './options';
 import type { RunnerPhase } from './runner';
 import { resolveSecurity } from './security';
@@ -33,6 +33,12 @@ import { registerTrustedDocuments } from './trusted-documents';
 
 export interface OperationParameters extends RequestParameters {
   [inputPlan]?: InputPlan;
+}
+
+export class UnknownDocument extends Error {
+  constructor() {
+    super('Unknown documentId.');
+  }
 }
 
 export class HostCallbackFailure {
@@ -262,7 +268,7 @@ export function prepareRunner<Context>(options: RunnerSettings<Context>, formatt
 
   function registeredDocument(id: string): Document {
     const source = trusted!.sources.get(id);
-    if (source === undefined) throw new HTTPRequestError(422, 'Unknown documentId.');
+    if (source === undefined) throw new UnknownDocument();
     return readDocument(source);
   }
 

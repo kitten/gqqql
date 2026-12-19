@@ -27,11 +27,18 @@ import {
 } from './accept';
 import {
   callHost,
+  UnknownDocument,
   HostCallbackFailure,
   prepareRunner,
   type OperationParameters,
 } from './operation';
-import { resolveBatching, runBatch, type Batching } from './batching';
+import {
+  BatchRequestError,
+  admitBatch,
+  resolveBatching,
+  runBatch,
+  type Batching,
+} from './batching';
 import type { RunnerSettings } from './options';
 import {
   errorFormatter,
@@ -41,7 +48,8 @@ import {
 } from './format';
 import { encodeFrames } from './encode-incremental';
 import { maskResult } from './masking';
-import { assertParameters, checkRequestBody, HTTPRequestError, readParameters } from './request';
+import { assertParameters, ParameterError } from './parameters';
+import { checkRequestBody, HTTPRequestError, readParameters } from './request';
 import { encodeMultipart, httpStatus, serialize, type GraphQLMediaType } from './response';
 import { prepend, streamBody, subscriptionEvents } from './stream';
 import {
@@ -224,7 +232,10 @@ function requestTargetBytes(request: RunnerRequest | Request): number | undefine
 
 function requestProblem(phase: OperationPhase, cause: unknown): cause is ErrorRecord {
   return (
-    (phase === 'request' && cause instanceof HTTPRequestError) ||
+    (phase === 'request' &&
+      (cause instanceof ParameterError ||
+        cause instanceof HTTPRequestError ||
+        cause instanceof UnknownDocument)) ||
     (phase === 'parse' && (isSyntaxError(cause) || cause instanceof ParserLimitError)) ||
     (phase === 'operation' && isRequestProblem(cause))
   );
@@ -418,15 +429,11 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     reply: Reply<Output>,
     fetchRequest?: () => Promise<Request>,
   ): Promise<Output> {
-    if (!values.length || values.length > limits.maxOperations) {
-      return plain(reply, 400, 'Invalid GraphQL batch size.');
-    }
-
     let members: OperationParameters[];
     try {
-      members = values.map(value => assertParameters(value, trusted !== undefined));
+      members = admitBatch(values, limits, trusted !== undefined);
     } catch (cause) {
-      if (cause instanceof HTTPRequestError) return plain(reply, 400, cause.message);
+      if (cause instanceof BatchRequestError) return plain(reply, 400, cause.message);
       throw cause;
     }
     try {
@@ -842,9 +849,11 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         const status =
           phase === 'parse'
             ? 400
-            : phase === 'request' && cause instanceof HTTPRequestError
-              ? cause.status
-              : undefined;
+            : cause instanceof ParameterError
+              ? 422
+              : phase === 'request' && cause instanceof HTTPRequestError
+                ? cause.status
+                : undefined;
         const result =
           phase === 'request' ? errorResult(cause.message) : { errors: [formatError(cause)] };
         const transportFailure = phase === 'request' && (status === 400 || status === 415);

@@ -1,6 +1,5 @@
 // @ref LLP 0016#http-batching
-import type { GraphQLResult } from '@gqqql/execution';
-import type { RequestParameters } from './request';
+import { assertParameters, ParameterError, type RequestParameters } from './parameters';
 
 export interface Batching {
   readonly maxOperations: number;
@@ -27,17 +26,51 @@ export function resolveBatching(options: Batching): Required<Batching> {
   return { maxOperations, maxConcurrency };
 }
 
-export async function runBatch(
+/** The batch could not be admitted. No member was dispatched. */
+export class BatchRequestError extends Error {
+  constructor(
+    readonly reason: 'disabled' | 'size' | 'member',
+    message: string,
+    readonly batchIndex?: number,
+  ) {
+    super(message);
+    this.name = 'BatchRequestError';
+  }
+}
+
+export function admitBatch(
+  values: readonly unknown[],
+  batching: Required<Batching>,
+  trusted: boolean,
+) {
+  const size = values.length;
+  if (!size || size > batching.maxOperations) {
+    throw new BatchRequestError('size', 'Invalid GraphQL batch size.');
+  }
+  const members = new Array<RequestParameters>(size);
+  for (let index = 0; index < size; index++) {
+    try {
+      members[index] = assertParameters(
+        Object.hasOwn(values, index) ? values[index] : undefined,
+        trusted,
+      );
+    } catch (cause) {
+      if (cause instanceof ParameterError) {
+        throw new BatchRequestError('member', cause.message, index);
+      }
+      throw cause;
+    }
+  }
+  return members;
+}
+
+export async function runBatch<Result>(
   parameters: RequestParameters[],
   maxConcurrency: number,
   signal: AbortSignal,
-  execute: (
-    parameters: RequestParameters,
-    index: number,
-    signal: AbortSignal,
-  ) => Promise<GraphQLResult>,
-): Promise<GraphQLResult[]> {
-  const results = new Array<GraphQLResult>(parameters.length);
+  execute: (parameters: RequestParameters, index: number, signal: AbortSignal) => Promise<Result>,
+): Promise<Result[]> {
+  const results = new Array<Result>(parameters.length);
   const failure = new AbortController();
   let next = 0;
   async function worker() {
