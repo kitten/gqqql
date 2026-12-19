@@ -1,7 +1,7 @@
 // @ref LLP 0018#parser
 import { Kind, type SelectionSet } from '@gqqql/ast';
 import { requiresFragmentArguments, requiresIncrementalDelivery } from '@gqqql/ast/internal';
-import { ParsedRoot } from '@gqqql/ast/internal';
+import { observeDocument, ParsedRoot } from '@gqqql/ast/internal';
 import { expect, test } from 'vitest';
 import {
   parseBounded,
@@ -150,6 +150,23 @@ test.each([
   }
   expect(() => parse('{ one @stream(')).toThrow();
   expect(requiresIncrementalDelivery(parse('{ one }'))).toBe(false);
+});
+
+test('only standalone parsers mark repeat executions, with either grammar', () => {
+  const source = '{ one }';
+  const limits = { maxSourceCodeUnits: 100, maxTokens: 100, maxSyntaxNesting: 128 };
+  for (const doc of [
+    parse(source),
+    parseWithFragmentArguments(source),
+    parseCounted(source, true, 100).document,
+  ]) {
+    expect(observeDocument(doc)).toBe(false);
+    expect(observeDocument(doc)).toBe(true);
+    expect(observeDocument({ ...doc })).toBeUndefined();
+  }
+  for (const enabled of [true, false]) {
+    expect(observeDocument(parseBounded(source, limits, enabled))).toBeUndefined();
+  }
 });
 
 test('counts comments and tokens once through a late proposal argument', () => {

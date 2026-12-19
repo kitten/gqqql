@@ -15,7 +15,16 @@ import { printValuePrefix } from '@gqqql/printer/internal';
 import { schemaProfile, type Schema } from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { checkLiteral, inputPlan, type InputPlan, type InputSlot } from '@gqqql/values/internal';
-import { Next, compose, visit, visitAll, visitorsOf, type Visitor } from '@gqqql/visitor';
+import {
+  Break,
+  Next,
+  Skip,
+  compose,
+  visit,
+  visitAll,
+  visitorsOf,
+  type Visitor,
+} from '@gqqql/visitor';
 import {
   configured,
   createContext,
@@ -341,16 +350,16 @@ export function validate(
         if (!proof) visitors.push(visitor);
         else {
           for (const part of visitorsOf(visitor)) {
-            const track = (hook: Visitor['enter']): Visitor['enter'] =>
+            const track = (hook: Visitor['enter'], entering: boolean): Visitor['enter'] =>
               hook &&
               ((node, info) => {
                 active = rule;
                 const flow = hook.call(part, node, info);
-                if (flow !== Next) pending.delete(rule);
+                if (flow === Break || (entering && flow === Skip)) pending.delete(rule);
                 active = undefined;
                 return flow;
               });
-            visitors.push({ enter: track(part.enter), leave: track(part.leave) });
+            visitors.push({ enter: track(part.enter, true), leave: track(part.leave, false) });
           }
         }
       }

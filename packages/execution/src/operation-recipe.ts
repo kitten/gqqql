@@ -87,7 +87,7 @@ export type RecipeScopeIndex = ScopeIndex & { [recipeKey]?: RecipeScopeMap };
 interface SharedPlan {
   readonly schema: WeakRef<Schema>;
   readonly operation: Operation;
-  readonly selector: string | null;
+  readonly sole: boolean;
   readonly program?: Program;
 }
 
@@ -131,7 +131,11 @@ export function findOperationRecipe(
   if (entry === 1) programs.set(document, 2);
   else if (
     entry.schema.deref() === schema &&
-    (selected ? entry.operation === selected : entry.selector === selector)
+    (selected
+      ? entry.operation === selected
+      : selector === null
+        ? entry.sole
+        : entry.operation.name === selector)
   ) {
     return entry.program;
   }
@@ -178,7 +182,11 @@ export function rememberOperationRecipe(
   }
   programs.set(template.document, {
     schema: new WeakRef(template.schema),
-    selector,
+    sole:
+      selector === null ||
+      !template.document.definitions.some(
+        node => node.kind === Kind.Operation && node !== template.operation,
+      ),
     operation: template.operation,
     program,
   });

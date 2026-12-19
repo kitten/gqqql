@@ -74,7 +74,9 @@ shared structural plan.
 Keep one private WeakMap keyed by the exact native Document object. Do not
 hash or print the document to find a plan. Retain one slot for its selected
 operation and exact schema identity, held weakly. Keep the admitted slot for
-the document's lifetime. Send a different schema or operation through
+the document's lifetime. An omitted name and the exact name select the same
+operation when it is the document's only operation, regardless of fragment
+definitions. Send a different schema or operation through
 ordinary execution without replacing the slot or retrying admission.
 Choose bounded reuse for warm performance while preserving fresh throughput.
 Allocate a private sighting slot in

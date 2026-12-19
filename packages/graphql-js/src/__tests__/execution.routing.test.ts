@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import * as validation from '@gqqql/validation/internal';
+import { expect, test, vi } from 'vitest';
 import {
   buildSchema,
   defaultFieldResolver,
@@ -294,4 +295,20 @@ test('rolls back lazy concrete routing after a transient getFields or hook-read 
       nodes: [{ secret: 'resolved-by-T0' }, { secret: 'resolved-by-T1' }],
     },
   });
+});
+
+test.each([undefined, 100])('admits standalone fragment grammar with token limit %s', maxTokens => {
+  const schema = buildSchema('type Query {value:Int}');
+  const document = parse('query A {value}', { fragmentArguments: true, maxTokens });
+  const validate = vi.spyOn(validation, 'validate');
+  try {
+    for (const operationName of ['A', undefined, 'A', undefined]) {
+      expect(executeSync({ schema, document, operationName, rootValue: { value: 3 } })).toEqual({
+        data: { value: 3 },
+      });
+    }
+    expect(validate).toHaveBeenCalledOnce();
+  } finally {
+    validate.mockRestore();
+  }
 });

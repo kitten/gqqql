@@ -5,6 +5,7 @@ import { Kind, type Operation } from '@gqqql/ast';
 import * as values from '@gqqql/values';
 import { InputPlan } from '@gqqql/values/internal';
 import { parse } from '@gqqql/query-parser';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
@@ -249,6 +250,30 @@ test('reuses structural work while binding current resolvers and variables only 
   });
 });
 
+test.each([null, 'A'])(
+  'shares a sole operation across selector forms after admission with %s',
+  async operationName => {
+    const document = parseWithFragmentArguments(
+      'query A { ...F } fragment F on Query { row { one } }',
+    );
+    const request = { schema, document, operationName, root: { row: { one: 1 } } };
+    for (let i = 0; i < 2; i++) await execute(request);
+    const program = findOperationRecipe(document, schema, operationName);
+    expect(program).toBeTruthy();
+    for (const name of [undefined, 'A', null, 'A']) {
+      expect(await execute({ ...request, operationName: name })).toEqual({
+        data: { row: { one: 1 } },
+      });
+      expect(findOperationRecipe(document, schema, name ?? null)).toBe(program);
+    }
+    expect(findOperationRecipe(document, schema, operationName === null ? 'A' : null)).toBe(
+      program,
+    );
+    expect(await execute({ ...request, operationName: 'B' })).toHaveProperty('errors');
+    expect(await execute({ ...request, operationName: '' })).toHaveProperty('errors');
+  },
+);
+
 test('keeps the admitted direct recipe while alternating operations and schemas', async () => {
   const document = parse('query A { row { x: one } } query B { row { x: two } }');
   const other = buildTestSchema('type Query { row: Row } type Row { one: String two: String }');
@@ -258,6 +283,7 @@ test('keeps the admitted direct recipe while alternating operations and schemas'
   const recipe = findOperationRecipe(document, schema, 'A');
   expect(recipe).toMatchObject({ operation: document.definitions[0] });
 
+  expect(await execute({ ...a, operationName: null })).toHaveProperty('errors');
   for (let call = 0; call < 5; call++) {
     expect(await execute({ ...a, operationName: 'B' })).toEqual({ data: { row: { x: 8 } } });
     expect(await execute({ ...a, schema: other, root: { row: { one: 'a' } } })).toEqual({

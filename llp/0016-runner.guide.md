@@ -290,12 +290,13 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   subsets and alternating schema profiles. Never publish incomplete work on
   error cutoff, budget rejection or exception.
   Reuse structural plans for queries and mutations only when the HTTP or
-  WebSocket runner retains the document in its own FIFO. Require a matching
-  validation stamp for open requests and use ordinary planning when open
-  requests configure `additionalRules`. For trusted requests, match the parser
-  proof to the registered source and runner policy; registration already
-  discharged `additionalRules`, so they do not disable startup preparation or
-  recipe reuse. Apply the same recipe admission rules to untimed incremental
+  WebSocket runner retains the document in its own FIFO. For open requests,
+  require a validation cache hit covering standard admission and every
+  configured additional rule. Use ordinary planning on the request that
+  completes missing checks. For trusted requests, match the parser proof to the
+  registered source and runner policy. Registration checks `additionalRules`
+  before startup preparation and recipe reuse.
+  Apply the same recipe admission rules to untimed incremental
   documents (LLP 0009, LLP 0015). An enabled
   profile alone permits reuse. Bind each operation to its own inputs,
   cancellation signal and absolute deadline (LLP 0009). Preserve that

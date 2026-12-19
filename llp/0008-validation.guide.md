@@ -52,7 +52,9 @@ Keep the runner's additional rules separate from public replacement lists.
 Prepare missing checks in one walk. Handle unknown fields and types
 in external visitors. A visitor's Skip or Break must not suppress sibling
 checks. Apply one error cap across the walk. Publish completed obligations
-only after traversal returns normally (LLP 0016).
+only after traversal returns normally (LLP 0016). An implicit return continues
+the walk just like Next. Withhold a rule's pass on Break in either hook or
+Skip in enter. Skip in leave has no effect on traversal.
 
 Count operations and anonymous definitions while indexing fragments.
 Preserve the first supplied value and report each subsequent duplicate

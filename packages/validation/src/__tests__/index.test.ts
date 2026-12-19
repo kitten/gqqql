@@ -811,3 +811,28 @@ it('appends additional rules to standard checks and replaces them with explicit 
     'custom',
   ]);
 });
+
+it('retries only interrupted members of an additional rule list', () => {
+  const proof = { standard: false, rules: new WeakSet<ValidationRule>() };
+  const counts = [0, 0, 0];
+  const additionalRules: ValidationRule[] = [
+    () => {
+      counts[0]++;
+      return compose({ enter: () => Skip }, { leave() {} });
+    },
+    () => {
+      counts[1]++;
+      return compose({ enter() {} }, { leave: () => Break });
+    },
+    () => {
+      counts[2]++;
+      return compose({ enter() {} }, { leave: () => Skip });
+    },
+  ];
+  const document = parse('{ item { __typename } }');
+  for (let i = 0; i < 2; i++)
+    expect(
+      validateInternal(schema, document, { additionalRules, [ruleCompletion]: proof }),
+    ).toEqual([]);
+  expect(counts).toEqual([2, 2, 1]);
+});

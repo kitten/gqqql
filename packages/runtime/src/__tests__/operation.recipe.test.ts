@@ -3,6 +3,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { parse } from '@gqqql/query-parser';
 import { resolveSecurity } from '../security';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
+import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
 import { createGraphQL } from '../index';
 import { createRunner } from '../runner';
@@ -30,7 +31,7 @@ test('admits a bounded recipe only for eligible default FIFO documents', async (
   for (const options of [
     { parseCache: new Map() },
     { parseCache: false as const },
-    { additionalRules: [() => ({})] },
+    { parseCache: new Map(), additionalRules: [() => ({})] },
     { trustedDocuments: new Map([['row', source.query]]), parseCache: false as const },
   ]) {
     const excluded = createRunner({ schema, ...options });
@@ -44,6 +45,7 @@ test('admits a bounded recipe only for eligible default FIFO documents', async (
   for (const active of [schema, withIncrementalDirectives(schema)]) {
     const run = createRunner({
       schema: active,
+      additionalRules: [() => ({ leave() {} })],
       security: { limits: { maxAliasesPerOperation: 256 } },
     });
     attempts.mockClear();
@@ -57,12 +59,48 @@ test('admits a bounded recipe only for eligible default FIFO documents', async (
   }
 });
 
+test('reuses open recipes only after every additional rule has passed', async () => {
+  const passed = vi.fn<ValidationRule>(() => ({ enter() {}, leave: () => 1 }));
+  const retry = vi
+    .fn<ValidationRule>(() => ({}))
+    .mockImplementationOnce(context => {
+      context.report('Rejected');
+      return {};
+    });
+  const merges: object[] = [];
+  const run = createRunner({
+    schema,
+    additionalRules: [passed, retry],
+    resolvers: {
+      'Query.row': (_, __, ___, field) => {
+        merges.push(field.mergedNodes!);
+        return { id: 1, label: 'ok' };
+      },
+    },
+  });
+  const input = { query: '{ row { id } row { label } }' };
+  attempts.mockClear();
+  expect((await run.runOperation(input, host)).phase).toBe('validation');
+  expect(attempts).not.toHaveBeenCalled();
+  for (let i = 0; i < 5; i++) {
+    expect((await run.runOperation(input, host)).result).toEqual({
+      data: { row: { id: 1, label: 'ok' } },
+    });
+  }
+  expect(passed).toHaveBeenCalledOnce();
+  expect(retry).toHaveBeenCalledTimes(2);
+  expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true]);
+  expect(merges[3]).toHaveLength(2);
+  expect(merges[4]).toBe(merges[3]);
+});
+
 test.each([false, true])(
   'requires WebSocket admission proof for reuse (trusted %s)',
   async trusted => {
     const query = '{ row { id } }';
     const connection = createWebSocketRunner({
       schema,
+      additionalRules: [() => ({ enter() {} })],
       trustedDocuments: trusted ? new Map([['row', query]]) : undefined,
     })({ protocol: graphqlTransportWs, send() {}, close: vi.fn() });
     await connection.receive('{"type":"connection_init"}');
@@ -530,4 +568,29 @@ test('retains ASTs and falls back cleanly for non-preparable trusted documents',
   expect(secondWide.operation).toBe(firstWide.operation);
   expect(wideMerges).toHaveLength(2);
   expect(wideMerges[1]).not.toBe(wideMerges[0]);
+});
+
+test('checks fresh Fetch inputs after a completed visitor admits a recipe', async () => {
+  const rule = vi.fn<ValidationRule>(() => ({ enter() {}, leave() {} }));
+  const runner = createRunner({
+    schema,
+    additionalRules: [rule],
+    resolvers: { 'Query.echo': (_, args) => args.value },
+  });
+  const query = 'query Read($n:Int!){echo(value:$n)}';
+  attempts.mockClear();
+  for (const n of [1, 2, 3, 4, 5, 'bad']) {
+    const response = await runner(
+      new Request('http://localhost/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query, variables: { n } }),
+      }),
+    );
+    const result = await response.json();
+    if (n === 'bad') expect(result).toHaveProperty('errors');
+    else expect(result).toEqual({ data: { echo: n } });
+  }
+  expect(rule).toHaveBeenCalledOnce();
+  expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true, true]);
 });

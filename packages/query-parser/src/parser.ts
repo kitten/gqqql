@@ -413,7 +413,7 @@ export function parse(source: string): Document {
 }
 
 export function parseWithFragmentArguments(source: string): Document {
-  return parseOne(source, readDocument, true, undefined, false, true);
+  return parseOne(source, readExecutableRoot, true, undefined, false, true);
 }
 
 function readDocumentWithBounds(): Document {

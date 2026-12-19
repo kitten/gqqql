@@ -27,6 +27,20 @@ During the proof of concept, a measured performance gain can justify a public
 API change. Agree the change with the maintainer and verify the affected
 consumer boundary (LLP 0003, LLP 0011).
 
+## Reviewing fast-path eligibility
+
+For each condition that rules out reuse or specialisation, identify what
+would go wrong without it. Check whether validation, operation selection
+or recipe compilation already established the fact the fast path needs.
+Prefer that evidence over a global setting or the presence of syntax
+elsewhere in the document. Preserve document-wide checks, ownership
+boundaries and retention limits.
+
+Test both sides of the decision. For example, a configured validation
+rule can have a cached pass or still need to run (LLP 0016). Verify which
+work runs in each case and measure the cost of deciding on fresh and
+repeated requests.
+
 ## Reuse and retention
 
 Name the existing parent and the event that ends retention before adding
