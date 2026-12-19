@@ -498,6 +498,7 @@ function buildOperationRecipe(
       if (!children || !result) continue;
       if (result.kind === Kind.ObjectType) queue.push({ scope: children, type: result });
       else if (result.kind === Kind.InterfaceType || result.kind === Kind.UnionType) {
+        policyScopes = undefined;
         const possibilities = operation.schema.possibleTypes.get(result.name);
         if (possibilities) {
           remaining -= possibilities.length * 32;

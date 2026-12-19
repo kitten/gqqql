@@ -96,10 +96,12 @@ A trusted runner using the default FIFO also builds the same bounded recipe duri
 registration for each single validated query or mutation, including documents with
 `@defer` or `@stream` selections (LLP 0015). Bind it to the exact operation and
 schema used for that registration.
-Apply the same admission rules on incremental-enabled schemas for untimed
+Apply the same admission rules on incremental-enabled schemas for all
 requests, including documents with `@defer` or `@stream` selections. Keep
-timed staged requests on the ordinary delivery path so every collection
-scope checks the deadline. Preserve the exact selected operation, delivery
+timed staged requests on IncrementalDelivery even without delivery
+directives so every collection scope checks the deadline. Use fixed
+groups as immediate partitions when there are no delivery directives.
+Keep the stored routing decision independent of the request deadline. Preserve the exact selected operation, delivery
 routing and the schema's list semantics on every hit. Route selected operations
 with reachable delivery directives through `IncrementalDelivery` on both hits
 and misses (LLP 0010).

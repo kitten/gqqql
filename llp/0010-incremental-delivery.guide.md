@@ -156,7 +156,7 @@ non-terminal batch. Inline overlapping groups at that position to preserve
 merged field semantics. Inline nested mutation work to preserve serial root
 completion.
 
-Fixed selection partitions may be reused across untimed requests through
+Fixed selection partitions may be reused across requests through
 bounded operation recipes (LLP 0009). Within one delivery, cache later-stage
 partitions by scope and resolved concrete type. The initial stage checks
 that cache before collecting directly. Resolver inspection can supply a

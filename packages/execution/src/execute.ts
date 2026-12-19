@@ -484,10 +484,7 @@ export function executeValidated<Context>(
   const selector = (selected ? selected.name : request.operationName) ?? null;
   // NOTE(@kitten): Staged deadlines include collection checks even without delivery directives.
   const timedStaged = !inline && (request as DeadlineOptions)[operationDeadline] !== undefined;
-  let prior =
-    reuse && !timedStaged
-      ? findOperationRecipe(document, schema, selector, selected, cache)
-      : undefined;
+  let prior = reuse ? findOperationRecipe(document, schema, selector, selected, cache) : undefined;
   try {
     const asyncLists = prior?.asyncLists ?? schemaProfile(schema)?.incrementalDelivery === true;
     const mode = request.validate;
@@ -509,13 +506,12 @@ export function executeValidated<Context>(
       checked &&
       !validated &&
       !selected &&
-      !timedStaged &&
       ParsedRoot.fragmentArguments(document) === undefined
     ) {
       prior = findOperationRecipe(document, schema, selector);
     }
     if (prior) {
-      if (prior.delivery) {
+      if (prior.delivery || timedStaged) {
         const prepared = prepareOperation(
           request,
           useOperationRecipe(schema, document, prior),
@@ -561,7 +557,7 @@ export function executeValidated<Context>(
     if (timedStaged || template.delivery) {
       let plan = template;
       let recipe: CompiledRecipe | undefined;
-      if (prior === null && !timedStaged && operation.operation !== 'subscription') {
+      if (prior === null && operation.operation !== 'subscription') {
         const valid = checked || !validate(schema, document).length;
         const admitted = rememberOperationRecipe(
           recipeTemplate(template),
@@ -569,7 +565,7 @@ export function executeValidated<Context>(
           valid,
           collectFields,
           appliesTo,
-          collectIncrementalFields,
+          template.delivery ? collectIncrementalFields : undefined,
           cache,
         );
         if (admitted) {

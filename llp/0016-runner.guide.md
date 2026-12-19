@@ -299,7 +299,7 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   completes missing checks. For trusted requests, match the parser proof to the
   registered source and runner policy. Registration checks `additionalRules`
   before startup preparation and recipe reuse.
-  Apply the same recipe admission rules to untimed incremental
+  Apply the same recipe admission rules to incremental
   documents (LLP 0009, LLP 0015). An enabled
   profile alone permits reuse. Bind each operation to its own inputs,
   cancellation signal and absolute deadline (LLP 0009). Preserve that

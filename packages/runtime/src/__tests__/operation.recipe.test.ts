@@ -442,9 +442,9 @@ test('prepares trusted queries, @defer and @stream documents on incremental-enab
     expect(await response.text()).toContain('"other":{"label":"ok"}');
   }
   expect(timedMerges).toHaveLength(2);
-  expect(timedMerges[1]).not.toBe(timedMerges[0]);
+  expect(timedMerges[1]).toBe(timedMerges[0]);
   expect(timedChildMerges).toHaveLength(2);
-  expect(timedChildMerges[1]).not.toBe(timedChildMerges[0]);
+  expect(timedChildMerges[1]).toBe(timedChildMerges[0]);
   for (let i = 0; i < 2; i++) {
     expect((await timed.runOperation({ documentId: 'defer' }, host)).result).toEqual({
       data: { row: { child: { id: 2, label: 'nested' } }, other: { label: 'ok' } },
@@ -452,6 +452,7 @@ test('prepares trusted queries, @defer and @stream documents on incremental-enab
   }
   expect(timedChildMerges).toHaveLength(4);
   expect(timedChildMerges[3]).toBe(timedChildMerges[2]);
+  expect(timedChildMerges[2]).toBe(timedChildMerges[0]);
 });
 
 test('prepares trusted WebSocket queries and @defer documents from the first subscribe message', async () => {
@@ -633,4 +634,34 @@ test('host cache reuse follows document ownership, eviction and the runner polic
   });
   expect(groups.at(-1)).not.toBe(groups.at(-2));
   expect(rule).toHaveBeenCalledTimes(4);
+});
+
+test('admits a plain operation during timed staged requests and reuses it inline', async () => {
+  const groups: object[] = [];
+  const runner = createRunner({
+    schema: withIncrementalDirectives(schema),
+    security: { deadlines: { queryMs: 5000 } },
+    resolvers: {
+      'Query.row': (_, __, ___, field) => {
+        groups.push(field.mergedNodes!);
+        return { id: 3, label: 'ok' };
+      },
+    },
+  });
+  const input = { query: '{row{id} row{label}}' };
+  for (let i = 0; i < 6; i++) {
+    const response = await runner(
+      new Request('http://localhost/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+        body: JSON.stringify(input),
+      }),
+    );
+    expect(await response.text()).toContain('"id":3,"label":"ok"');
+  }
+  expect(groups[4]).toBe(groups[5]);
+  expect((await runner.runOperation(input, host)).result).toEqual({
+    data: { row: { id: 3, label: 'ok' } },
+  });
+  expect(groups[6]).toBe(groups[5]);
 });
