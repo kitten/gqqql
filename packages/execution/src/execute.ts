@@ -34,7 +34,7 @@ import {
   type Coercion,
 } from './engine';
 import type { CollectedFields } from './selection';
-import { prepareFieldPolicies, preparedPolicyChecks } from './field-policies';
+import { prepareFieldPolicies } from './field-policies';
 import {
   IncrementalDelivery,
   normalizeIncrementalOptions,
@@ -230,16 +230,6 @@ function prepareOperation<Context>(
   );
   if (cost === undefined) return { operation, variables, coercion };
 
-  const checks = recipe && preparedPolicyChecks(recipe, variables, cost, deadline);
-  if (checks !== undefined) {
-    if (deadline !== undefined) {
-      // NOTE(@kitten): Preserve one clock check per concrete scope and the final input check.
-      for (let i = 0; i <= checks; i++) {
-        if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
-      }
-    }
-    return { operation, variables, coercion };
-  }
   const prepared = prepareFieldPolicies(
     operation,
     variables,

@@ -726,3 +726,106 @@ test('isolates warm introspection costs by selected operation and runner', async
     }
   }
 });
+
+test.each([false, true])(
+  'rechecks root sizing and child inclusion on a warm recipe (pagination %s)',
+  async pagination => {
+    const api = apis.get(false)!;
+    const schema = schemaFor(
+      false,
+      `
+    type Query { rows(first: Int = 2, last: Int, ids:[ID]): [[Row]] }
+    type Row { id:Int tags:[Int] }
+  `,
+      {
+        'Query.rows': {
+          costWeight: 2,
+          bulkIds: { argument: 'ids', maxIds: 1 },
+          ...(pagination
+            ? { pagination: { sizeArgument: 'first', maxSize: 4, defaultSize: 1 } }
+            : { costMultiplier: ['first', 'last'] }),
+        },
+      },
+    );
+    const query =
+      'query($first:Int, $last:Int, $show:Boolean! = false, $ids:[ID]){ rows(first:$first,last:$last,ids:$ids){id tags @include(if:$show)} }';
+    const calls: unknown[] = [];
+    const runner = api.createRunner({
+      schema,
+      trustedDocuments: new Map([['rows', query]]),
+      plainResolvers: {
+        'Query.rows': (_, args) => {
+          calls.push(args.first);
+          return [];
+        },
+      },
+      security: { limits: { maxOperationCost: 16 } },
+    });
+    const run = async (variables: Record<string, unknown>, code?: string) => {
+      const count = calls.length;
+      const { phase, result } = await runner.run({ documentId: 'rows', variables });
+      expect(phase).toBe(code ? 'input' : 'execution');
+      expect(result.errors?.[0]?.extensions?.code).toBe(code);
+      expect(calls.length).toBe(count + (code ? 0 : 1));
+    };
+    await run({ first: 0 });
+    await run({});
+    await run({ first: 4 });
+    await run({ first: 5 }, pagination ? undefined : limitCode);
+    expect(calls.at(-1)).toBe(4);
+    await run({ first: 0, show: true });
+    await run({ first: 2, show: true });
+    await run({ first: 3, show: true }, limitCode);
+    await run({ first: 1, last: 4, show: true }, pagination ? undefined : limitCode);
+    await run({ first: null, show: true });
+    expect(calls.at(-1)).toBe(pagination ? 1 : null);
+    await run({ first: -1 }, 'INPUT_LIMIT_EXCEEDED');
+    await run({ first: 0, ids: ['a', 'b'] }, 'INPUT_LIMIT_EXCEEDED');
+    await run({ first: 4 });
+  },
+);
+
+test.each([false, true])(
+  'keeps nested size checks live even below zero pages (fragment bindings %s)',
+  async fragmentArguments => {
+    const api = apis.get(fragmentArguments)!;
+    const schema = schemaFor(
+      fragmentArguments,
+      `
+    type Query { rows(first:Int):[Row] }
+    type Row { items(n:Int):[Int] }
+  `,
+      {
+        'Query.rows': { pagination: { sizeArgument: 'first' } },
+        'Row.items': { costMultiplier: ['n'] },
+      },
+    );
+    const query = fragmentArguments
+      ? 'query($p:Int,$n:Int){rows(first:$p){...F(size:$n)}} fragment F($size:Int) on Row {items(n:$size)}'
+      : 'query($p:Int,$n:Int){rows(first:$p){items(n:$n)}}';
+    let calls = 0;
+    const runner = api.createRunner({
+      schema,
+      security: { limits: { maxOperationCost: 6 } },
+      plainResolvers: {
+        'Query.rows': () => {
+          calls++;
+          return [];
+        },
+      },
+    });
+    for (let i = 0; i < 6; i++)
+      expect((await runner.run({ query, variables: { p: 2, n: 2 } })).phase).toBe('execution');
+    for (const [p, n, code] of [
+      [2, 3, limitCode],
+      [0, -1, 'INPUT_LIMIT_EXCEEDED'],
+      [1, -1, 'INPUT_LIMIT_EXCEEDED'],
+    ] as const) {
+      expect(await runner.run({ query, variables: { p, n } })).toMatchObject({
+        phase: 'input',
+        result: { errors: [{ extensions: { code } }] },
+      });
+    }
+    expect(calls).toBe(6);
+  },
+);

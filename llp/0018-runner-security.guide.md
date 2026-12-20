@@ -427,15 +427,26 @@ groups and list multiplicities as fresh execution. Record the variable
 names tested by inclusion directives, including tests that excluded a
 selection. Branch on the same strict Boolean comparison against current
 coerced variables. Build only the reached path, with at most four distinct
-tests per path. Store an exact total and the number of recurring deadline
+tests per path. Store an exact estimate and the number of recurring deadline
 checks. Keep checks for each opened scope, abstract peers, uncached
 boundaries without a schema name and the final input check. An indexed
 boundary needs its first check only during construction.
 
 Compare the estimate with the active ceiling before dispatch. Walk again
 for a tighter ceiling below the estimate to preserve early cutoff and
-deadline precedence. Use the ordinary walk for missing branches, exhausted
-budgets, fragment bindings, argument multipliers and input policies. Never
+deadline precedence. Fold fixed weights, positive fixed multipliers and
+literal or default argument sizes with positive multiplicity. For a sole
+root with live input checks or a variable size, keep its coercion, input
+checks and charge live. After a successful positive page, the difference
+between the safe integer total and the root charge is exactly divisible
+by the page size. Store only the child cost per item and child checkpoint
+count. Multiply by the current positive page after charging the root.
+Reuse the child estimate only when the sum fits. Failing that, continue
+the same walk without repeating root coercion.
+
+Use the ordinary walk for missing branches, exhausted budgets, fragment
+bindings, zero list sizes, and live policies or sizes below the root or
+among multiple roots. Check every input even under zero multiplicity. Never
 retain request variables, argument values, selected fields from a walk,
 an admission decision or a deadline on a recipe.
 

@@ -111,7 +111,13 @@ interface SharedPlan extends Attempt {
 type VariableArguments = NonNullable<ReturnType<typeof compileArgumentRecipe>>;
 type ArgumentRecipes = ReadonlyMap<FieldPlan, VariableArguments>;
 
+export interface ChildCost {
+  readonly perItem: number;
+  readonly scopes: number;
+}
+
 export type CostPlan =
+  | ChildCost
   | { readonly total: number; readonly scopes: number }
   | { readonly variable: string; yes?: CostPlan; no?: CostPlan };
 

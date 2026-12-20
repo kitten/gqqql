@@ -35,7 +35,12 @@ import {
   type operationDeadline,
 } from './deadline';
 import type { Coercion } from './engine';
-import { RecipeScope, type CompiledRecipe, type CostPlan } from './operation-recipe';
+import {
+  RecipeScope,
+  type ChildCost,
+  type CompiledRecipe,
+  type CostPlan,
+} from './operation-recipe';
 import {
   appliesTo,
   collectFields,
@@ -68,25 +73,7 @@ interface AppliedField {
 interface CostTrace {
   scopes: number;
   conditions?: Set<string>;
-}
-
-export function preparedPolicyChecks(
-  recipe: CompiledRecipe,
-  variables: ValueMap,
-  ceiling: number,
-  deadline: DeadlineOptions[typeof operationDeadline],
-): number | undefined {
-  if (ceiling === Infinity) {
-    if (!recipe.policyFree) return;
-    return deadline === undefined ? 0 : recipe.policyScopes;
-  }
-
-  let plan = recipe.cost;
-  while (plan && 'variable' in plan) {
-    plan = InputPlan.variable(variables, plan.variable) === true ? plan.yes : plan.no;
-  }
-  // NOTE(@kitten): A tighter ceiling may stop at an earlier deadline checkpoint.
-  if (plan && plan.total <= ceiling) return plan.scopes;
+  root?: { readonly page: number; readonly weight: number };
 }
 
 const maxConditions = 4;
@@ -113,7 +100,9 @@ function rememberCost(
   const bytes = 64 * (1 + (conditions?.size ?? 0));
   if (recipe.budget.remaining < bytes) return;
 
-  let branch: CostPlan = { total, scopes: trace.scopes };
+  let branch: CostPlan = !trace.root
+    ? { total, scopes: trace.scopes }
+    : { perItem: (total - trace.root.weight) / trace.root.page, scopes: trace.scopes - 1 };
   if (conditions) {
     const names = Array.from(conditions);
     for (let i = names.length - 1; i >= 0; i--) {
@@ -1383,6 +1372,53 @@ export function prepareFieldPolicies(
   validated: boolean,
   recipe?: CompiledRecipe,
 ): Coercion | ErrorRecord {
+  let plan = ceiling === Infinity ? undefined : recipe?.cost;
+  while (plan && 'variable' in plan) {
+    plan = InputPlan.variable(variables, plan.variable) === true ? plan.yes : plan.no;
+  }
+
+  if (
+    ceiling === Infinity &&
+    recipe?.policyFree &&
+    (deadline === undefined || recipe.policyScopes !== undefined)
+  ) {
+    checkScopes(deadline, recipe.policyScopes ?? 0);
+    return coercion;
+  }
+  // NOTE(@kitten): A tighter ceiling may stop at an earlier deadline checkpoint.
+  if (plan && 'total' in plan && plan.total <= ceiling) {
+    checkScopes(deadline, plan.scopes);
+    return coercion;
+  }
+  return walkFieldPolicies(
+    operation,
+    variables,
+    coercion,
+    ceiling,
+    deadline,
+    validated,
+    plan ? undefined : recipe,
+    plan && 'perItem' in plan ? plan : undefined,
+  );
+}
+
+function checkScopes(deadline: DeadlineOptions[typeof operationDeadline], count: number): void {
+  if (deadline === undefined) return;
+  for (let i = 0; i < count; i++) {
+    if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+  }
+}
+
+function walkFieldPolicies(
+  operation: OperationPlan,
+  variables: ValueMap,
+  coercion: Coercion,
+  ceiling: number,
+  deadline: DeadlineOptions[typeof operationDeadline],
+  validated: boolean,
+  recipe: CompiledRecipe | undefined,
+  childCost: ChildCost | undefined,
+): Coercion | ErrorRecord {
   const schema = operation.schema;
   const policies = schema.fieldPolicies;
   const cache = schemaCache(schema);
@@ -1617,11 +1653,11 @@ export function prepareFieldPolicies(
     bound: ValueMap,
     policy: FieldPolicy | undefined,
     applied: AppliedField | undefined,
+    soleRoot = false,
   ): number | ErrorRecord {
     if (ceiling === Infinity) return 1;
 
     const multiplier = policy?.costMultiplier;
-    if (applied || typeof multiplier === 'object') trace = undefined;
     const size =
       typeof multiplier === 'object'
         ? estimatedSize(multiplier, field, bound)
@@ -1634,6 +1670,15 @@ export function prepareFieldPolicies(
     const unknownLayers =
       typeof multiplier === 'number' ? 0 : size === undefined ? depth : Math.max(0, depth - 1);
     const weight = Math.max(1, page) * (policy?.costWeight ?? 1) + page * unknownLayers;
+    if (
+      trace &&
+      (applied ||
+        (typeof multiplier === 'object' &&
+          (!page || field.node.arguments.some(arg => arg.value.kind === Kind.Variable))))
+    ) {
+      if (soleRoot && page > 0) trace.root = { page, weight };
+      else trace = undefined;
+    }
     visit.cost! += weight;
     cost += visit.multiplier * weight;
     return cost > ceiling ? costIssue() : page;
@@ -1743,11 +1788,7 @@ export function prepareFieldPolicies(
         if (visit.cost !== undefined) {
           const peers = visit.size - 1;
           if (trace) trace.scopes += peers;
-          if (deadline !== undefined) {
-            for (let i = 0; i < peers; i++) {
-              if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
-            }
-          }
+          checkScopes(deadline, peers);
           if (visit.multiplier && peers) {
             cost += visit.multiplier * peers * visit.cost;
             if (cost > ceiling) return costIssue();
@@ -1892,11 +1933,7 @@ export function prepareFieldPolicies(
         // NOTE(@kitten): A nested input error precedes a later sibling's cost failure.
         const peers = visit.fromGroup ? size - 1 : 0;
         if (trace) trace.scopes += peers;
-        if (deadline !== undefined) {
-          for (let i = 0; i < peers; i++) {
-            if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
-          }
-        }
+        checkScopes(deadline, peers);
         const remaining = visit.cost === undefined ? peers + 1 : peers;
         if (multiplier && remaining) {
           cost += multiplier * remaining * unit;
@@ -1979,9 +2016,21 @@ export function prepareFieldPolicies(
             : undefined;
         if (applied && !applied.result.ok) return applied.result.error;
 
-        const page = chargeField(visit, field, field.variables, policy || undefined, applied);
+        const soleRoot = visit.root === true && fields.length === 1;
+        const page = chargeField(
+          visit,
+          field,
+          field.variables,
+          policy || undefined,
+          applied,
+          soleRoot,
+        );
         if (typeof page !== 'number') return page;
 
+        if (soleRoot && childCost && page > 0 && cost + page * childCost.perItem <= ceiling) {
+          checkScopes(deadline, childCost.scopes);
+          return applied ? wrapPolicyCoercion(coercion, policies!, undefined) : coercion;
+        }
         if (!field.children) continue;
 
         const namedReturnType = schema.types.get(unwrapType(field.definition.type));
