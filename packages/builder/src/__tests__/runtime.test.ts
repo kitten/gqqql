@@ -182,6 +182,12 @@ it('writes field policy metadata with native normalization and leaves it out of 
         },
         resolve: (_, args) => args.ids ?? [],
       }),
+      feed: f.field({
+        type: [t.id],
+        args: { first: t.arg({ type: t.int }), last: t.arg({ type: t.int }) },
+        fieldPolicies: { costMultiplier: ['first', 'last'], costWeight: 2 },
+        resolve: () => [],
+      }),
     }),
   });
   const bundle = t.schema({ query, types: [] });
@@ -190,7 +196,11 @@ it('writes field policy metadata with native normalization and leaves it out of 
     bulkIds: { argument: 'ids', maxIds: 10 },
     costWeight: 2,
   });
-  expect(printSchema(bundle.schema)).not.toContain('pagination');
+  expect(bundle.schema.fieldPolicies?.['Query.feed']).toEqual({
+    costMultiplier: ['first', 'last'],
+    costWeight: 2,
+  });
+  expect(printSchema(bundle.schema)).not.toMatch(/pagination|costMultiplier/);
 });
 
 it('uses native NamedType/ListType/NonNullType nodes for nested list declarations', () => {

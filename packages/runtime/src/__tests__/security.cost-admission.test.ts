@@ -28,12 +28,21 @@ const issue = {
 const rejected = { phase: 'input', result: { errors: [issue] } };
 const query = 'query Rows($n: Int!) { rows(n: $n) { id } }';
 
-test.each([false, true])(
-  'rechecks effective page sizes on warm requests and each batch member (trusted %s)',
-  async trusted => {
+test.each([
+  ['pagination', false],
+  ['pagination', true],
+  ['costMultiplier', true],
+] as const)(
+  'rechecks %s on warm requests and each batch member (trusted %s)',
+  async (policy, trusted) => {
     const load = vi.fn(() => [{ id: 1 }]);
     const runner = api.createRunner({
-      schema,
+      schema:
+        policy === 'pagination'
+          ? schema
+          : api.schemaFromSDL(schema.source, {
+              fieldPolicies: { 'Query.rows': { costMultiplier: ['n'] } },
+            }),
       security,
       plainResolvers: { 'Query.rows': load },
       batching: { maxOperations: 3 },
@@ -58,6 +67,90 @@ test.each([false, true])(
     expect(load).toHaveBeenCalledTimes(2);
   },
 );
+
+test('admits an unsized list at its exact cost over HTTP and rejects it below that cost', async () => {
+  const schema = api.schemaFromSDL('type Query { tags: [String!]! }');
+  const load = vi.fn(() => ['one', 'two']);
+  for (const maxOperationCost of [2, 1]) {
+    load.mockClear();
+    const handler = createFetchHandler(
+      api.createRunner({
+        schema,
+        security: { limits: { maxOperationCost } },
+        plainResolvers: { 'Query.tags': load },
+      }),
+    );
+    const response = await handler(
+      new Request('https://example.test/graphql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: '{ tags }' }),
+      }),
+    );
+    const admitted = maxOperationCost === 2;
+    expect(response.status).toBe(admitted ? 200 : 422);
+    expect(await response.json()).toEqual(
+      admitted ? { data: { tags: ['one', 'two'] } } : rejected.result,
+    );
+    expect(load).toHaveBeenCalledTimes(admitted ? 1 : 0);
+  }
+});
+
+test.each([
+  ['maxResponseNodes', 3],
+  ['maxNestedListExpansion', 2],
+] as const)(
+  'enforces %s during execution after admitting a nested list',
+  async (limit, maximum) => {
+    const load = vi.fn(() => [[1, 2]]);
+    const runner = api.createRunner({
+      schema: api.schemaFromSDL('type Query { groups: [[Int]] }'),
+      security: { limits: { maxOperationCost: 3, [limit]: maximum } },
+      plainResolvers: { 'Query.groups': load },
+    });
+    expect(await runner.run({ query: '{ groups }' })).toMatchObject({
+      phase: 'execution',
+      result: {
+        data: null,
+        errors: [
+          {
+            message: 'GraphQL operation exceeds ' + limit + '.',
+            extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+          },
+        ],
+      },
+    });
+    expect(load).toHaveBeenCalledOnce();
+  },
+);
+
+test('checks named size arguments even beneath a zero-sized page', async () => {
+  const load = vi.fn(() => []);
+  const runner = api.createRunner({
+    schema: api.schemaFromSDL(
+      'type Query { rows(n: Int): [Row] } type Row { tags(n: Int): [Int] }',
+      {
+        fieldPolicies: {
+          'Query.rows': { pagination: { sizeArgument: 'n' } },
+          'Row.tags': { costMultiplier: ['n'] },
+        },
+      },
+    ),
+    security: { limits: { maxOperationCost: 1 } },
+    plainResolvers: { 'Query.rows': load },
+  });
+  const query = 'query($n: Int!) { rows(n: 0) { tags(n: $n) } }';
+  expect(await runner.run({ query, variables: { n: -1 } })).toMatchObject({
+    phase: 'input',
+    result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
+  });
+  expect(load).not.toHaveBeenCalled();
+  expect(await runner.run({ query, variables: { n: 500 } })).toMatchObject({
+    phase: 'execution',
+    result: { data: { rows: [] } },
+  });
+  expect(load).toHaveBeenCalledOnce();
+});
 
 test('charges only the selected operation and rejects a mutation before its first write', async () => {
   const write = vi.fn(() => 1);
