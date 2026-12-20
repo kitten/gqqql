@@ -34,7 +34,8 @@ const fixtures = [
 const filter = new RegExp(process.argv[2] ?? '');
 const windows = Number(process.env.GQQQL_COST_WINDOWS ?? 24);
 const mode = process.argv[3] ?? 'warm';
-assert(['warm', 'first', 'admission'].includes(mode));
+assert(['warm', 'first', 'hit', 'admission'].includes(mode));
+const queryMs = Number(process.env.GQQQL_COST_QUERY_MS ?? 30000);
 for (const [name, query, cases, policy] of fixtures) {
   if (!filter.test(name)) continue;
   const schemaForRow = api.schemaFromSDL(schema, policy && { fieldPolicies: { 'Query.rows': policy } });
@@ -48,7 +49,7 @@ for (const [name, query, cases, policy] of fixtures) {
     },
     security: {
       limits: { maxOperationCost, maxAliasesPerOperation: 512, maxSelfReferences: 12, maxResponseNodes: 150000 },
-      deadlines: { queryMs: 30000 },
+      deadlines: { queryMs },
     },
   }));
   function check(outcome, i) {
@@ -58,15 +59,16 @@ for (const [name, query, cases, policy] of fixtures) {
     for (let i = 0; i < 8; i++) check(await runner.run(inputs[i % inputs.length]), i);
   }
 
-  let serial = 0;
+  const serial = [0, 0];
   const count = mode === 'warm' ? (['wide', 'conditional'].includes(name) ? 160 : 800) : 32;
   async function sample(arm) {
     const runner = arms[arm];
     const requests = mode === 'warm' ? inputs : repeat(count, i => ({
-      ...inputs[i % inputs.length], query: query + ' #' + serial++,
+      ...inputs[i % inputs.length], query: query + ' #' + serial[arm]++,
     }));
-    if (mode === 'admission') {
-      for (const request of requests) for (let i = 0; i < 3; i++) await runner.run(request);
+    if (mode === 'hit' || mode === 'admission') {
+      const prior = mode === 'hit' ? 1 : 3;
+      for (const request of requests) for (let i = 0; i < prior; i++) await runner.run(request);
     }
     let outcome;
     const cpu = process.cpuUsage();
@@ -84,7 +86,13 @@ for (const [name, query, cases, policy] of fixtures) {
   } while (performance.now() - start < 350);
   for (let i = 0; i < windows; i++) {
     for (const arm of i % 2 ? [1, 0] : [0, 1]) {
-      console.log(JSON.stringify({ name, mode, i, arm, count, ...await sample(arm) }));
+      if (global.gc) {
+        global.gc();
+        console.log(JSON.stringify({ start: name, mode, i, arm, count }));
+      }
+      const result = await sample(arm);
+      global.gc?.();
+      console.log(JSON.stringify({ name, mode, i, arm, count, ...result }));
     }
   }
 }

@@ -212,13 +212,17 @@ Run `node bench/operation-cost.mjs` after building to compare a ceiling of
 2048 with infinity on the same decoded queries and synchronous plain
 resolvers. Keep query deadlines and response limits enabled. Check both
 inclusion branches and size bindings before timing. Pass a row name
-regular expression followed by `first`, `admission` or `warm` to separate
-fresh text, the fourth request (recipe construction) and repeated requests.
+regular expression followed by `first`, `hit`, `admission` or `warm` to separate
+fresh text, first validation hit, fourth request (recipe construction) and
+repeated requests.
 For example, use `node bench/operation-cost.mjs 'wide|conditional' admission`.
 Keep preparation outside the timed window for admission. Each JSON line
 reports elapsed and CPU microseconds per call for one window. Pair by
 row and window index, with arm zero unlimited and arm one finite. Set
-`GQQQL_COST_WINDOWS` to change the number of alternating pairs.
+`GQQQL_COST_WINDOWS` to change the number of alternating pairs. Set
+`GQQQL_COST_QUERY_MS=Infinity` to isolate clock overhead. Run separately
+with `node --expose-gc --trace-gc-nvp` for allocation between forced
+collections. Exclude forced pauses and keep that run out of latency samples.
 
 Run `GQQQL_BENCH_FULL=1 pnpm run bench runtime.bench.ts -t "operation cost"`
 for the decoded connection rows. Use the same two-item page with unsized
