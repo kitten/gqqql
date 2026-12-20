@@ -3,6 +3,8 @@ export default [
     find: 'checked = 3', replace: 'checked >= 1' },
   { name: 'spawn one extra worker', property: 'Bounded',
     find: 'Cardinality(active) < limit', replace: 'Cardinality(active) <= limit' },
+  { name: 'start all workers before yielding', property: 'OneBeforeYield',
+    find: '(yielded \\/ active = {})', replace: 'TRUE' },
   { name: 'take another slot after cancellation', property: 'Stopped',
     find: 'stoppedAt = 0\n  /\\ next', replace: 'TRUE\n  /\\ next' },
   { name: 'leave active members running on disconnect', property: 'Stopped',

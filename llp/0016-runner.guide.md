@@ -152,9 +152,16 @@ Apply formatting and masking per member, preserving its own causes. Time
 serialization of the array once. Registry, formatter and other unexpected
 host failures retain the generic HTTP 500 contract.
 
-Start members in index order with at most `maxConcurrency` active per
-request. Share admission and the bounded worker loop between HTTP and
-decoded batches. Invoke `createContext` separately with the same metadata
+Share admission and the bounded worker loop between HTTP and decoded
+batches. Start members in index order with at most `maxConcurrency` active
+per request. Start one worker immediately. When another worker could run,
+yield once to the host before adding workers so other requests have a chance
+to start. The first worker keeps taking available members. If it finishes
+the batch or fails before that turn, settle without waiting for the turn.
+Recheck cancellation and remaining work before each start. Keep capacity
+limits per batch. Hosts own admission across requests (LLP 0018).
+
+Invoke `createContext` separately with the same metadata
 and original member index after validation. Each member owns
 its execution, signals, loader state, budgets and deadline (LLP 0018).
 On disconnect stop dispatch and propagate cancellation to active work.

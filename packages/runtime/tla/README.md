@@ -47,9 +47,10 @@ covers the separate checks for schema provenance and parser bounds.
 ## When can a batch member start?
 
 [HttpBatch](HttpBatch.tla) checks three envelope positions, one through
-three workers, arbitrary completion order and optional disconnect. A bad
-envelope at any position prevents all dispatch. A disconnect cancels the
-active set and freezes the queue. Under fair scheduling and eventual member
+three workers, arbitrary completion order and optional disconnect. Only
+one worker can run before the host turn, even if it finishes several
+members. A bad envelope at any position prevents all dispatch. A disconnect
+cancels the active set and freezes the queue. Under fair scheduling and eventual member
 settlement, a connected valid request fills every result slot in input order.
 The [HTTP contract](../../../llp/0016-runner.guide.md#http-batching) covers
 the preceding media and size checks.

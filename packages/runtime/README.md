@@ -397,6 +397,9 @@ and pass `{ batching: true }` to each HTTP handler that accepts arrays.
 This allows up to 20 operations per JSON POST with at most four running at
 once. Both values must be positive safe integers. Only `maxOperations` is
 required. Concurrency defaults to one. Omit `batching` to disable arrays.
+For both decoded and HTTP batches, one worker starts immediately. The runner
+yields once to the host before adding workers, giving other requests a
+chance to run. The concurrency limit applies to each batch independently.
 
 Send an array of ordinary request objects with `Content-Type: application/json`.
 Allow `application/json` in `Accept` or omit the header. An incompatible

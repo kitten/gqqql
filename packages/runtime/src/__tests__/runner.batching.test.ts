@@ -226,6 +226,59 @@ test('returns individual failures with original causes, one parse per member and
   ]);
 });
 
+test('lets a standalone operation start before expanding a concurrent batch', async () => {
+  const starts: (number | undefined)[] = [];
+  const gate = deferredPromise<void>();
+  const runner = createRunner({
+    schema,
+    batching: { ...batching, maxConcurrency: 3 },
+    createContext({ batchIndex }) {
+      starts.push(batchIndex);
+      if (batchIndex !== undefined) return gate.promise;
+    },
+    root: { value: 1 },
+  });
+  const batch = runner.run([read, read, read]);
+  expect(starts).toEqual([0]);
+  await Promise.resolve();
+  expect((await runner.run(read)).result).toEqual({ data: { value: 1 } });
+  expect(starts).toEqual([0, undefined]);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(starts).toEqual([0, undefined, 1, 2]);
+  gate.resolve();
+  expect(await batch).toHaveLength(3);
+});
+
+test('finishes a batch drained by its first worker without waiting for the host turn', async () => {
+  const runner = createRunner({
+    schema,
+    batching: { ...batching, maxConcurrency: 2 },
+    root: { value: 1 },
+  });
+  vi.useFakeTimers();
+  try {
+    const results = await runner.run([read, read]);
+    expect(results.map(outcome => outcome.result.data)).toEqual([{ value: 1 }, { value: 1 }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('cancelling before the host turn prevents queued mutation contexts', async () => {
+  const controller = new AbortController();
+  const context = vi.fn(() => new Promise<void>(() => {}));
+  const runner = createRunner({
+    schema,
+    batching: { ...batching, maxConcurrency: 2 },
+    createContext: context,
+  });
+  const batch = runner.run([read, write], { signal: controller.signal });
+  controller.abort(new Error('disconnect'));
+  await expect(batch).rejects.toBe(controller.signal.reason);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(context).toHaveBeenCalledTimes(1);
+});
+
 test.each(['decoded', 'fetch'])(
   'bounds concurrent %s members and fills the original slots on reverse completion',
   async mode => {
@@ -349,9 +402,13 @@ test('expires a stalled context independently and starts a fresh deadline after 
 test('disconnect aborts pending context and active work without starting queued writes', async () => {
   const controller = new AbortController();
   const started = deferredPromise<AbortSignal>();
-  const context = vi.fn(({ batchIndex: index }: { batchIndex?: number }) =>
-    index ? new Promise<void>(() => {}) : undefined,
-  );
+  const pending = deferredPromise<void>();
+  const context = vi.fn(({ batchIndex: index }: { batchIndex?: number }) => {
+    if (index) {
+      pending.resolve();
+      return new Promise<void>(() => {});
+    }
+  });
   const change = vi.fn();
   const run = createFetchHandler(
     createRunner({
@@ -370,6 +427,7 @@ test('disconnect aborts pending context and active work without starting queued 
   );
   const response = run(post([read, write, write], json, controller.signal));
   const active = await started.promise;
+  await pending.promise;
   const reason = markSafeError(new Error('private disconnect'));
   controller.abort(reason);
   expect(active.aborted).toBe(true);

@@ -1,5 +1,6 @@
 // @ref LLP 0016#http-batching
 import { assertParameters, ParameterError, type RequestParameters } from './parameters';
+import { yieldToHost } from './transport';
 
 export interface Batching {
   readonly maxOperations: number;
@@ -73,8 +74,12 @@ export async function runBatch<Result>(
   const results = new Array<Result>(parameters.length);
   const failure = new AbortController();
   let next = 0;
+  function canStart() {
+    return next < parameters.length && !signal.aborted && !failure.signal.aborted;
+  }
+
   async function worker() {
-    while (next < parameters.length && !signal.aborted && !failure.signal.aborted) {
+    while (canStart()) {
       const index = next++;
       const member = AbortSignal.any([signal, failure.signal]);
       try {
@@ -86,7 +91,13 @@ export async function runBatch<Result>(
     }
   }
 
-  await Promise.all(Array.from({ length: Math.min(maxConcurrency, parameters.length) }, worker));
+  const workers = [worker()];
+  if (maxConcurrency > 1 && canStart()) {
+    await Promise.race([workers[0], yieldToHost()]);
+    while (workers.length < maxConcurrency && canStart()) workers.push(worker());
+  }
+
+  await Promise.all(workers);
   signal.throwIfAborted();
   return results;
 }
