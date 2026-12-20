@@ -6,12 +6,7 @@ import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, test } from 'vitest';
 import { execute } from '../index';
-import {
-  operationCost,
-  unknownListSize,
-  validatedDocument,
-  type ExecutionIntegrationOptions,
-} from '../integration';
+import { operationCost, validatedDocument, type ExecutionIntegrationOptions } from '../integration';
 // @ref LLP 0018#before-execution
 
 type Policies = NonNullable<Schema['fieldPolicies']>;
@@ -183,22 +178,23 @@ test.each(walks)('separates a narrowed return from equivalent siblings ($name)',
   expect(total(schema, '{ node { child { leaf } } }', walk)).toBe(1 + 2 * (1 + 3) + (1 + 1));
 });
 
-test('keeps an unbounded list separate from scalar siblings in an unvalidated union selection', () => {
+test('distinguishes a zero list page from a zero connection size on an unvalidated union', () => {
   const schema = schemaFromSDL(
     parseSchema(`
       type Query { node: Node }
-      union Node = A | B | C
-      type A { leaf: [Int] }
-      type B { leaf: Int }
-      type C { leaf: Int }
+      union Node = A | B
+      type A { children(n: Int): [Child] }
+      type B { children(n: Int): Child }
+      type Child { leaf: Int }
     `),
+    {
+      fieldPolicies: {
+        'A.children': { costMultiplier: ['n'] },
+        'B.children': { costMultiplier: ['n'] },
+      },
+    },
   );
-  expect(
-    total(schema, '{ node { leaf } }', {
-      name: 'estimated',
-      options: { validate: false, [unknownListSize]: 5 },
-    }),
-  ).toBe(1 + 5 + 1 + 1);
+  expect(total(schema, '{ node { children(n: 0) { leaf } } }', walks[0])).toBe(1 + 1 + (1 + 1));
 });
 
 describe('validated policy walks match the merged-scope totals', () => {

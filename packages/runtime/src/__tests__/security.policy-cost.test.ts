@@ -38,12 +38,10 @@ async function accepts(
   query: string,
   variables: Variables | undefined,
   ceiling: number,
-  unknownListSize?: number | 'reject',
 ): Promise<boolean> {
   const run = apis.get(fragmentArguments)!.createRunner({
     schema,
     security: {
-      unknownListSize,
       limits: {
         maxOperationCost: ceiling,
         maxExpandedSelections: Infinity,
@@ -500,20 +498,7 @@ describe('merged scopes under fragment bindings', () => {
   });
 });
 
-test.each([
-  ['an object list', '{ plain { x } }'],
-  ['a scalar list', '{ item { tags } }'],
-  ['a list under a page', '{ items(n: 1) { tags } }'],
-])('rejects %s without a size in strict mode', async (_, query) => {
-  for (const fragmentArguments of profiles) {
-    const schema = schemaFor(fragmentArguments, shopSDL, shopPolicies);
-    expect(await accepts(fragmentArguments, schema, query, undefined, 2 ** 40, 'reject')).toBe(
-      false,
-    );
-  }
-});
-
-test('charges each unknown wrapper, including after a declared outer size', async () => {
+test('charges unknown list layers once and applies a declared outer size', async () => {
   const schema = schemaFor(
     false,
     'type Query { matrix(n: Int): [[Cell]] } type Cell { values: [Int] }',
@@ -524,24 +509,23 @@ test('charges each unknown wrapper, including after a declared outer size', asyn
     },
   );
   for (const [query, total] of [
-    ['{ matrix { values } }', 3 * 3 * (1 + 3)],
-    ['{ matrix(n: 2) { values } }', 2 * 3 * (1 + 3)],
+    ['{ matrix { values } }', 2],
+    ['{ matrix(n: 2) { values } }', 4],
   ] as const) {
-    expect(await accepts(false, schema, query, undefined, total, 3)).toBe(true);
-    expect(await accepts(false, schema, query, undefined, total - 1, 3)).toBe(false);
-    expect(await accepts(false, schema, query, undefined, Number.MAX_SAFE_INTEGER, 'reject')).toBe(
-      false,
-    );
-    expect(await accepts(false, schema, query, undefined, Infinity, 'reject')).toBe(true);
+    expect(await accepts(false, schema, query, undefined, total)).toBe(true);
+    expect(await accepts(false, schema, query, undefined, total - 1)).toBe(false);
   }
 });
 
 test('keeps the largest safe ceiling inclusive and rejects overflowing sums and products', async () => {
   const max = Number.MAX_SAFE_INTEGER;
-  const schema = schemaFor(false, 'type Query { x: Int values: [Int] grid: [[Int]] }', {});
-  expect(await accepts(false, schema, '{ values }', undefined, max, max)).toBe(true);
-  expect(await accepts(false, schema, '{ values x }', undefined, max, max)).toBe(false);
-  expect(await accepts(false, schema, '{ grid }', undefined, max, max)).toBe(false);
+  const schema = schemaFor(false, 'type Query { x: Int values: [Int] grid: [[Int]] }', {
+    'Query.values': { costMultiplier: max },
+    'Query.grid': { costMultiplier: max, costWeight: 2 },
+  });
+  expect(await accepts(false, schema, '{ values }', undefined, max)).toBe(true);
+  expect(await accepts(false, schema, '{ values x }', undefined, max)).toBe(false);
+  expect(await accepts(false, schema, '{ grid }', undefined, max)).toBe(false);
 });
 
 test('costs introspection and ordinary fields together without annotations', async () => {
@@ -549,20 +533,7 @@ test('costs introspection and ordinary fields together without annotations', asy
   const query = '{ tags __schema { types { name } } }';
   expect(await accepts(false, schema, query, undefined, 4)).toBe(true);
   expect(await accepts(false, schema, query, undefined, 3)).toBe(false);
-  expect(
-    await accepts(false, schema, '{ __schema { types { name } } }', undefined, 100, 'reject'),
-  ).toBe(false);
 });
-
-test.each([Infinity, 0, -1, 1.5, 2 ** 53, null, 'allow'])(
-  'rejects invalid unknownListSize %s',
-  size => {
-    const schema = schemaFor(false, shopSDL, shopPolicies);
-    expect(() =>
-      apis.get(false)!.createRunner({ schema, security: { unknownListSize: size as number } }),
-    ).toThrow('unknownListSize');
-  },
-);
 
 const catalog = `
   type Query {
@@ -579,10 +550,10 @@ const catalog = `
 const prices: Policies = {
   'Query.feed': {
     costWeight: 2,
-    costMultiplier: { sizeArguments: ['first', 'last'], defaultSize: 4 },
+    costMultiplier: ['first', 'last'],
   },
-  'Query.popular': { costMultiplier: { sizeArguments: ['n'], defaultSize: 7 } },
-  'Query.filtered': { costMultiplier: { sizeArguments: ['n'] } },
+  'Query.popular': { costMultiplier: ['n'] },
+  'Query.filtered': { costMultiplier: ['n'] },
   'Query.recent': { pagination: { sizeArgument: 'n', maxSize: 5 } },
   'Query.totals': { costMultiplier: 6 },
   'Item.tags': { costMultiplier: 3 },
@@ -594,10 +565,12 @@ test.each([
   ['{ feed(last: 500) { edges { node { id } } } }', 500 * 5],
   ['{ feed(first: 8, last: 2) { count } }', 8 * 3],
   ['{ feed(first: 0) { count } }', 3],
-  ['{ feed { count } }', 12],
-  ['{ feed(last: null) { count } }', 12],
+  ['{ feed { count } }', 3],
+  ['{ feed(last: null) { count } }', 3],
   ['{ popular { id } }', 6],
-  ['{ popular(n: null) { id } }', 14],
+  ['{ popular(n: null) { id } }', 2],
+  ['{ filtered { tags } }', 4],
+  ['{ totals popular { tags } }', 18],
   ['{ popular(n: 0) { id } }', 1],
   ['{ recent(n: 9) { edges { node { id } } } }', 5 * 4],
   ['query($n: Int = 2) { popular(n:$n) { id } }', 4],
@@ -606,17 +579,6 @@ test.each([
   ['{ popular(n:2) { ...F } more: popular(n:3) { ...F } } fragment F on Item { tags }', 5 * 4],
 ] as const)('prices explicit multipliers in %s', async (query, total) => {
   await expectPinned(false, { name: query, sdl: catalog, policies: prices, query, total });
-});
-
-test('uses the fallback only for absent sizes and permits explicit flattened estimates in strict mode', async () => {
-  const schema = schemaFor(false, catalog, prices);
-  const query = '{ filtered { tags } }';
-  expect(await accepts(false, schema, query, undefined, 12, 3)).toBe(true);
-  expect(await accepts(false, schema, query, undefined, 11, 3)).toBe(false);
-  expect(await accepts(false, schema, query, undefined, 100, 'reject')).toBe(false);
-  expect(await accepts(false, schema, '{ totals popular { tags } }', undefined, 18, 'reject')).toBe(
-    true,
-  );
 });
 
 test('uses the concrete defaults and size argument choices on abstract branches', async () => {
@@ -630,8 +592,8 @@ test('uses the concrete defaults and size argument choices on abstract branches'
       type Query { group: Group }
     `,
     policies: {
-      'Group.items': { costMultiplier: { sizeArguments: ['first'] } },
-      'C.items': { costMultiplier: { sizeArguments: ['last'] } },
+      'Group.items': { costMultiplier: ['first'] },
+      'C.items': { costMultiplier: ['last'] },
     },
     query: '{ group { items(last: 7) } }',
     total: 1 + 2 + 3 + 7,

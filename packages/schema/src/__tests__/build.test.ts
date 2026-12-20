@@ -723,7 +723,6 @@ it('reconstructs schema metadata from introspection results and distinguishes nu
 });
 
 it.each([
-  ['costMultiplier.maxSize', { costMultiplier: { sizeArguments: ['n'], maxSize: 2 } }],
   ['costWieght', { costWeight: 1, costWieght: 2 }],
   ['pagination.maxsize', { pagination: { sizeArgument: 'n', maxsize: 2 } }],
   ['bulkIds.maxIDs', { bulkIds: { argument: 'ids', maxIDs: 2 } }],
@@ -734,22 +733,24 @@ it.each([
   );
 });
 
-it.each([
-  0,
-  -1,
-  0.5,
-  Infinity,
-  2 ** 53,
-  null,
-  false,
-  {},
-  { sizeArguments: [] },
-  { sizeArguments: 'n' },
-  { sizeArguments: ['unknown'] },
-  { sizeArguments: ['n', 'ids'] },
-  { sizeArguments: ['n'], defaultSize: 0 },
-  { sizeArguments: ['n'], defaultSize: Infinity },
-])('rejects invalid cost multiplier %j', costMultiplier => {
+it.each(
+  [
+    0,
+    -1,
+    0.5,
+    Infinity,
+    2 ** 53,
+    null,
+    false,
+    {},
+    'n',
+    [],
+    ['unknown'],
+    ['n', 'ids'],
+    ['n', null],
+    { sizeArguments: ['n'] },
+  ].map(value => [value] as const),
+)('rejects invalid cost multiplier %j', costMultiplier => {
   const input = parseSchema('type Query { items(n: Int, ids: [ID]): [Int] }');
   expect(() =>
     schemaFromSDL(input, {

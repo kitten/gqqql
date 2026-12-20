@@ -258,5 +258,5 @@ The event source determines the type passed to the field’s `resolve` callback.
 
 The argument map `A` restricts which argument names can serve as page sizes
 or lists of IDs. Use `costWeight` for the cost of each field use and
-`costMultiplier` for a fixed estimate or an estimate from one or more
-`Int` arguments. See [field policies](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md#fieldpolicy).
+`costMultiplier` for a fixed estimate or an array of `Int` argument names
+such as `['first', 'last']`. See [field policies](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md#fieldpolicy).

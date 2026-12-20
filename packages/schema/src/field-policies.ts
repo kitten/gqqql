@@ -99,18 +99,12 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
       if (typeof multiplier === 'number') {
         checkCost(multiplier, path);
       } else {
-        if (
-          !multiplier ||
-          !Array.isArray(multiplier.sizeArguments) ||
-          !multiplier.sizeArguments.length
-        ) {
-          throw new TypeError(path + ' requires a nonempty sizeArguments array.');
+        if (!Array.isArray(multiplier) || !multiplier.length) {
+          throw new TypeError(
+            path + ' requires a positive safe integer or a nonempty array of Int argument names.',
+          );
         }
-        checkKeys(multiplier, path, ['sizeArguments', 'defaultSize']);
-        for (const argument of multiplier.sizeArguments) checkSizeArgument(field, argument, path);
-        if (multiplier.defaultSize !== undefined) {
-          checkCost(multiplier.defaultSize, path + '.defaultSize');
-        }
+        for (const argument of multiplier) checkSizeArgument(field, argument, path);
       }
     }
     if (type.kind === Kind.InterfaceType) hasInterfacePolicies = true;

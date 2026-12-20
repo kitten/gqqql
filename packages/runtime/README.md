@@ -447,7 +447,7 @@ or reusing a cached plan. Stream timings cover setup and initial delivery.
 
 ### `interface RunnerSecurityPolicy`
 
-Set `limits`, `unknownListSize`, `introspection`, `deadlines` and `maskErrors` under
+Set `limits`, `introspection`, `deadlines` and `maskErrors` under
 `security`. You can override individual settings within each group.
 Numeric limits accept positive safe integers or `Infinity`. Under `deadlines`,
 all timeouts default to `Infinity` (disabled); `0` or `Infinity` disables a
@@ -549,30 +549,31 @@ const schema = api.schemaFromSDL(`
   type Row { id: ID }
 `, {
   fieldPolicies: {
-    'Query.feed': {
-      costWeight: 2,
-      costMultiplier: { sizeArguments: ['first', 'last'], defaultSize: 10 },
-    },
-    'Feed.edges': { costMultiplier: 1 },
+    'Query.feed': { costWeight: 2, costMultiplier: ['first', 'last'] },
     'Query.tags': { costMultiplier: 4 },
   },
 });
 const runner = api.createRunner({
   schema,
-  security: { limits: { maxOperationCost: 100 }, unknownListSize: 'reject' },
+  security: { limits: { maxOperationCost: 100 } },
 });
 ```
 
-**Migration for finite ceilings.** Unsized lists now count one item per
-unknown list layer, including in introspection. Set
-`security.unknownListSize: 'reject'` to retain the previous coverage
-requirement, or supply a positive safe integer to assume a different size.
-Review pagination on non-list fields. It now multiplies the whole selection,
-including metadata, by at least one. A missing declared page size uses the
-fallback. Each child list still counts independently. Set its multiplier
-to 1 if the parent already accounts for that list.
-An estimate does not bound real list lengths or backend work. Keep
-resolver-side bounds and the independent response and nested list limits.
+**Migration for finite ceilings.** Earlier versions rejected every unsized
+list. The runner now counts it once, including in introspection. A missing
+or null size also counts once when no alternative supplies a value. If a
+resolver applies its own larger default, declare the default in the schema
+when appropriate or price the field with a conservative fixed multiplier.
+Pagination on a non-list field now multiplies the entire selection,
+including metadata, by at least one.
+
+If you relied on rejection for missing sizes, audit list fields and their
+concrete implementations before upgrading. Enforce coverage in your schema
+build or reject unapproved fields with `additionalRules`. Static rules
+cannot check request variables. Require a non-null size or enforce a finite
+page default wherever the backend depends on one. Keep resolver-side bounds
+and independent response and nested list limits. Cost estimates cannot
+guarantee actual list lengths or backend work.
 
 ### `interface DepthLimits`
 

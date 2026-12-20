@@ -14,8 +14,7 @@ when they use the same runner. A decoded caller supplies an envelope,
 invocation metadata and an optional abort signal. Policy and validation callbacks are fixed at
 construction.
 
-The policy contains `limits` for source and document work,
-`unknownListSize` for cost estimation, `introspection`
+The policy contains `limits` for source and document work, `introspection`
 for schema introspection, `deadlines` for live work and `maskErrors` for emitted GraphQL errors. Default omitted
 properties individually. Compile readonly policy values and coordinate overrides once and
 keep mutable interfaces private. Reject unknown coordinates and configuration
@@ -352,42 +351,31 @@ Evaluate inclusion directives, merge fields by response key and charge
 distinct aliases separately. Count introspection like other selections.
 
 For each field with weight W (default 1), estimated multiplicity M and
-child total C, charge `W * max(1, M) + M * C`. Multiply the effective
-pagination size for the outer list by `security.unknownListSize` for
-each remaining list wrapper. Without an effective size use that fallback
-for every wrapper. An empty page still incurs the field weight.
+child total C, charge `W * max(1, M) + M * C`. Use the effective page size
+after pagination defaults and clamps. A zero-sized list still pays its field
+weight. Unknown sizes count once, including inner list layers. Non-list
+fields such as connections multiply the whole subtree by at least one,
+even for a zero page, since the resolver can still return metadata.
+Keep the multiplier on the parent. Each child has its own independent
+cost, so leave edges unsized if the connection already prices the page.
+
+Use `costMultiplier` to estimate size without changing resolver arguments.
+Accept a positive safe integer for a fixed size across all list layers or
+a nonempty array of Int argument names. For alternatives such as first
+and last, take the largest non-null value. Read only those validated
+integer literals, coerced variable bindings and concrete schema defaults.
+Omission, including a missing variable, uses the argument default.
+Explicit null bypasses it. If no value remains, use one. Reject negative
+sizes as input errors. Reject simultaneous pagination and cost multipliers
+on one field. Never coerce unrelated arguments for an estimate.
+
 Use nonnegative integer additions and multiplications. Stop above the safe
 integer ceiling, including on overflow. Keep zero-multiplicity paths out
-of the charged total even when their theoretical products would overflow.
-
-Use `costMultiplier` for estimates that must leave resolver arguments
-unchanged. A fixed positive safe integer represents the flattened size
-of the field across all its list layers. Alternatively, declare a nonempty
-`sizeArguments` array of Int argument names. Use the largest non-null
-value to model alternative sizes such as first and last. Read only those
-validated integer literals, coerced variable bindings and concrete schema
-defaults. Apply a schema default to omission, including a missing variable,
-and keep explicit null distinct. Reject negative sizes as input errors.
-If none supplies a size, use the optional positive safe integer `defaultSize`,
-then the unknown-size policy. Never coerce unrelated arguments for an
-estimate. Reserve pagination for actual argument defaults and clamps.
-Reject simultaneous declarations on one field.
-
-A non-list field ordinarily has M = 1. With pagination or a cost multiplier,
-scale its weight and entire subtree by the effective size, at least one
-even for a zero page. This prices a connection even when only metadata
-is selected. If the size is missing, use the unknown-size policy once.
-Each selected child list still has its own multiplier. Use one on a child
-whose fanout is already priced by the parent. This trades precision on
-connection metadata for one uniform traversal and reuse of subtree totals
-independent of the incoming page size.
-
-Default to one item per unknown wrapper. This charges the selected subtree
-once on a partially annotated schema. It gives no upper bound on actual
-fanout, resolver calls, I/O, event count or time. Set a positive safe integer
-to estimate a different fanout, or use `'reject'` to require explicit
-coverage of every selected list layer, including below zero pages.
-An infinite cost ceiling disables both estimation and coverage checks.
+of the total even when their theoretical products would overflow.
+An infinite cost ceiling disables estimation. A finite ceiling allows
+partial annotations and gives no upper bound on actual fanout, resolver
+calls, I/O, event count or time. Services requiring complete list coverage
+must enforce it separately at schema construction or document admission.
 Keep document limits, input controls, actual response budgets, deadlines
 and cancellation independent. The static checks lack request values and
 field prices. Actual output checks may occur after I/O.
@@ -904,8 +892,7 @@ native AST provenance.
 | Bulk list argument | `argument` · schema argument name |
 | Bulk list ceiling | `maxIds` · 50 list entries |
 | Cost weight | `costWeight` · integer units per field occurrence before list multiplication, omitted means unit weight |
-| Cost multiplier | `costMultiplier` · fixed estimate or `{ sizeArguments, defaultSize? }` |
-| Unknown list size | `security.unknownListSize` · positive safe integer (default 1) or `'reject'` |
+| Cost multiplier | `costMultiplier` · fixed positive safe integer or nonempty array of Int argument names |
 | Cost ceiling | `maxOperationCost` · weighted units, default `Infinity` |
 | Work-limit error code | `OPERATION_LIMIT_EXCEEDED` |
 | Introspection error code | `INTROSPECTION_DISABLED` |

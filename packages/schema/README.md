@@ -158,14 +158,14 @@ For a configured policy, the runner uses these defaults.
 | `bulkIds.argument` | Name the list of IDs to check. | Required for bulk IDs |
 | `bulkIds.maxIds` | Reject longer lists. | 50 IDs |
 | `costWeight` | Weight the field when estimating operation cost. | 1 |
-| `costMultiplier` | Estimate the size of a field and its subtree without changing arguments. | Effective pagination size, then the runner's fallback for unknown lists |
+| `costMultiplier` | Estimate the size of a field and its subtree without changing arguments. | Effective pagination size or 1 |
 
 Set `costMultiplier` to a positive safe integer for a fixed size across
-all list wrappers, or use `{ sizeArguments: ['first', 'last'], defaultSize: 10 }`.
-The runner uses the largest non-null named `Int` after GraphQL defaults.
-A negative value fails input preparation when cost is enabled. If every size
-is null or omitted, the optional positive `defaultSize` applies to the
-estimate alone. Otherwise the runner uses its unknown-size setting.
+all list wrappers, or use a nonempty array such as `['first', 'last']`.
+The runner takes the largest non-null named `Int` after GraphQL defaults.
+It uses 1 if none has a value. A negative size fails input preparation
+when cost is enabled. A zero size charges the list field once and skips
+the cost of its children.
 Choose either `pagination` or `costMultiplier` on a field. With either
 setting, a non-list field such as a connection multiplies its entire subtree
 at least once. See [operation cost](https://github.com/kitten/gqqql/blob/main/packages/runtime/README.md#operation-cost).

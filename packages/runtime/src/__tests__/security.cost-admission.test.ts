@@ -15,7 +15,7 @@ const schema = api.schemaFromSDL(
   {
     fieldPolicies: {
       'Query.rows': { pagination: { sizeArgument: 'n' } },
-      'Query.feed': { costMultiplier: { sizeArguments: ['first', 'last'], defaultSize: 2 } },
+      'Query.feed': { costMultiplier: ['first', 'last'] },
       'Mutation.post': { costWeight: 3 },
     },
   },
@@ -114,7 +114,7 @@ test('estimates a connection without inserting, clamping or rejecting alternativ
 
 test('skips cost-only checks when disabled and leaves unrelated scalar arguments to execution', async () => {
   const typed = api.schemaFromSDL('scalar Key type Query { find(n:Int,key:Key): [Int] }', {
-    fieldPolicies: { 'Query.find': { costMultiplier: { sizeArguments: ['n'] } } },
+    fieldPolicies: { 'Query.find': { costMultiplier: ['n'] } },
   });
   const coerceLiteral = vi.fn(() => 1);
   const load = vi.fn(() => [1]);

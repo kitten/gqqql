@@ -380,7 +380,7 @@ test('typed field policies select Int and one-level ID-list argument names', () 
     fields: f => ({
       count: f.int({
         args: { first: t.arg({ type: t.int }), last: t.arg({ type: t.int, nonNull: true }) },
-        fieldPolicies: { costMultiplier: { sizeArguments: ['first', 'last'], defaultSize: 5 } },
+        fieldPolicies: { costMultiplier: ['first', 'last'] },
         resolve: () => 1,
       }),
       users: f.string({
@@ -405,7 +405,7 @@ test('typed field policies select Int and one-level ID-list argument names', () 
       x: f.int({
         args: { first: t.arg({ type: t.int }) },
         // @ts-expect-error
-        fieldPolicies: { costMultiplier: { sizeArguments: ['missing'] } },
+        fieldPolicies: { costMultiplier: ['missing'] },
         resolve: () => 1,
       }),
     }),
@@ -416,7 +416,7 @@ test('typed field policies select Int and one-level ID-list argument names', () 
       x: f.int({
         args: { first: t.arg({ type: t.string }) },
         // @ts-expect-error
-        fieldPolicies: { costMultiplier: { sizeArguments: ['first'] } },
+        fieldPolicies: { costMultiplier: ['first'] },
         resolve: () => 1,
       }),
     }),

@@ -142,7 +142,7 @@ const pageSchema = schemaFromSDL(parseSchema(`
   type Feed { edges: [Row] }
   type Row { id: Int }
 `), { fieldPolicies: {
-  'Query.feed': { costWeight: 2, costMultiplier: { sizeArguments: ['first', 'last'] } },
+  'Query.feed': { costWeight: 2, costMultiplier: ['first', 'last'] },
 } });
 const pageQuery = 'query Page($n: Int!) { feed(first: $n) { edges { id } } }';
 const feed = { edges: [{ id: 1 }, { id: 2 }] };

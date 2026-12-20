@@ -156,16 +156,11 @@ function samePolicy(a: FieldPolicy | undefined, b: FieldPolicy | undefined): boo
   const ma = a.costMultiplier;
   const mb = b.costMultiplier;
   if (ma !== mb) {
-    if (
-      typeof ma !== 'object' ||
-      typeof mb !== 'object' ||
-      ma.defaultSize !== mb.defaultSize ||
-      ma.sizeArguments.length !== mb.sizeArguments.length
-    ) {
+    if (typeof ma !== 'object' || typeof mb !== 'object' || ma.length !== mb.length) {
       return false;
     }
-    for (let i = 0; i < ma.sizeArguments.length; i++) {
-      if (ma.sizeArguments[i] !== mb.sizeArguments[i]) return false;
+    for (let i = 0; i < ma.length; i++) {
+      if (ma[i] !== mb[i]) return false;
     }
   }
 
@@ -644,7 +639,7 @@ function costArgumentNames(schema: Schema, cache: SchemaPolicyCache) {
       const field = coordinate.slice(coordinate.indexOf('.') + 1);
       let args = names.get(field);
       if (!args) names.set(field, (args = new Set()));
-      for (const name of multiplier.sizeArguments) args.add(name);
+      for (const name of multiplier) args.add(name);
     }
   }
   cache.costArguments = names;
@@ -1173,15 +1168,15 @@ type WalkVisit =
     };
 
 function estimatedSize(
-  policy: Exclude<FieldPolicy['costMultiplier'], number | undefined>,
+  names: readonly string[],
   field: FieldPlan | WalkField,
   variables: ValueMap,
-): number | ErrorRecord | undefined {
+): number | ErrorRecord {
   const args = field.node.arguments;
   const indexed = args.length > 1 ? new Map(args.map(arg => [arg.name, arg.value])) : undefined;
   const single = args[0];
   let size: number | undefined;
-  for (const name of policy.sizeArguments) {
+  for (const name of names) {
     const supplied = indexed ? indexed.get(name) : single?.name === name ? single.value : undefined;
     let value =
       supplied?.kind === Kind.Int
@@ -1200,7 +1195,7 @@ function estimatedSize(
     size = Math.max(size ?? 0, value);
   }
 
-  return size ?? policy.defaultSize;
+  return size ?? 1;
 }
 
 function applyFieldPolicy(
@@ -1274,7 +1269,6 @@ export function prepareFieldPolicies(
   ceiling: number,
   deadline: DeadlineOptions[typeof operationDeadline],
   validated: boolean,
-  unknownListSize: number | 'reject' = 1,
 ): Coercion | ErrorRecord {
   const schema = operation.schema;
   const policies = schema.fieldPolicies;
@@ -1511,32 +1505,14 @@ export function prepareFieldPolicies(
     if (ceiling === Infinity) return 1;
 
     const multiplier = policy?.costMultiplier;
-    let lists = listDepth(field.definition);
     const size =
       typeof multiplier === 'object'
         ? estimatedSize(multiplier, field, bound)
-        : (multiplier ?? applied?.pageSize);
-    if (typeof size === 'object') return size;
-
-    let page = 1;
-    if (size !== undefined) {
-      page = lists ? size : Math.max(1, size);
-      lists = multiplier !== undefined ? 0 : Math.max(0, lists - 1);
-    } else if (!lists && (multiplier !== undefined || (applied && policy?.pagination))) {
-      lists = 1;
-    }
-    if (lists) {
-      if (unknownListSize === 'reject') {
-        return {
-          message: 'GraphQL operation requires an explicit list size for maxOperationCost.',
-          extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
-        };
-      }
-      while (lists--) page *= unknownListSize;
-    }
-
+        : (multiplier ?? applied?.pageSize ?? 1);
+    if (typeof size !== 'number') return size;
     if (!visit.multiplier) return 0;
 
+    const page = size === 0 && !listDepth(field.definition) ? 1 : size;
     const weight = Math.max(1, page) * (policy?.costWeight ?? 1);
     visit.cost! += weight;
     cost += visit.multiplier * weight;
