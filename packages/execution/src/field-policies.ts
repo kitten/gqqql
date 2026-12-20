@@ -1171,7 +1171,7 @@ function estimatedSize(
   names: readonly string[],
   field: FieldPlan | WalkField,
   variables: ValueMap,
-): number | ErrorRecord {
+): number | ErrorRecord | undefined {
   const args = field.node.arguments;
   const indexed = args.length > 1 ? new Map(args.map(arg => [arg.name, arg.value])) : undefined;
   const single = args[0];
@@ -1195,7 +1195,7 @@ function estimatedSize(
     size = Math.max(size ?? 0, value);
   }
 
-  return size ?? 1;
+  return size;
 }
 
 function applyFieldPolicy(
@@ -1508,12 +1508,15 @@ export function prepareFieldPolicies(
     const size =
       typeof multiplier === 'object'
         ? estimatedSize(multiplier, field, bound)
-        : (multiplier ?? applied?.pageSize ?? 1);
-    if (typeof size !== 'number') return size;
+        : (multiplier ?? applied?.pageSize);
+    if (typeof size === 'object') return size;
     if (!visit.multiplier) return 0;
 
-    const page = size === 0 && !listDepth(field.definition) ? 1 : size;
-    const weight = Math.max(1, page) * (policy?.costWeight ?? 1);
+    const depth = listDepth(field.definition);
+    const page = size === 0 && !depth ? 1 : (size ?? 1);
+    const unknownLayers =
+      typeof multiplier === 'number' ? 0 : size === undefined ? depth : Math.max(0, depth - 1);
+    const weight = Math.max(1, page) * (policy?.costWeight ?? 1) + page * unknownLayers;
     visit.cost! += weight;
     cost += visit.multiplier * weight;
     return cost > ceiling ? costIssue() : page;

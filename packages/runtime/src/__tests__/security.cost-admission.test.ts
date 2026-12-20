@@ -91,7 +91,7 @@ test('estimates a connection without inserting, clamping or rejecting alternativ
   const seen: unknown[] = [];
   const runner = api.createRunner({
     schema,
-    security: { limits: { maxOperationCost: 1500 } },
+    security: { limits: { maxOperationCost: 2000 } },
     plainResolvers: {
       'Query.feed': (_, args) => {
         seen.push(args);
@@ -179,4 +179,45 @@ test('rejects on WebSocket before opening a subscription source', async () => {
   expect(frames.at(-1)).toEqual({ type: 'error', id: 'q', payload: [issue] });
   expect(source).not.toHaveBeenCalled();
   socket.closed();
+});
+
+test('applies generic list charges before writes without interpreting argument names', async () => {
+  const schema = api.schemaFromSDL(`
+    type Query { info: Int }
+    type Mutation { save: Int publish(limit: Int!): [Int] }
+  `);
+  const write = vi.fn(() => 1);
+  const seen: unknown[] = [];
+  const runner = api.createRunner({
+    schema,
+    security,
+    plainResolvers: {
+      'Mutation.save': write,
+      'Mutation.publish': (_, args) => {
+        seen.push(args);
+        return [1];
+      },
+    },
+    trustedDocuments: new Map([
+      [
+        'publish',
+        `mutation($n: Int!, $more: Boolean!) {
+      save publish(limit: $n) again: publish(limit: $n) @include(if: $more)
+    }`,
+      ],
+    ]),
+  });
+  for (const [n, more] of [
+    [1, false],
+    [500, false],
+    [1, true],
+    [-1, false],
+  ] as const) {
+    write.mockClear();
+    seen.length = 0;
+    const result = await runner.run({ documentId: 'publish', variables: { n, more } });
+    expect(result).toMatchObject(more ? rejected : { phase: 'execution' });
+    expect(write).toHaveBeenCalledTimes(more ? 0 : 1);
+    expect(seen).toEqual(more ? [] : [{ limit: n }]);
+  }
 });

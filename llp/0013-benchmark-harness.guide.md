@@ -209,9 +209,10 @@ when investigating projection or recipe module layout (LLP 0009).
 ## Security policy comparisons
 
 Run `GQQQL_BENCH_FULL=1 pnpm run bench runtime.bench.ts -t "operation cost"`
-for the decoded connection rows. Use the same two-item page with a weighted
-connection and unsized edges. Check disabled, admitted at eight and rejected
-at seven on warm, uncached and trusted documents. Keep response limits
+for the decoded connection rows. Use the same two-item page with unsized
+edges. Without field policies compare disabled and admitted at four.
+With a weighted, argument-sized connection check admission at ten and
+rejection at nine on warm, uncached and trusted documents. Keep response limits
 enabled in these policy probes. Compare baseline and policy builds using the same schema, inputs, Node runtime,
 launch path, heap settings, warmup and timing windows. Measure decoded operations
 first, then adapter and WebSocket end-to-end paths; verify rejection shapes on

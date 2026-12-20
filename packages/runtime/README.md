@@ -527,17 +527,28 @@ types and includes all deferred and streamed selections. Each batch member
 has its own budget. Subscriptions pay for one event selection before opening
 the source. Limit event rates and aggregate traffic separately.
 
-Each field costs its schema `costWeight` (default 1) times its estimated
-size, plus that size times the cost of its children. Even a zero-sized list
-pays the field weight once. For `rows(first: 3) { id }` with pagination on
-`first` and unit weights, the estimate is 6. Use the effective page size
-after coercion, defaults and clamping. No argument names are inferred.
+**No field configuration is required.** The runner charges one unit per field plus
+one per unsized list layer. A `String` costs 1, a `[String!]` costs 2
+and a `[[String]]` costs 3. Children count once. The same rule
+applies to introspection. Argument and field names have no special meaning.
+Use `maxNestedListExpansion` and `maxResponseNodes` to limit actual results.
 
-For a fixed list, use a numeric `costMultiplier`. For alternative page
-arguments, name them on the field that accepts them. This example charges
-`{ feed(last: 2) { edges { id } } }` 8 units, including 4 for `feed`.
-It leaves the arguments untouched. The estimate uses the larger of two
-sizes if both are present. Keep any exclusivity check in your service.
+Set `costWeight` on expensive fields to replace the field's unit weight.
+For sizes that should affect admission, use the following field policies.
+
+- `pagination` uses the effective page size after defaults and clamping.
+  At unit weights, `rows(first: 3) { id }` with pagination on `first` costs 6.
+- `costMultiplier` estimates size without altering arguments. Give a
+  fixed size across all list layers or name the `Int` arguments that
+  control the page. The largest non-null value after GraphQL defaults
+  wins. Keep any exclusivity check in your service.
+
+A page size replaces the outer list charge and multiplies the field
+weight, inner list charges and child costs. An empty list still pays its
+field weight. A connection pays for its whole selection at least once.
+This example charges `{ feed(last: 2) { edges { id } } }` 10 units.
+Each of the two page entries costs 2 for `feed`, 2 for the unsized
+`edges` list and 1 for `id`.
 
 ```ts
 import { createGraphQL } from '@gqqql/runtime';
@@ -560,12 +571,12 @@ const runner = api.createRunner({
 ```
 
 **Migration for finite ceilings.** Earlier versions rejected every unsized
-list. The runner now counts it once, including in introspection. A missing
-or null size also counts once when no alternative supplies a value. If a
+list. The runner now adds one unit per unsized list layer. A missing or
+null size leaves the list unsized when no alternative supplies a value. If a
 resolver applies its own larger default, declare the default in the schema
 when appropriate or price the field with a conservative fixed multiplier.
 Pagination on a non-list field now multiplies the entire selection,
-including metadata, by at least one.
+including metadata, by at least one. Recheck ceilings against your workload.
 
 If you relied on rejection for missing sizes, audit list fields and their
 concrete implementations before upgrading. Enforce coverage in your schema

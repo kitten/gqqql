@@ -137,19 +137,26 @@ for (const [label, parseCache] of [['prepared', undefined], ['uncached', false]]
   bench('register and run 8 trusted queries once, ' + label, async () => { await firstPass(); }, matrixOptions);
 }
 
-const pageSchema = schemaFromSDL(parseSchema(`
+const pageDocument = parseSchema(`
   type Query { feed(first: Int, last: Int): Feed }
   type Feed { edges: [Row] }
   type Row { id: Int }
-`), { fieldPolicies: {
+`);
+const unpriced = schemaFromSDL(pageDocument);
+const pageSchema = schemaFromSDL(pageDocument, { fieldPolicies: {
   'Query.feed': { costWeight: 2, costMultiplier: ['first', 'last'] },
 } });
 const pageQuery = 'query Page($n: Int!) { feed(first: $n) { edges { id } } }';
 const feed = { edges: [{ id: 1 }, { id: 2 }] };
 for (const source of ['warm', 'uncached', 'trusted']) {
-  for (const [arm, maxOperationCost] of [['disabled', Infinity], ['admitted', 8], ['rejected', 7]] as const) {
+  for (const [arm, schema, maxOperationCost] of [
+    ['disabled', unpriced, Infinity],
+    ['generic', unpriced, 4],
+    ['admitted', pageSchema, 10],
+    ['rejected', pageSchema, 9],
+  ] as const) {
     const runner = createRunner({
-      schema: pageSchema,
+      schema,
       root: { feed },
       parseCache: source === 'uncached' ? false : undefined,
       trustedDocuments: source === 'trusted' ? new Map([['page', pageQuery]]) : undefined,

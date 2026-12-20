@@ -350,14 +350,21 @@ selections in full, regardless of delivery grouping or initial count.
 Evaluate inclusion directives, merge fields by response key and charge
 distinct aliases separately. Count introspection like other selections.
 
-For each field with weight W (default 1), estimated multiplicity M and
-child total C, charge `W * max(1, M) + M * C`. Use the effective page size
-after pagination defaults and clamps. A zero-sized list still pays its field
-weight. Unknown sizes count once, including inner list layers. Non-list
-fields such as connections multiply the whole subtree by at least one,
-even for a zero page, since the resolver can still return metadata.
-Keep the multiplier on the parent. Each child has its own independent
-cost, so leave edges unsized if the connection already prices the page.
+By default charge one unit per field and one extra per unknown list
+wrapper, including scalar lists, inner wrappers and introspection. Count
+the children once. Do not infer sizes from argument names or return
+shapes. A list type gives no cardinality. Leave actual expansion to
+`maxNestedListExpansion` and `maxResponseNodes`.
+
+For field weight W (default 1), multiplicity M (default 1), unknown list
+wrappers U on that field and child total C, charge
+`W * max(1, M) + M * (U + C)`. An effective page size after pagination
+defaults and clamps or an argument-based size covers the outer list
+wrapper. A fixed multiplier covers all wrappers of that field. A zero-sized
+list pays only its field weight. Non-list fields such as connections
+multiply the whole subtree by at least one, even for a zero page, since
+the resolver can still return metadata. A child list such as edges still
+pays its own flat wrapper charge. Avoid applying the same page size twice.
 
 Use `costMultiplier` to estimate size without changing resolver arguments.
 Accept a positive safe integer for a fixed size across all list layers or
@@ -365,9 +372,10 @@ a nonempty array of Int argument names. For alternatives such as first
 and last, take the largest non-null value. Read only those validated
 integer literals, coerced variable bindings and concrete schema defaults.
 Omission, including a missing variable, uses the argument default.
-Explicit null bypasses it. If no value remains, use one. Reject negative
-sizes as input errors. Reject simultaneous pagination and cost multipliers
-on one field. Never coerce unrelated arguments for an estimate.
+Explicit null bypasses it. If no value remains, charge the field as unsized.
+Reject negative sizes as input errors. Reject simultaneous pagination and
+cost multipliers on one field. Never coerce unrelated arguments for an
+estimate.
 
 Use nonnegative integer additions and multiplications. Stop above the safe
 integer ceiling, including on overflow. Keep zero-multiplicity paths out

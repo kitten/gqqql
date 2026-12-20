@@ -135,9 +135,9 @@ const shared =
   'fragment F on Item { child { x } items(n: 1) { y } }';
 
 const ordinaryCases: readonly CostCase[] = [
-  shop('an unsized object list', '{ plain { x y } }', 6),
-  shop('an unsized scalar list', '{ item { tags } }', 2),
-  shop('an unsized list under a page', '{ items(n: 3) { tags } }', 6),
+  shop('an unsized object list', '{ plain { x y } }', 7),
+  shop('an unsized scalar list', '{ item { tags } }', 3),
+  shop('an unsized list under a page', '{ items(n: 3) { tags } }', 9),
   shop('flat scalar fields', '{ x z }', 2),
   shop('nested objects', '{ item { x child { x z } } }', 5),
   shop('costWeight overrides', '{ item { y child { y } } }', 10),
@@ -509,8 +509,8 @@ test('charges unknown list layers once and applies a declared outer size', async
     },
   );
   for (const [query, total] of [
-    ['{ matrix { values } }', 2],
-    ['{ matrix(n: 2) { values } }', 4],
+    ['{ matrix { values } }', 5],
+    ['{ matrix(n: 2) { values } }', 8],
   ] as const) {
     expect(await accepts(false, schema, query, undefined, total)).toBe(true);
     expect(await accepts(false, schema, query, undefined, total - 1)).toBe(false);
@@ -531,8 +531,8 @@ test('keeps the largest safe ceiling inclusive and rejects overflowing sums and 
 test('costs introspection and ordinary fields together without annotations', async () => {
   const schema = schemaFor(false, 'type Query { tags: [String] }', {});
   const query = '{ tags __schema { types { name } } }';
-  expect(await accepts(false, schema, query, undefined, 4)).toBe(true);
-  expect(await accepts(false, schema, query, undefined, 3)).toBe(false);
+  expect(await accepts(false, schema, query, undefined, 6)).toBe(true);
+  expect(await accepts(false, schema, query, undefined, 5)).toBe(false);
 });
 
 const catalog = `
@@ -561,18 +561,18 @@ const prices: Policies = {
 
 test.each([
   ['{ totals }', 6],
-  ['{ feed(first: 2) { edges { node { id tags } } } }', 2 * (2 + 1 + 1 + 1 + 3)],
-  ['{ feed(last: 500) { edges { node { id } } } }', 500 * 5],
+  ['{ feed(first: 2) { edges { node { id tags } } } }', 2 * (2 + 2 + 1 + 1 + 3)],
+  ['{ feed(last: 500) { edges { node { id } } } }', 500 * 6],
   ['{ feed(first: 8, last: 2) { count } }', 8 * 3],
   ['{ feed(first: 0) { count } }', 3],
   ['{ feed { count } }', 3],
   ['{ feed(last: null) { count } }', 3],
   ['{ popular { id } }', 6],
-  ['{ popular(n: null) { id } }', 2],
-  ['{ filtered { tags } }', 4],
+  ['{ popular(n: null) { id } }', 3],
+  ['{ filtered { tags } }', 5],
   ['{ totals popular { tags } }', 18],
   ['{ popular(n: 0) { id } }', 1],
-  ['{ recent(n: 9) { edges { node { id } } } }', 5 * 4],
+  ['{ recent(n: 9) { edges { node { id } } } }', 5 * 5],
   ['query($n: Int = 2) { popular(n:$n) { id } }', 4],
   ['query($n: Int) { popular(n:$n) { id } }', 6],
   ['{ popular(n:2) { id } popular(n:2) { tags } }', 2 * (1 + 1 + 3)],
@@ -611,4 +611,47 @@ test('binds cost arguments through nested fragment scopes', async () => {
     variables: { size: 5 },
     total: 20,
   });
+});
+
+const lists = `
+  type Query {
+    tags(limit: Int = 500): [String!]!
+    rows(first: Int): [[Row!]]!
+    feed(last: Int): Feed
+    results: [Result]
+  }
+  type Feed { records: [Row] }
+  type Row { tags: [String] }
+  interface Result { values: [Int] }
+  type A implements Result { values: [Int] }
+  type B implements Result { values: [Int!]! }
+`;
+
+test.each([
+  ['{ tags }', 2],
+  ['{ tags(limit: -1) }', 2],
+  ['{ rows(first: 1) { tags } }', 5],
+  ['{ rows(first: 500) { tags } }', 5],
+  ['{ feed(last: 500) { records { tags } } }', 5],
+  ['{ results { values } }', 2 + 2 * 2],
+  ['{ tags tags other: tags hidden: tags @skip(if: true) }', 4],
+  ['{ rows { ...F } more: rows { ...F } } fragment F on Row { tags }', 10],
+] as const)('charges one unit per unknown list wrapper in %s', async (query, total) => {
+  await expectPinned(false, { name: query, sdl: lists, policies: {}, query, total });
+});
+
+test('adds list units independently of field weights and replaces them with explicit sizes', async () => {
+  const policies = {
+    'Query.tags': { costWeight: 5 },
+    'Query.rows': { costMultiplier: ['first'] },
+    'Row.tags': { costMultiplier: 3 },
+  };
+  for (const [query, total] of [
+    ['{ tags }', 5 + 1],
+    ['{ rows { tags } }', 1 + 2 + 3],
+    ['{ rows(first: 0) { tags } }', 1],
+    ['{ rows(first: 2) { tags } }', 2 * (1 + 1 + 3)],
+  ] as const) {
+    await expectPinned(false, { name: query, sdl: lists, policies, query, total });
+  }
 });
