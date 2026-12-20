@@ -144,13 +144,11 @@ function hasInputPolicy(policy: FieldPolicy | undefined): boolean {
   return policy !== undefined && ('pagination' in policy || 'bulkIds' in policy);
 }
 
-function usesArguments(policy: FieldPolicy | undefined): boolean {
-  return hasInputPolicy(policy) || typeof policy?.costMultiplier === 'object';
+function usesArguments(policy: FieldPolicy | undefined, costed: boolean): boolean {
+  return hasInputPolicy(policy) || (costed && typeof policy?.costMultiplier === 'object');
 }
 
-function samePolicy(a: FieldPolicy | undefined, b: FieldPolicy | undefined): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
+function sameCost(a: FieldPolicy, b: FieldPolicy): boolean {
   if ((a.costWeight ?? 1) !== (b.costWeight ?? 1)) return false;
 
   const ma = a.costMultiplier;
@@ -164,8 +162,19 @@ function samePolicy(a: FieldPolicy | undefined, b: FieldPolicy | undefined): boo
     }
   }
 
-  const pa = a.pagination;
-  const pb = b.pagination;
+  return true;
+}
+
+function samePolicy(
+  a: FieldPolicy | undefined,
+  b: FieldPolicy | undefined,
+  costed: boolean,
+): boolean {
+  if (a === b) return true;
+  if (costed && (!a || !b || !sameCost(a, b))) return false;
+
+  const pa = a?.pagination;
+  const pb = b?.pagination;
   if (pa !== pb) {
     if (
       !pa ||
@@ -178,8 +187,8 @@ function samePolicy(a: FieldPolicy | undefined, b: FieldPolicy | undefined): boo
     }
   }
 
-  const ba = a.bulkIds;
-  const bb = b.bulkIds;
+  const ba = a?.bulkIds;
+  const bb = b?.bulkIds;
   if (ba !== bb) {
     if (!ba || !bb || ba.argument !== bb.argument || (ba.maxIds ?? 50) !== (bb.maxIds ?? 50)) {
       return false;
@@ -280,12 +289,18 @@ function policySignature(policyKeys: Map<FieldPolicy, string>, policy: FieldPoli
   return key;
 }
 
+interface FieldIndex {
+  readonly costed: boolean;
+  readonly ends: Map<string, readonly number[]>;
+  readonly narrowed: Map<string, PolicyGroups | null>;
+}
+
 interface PolicyGroups {
   readonly objects: readonly ObjectType[];
   readonly owner?: NamedType;
-  readonly fields: Map<string, readonly number[]>;
+  inputOnly?: FieldIndex;
+  withCost?: FieldIndex;
   readonly conditions: Map<string, readonly number[]>;
-  readonly narrowed: Map<string, PolicyGroups | null>;
   readonly whole: readonly number[];
 }
 
@@ -337,9 +352,7 @@ function createPolicyGroups(objects: readonly ObjectType[], owner?: NamedType): 
   return {
     objects,
     owner,
-    fields: new Map(),
     conditions: new Map(),
-    narrowed: new Map(),
     whole: objects.length ? [objects.length] : [],
   };
 }
@@ -392,11 +405,12 @@ function boundaries(
   schema: Schema,
   cache: SchemaPolicyCache,
   groups: PolicyGroups,
+  fields: FieldIndex,
   name: string,
   condition: boolean,
   deadline: DeadlineOptions[typeof operationDeadline],
 ): readonly number[] {
-  const index = condition ? groups.conditions : groups.fields;
+  const index = condition ? groups.conditions : fields.ends;
   const known = index.get(name);
   if (known) return known;
   if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
@@ -428,13 +442,13 @@ function boundaries(
     const returnType = field ? schema.types.get(unwrapType(field.type)) : undefined;
     const depth = field ? listDepth(field) : 0;
     const policy = schema.fieldPolicies?.[object.name + '.' + name];
-    const input = usesArguments(policy);
+    const input = usesArguments(policy, fields.costed);
 
     if (i) {
       let split =
         Boolean(previousField) !== Boolean(field) ||
         previousDepth !== depth ||
-        !samePolicy(previousPolicy, policy) ||
+        !samePolicy(previousPolicy, policy, fields.costed) ||
         (input &&
           (!previousField || !field || !sameArguments(previousField.arguments, field.arguments)));
 
@@ -503,13 +517,13 @@ function boundaries(
         const ret = field ? schema.types.get(unwrapType(field.type)) : undefined;
         const depth = field ? listDepth(field) : 0;
         const policy = schema.fieldPolicies?.[object.name + '.' + name];
-        const input = usesArguments(policy);
+        const input = usesArguments(policy, fields.costed);
         if (
           i &&
           (Boolean(prevF) !== Boolean(field) ||
             prevRet !== ret ||
             prevD !== depth ||
-            !samePolicy(prevP, policy) ||
+            !samePolicy(prevP, policy, fields.costed) ||
             (input && (!prevF || !field || !sameArguments(prevF.arguments, field.arguments))))
         ) {
           changes.push(i);
@@ -526,7 +540,7 @@ function boundaries(
   const ends = changes.length ? changes : groups.whole;
   if (schemaName) {
     index.set(schemaName, ends);
-    if (!condition) groups.narrowed.set(schemaName, narrowedGroup);
+    if (!condition) fields.narrowed.set(schemaName, narrowedGroup);
   }
   return ends;
 }
@@ -543,6 +557,7 @@ function groupEnds(
   cache: SchemaPolicyCache,
   sets: readonly SelectionSet[],
   groups: PolicyGroups,
+  fields: FieldIndex,
   start: number,
   end: number,
   deadline: DeadlineOptions[typeof operationDeadline],
@@ -563,14 +578,22 @@ function groupEnds(
     for (const node of set.selections) {
       let next: readonly number[];
       if (node.kind === Kind.Field) {
-        next = boundaries(operation.schema, cache, groups, node.name, false, deadline);
-        if (node.selectionSet && groups.narrowed.get(node.name)) narrowed = true;
+        next = boundaries(operation.schema, cache, groups, fields, node.name, false, deadline);
+        if (node.selectionSet && fields.narrowed.get(node.name)) narrowed = true;
       } else {
         const fragment =
           node.kind === Kind.InlineFragment ? node : operation.fragments.get(node.name);
         if (!fragment || fragments?.has(fragment.selectionSet)) continue;
         next = fragment.typeCondition
-          ? boundaries(operation.schema, cache, groups, fragment.typeCondition, true, deadline)
+          ? boundaries(
+              operation.schema,
+              cache,
+              groups,
+              fields,
+              fragment.typeCondition,
+              true,
+              deadline,
+            )
           : groups.whole;
         (fragments ??= new Set()).add(fragment.selectionSet);
         (pending ??= []).push(fragment.selectionSet);
@@ -1273,6 +1296,7 @@ export function prepareFieldPolicies(
   const schema = operation.schema;
   const policies = schema.fieldPolicies;
   const cache = schemaCache(schema);
+  const mode = ceiling === Infinity ? 'inputOnly' : 'withCost';
   const fragmentBindings = operation.bindings;
   const analysis = fragmentBindings
     ? analyzeFragmentArguments(
@@ -1663,7 +1687,7 @@ export function prepareFieldPolicies(
           if (!namedReturnType) continue;
 
           const childSets = Array.isArray(field.children) ? field.children : [field.children];
-          const targetGroup = visit.group.narrowed.get(field.name) ?? undefined;
+          const targetGroup = visit.group[mode]!.narrowed.get(field.name) ?? undefined;
           const isNarrowed =
             targetGroup !== undefined &&
             !isUniformSlice(targetGroup.objects, visit.start, visit.end);
@@ -1716,7 +1740,21 @@ export function prepareFieldPolicies(
         if (memoKey) totals.map.set(memoKey, Infinity);
         else setSliceTotal(totals, group, start, end, Infinity);
 
-        const partitioned = groupEnds(operation, cache, visit.sets, group, start, end, deadline);
+        const fields = (group[mode] ??= {
+          costed: ceiling !== Infinity,
+          ends: new Map(),
+          narrowed: new Map(),
+        });
+        const partitioned = groupEnds(
+          operation,
+          cache,
+          visit.sets,
+          group,
+          fields,
+          start,
+          end,
+          deadline,
+        );
         let sliceStart = start;
         for (const sliceEnd of partitioned.ends) {
           const sliceSize = sliceEnd - sliceStart;

@@ -398,8 +398,12 @@ Stop indexing the scope as soon as every object has its own group.
 Collect fields together for adjacent objects that agree on field presence,
 return-type compatibility, list nesting, effective policy, fragment applicability
 and, for argument-dependent policies, concrete argument definitions
-(argument names, types and default values). Group adjacent concrete object
-return types narrowed from an abstract field within a bounded per-schema
+(argument names, types and default values). Index field boundaries and
+narrowed returns separately for finite and unlimited cost ceilings. With
+an unlimited ceiling ignore differences in weights, multipliers and
+arguments used only for costing. Share fragment condition boundaries
+and the schema's derived-group capacity across both modes.
+Group adjacent concrete object return types narrowed from an abstract field within a bounded per-schema
 derived-group cache (reusing identical possible-type lists such as
 self-narrowing), and evaluate narrowed child scopes through the same grouping
 and memoization rules while keeping separate totals whenever an implementation
