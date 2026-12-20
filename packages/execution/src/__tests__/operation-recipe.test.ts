@@ -7,6 +7,8 @@ import * as values from '@gqqql/values';
 import { InputPlan } from '@gqqql/values/internal';
 import { parse } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { schemaFromSDL } from '@gqqql/schema';
+import { parseSchema } from '@gqqql/schema-parser';
 import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
@@ -2537,6 +2539,56 @@ test('folds merged abstract costs once per inclusion branch and compares each ce
     expect(load).toHaveBeenCalledTimes(3);
   } finally {
     lookup.mockRestore();
+  }
+});
+
+test('reuses a live page’s child cost and stops at the original deadline checkpoint on rejection', async () => {
+  const schema = schemaFromSDL(
+    parseSchema(
+      'type Query { rows(n: Int): [Row] } type Row { detail: Detail } type Detail { id: Int }',
+    ),
+    { fieldPolicies: { 'Query.rows': { pagination: { sizeArgument: 'n' } } } },
+  );
+  const row = schema.types.get('Row');
+  if (row?.kind !== Kind.ObjectType) throw new Error('Expected Row');
+  const document = parse('query($n: Int!) { rows(n: $n) { detail { id } } }');
+  const load = vi.fn(() => []);
+  const run = (n: number, ceiling: number) => {
+    const request = {
+      schema,
+      document,
+      variables: { n },
+      plainResolvers: { 'Query.rows': load },
+      [operationCost]: ceiling,
+      [operationDeadline]: 10,
+    };
+    return execute(request);
+  };
+  const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const lookup = vi.spyOn(row.fieldMap, 'get');
+  try {
+    for (let i = 0; i < 3; i++) expect(await run(1, 3)).toEqual({ data: { rows: [] } });
+    expect(findOperationRecipe(document, schema, null)?.cost).toEqual({ perItem: 2, scopes: 2 });
+    lookup.mockClear();
+    expect(await run(2, 6)).toEqual({ data: { rows: [] } });
+    expect(lookup).not.toHaveBeenCalled();
+    load.mockClear();
+
+    // NOTE(@kitten): At three, the detail field exceeds the ceiling before the id scope opens.
+    let tick = 0;
+    now.mockImplementation(() => (++tick >= 5 ? 10 : 0));
+    expect(await run(2, 3)).toMatchObject({
+      errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+    });
+    expect(tick).toBe(4);
+    expect(lookup).toHaveBeenCalledWith('detail');
+    tick = 0;
+    expect(() => run(2, 5)).toThrow(inputDeadlineExceeded);
+    expect(tick).toBe(5);
+    expect(load).not.toHaveBeenCalled();
+  } finally {
+    lookup.mockRestore();
+    now.mockRestore();
   }
 });
 
