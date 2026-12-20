@@ -1,3 +1,4 @@
+import { inputDeadlineExceeded } from '../deadline';
 import { executeValidated, operationCost, operationDeadline } from '../internal';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
@@ -2484,5 +2485,121 @@ test('keeps an index only for scopes that can be rediscovered during collection'
     const recipe = findOperationRecipe(document, schema, null);
     expect(recipe).toBeTruthy();
     expect(!!recipe?.read).toBe(indexed);
+  }
+});
+
+test('folds merged abstract costs once per inclusion branch and compares each ceiling', async () => {
+  const schema = buildTestSchema(`
+    interface Node { tags: [[Int]] }
+    type A implements Node { tags: [[Int]] }
+    type B implements Node { tags: [[Int]] }
+    type Query { node: Node }
+  `);
+  const document = parse(`query($show:Boolean!, $hide:Boolean!) {
+    node { tags ...More @include(if:$show) }
+    node { tags }
+  }
+  fragment More on Node { ... on A { copy:tags @skip(if:$hide) } }`);
+  const load = vi.fn(() => null);
+  const run = (show: boolean, hide: boolean, ceiling: number) => {
+    const request = {
+      schema,
+      document,
+      variables: { show, hide },
+      plainResolvers: { 'Query.node': load },
+      [operationCost]: ceiling,
+    };
+    return execute(request);
+  };
+  for (let i = 0; i < 3; i++) expect(await run(false, false, 7)).toEqual({ data: { node: null } });
+  const recipe = findOperationRecipe(document, schema, null)!;
+  const remaining = recipe.budget.remaining;
+  expect(recipe.cost).toMatchObject({ variable: 'show', no: { total: 7 } });
+  const lookup = vi.spyOn(schema.possibleTypes.get('Node')![0].fieldMap, 'get');
+  try {
+    await run(false, true, 7);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(await run(true, false, 9)).toMatchObject({
+      errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+    });
+    expect(recipe.budget.remaining).toBe(remaining);
+    expect(await run(true, false, 10)).toEqual({ data: { node: null } });
+    expect(await run(true, true, 7)).toEqual({ data: { node: null } });
+    expect(recipe.budget.remaining).toBe(remaining - 3 * 64);
+    lookup.mockClear();
+    load.mockClear();
+    for (const hide of [true, false, true]) await run(true, hide, hide ? 7 : 10);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(await run(true, false, 9)).toMatchObject({
+      errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+    });
+    expect(load).toHaveBeenCalledTimes(3);
+  } finally {
+    lookup.mockRestore();
+  }
+});
+
+test('limits cost branches by condition count and remaining document budget', async () => {
+  const schema = buildTestSchema('type Query { value: Int }');
+  for (const n of [4, 5]) {
+    const vars = Array.from({ length: n }, (_, i) => 'v' + i);
+    const document = parse(
+      'query(' +
+        vars.map(v => '$' + v + ':Boolean!').join(',') +
+        '){value ' +
+        vars.map(v => v + ':value @include(if:$' + v + ')').join(' ') +
+        '}',
+    );
+    const run = (show: boolean) => {
+      const request = {
+        schema,
+        document,
+        variables: Object.fromEntries(vars.map(v => [v, show])),
+        [operationCost]: n + 1,
+      };
+      return execute(request);
+    };
+    for (let i = 0; i < 3; i++) await run(false);
+    const recipe = findOperationRecipe(document, schema, null)!;
+    expect(Boolean(recipe.cost)).toBe(n === 4);
+    const before = recipe.cost && structuredClone(recipe.cost);
+    recipe.budget.remaining = 63;
+    expect(await run(true)).toHaveProperty('data.v0');
+    expect(recipe.budget.remaining).toBe(63);
+    expect(recipe.cost).toEqual(before);
+  }
+});
+
+test('replays recurring abstract peer and merged scope deadline checks on cost hits', async () => {
+  const schema = buildTestSchema(`
+    interface Node { id: Int }
+    type A implements Node { id: Int }
+    type B implements Node { id: Int }
+    type Query { node: Node }
+  `);
+  const document = parse('{ node { id } node { id } }');
+  const load = vi.fn(() => null);
+  const request = {
+    schema,
+    document,
+    plainResolvers: { 'Query.node': load },
+    [operationCost]: 3,
+    [operationDeadline]: 10,
+  };
+  const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    for (let i = 0; i < 4; i++) expect(await execute(request)).toEqual({ data: { node: null } });
+    expect(findOperationRecipe(document, schema, null)?.cost).toEqual({ total: 3, scopes: 3 });
+    for (let cutoff = 1; cutoff <= 4; cutoff++) {
+      load.mockClear();
+      let tick = 0;
+      now.mockImplementation(() => (++tick >= cutoff ? 10 : 0));
+      expect(() => execute(request)).toThrow(inputDeadlineExceeded);
+      expect(tick).toBe(cutoff);
+      expect(load).not.toHaveBeenCalled();
+    }
+  } finally {
+    now.mockRestore();
   }
 });

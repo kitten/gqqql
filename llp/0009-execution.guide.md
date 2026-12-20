@@ -139,6 +139,7 @@ checks. Both routes use the same field completion.
 
 Retain only fixed projection instructions, fixed-inclusion field groups by selection scope and concrete
 type, schema field metadata, input policy coverage,
+[structural cost estimates](0018-runner-security.guide.md#before-execution),
 cursor eligibility and its concrete root target, and one readonly
 descriptor per prepared field. Bind callbacks from the
 current request's resolver registries once for each grouped field dispatch,
@@ -159,7 +160,10 @@ locals anew. For ordinary queries without fragment bindings, a flat root
 of distinct field keys with at least one unconditional field can retain
 descriptors in source order. Filter them against current variables before
 dispatch. Collect other variable-dependent scopes normally. Never cache
-an inclusion outcome or treat a conditional group as fixed for projection.
+a selected group for a particular input or treat a conditional group as fixed
+for projection. A cost branch tests the current coerced variable independently
+of field collection. Charge each test and total 64 accounting bytes from
+the same remaining document budget as other optional instructions.
 
 For a fixed field whose built-in scalar arguments all bind directly to
 variables, a recipe can retain the argument names, variable names,

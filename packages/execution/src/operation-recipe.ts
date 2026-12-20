@@ -111,7 +111,12 @@ interface SharedPlan extends Attempt {
 type VariableArguments = NonNullable<ReturnType<typeof compileArgumentRecipe>>;
 type ArgumentRecipes = ReadonlyMap<FieldPlan, VariableArguments>;
 
+export type CostPlan =
+  | { readonly total: number; readonly scopes: number }
+  | { readonly variable: string; yes?: CostPlan; no?: CostPlan };
+
 export interface CompiledRecipe {
+  cost?: CostPlan;
   readonly policyFree: boolean;
   readonly policyScopes: number | undefined;
   readonly budget: { remaining: number };
@@ -271,6 +276,7 @@ export function rememberOperationRecipe(
     }
     program = {
       ...compiled,
+      cost: undefined,
       hasFragmentArguments: !!template.hasFragmentArguments,
       asyncLists,
       delivery: collectIncremental !== undefined,

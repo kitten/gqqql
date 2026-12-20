@@ -342,7 +342,7 @@ field. Resolvers receive the effective values using existing signatures.
 A field with no declaration keeps its usual arguments.
 
 A finite `limits.maxOperationCost` is an inclusive admission budget for
-the selected operation. Recompute the estimate after variable coercion
+the selected operation. Evaluate the estimate after variable coercion
 on every invocation, including trusted documents and warm plans. Give each
 batch member its own budget. Charge a subscription once before opening the
 source, using the selection for one event. Include deferred and streamed
@@ -416,11 +416,29 @@ its group. Preserve deadline checks and input error order. Check the
 deadline when indexing a new field or condition and on each newly opened
 concrete scope. Charge the sum at every use with its own list multiplicity.
 With an unlimited ceiling, no deadlines and only cost declarations, skip
-the walk entirely. Otherwise omit policy traversal only with an
-unlimited cost ceiling and proof that every reachable selection is fixed
-and no selected concrete field has a pagination or bulk ID policy. Preserve every scope and final input deadline check.
-Retain the timed walk for merged scopes and abstract type expansion, where
-uncached policy boundaries require additional deadline checks.
+the walk entirely. With an unlimited ceiling a fixed recipe can omit the walk
+when no selected concrete field has a pagination or bulk ID policy.
+Keep the timed walk when that recipe lacks an exact scope count.
+
+With a finite ceiling, fold structural costs into the existing bounded
+[operation recipe](0009-execution.guide.md#operation-recipes) only after a
+complete successful walk. This uses the same merged fields, concrete
+groups and list multiplicities as fresh execution. Record the variable
+names tested by inclusion directives, including tests that excluded a
+selection. Branch on the same strict Boolean comparison against current
+coerced variables. Build only the reached path, with at most four distinct
+tests per path. Store an exact total and the number of recurring deadline
+checks. Keep checks for each opened scope, abstract peers, uncached
+boundaries without a schema name and the final input check. An indexed
+boundary needs its first check only during construction.
+
+Compare the estimate with the active ceiling before dispatch. Walk again
+for a tighter ceiling below the estimate to preserve early cutoff and
+deadline precedence. Use the ordinary walk for missing branches, exhausted
+budgets, fragment bindings, argument multipliers and input policies. Never
+retain request variables, argument values, selected fields from a walk,
+an admission decision or a deadline on a recipe.
+
 Check the operation deadline during policy traversal. Where cost is
 charged, visit each ordered merged selection scope, fragment binding and
 concrete type combination once per request. Charge its subtree cost at

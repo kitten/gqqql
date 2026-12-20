@@ -22,7 +22,12 @@ import {
   type Schema,
 } from '@gqqql/schema/internal';
 import { type CoercionResult, type ValueMap } from '@gqqql/values';
-import { compileArgumentCoercion, isConstant, type ScalarHooks } from '@gqqql/values/internal';
+import {
+  compileArgumentCoercion,
+  InputPlan,
+  isConstant,
+  type ScalarHooks,
+} from '@gqqql/values/internal';
 import {
   deadlinePassed,
   inputDeadlineExceeded,
@@ -30,7 +35,7 @@ import {
   type operationDeadline,
 } from './deadline';
 import type { Coercion } from './engine';
-import { RecipeScope } from './operation-recipe';
+import { RecipeScope, type CompiledRecipe, type CostPlan } from './operation-recipe';
 import {
   appliesTo,
   collectFields,
@@ -58,6 +63,70 @@ function costIssue(): ErrorRecord {
 interface AppliedField {
   readonly result: CoercionResult<ValueMap>;
   readonly pageSize?: number;
+}
+
+interface CostTrace {
+  scopes: number;
+  conditions?: Set<string>;
+}
+
+export function preparedPolicyChecks(
+  recipe: CompiledRecipe,
+  variables: ValueMap,
+  ceiling: number,
+  deadline: DeadlineOptions[typeof operationDeadline],
+): number | undefined {
+  if (ceiling === Infinity) {
+    if (!recipe.policyFree) return;
+    return deadline === undefined ? 0 : recipe.policyScopes;
+  }
+
+  let plan = recipe.cost;
+  while (plan && 'variable' in plan) {
+    plan = InputPlan.variable(variables, plan.variable) === true ? plan.yes : plan.no;
+  }
+  // NOTE(@kitten): A tighter ceiling may stop at an earlier deadline checkpoint.
+  if (plan && plan.total <= ceiling) return plan.scopes;
+}
+
+const maxConditions = 4;
+
+function rememberCost(
+  recipe: CompiledRecipe,
+  trace: CostTrace,
+  variables: ValueMap,
+  total: number,
+): void {
+  const conditions = trace.conditions;
+  if (conditions && conditions.size > maxConditions) return;
+
+  let plan = recipe.cost;
+  let parent: Extract<CostPlan, { variable: string }> | undefined;
+  let side: 'yes' | 'no' = 'yes';
+  while (plan) {
+    if (!('variable' in plan) || !conditions?.delete(plan.variable)) return;
+    parent = plan;
+    side = InputPlan.variable(variables, plan.variable) === true ? 'yes' : 'no';
+    plan = plan[side];
+  }
+
+  const bytes = 64 * (1 + (conditions?.size ?? 0));
+  if (recipe.budget.remaining < bytes) return;
+
+  let branch: CostPlan = { total, scopes: trace.scopes };
+  if (conditions) {
+    const names = Array.from(conditions);
+    for (let i = names.length - 1; i >= 0; i--) {
+      const variable = names[i];
+      branch =
+        InputPlan.variable(variables, variable) === true
+          ? { variable, yes: branch }
+          : { variable, no: branch };
+    }
+  }
+  recipe.budget.remaining -= bytes;
+  if (parent) parent[side] = branch;
+  else recipe.cost = branch;
 }
 
 function listDepth(field: SchemaField): number {
@@ -409,6 +478,7 @@ function boundaries(
   name: string,
   condition: boolean,
   deadline: DeadlineOptions[typeof operationDeadline],
+  trace: CostTrace | undefined,
 ): readonly number[] {
   const index = condition ? groups.conditions : fields.ends;
   const known = index.get(name);
@@ -541,6 +611,9 @@ function boundaries(
   if (schemaName) {
     index.set(schemaName, ends);
     if (!condition) fields.narrowed.set(schemaName, narrowedGroup);
+  } else if (trace) {
+    // NOTE(@kitten): An absent field has no schema-owned key for the next boundary lookup.
+    trace.scopes++;
   }
   return ends;
 }
@@ -561,6 +634,7 @@ function groupEnds(
   start: number,
   end: number,
   deadline: DeadlineOptions[typeof operationDeadline],
+  trace: CostTrace | undefined,
 ): { readonly ends: readonly number[]; readonly narrowed: boolean } {
   const limit = end - start;
   if (limit <= 1) return { ends: limit ? [end] : [], narrowed: false };
@@ -578,7 +652,16 @@ function groupEnds(
     for (const node of set.selections) {
       let next: readonly number[];
       if (node.kind === Kind.Field) {
-        next = boundaries(operation.schema, cache, groups, fields, node.name, false, deadline);
+        next = boundaries(
+          operation.schema,
+          cache,
+          groups,
+          fields,
+          node.name,
+          false,
+          deadline,
+          trace,
+        );
         if (node.selectionSet && fields.narrowed.get(node.name)) narrowed = true;
       } else {
         const fragment =
@@ -593,6 +676,7 @@ function groupEnds(
               fragment.typeCondition,
               true,
               deadline,
+              trace,
             )
           : groups.whole;
         (fragments ??= new Set()).add(fragment.selectionSet);
@@ -991,12 +1075,17 @@ function analyzeFragmentArguments(
 function allows(
   directives: readonly Directive[],
   variables: Readonly<Record<string, unknown>>,
+  trace: CostTrace | undefined,
 ): boolean {
   for (const directive of directives) {
     if (directive.name !== 'skip' && directive.name !== 'include') continue;
     let value: unknown;
     for (const arg of directive.arguments) {
       if (arg.name === 'if') {
+        if (trace && arg.value.kind === Kind.Variable) {
+          const names = (trace.conditions ??= new Set());
+          if (names.size <= maxConditions) names.add(arg.value.name);
+        }
         value = literal(arg.value, variables);
         break;
       }
@@ -1292,12 +1381,15 @@ export function prepareFieldPolicies(
   ceiling: number,
   deadline: DeadlineOptions[typeof operationDeadline],
   validated: boolean,
+  recipe?: CompiledRecipe,
 ): Coercion | ErrorRecord {
   const schema = operation.schema;
   const policies = schema.fieldPolicies;
   const cache = schemaCache(schema);
   const mode = ceiling === Infinity ? 'inputOnly' : 'withCost';
   const fragmentBindings = operation.bindings;
+  let trace: CostTrace | undefined =
+    recipe && ceiling !== Infinity && !fragmentBindings ? { scopes: 0 } : undefined;
   const analysis = fragmentBindings
     ? analyzeFragmentArguments(
         operation,
@@ -1441,7 +1533,7 @@ export function prepareFieldPolicies(
         }
         const node = nodes[index++];
         if (node.kind === Kind.Field) {
-          if (node.directives.length && !allows(node.directives, currentVariables)) continue;
+          if (node.directives.length && !allows(node.directives, currentVariables, trace)) continue;
           if (!needLeaves && !node.selectionSet && (!policyNames || !policyNames.has(node.name))) {
             continue;
           }
@@ -1492,7 +1584,7 @@ export function prepareFieldPolicies(
           continue;
         }
 
-        if (node.directives.length && !allows(node.directives, currentVariables)) continue;
+        if (node.directives.length && !allows(node.directives, currentVariables, trace)) continue;
 
         const fragment =
           node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
@@ -1529,6 +1621,7 @@ export function prepareFieldPolicies(
     if (ceiling === Infinity) return 1;
 
     const multiplier = policy?.costMultiplier;
+    if (applied || typeof multiplier === 'object') trace = undefined;
     const size =
       typeof multiplier === 'object'
         ? estimatedSize(multiplier, field, bound)
@@ -1649,6 +1742,7 @@ export function prepareFieldPolicies(
       if (visit.kind === 'slice') {
         if (visit.cost !== undefined) {
           const peers = visit.size - 1;
+          if (trace) trace.scopes += peers;
           if (deadline !== undefined) {
             for (let i = 0; i < peers; i++) {
               if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
@@ -1664,6 +1758,7 @@ export function prepareFieldPolicies(
         }
 
         if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+        if (trace) trace.scopes++;
         visit.cost = 0;
         visit.groupCost = 0;
 
@@ -1754,6 +1849,7 @@ export function prepareFieldPolicies(
           start,
           end,
           deadline,
+          trace,
         );
         let sliceStart = start;
         for (const sliceEnd of partitioned.ends) {
@@ -1795,6 +1891,7 @@ export function prepareFieldPolicies(
       if (unit !== undefined && (unit !== -1 || !multiplier)) {
         // NOTE(@kitten): A nested input error precedes a later sibling's cost failure.
         const peers = visit.fromGroup ? size - 1 : 0;
+        if (trace) trace.scopes += peers;
         if (deadline !== undefined) {
           for (let i = 0; i < peers; i++) {
             if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
@@ -1813,6 +1910,7 @@ export function prepareFieldPolicies(
 
       visit.cost = 0;
       totals.map.set(type, Infinity);
+      if (trace) trace.scopes++;
       if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
 
       if (
@@ -1930,6 +2028,7 @@ export function prepareFieldPolicies(
     }
   }
 
+  if (recipe && trace) rememberCost(recipe, trace, variables, cost);
   if (!hasPolicies) return coercion;
   return wrapPolicyCoercion(coercion, policies!, rootApplied);
 }

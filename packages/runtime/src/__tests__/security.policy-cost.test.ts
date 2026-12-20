@@ -655,3 +655,74 @@ test('adds list units independently of field weights and replaces them with expl
     await expectPinned(false, { name: query, sdl: lists, policies, query, total });
   }
 });
+
+test.each([false, true])(
+  'checks each warm mutation before the first write in a mixed batch (trusted %s)',
+  async trusted => {
+    const api = apis.get(false)!;
+    const schema = schemaFor(
+      false,
+      'type Query { x:Int } type Mutation { write:Int log:[[Int]] }',
+      {},
+    );
+    const query = `mutation Write($extra:Boolean! = false) {
+    write ...Log @include(if:$extra)
+  } fragment Log on Mutation { log }`;
+    const writes: number[] = [];
+    const runner = api.createRunner({
+      schema,
+      batching: { maxOperations: 4, maxConcurrency: 2 },
+      trustedDocuments: trusted ? new Map([['write', query]]) : undefined,
+      security: { limits: { maxOperationCost: 3 } },
+      plainResolvers: { 'Mutation.write': () => writes.push(1), 'Mutation.log': () => [[]] },
+    });
+    const input = trusted ? { documentId: 'write' } : { query };
+    for (let i = 0; i < 6; i++) expect((await runner.run(input)).phase).toBe('execution');
+    writes.length = 0;
+    const rejected = { ...input, variables: { extra: true } };
+    const outcomes = await runner.run([
+      rejected,
+      input,
+      rejected,
+      { ...input, variables: { extra: false } },
+    ]);
+    expect(outcomes.map(outcome => outcome.phase)).toEqual([
+      'input',
+      'execution',
+      'input',
+      'execution',
+    ]);
+    for (const i of [0, 2]) {
+      expect(outcomes[i].result).toEqual({
+        errors: [
+          {
+            message: 'GraphQL operation exceeds maxOperationCost.',
+            extensions: { code: limitCode },
+          },
+        ],
+      });
+    }
+    expect(writes).toHaveLength(2);
+  },
+);
+
+test('isolates warm introspection costs by selected operation and runner', async () => {
+  const api = apis.get(false)!;
+  const schema = schemaFor(false, 'type Query {tags:[String]}', {});
+  const query = 'query Simple { tags } query Schema { tags __schema { types { name } } }';
+  const cache = new Map();
+  for (const maxOperationCost of [6, 5, 6]) {
+    const runner = api.createRunner({
+      schema,
+      parseCache: cache,
+      security: { limits: { maxOperationCost } },
+    });
+    for (let i = 0; i < 6; i++) {
+      expect((await runner.run({ query, operationName: 'Simple' })).phase).toBe('execution');
+      const result = await runner.run({ query, operationName: 'Schema' });
+      expect(result.phase).toBe(maxOperationCost === 6 ? 'execution' : 'input');
+      if (maxOperationCost === 5)
+        expect(result.result.errors?.[0].extensions?.code).toBe(limitCode);
+    }
+  }
+});
