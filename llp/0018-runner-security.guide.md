@@ -18,7 +18,7 @@ The policy contains `limits` for source and document work, `introspection`
 for schema introspection, `deadlines` for live work and `maskErrors` for emitted GraphQL errors. Default omitted
 properties individually. Compile readonly policy values and coordinate overrides once and
 keep mutable interfaces private. Reject unknown coordinates and configuration
-keys. Numeric settings accept positive safe integers and `Infinity`.
+keys. Numeric ceilings accept positive safe integers and `Infinity`.
 Execution deadlines (`queryMs`, `mutationMs` and `subscriptionEventMs`) default
 to `Infinity` across `createRunner`, HTTP, decoded `run` and
 `createWebSocketRunner`, including subscription events. Passing `0` or
@@ -341,11 +341,53 @@ policies cover every input controlling the backend page size for that
 field. Resolvers receive the effective values using existing signatures.
 A field with no declaration keeps its usual arguments.
 
-Opt in to weighted costs with schema-owned field weights and a finite
-operation ceiling. Sum weights for selected work with list multiplicity
-from declared effective sizes. Where a safe finite multiplier cannot be
-inferred, require a declared bound or reject the costed operation.
-Conservatively bound unresolved type branches and conditional delivery.
+A finite `limits.maxOperationCost` is an inclusive admission budget for
+the selected operation. Recompute the estimate after variable coercion
+on every invocation, including trusted documents and warm plans. Give each
+batch member its own budget. Charge a subscription once before opening the
+source, using the selection for one event. Include deferred and streamed
+selections in full, regardless of delivery grouping or initial count.
+Evaluate inclusion directives, merge fields by response key and charge
+distinct aliases separately. Count introspection like other selections.
+
+By default charge one unit per field and one extra per unknown list
+wrapper, including scalar lists, inner wrappers and introspection. Count
+the children once. Do not infer sizes from argument names or return
+shapes. A list type gives no cardinality. Leave actual expansion to
+`maxNestedListExpansion` and `maxResponseNodes`.
+
+For field weight W (default 1), multiplicity M (default 1), unknown list
+wrappers U on that field and child total C, charge
+`W * max(1, M) + M * (U + C)`. An effective page size after pagination
+defaults and clamps or an argument-based size covers the outer list
+wrapper. A fixed multiplier covers all wrappers of that field. A zero-sized
+list pays only its field weight. Non-list fields such as connections
+multiply the whole subtree by at least one, even for a zero page, since
+the resolver can still return metadata. A child list such as edges still
+pays its own flat wrapper charge. Avoid applying the same page size twice.
+
+Use `costMultiplier` to estimate size without changing resolver arguments.
+Accept a positive safe integer for a fixed size across all list layers or
+a nonempty array of Int argument names. For alternatives such as first
+and last, take the largest non-null value. Read only those validated
+integer literals, coerced variable bindings and concrete schema defaults.
+Omission, including a missing variable, uses the argument default.
+Explicit null bypasses it. If no value remains, charge the field as unsized.
+Reject negative sizes as input errors. Reject simultaneous pagination and
+cost multipliers on one field. Never coerce unrelated arguments for an
+estimate.
+
+Use nonnegative integer additions and multiplications. Stop above the safe
+integer ceiling, including on overflow. Keep zero-multiplicity paths out
+of the total even when their theoretical products would overflow.
+An infinite cost ceiling disables estimation. A finite ceiling allows
+partial annotations and gives no upper bound on actual fanout, resolver
+calls, I/O, event count or time. Services requiring complete list coverage
+must enforce it separately at schema construction or document admission.
+Keep document limits, input controls, actual response budgets, deadlines
+and cancellation independent. The static checks lack request values and
+field prices. Actual output checks may occur after I/O.
+
 For each selection scope and binding, sum the costs of all possible
 objects once per abstract return type. Reuse that sum before enumerating
 objects again. Index where adjacent possible objects differ for each
@@ -355,9 +397,13 @@ type lists. Combine boundaries for the current selection within the request.
 Stop indexing the scope as soon as every object has its own group.
 Collect fields together for adjacent objects that agree on field presence,
 return-type compatibility, list nesting, effective policy, fragment applicability
-and—when a pagination or bulk-ID policy applies—concrete argument definitions
-(argument names, types and default values). Group adjacent concrete object
-return types narrowed from an abstract field within a bounded per-schema
+and, for argument-dependent policies, concrete argument definitions
+(argument names, types and default values). Index field boundaries and
+narrowed returns separately for finite and unlimited cost ceilings. With
+an unlimited ceiling ignore differences in weights, multipliers and
+arguments used only for costing. Share fragment condition boundaries
+and the schema's derived-group capacity across both modes.
+Group adjacent concrete object return types narrowed from an abstract field within a bounded per-schema
 derived-group cache (reusing identical possible-type lists such as
 self-narrowing), and evaluate narrowed child scopes through the same grouping
 and memoization rules while keeping separate totals whenever an implementation
@@ -369,7 +415,8 @@ Finish the first object in traversal order before charging the rest of
 its group. Preserve deadline checks and input error order. Check the
 deadline when indexing a new field or condition and on each newly opened
 concrete scope. Charge the sum at every use with its own list multiplicity.
-When the schema declares field policies, omit traversal only with an
+With an unlimited ceiling, no deadlines and only cost declarations, skip
+the walk entirely. Otherwise omit policy traversal only with an
 unlimited cost ceiling and proof that every reachable selection is fixed
 and no selected concrete field has a pagination or bulk ID policy. Preserve every scope and final input deadline check.
 Retain the timed walk for merged scopes and abstract type expansion, where
@@ -389,9 +436,10 @@ Apply the same reuse rule to abstract return types when no cost is charged.
 Share operation variables and equivalent fragment inputs within the
 request (LLP 0017). For validated fragment-argument operations, restrict
 policy-walk fragment coercion and binding deduplication to the fixed-point
-subset of fragment variables relevant to inclusion directives, pagination or
-bulk-ID field arguments, custom-scalar scopes and fallible spread coercions;
-retain full binding checks on unvalidated documents. Charge every path even
+subset of fragment variables relevant to inclusion directives, cost size arguments
+under a finite ceiling, pagination or bulk-ID field arguments, custom-scalar
+scopes and fallible spread coercions.
+Retain full binding checks on unvalidated documents. Charge every path even
 when it shares a binding.
 Check the deadline throughout traversal, including for trusted
 documents. Do not reuse subtree costs from
@@ -856,6 +904,7 @@ native AST provenance.
 | Bulk list argument | `argument` · schema argument name |
 | Bulk list ceiling | `maxIds` · 50 list entries |
 | Cost weight | `costWeight` · integer units per field occurrence before list multiplication, omitted means unit weight |
+| Cost multiplier | `costMultiplier` · fixed positive safe integer or nonempty array of Int argument names |
 | Cost ceiling | `maxOperationCost` · weighted units, default `Infinity` |
 | Work-limit error code | `OPERATION_LIMIT_EXCEEDED` |
 | Introspection error code | `INTROSPECTION_DISABLED` |

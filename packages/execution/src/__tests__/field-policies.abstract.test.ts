@@ -109,6 +109,45 @@ test.each([
   },
 );
 
+test.each([false, true])(
+  'ignores cost differences during input-only walks on a shared schema (finite first %s)',
+  finiteFirst => {
+    const schema = profileSchemaFromSDL(
+      parseSchema(`
+        type Query { node: Node }
+        type Row { id: ID }
+        interface Node { rows(n: Int): [Row] }
+        type A implements Node { rows(n: Int = 1): [Row] }
+        type B implements Node { rows(n: Int = 2): [Row] }
+        type C implements Node { rows(n: Int = 3): [Row] }
+        type D implements Node { rows(n: Int = 4): [Row] }
+      `),
+      resolveFeatures({}),
+      {
+        'Node.rows': { costMultiplier: ['n'] },
+        'C.rows': { costMultiplier: ['n'], costWeight: 2 },
+        'D.rows': { costMultiplier: 3 },
+      },
+    );
+    const operation = plan(schema, parse('{ node { rows { id } } }'));
+    const coercion = createCoercion(undefined, () => ({ ok: true, value: EMPTY_VALUES }));
+    const deadline = new ExecutionDeadline(undefined, Infinity);
+    const lookups = operation.schema.possibleTypes
+      .get('Node')!
+      .map(type => vi.spyOn(type.fieldMap, 'get'));
+    const walk = (limit: number) =>
+      prepareFieldPolicies(operation, EMPTY_VALUES, coercion, limit, deadline, true);
+    const total = 1 + 2 + 4 + 9 + 6;
+    if (finiteFirst) expect(walk(total)).toBe(coercion);
+    expect(walk(Infinity)).toBe(coercion);
+    expect(walk(total)).toBe(coercion);
+    expect(walk(total - 1)).toMatchObject({ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } });
+    for (const lookup of lookups) lookup.mockClear();
+    expect(walk(Infinity)).toBe(coercion);
+    expect(lookups.flatMap(lookup => lookup.mock.calls)).toEqual([['rows']]);
+  },
+);
+
 test('shares schema boundaries across documents but checks each request’s arguments', () => {
   const schema = nodeSchema(3);
   function walk(n: number) {

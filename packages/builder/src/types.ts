@@ -212,6 +212,7 @@ export type FieldPolicy<A> = {
     readonly maxIds?: number;
   };
   readonly costWeight?: number;
+  readonly costMultiplier?: number | readonly IntKeys<A>[];
 };
 type BadArgs<A> = {
   [K in keyof A]: A[K] extends InputDefinition<unknown, boolean> ? never : K;

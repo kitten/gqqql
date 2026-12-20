@@ -81,6 +81,7 @@ export interface FieldPolicy {
     readonly maxIds?: number;
   };
   readonly costWeight?: number;
+  readonly costMultiplier?: number | readonly string[];
 }
 
 /** A schema with operation roots, type and directive indexes, and build errors. */

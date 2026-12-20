@@ -488,7 +488,7 @@ fail.
 | `maxValidationErrors` | 20 returned errors |
 | `maxResponseNodes` | `Infinity` for the combined number of fields and list items |
 | `maxNestedListExpansion` | 50,000 response positions across nested lists |
-| `maxOperationCost` | `Infinity` for the combined cost of fields and lists |
+| `maxOperationCost` | `Infinity` for estimated weighted field work before execution |
 
 Set `security.limits.maxResponseNodes` to a positive safe integer to
 limit the whole operation, including flat lists and introspection. Each
@@ -514,6 +514,80 @@ lists and work done before the runner receives them.
 The runner derives `maxVariableListDepth` from field arguments, input object
 fields and directive arguments. Variables inside custom scalar literals may
 need a higher limit, including those passed through fragment arguments.
+
+#### Operation cost
+
+Set `security.limits.maxOperationCost` to a positive safe integer to
+reject estimates above that value before any resolver runs, including the
+first mutation write. The runner returns an `input` error with code
+`OPERATION_LIMIT_EXCEEDED` and no data. Context creation and input coercion
+can run first. The default `Infinity` disables cost checks.
+
+The runner estimates the selected operation on every request, including
+cached queries and trusted IDs. It evaluates `@skip` and `@include`, merges
+matching response keys, charges aliases separately, sums possible concrete
+types and includes all deferred and streamed selections. Each batch member
+has its own budget. Subscriptions pay for one event selection before opening
+the source. Limit event rates and aggregate traffic separately.
+
+**No field configuration is required.** The runner charges one unit per field plus
+one per unsized list layer. A `String` costs 1, a `[String!]` costs 2
+and a `[[String]]` costs 3. Children count once. The same rule
+applies to introspection. Argument and field names have no special meaning.
+Use `maxNestedListExpansion` and `maxResponseNodes` to limit actual results.
+
+Set `costWeight` on expensive fields to replace the field's unit weight.
+For sizes that should affect admission, use the following field policies.
+
+- `pagination` uses the effective page size after defaults and clamping.
+  At unit weights, `rows(first: 3) { id }` with pagination on `first` costs 6.
+- `costMultiplier` estimates size without altering arguments. Give a
+  fixed size across all list layers or name the `Int` arguments that
+  control the page. The largest non-null value after GraphQL defaults
+  wins. Keep any exclusivity check in your service.
+
+A page size replaces the outer list charge and multiplies the field
+weight, inner list charges and child costs. An empty list still pays its
+field weight. A connection pays for its whole selection at least once.
+This example charges `{ feed(last: 2) { edges { id } } }` 10 units.
+Each of the two page entries costs 2 for `feed`, 2 for the unsized
+`edges` list and 1 for `id`.
+
+```ts
+import { createGraphQL } from '@gqqql/runtime';
+
+const api = createGraphQL();
+const schema = api.schemaFromSDL(`
+  type Query { feed(first: Int, last: Int): Feed tags: [String] }
+  type Feed { edges: [Row] }
+  type Row { id: ID }
+`, {
+  fieldPolicies: {
+    'Query.feed': { costWeight: 2, costMultiplier: ['first', 'last'] },
+    'Query.tags': { costMultiplier: 4 },
+  },
+});
+const runner = api.createRunner({
+  schema,
+  security: { limits: { maxOperationCost: 100 } },
+});
+```
+
+**Migration for finite ceilings.** Earlier versions rejected every unsized
+list. The runner now adds one unit per unsized list layer. A missing or
+null size leaves the list unsized when no alternative supplies a value. If a
+resolver applies its own larger default, declare the default in the schema
+when appropriate or price the field with a conservative fixed multiplier.
+Pagination on a non-list field now multiplies the entire selection,
+including metadata, by at least one. Recheck ceilings against your workload.
+
+If you relied on rejection for missing sizes, audit list fields and their
+concrete implementations before upgrading. Enforce coverage in your schema
+build or reject unapproved fields with `additionalRules`. Static rules
+cannot check request variables. Require a non-null size or enforce a finite
+page default wherever the backend depends on one. Keep resolver-side bounds
+and independent response and nested list limits. Cost estimates cannot
+guarantee actual list lengths or backend work.
 
 ### `interface DepthLimits`
 

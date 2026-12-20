@@ -378,6 +378,11 @@ test('enum tuples must name every enum member exactly once and never map values'
 test('typed field policies select Int and one-level ID-list argument names', () => {
   t.object(Query, {
     fields: f => ({
+      count: f.int({
+        args: { first: t.arg({ type: t.int }), last: t.arg({ type: t.int, nonNull: true }) },
+        fieldPolicies: { costMultiplier: ['first', 'last'] },
+        resolve: () => 1,
+      }),
       users: f.string({
         args: {
           first: t.arg({ type: t.int }),
@@ -391,6 +396,28 @@ test('typed field policies select Int and one-level ID-list argument names', () 
           costWeight: 2,
         },
         resolve: () => '',
+      }),
+    }),
+  });
+  // @ts-expect-error
+  t.object(Query, {
+    fields: f => ({
+      x: f.int({
+        args: { first: t.arg({ type: t.int }) },
+        // @ts-expect-error
+        fieldPolicies: { costMultiplier: ['missing'] },
+        resolve: () => 1,
+      }),
+    }),
+  });
+  // @ts-expect-error
+  t.object(Query, {
+    fields: f => ({
+      x: f.int({
+        args: { first: t.arg({ type: t.string }) },
+        // @ts-expect-error
+        fieldPolicies: { costMultiplier: ['first'] },
+        resolve: () => 1,
       }),
     }),
   });

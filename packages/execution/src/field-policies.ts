@@ -144,13 +144,37 @@ function hasInputPolicy(policy: FieldPolicy | undefined): boolean {
   return policy !== undefined && ('pagination' in policy || 'bulkIds' in policy);
 }
 
-function samePolicy(a: FieldPolicy | undefined, b: FieldPolicy | undefined): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
+function usesArguments(policy: FieldPolicy | undefined, costed: boolean): boolean {
+  return hasInputPolicy(policy) || (costed && typeof policy?.costMultiplier === 'object');
+}
+
+function sameCost(a: FieldPolicy, b: FieldPolicy): boolean {
   if ((a.costWeight ?? 1) !== (b.costWeight ?? 1)) return false;
 
-  const pa = a.pagination;
-  const pb = b.pagination;
+  const ma = a.costMultiplier;
+  const mb = b.costMultiplier;
+  if (ma !== mb) {
+    if (typeof ma !== 'object' || typeof mb !== 'object' || ma.length !== mb.length) {
+      return false;
+    }
+    for (let i = 0; i < ma.length; i++) {
+      if (ma[i] !== mb[i]) return false;
+    }
+  }
+
+  return true;
+}
+
+function samePolicy(
+  a: FieldPolicy | undefined,
+  b: FieldPolicy | undefined,
+  costed: boolean,
+): boolean {
+  if (a === b) return true;
+  if (costed && (!a || !b || !sameCost(a, b))) return false;
+
+  const pa = a?.pagination;
+  const pb = b?.pagination;
   if (pa !== pb) {
     if (
       !pa ||
@@ -163,8 +187,8 @@ function samePolicy(a: FieldPolicy | undefined, b: FieldPolicy | undefined): boo
     }
   }
 
-  const ba = a.bulkIds;
-  const bb = b.bulkIds;
+  const ba = a?.bulkIds;
+  const bb = b?.bulkIds;
   if (ba !== bb) {
     if (!ba || !bb || ba.argument !== bb.argument || (ba.maxIds ?? 50) !== (bb.maxIds ?? 50)) {
       return false;
@@ -265,12 +289,18 @@ function policySignature(policyKeys: Map<FieldPolicy, string>, policy: FieldPoli
   return key;
 }
 
+interface FieldIndex {
+  readonly costed: boolean;
+  readonly ends: Map<string, readonly number[]>;
+  readonly narrowed: Map<string, PolicyGroups | null>;
+}
+
 interface PolicyGroups {
   readonly objects: readonly ObjectType[];
   readonly owner?: NamedType;
-  readonly fields: Map<string, readonly number[]>;
+  inputOnly?: FieldIndex;
+  withCost?: FieldIndex;
   readonly conditions: Map<string, readonly number[]>;
-  readonly narrowed: Map<string, PolicyGroups | null>;
   readonly whole: readonly number[];
 }
 
@@ -280,6 +310,7 @@ interface SchemaPolicyCache {
   derivedCount: number;
   readonly argKeys: WeakMap<SchemaField, string>;
   policyFieldNames?: ReadonlySet<string>;
+  costArguments?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 const DERIVED_GROUP_CAP = 256;
@@ -321,9 +352,7 @@ function createPolicyGroups(objects: readonly ObjectType[], owner?: NamedType): 
   return {
     objects,
     owner,
-    fields: new Map(),
     conditions: new Map(),
-    narrowed: new Map(),
     whole: objects.length ? [objects.length] : [],
   };
 }
@@ -376,11 +405,12 @@ function boundaries(
   schema: Schema,
   cache: SchemaPolicyCache,
   groups: PolicyGroups,
+  fields: FieldIndex,
   name: string,
   condition: boolean,
   deadline: DeadlineOptions[typeof operationDeadline],
 ): readonly number[] {
-  const index = condition ? groups.conditions : groups.fields;
+  const index = condition ? groups.conditions : fields.ends;
   const known = index.get(name);
   if (known) return known;
   if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
@@ -412,13 +442,13 @@ function boundaries(
     const returnType = field ? schema.types.get(unwrapType(field.type)) : undefined;
     const depth = field ? listDepth(field) : 0;
     const policy = schema.fieldPolicies?.[object.name + '.' + name];
-    const input = hasInputPolicy(policy);
+    const input = usesArguments(policy, fields.costed);
 
     if (i) {
       let split =
         Boolean(previousField) !== Boolean(field) ||
         previousDepth !== depth ||
-        !samePolicy(previousPolicy, policy) ||
+        !samePolicy(previousPolicy, policy, fields.costed) ||
         (input &&
           (!previousField || !field || !sameArguments(previousField.arguments, field.arguments)));
 
@@ -487,13 +517,13 @@ function boundaries(
         const ret = field ? schema.types.get(unwrapType(field.type)) : undefined;
         const depth = field ? listDepth(field) : 0;
         const policy = schema.fieldPolicies?.[object.name + '.' + name];
-        const input = hasInputPolicy(policy);
+        const input = usesArguments(policy, fields.costed);
         if (
           i &&
           (Boolean(prevF) !== Boolean(field) ||
             prevRet !== ret ||
             prevD !== depth ||
-            !samePolicy(prevP, policy) ||
+            !samePolicy(prevP, policy, fields.costed) ||
             (input && (!prevF || !field || !sameArguments(prevF.arguments, field.arguments))))
         ) {
           changes.push(i);
@@ -510,7 +540,7 @@ function boundaries(
   const ends = changes.length ? changes : groups.whole;
   if (schemaName) {
     index.set(schemaName, ends);
-    if (!condition) groups.narrowed.set(schemaName, narrowedGroup);
+    if (!condition) fields.narrowed.set(schemaName, narrowedGroup);
   }
   return ends;
 }
@@ -527,6 +557,7 @@ function groupEnds(
   cache: SchemaPolicyCache,
   sets: readonly SelectionSet[],
   groups: PolicyGroups,
+  fields: FieldIndex,
   start: number,
   end: number,
   deadline: DeadlineOptions[typeof operationDeadline],
@@ -547,14 +578,22 @@ function groupEnds(
     for (const node of set.selections) {
       let next: readonly number[];
       if (node.kind === Kind.Field) {
-        next = boundaries(operation.schema, cache, groups, node.name, false, deadline);
-        if (node.selectionSet && groups.narrowed.get(node.name)) narrowed = true;
+        next = boundaries(operation.schema, cache, groups, fields, node.name, false, deadline);
+        if (node.selectionSet && fields.narrowed.get(node.name)) narrowed = true;
       } else {
         const fragment =
           node.kind === Kind.InlineFragment ? node : operation.fragments.get(node.name);
         if (!fragment || fragments?.has(fragment.selectionSet)) continue;
         next = fragment.typeCondition
-          ? boundaries(operation.schema, cache, groups, fragment.typeCondition, true, deadline)
+          ? boundaries(
+              operation.schema,
+              cache,
+              groups,
+              fields,
+              fragment.typeCondition,
+              true,
+              deadline,
+            )
           : groups.whole;
         (fragments ??= new Set()).add(fragment.selectionSet);
         (pending ??= []).push(fragment.selectionSet);
@@ -607,6 +646,26 @@ function policyFieldNames(schema: Schema, cache: SchemaPolicyCache): ReadonlySet
     }
   }
   cache.policyFieldNames = names;
+  return names;
+}
+
+function costArgumentNames(schema: Schema, cache: SchemaPolicyCache) {
+  if (cache.costArguments) return cache.costArguments;
+
+  const names = new Map<string, Set<string>>();
+  const policies = schema.fieldPolicies;
+  if (policies) {
+    for (const coordinate of Object.keys(policies)) {
+      const multiplier = policies[coordinate].costMultiplier;
+      if (typeof multiplier !== 'object') continue;
+
+      const field = coordinate.slice(coordinate.indexOf('.') + 1);
+      let args = names.get(field);
+      if (!args) names.set(field, (args = new Set()));
+      for (const name of multiplier) args.add(name);
+    }
+  }
+  cache.costArguments = names;
   return names;
 }
 
@@ -708,6 +767,7 @@ function analyzeFragmentArguments(
   cache: SchemaPolicyCache,
   scalars: ReadonlyMap<string, ScalarHooks> | undefined,
   validated: boolean,
+  costed: boolean,
 ): FragmentAnalysis {
   const relevant = new Map<Fragment, readonly VariableDefinition[]>();
   const spreads = new Map<
@@ -754,6 +814,7 @@ function analyzeFragmentArguments(
 
   const schema = operation.schema;
   const fieldNames = policyFieldNames(schema, cache);
+  const costArguments = costed ? costArgumentNames(schema, cache) : undefined;
   const hasScalars = Boolean(scalars?.size);
   const opVarDefs = new Map<string, VariableDefinition>();
   for (const def of operation.operation.variables) opVarDefs.set(def.name, def);
@@ -797,6 +858,19 @@ function analyzeFragmentArguments(
               for (const arg of node.arguments) collectVariablesInValue(arg.value, usedVars);
               for (const name of usedVars) {
                 if (ownerVars.has(name)) ownerRelevant.add(name);
+              }
+            }
+          } else if (ownerRelevant && costArguments) {
+            const names = costArguments.get(node.name);
+            if (names) {
+              for (const arg of node.arguments) {
+                if (
+                  names.has(arg.name) &&
+                  arg.value.kind === Kind.Variable &&
+                  ownerVars.has(arg.value.name)
+                ) {
+                  ownerRelevant.add(arg.value.name);
+                }
               }
             }
           }
@@ -1116,6 +1190,37 @@ type WalkVisit =
       groupCost?: number;
     };
 
+function estimatedSize(
+  names: readonly string[],
+  field: FieldPlan | WalkField,
+  variables: ValueMap,
+): number | ErrorRecord | undefined {
+  const args = field.node.arguments;
+  const indexed = args.length > 1 ? new Map(args.map(arg => [arg.name, arg.value])) : undefined;
+  const single = args[0];
+  let size: number | undefined;
+  for (const name of names) {
+    const supplied = indexed ? indexed.get(name) : single?.name === name ? single.value : undefined;
+    let value =
+      supplied?.kind === Kind.Int
+        ? Number(supplied.value)
+        : supplied?.kind === Kind.Null
+          ? null
+          : literal(supplied, variables);
+    if (value === undefined) {
+      const fallback = field.definition.argumentMap.get(name)?.defaultValue;
+      if (fallback?.kind === Kind.Int) value = Number(fallback.value);
+    }
+    if (value == null) continue;
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      return inputIssue('The GraphQL cost size must be a non-negative integer.');
+    }
+    size = Math.max(size ?? 0, value);
+  }
+
+  return size;
+}
+
 function applyFieldPolicy(
   coercion: Coercion,
   policies: Readonly<Record<string, FieldPolicy>>,
@@ -1191,9 +1296,16 @@ export function prepareFieldPolicies(
   const schema = operation.schema;
   const policies = schema.fieldPolicies;
   const cache = schemaCache(schema);
+  const mode = ceiling === Infinity ? 'inputOnly' : 'withCost';
   const fragmentBindings = operation.bindings;
   const analysis = fragmentBindings
-    ? analyzeFragmentArguments(operation, cache, fragmentBindings.inputs.scalars, validated)
+    ? analyzeFragmentArguments(
+        operation,
+        cache,
+        fragmentBindings.inputs.scalars,
+        validated,
+        ceiling !== Infinity,
+      )
     : undefined;
 
   let walkApplied: Map<Field, Map<string, Map<ValueMap, AppliedField>>> | undefined;
@@ -1406,13 +1518,41 @@ export function prepareFieldPolicies(
   }
 
   let cost = 0;
+
+  function chargeField(
+    visit: WalkVisit,
+    field: FieldPlan | WalkField,
+    bound: ValueMap,
+    policy: FieldPolicy | undefined,
+    applied: AppliedField | undefined,
+  ): number | ErrorRecord {
+    if (ceiling === Infinity) return 1;
+
+    const multiplier = policy?.costMultiplier;
+    const size =
+      typeof multiplier === 'object'
+        ? estimatedSize(multiplier, field, bound)
+        : (multiplier ?? applied?.pageSize);
+    if (typeof size === 'object') return size;
+    if (!visit.multiplier) return 0;
+
+    const depth = listDepth(field.definition);
+    const page = size === 0 && !depth ? 1 : (size ?? 1);
+    const unknownLayers =
+      typeof multiplier === 'number' ? 0 : size === undefined ? depth : Math.max(0, depth - 1);
+    const weight = Math.max(1, page) * (policy?.costWeight ?? 1) + page * unknownLayers;
+    visit.cost! += weight;
+    cost += visit.multiplier * weight;
+    return cost > ceiling ? costIssue() : page;
+  }
+
   const plainSingles = new Map<SelectionSet, TotalsTable>();
   const boundSingles = fragmentBindings
     ? new Map<SelectionSet, Map<ValueMap, TotalsTable>>()
     : undefined;
   const mergedTrie: SetTrie = { next: new Map() };
-  // NOTE(@kitten): A validated set has the same checks in every merged scope. Below a zero multiplicity mark it checked as -1.
-  const marks = validated && ceiling !== Infinity;
+  // NOTE(@kitten): Below a zero multiplicity mark a scope checked without a reusable cost.
+  const marks = ceiling !== Infinity;
 
   const rootSets = operation.root.sets;
   const rootEntries: readonly ScopedSelection[] | undefined = fragmentBindings
@@ -1538,18 +1678,8 @@ export function prepareFieldPolicies(
               : undefined;
           if (applied && !applied.result.ok) return applied.result.error;
 
-          let page = 1;
-          if (ceiling !== Infinity) {
-            const lists = listDepth(field.definition);
-            if (lists) {
-              if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
-              page = applied.pageSize;
-            }
-            const weight = Math.max(1, page) * (policy ? (policy.costWeight ?? 1) : 1);
-            visit.cost += weight;
-            cost += visit.multiplier * weight;
-            if (cost > ceiling) return costIssue();
-          }
+          const page = chargeField(visit, field, field.variables, policy || undefined, applied);
+          if (typeof page !== 'number') return page;
 
           if (!field.children) continue;
 
@@ -1557,7 +1687,7 @@ export function prepareFieldPolicies(
           if (!namedReturnType) continue;
 
           const childSets = Array.isArray(field.children) ? field.children : [field.children];
-          const targetGroup = visit.group.narrowed.get(field.name) ?? undefined;
+          const targetGroup = visit.group[mode]!.narrowed.get(field.name) ?? undefined;
           const isNarrowed =
             targetGroup !== undefined &&
             !isUniformSlice(targetGroup.objects, visit.start, visit.end);
@@ -1610,7 +1740,21 @@ export function prepareFieldPolicies(
         if (memoKey) totals.map.set(memoKey, Infinity);
         else setSliceTotal(totals, group, start, end, Infinity);
 
-        const partitioned = groupEnds(operation, cache, visit.sets, group, start, end, deadline);
+        const fields = (group[mode] ??= {
+          costed: ceiling !== Infinity,
+          ends: new Map(),
+          narrowed: new Map(),
+        });
+        const partitioned = groupEnds(
+          operation,
+          cache,
+          visit.sets,
+          group,
+          fields,
+          start,
+          end,
+          deadline,
+        );
         let sliceStart = start;
         for (const sliceEnd of partitioned.ends) {
           const sliceSize = sliceEnd - sliceStart;
@@ -1702,18 +1846,8 @@ export function prepareFieldPolicies(
             (rootApplied ??= new Map()).set(field, applied.result);
           }
 
-          let page = 1;
-          if (ceiling !== Infinity) {
-            const lists = listDepth(field.definition);
-            if (lists) {
-              if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
-              page = applied.pageSize;
-            }
-            const weight = Math.max(1, page) * (policy ? (policy.costWeight ?? 1) : 1);
-            visit.cost += weight;
-            cost += multiplier * weight;
-            if (cost > ceiling) return costIssue();
-          }
+          const page = chargeField(visit, field, bound, policy || undefined, applied);
+          if (typeof page !== 'number') return page;
 
           const { children, namedReturnType } = field;
           if (!children || !namedReturnType) continue;
@@ -1747,18 +1881,8 @@ export function prepareFieldPolicies(
             : undefined;
         if (applied && !applied.result.ok) return applied.result.error;
 
-        let page = 1;
-        if (ceiling !== Infinity) {
-          const lists = listDepth(field.definition);
-          if (lists) {
-            if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
-            page = applied.pageSize;
-          }
-          const weight = Math.max(1, page) * (policy ? (policy.costWeight ?? 1) : 1);
-          visit.cost += weight;
-          cost += multiplier * weight;
-          if (cost > ceiling) return costIssue();
-        }
+        const page = chargeField(visit, field, field.variables, policy || undefined, applied);
+        if (typeof page !== 'number') return page;
 
         if (!field.children) continue;
 

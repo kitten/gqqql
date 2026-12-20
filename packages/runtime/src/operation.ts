@@ -148,7 +148,14 @@ export function prepareRunner<Context, Metadata = undefined>(
   }
 
   const enforceInputPolicies =
-    active.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity;
+    security.limits.maxOperationCost !== Infinity ||
+    (active.fieldPolicies !== undefined &&
+      (queryMs !== Infinity ||
+        mutationMs !== Infinity ||
+        security.deadlines.subscriptionEventMs !== Infinity ||
+        Object.values(active.fieldPolicies).some(
+          policy => 'pagination' in policy || 'bulkIds' in policy,
+        )));
 
   const expansion =
     security.limits.maxResponseNodes === Infinity &&

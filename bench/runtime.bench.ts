@@ -136,3 +136,41 @@ for (const [label, parseCache] of [['prepared', undefined], ['uncached', false]]
   bench('register 8 trusted queries, ' + label, () => { createRunner(settings); }, matrixOptions);
   bench('register and run 8 trusted queries once, ' + label, async () => { await firstPass(); }, matrixOptions);
 }
+
+const pageDocument = parseSchema(`
+  type Query { feed(first: Int, last: Int): Feed }
+  type Feed { edges: [Row] }
+  type Row { id: Int }
+`);
+const unpriced = schemaFromSDL(pageDocument);
+const pageSchema = schemaFromSDL(pageDocument, { fieldPolicies: {
+  'Query.feed': { costWeight: 2, costMultiplier: ['first', 'last'] },
+} });
+const pageQuery = 'query Page($n: Int!) { feed(first: $n) { edges { id } } }';
+const feed = { edges: [{ id: 1 }, { id: 2 }] };
+for (const source of ['warm', 'uncached', 'trusted']) {
+  for (const [arm, schema, maxOperationCost] of [
+    ['disabled', unpriced, Infinity],
+    ['generic', unpriced, 4],
+    ['admitted', pageSchema, 10],
+    ['rejected', pageSchema, 9],
+  ] as const) {
+    const runner = createRunner({
+      schema,
+      root: { feed },
+      parseCache: source === 'uncached' ? false : undefined,
+      trustedDocuments: source === 'trusted' ? new Map([['page', pageQuery]]) : undefined,
+      security: { limits: { maxOperationCost } },
+    });
+    const input = source === 'trusted'
+      ? { documentId: 'page', variables: { n: 2 } }
+      : { query: pageQuery, variables: { n: 2 } };
+    const label = 'operation cost, ' + source + ', ' + arm;
+    const run = async () => (await runner.run(input)).result;
+    const expected = arm === 'rejected'
+      ? { errors: [{ message: 'GraphQL operation exceeds maxOperationCost.', extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }] }
+      : { data: { feed } };
+    await preflight(label, run, expected, true);
+    bench(label, async () => { await run(); }, matrixOptions);
+  }
+}

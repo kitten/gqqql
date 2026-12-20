@@ -733,6 +733,41 @@ it.each([
   );
 });
 
+it.each(
+  [
+    0,
+    -1,
+    0.5,
+    Infinity,
+    2 ** 53,
+    null,
+    false,
+    {},
+    'n',
+    [],
+    ['unknown'],
+    ['n', 'ids'],
+    ['n', null],
+    { sizeArguments: ['n'] },
+  ].map(value => [value] as const),
+)('rejects invalid cost multiplier %j', costMultiplier => {
+  const input = parseSchema('type Query { items(n: Int, ids: [ID]): [Int] }');
+  expect(() =>
+    schemaFromSDL(input, {
+      fieldPolicies: { 'Query.items': { costMultiplier: costMultiplier as number } },
+    }),
+  ).toThrow('Query.items.costMultiplier');
+});
+
+it('rejects competing sources of page size', () => {
+  const input = parseSchema('type Query { items(n: Int): [Int] }');
+  expect(() =>
+    schemaFromSDL(input, {
+      fieldPolicies: { 'Query.items': { pagination: { sizeArgument: 'n' }, costMultiplier: 3 } },
+    }),
+  ).toThrow('cannot be combined');
+});
+
 const policySDL =
   'interface A { x:Int } interface B { x:Int } type Item implements A { x:Int } type Query { item:Item }';
 const policyDeclarations = { 'A.x': { costWeight: 1 }, 'B.x': { costWeight: 2 } } as const;
