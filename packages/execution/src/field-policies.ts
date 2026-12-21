@@ -35,7 +35,13 @@ import {
   type operationDeadline,
 } from './deadline';
 import type { Coercion } from './engine';
-import { RecipeScope, type ChildCost, type InputRecipe, type CostPlan } from './operation-recipe';
+import {
+  fieldRecord,
+  RecipeScope,
+  type ChildCost,
+  type InputRecipe,
+  type CostPlan,
+} from './operation-recipe';
 import {
   appliesTo,
   collectFields,
@@ -1528,7 +1534,6 @@ function walkFieldPolicies(
     node: Field,
     type: ObjectType,
     definition: SchemaField,
-    coordinate: string,
     policy: FieldPolicy,
     bound: ValueMap,
     existingPlan?: FieldPlan,
@@ -1549,17 +1554,7 @@ function walkFieldPolicies(
     let fieldPlan = existingPlan;
     if (!fieldPlan) {
       const shape = fieldShape(fieldShapes(schema, type), schema, type, definition);
-      fieldPlan = {
-        name: node.name,
-        responseKey: node.alias ?? node.name,
-        parentType: type,
-        definition,
-        namedReturnType: shape.namedReturnType,
-        coordinate,
-        nullable: shape.nullable,
-        node,
-        children: undefined,
-      };
+      fieldPlan = fieldRecord(node, definition, type, shape, undefined);
       if (fragmentBindings) fragmentBindings.fields.set(fieldPlan, bound);
     }
     const applied = applyFieldPolicy(coercion, policies!, fieldPlan);
@@ -1853,7 +1848,7 @@ function walkFieldPolicies(
           const policy = coordinate && policies?.[coordinate];
           const applied =
             policy && (policy.pagination || policy.bulkIds)
-              ? checkField(field.node, rep, field.definition, coordinate, policy, field.variables)
+              ? checkField(field.node, rep, field.definition, policy, field.variables)
               : undefined;
           if (applied && !applied.result.ok) return applied.result.error;
 
@@ -2009,15 +2004,7 @@ function walkFieldPolicies(
           const bound = fragmentBindings?.fields.get(field) ?? variables;
           const applied =
             policy && (policy.pagination || policy.bulkIds)
-              ? checkField(
-                  field.node,
-                  type,
-                  field.definition,
-                  field.coordinate,
-                  policy,
-                  bound,
-                  field,
-                )
+              ? checkField(field.node, type, field.definition, policy, bound, field)
               : undefined;
           if (applied) {
             if (!applied.result.ok) return applied.result.error;
@@ -2088,7 +2075,7 @@ function walkFieldPolicies(
         const policy = coordinate && policies?.[coordinate];
         const applied =
           policy && (policy.pagination || policy.bulkIds)
-            ? checkField(field.node, type, field.definition, coordinate, policy, field.variables)
+            ? checkField(field.node, type, field.definition, policy, field.variables)
             : undefined;
         if (applied && !applied.result.ok) return applied.result.error;
 
