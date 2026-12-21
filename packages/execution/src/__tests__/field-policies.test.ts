@@ -244,3 +244,45 @@ describe('validated policy walks check inputs reached only through merged scopes
     }
   });
 });
+
+test('charges distinct nested keys and list layers before the first mutation write', () => {
+  const schema = schemaFromSDL(
+    parseSchema(`
+      type Query { ok: Boolean }
+      type Mutation { save: Page }
+      type Page { rows: [[Item!]!]! }
+      type Item { value: Int }
+    `),
+  );
+  let writes = 0;
+  const plainResolvers = {
+    'Mutation.save': () => {
+      writes++;
+      return null;
+    },
+  };
+  for (const selection of [
+    'value other: value',
+    'value value other: value',
+    'value ... on Item { other: value }',
+    'value other: value @include(if: true)',
+  ]) {
+    const document = parse('mutation { save { rows { ' + selection + ' } } }');
+    const attempt = (ceiling: number) =>
+      execute({
+        schema,
+        document,
+        plainResolvers,
+        validate: true,
+        [validatedDocument]: true,
+        [operationCost]: ceiling,
+      } as ExecutionIntegrationOptions);
+    writes = 0;
+    expect(attempt(5)).toMatchObject({
+      errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+    });
+    expect(writes).toBe(0);
+    expect(attempt(6)).toEqual({ data: { save: null } });
+    expect(writes).toBe(1);
+  }
+});

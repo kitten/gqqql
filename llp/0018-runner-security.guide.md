@@ -475,9 +475,15 @@ concrete type combination once per request. Charge its subtree cost at
 each use with the incoming list multiplicity. Keep the first whole-type
 or group total directly on the walk-local scope record. Allocate a map
 only for additional keys and keep partial abstract slices separate.
-Check input policies even
-when that multiplicity is zero. Each charged field adds cost, so the
-charged walk does work in proportion to the ceiling.
+For a validated nested object with positive multiplicity, a finite ceiling,
+no field policies and no fragment bindings, charge one small selection set
+directly when it contains only directive-free fields with distinct response
+keys. Bound the duplicate scan to twelve selections. Charge the default
+field weight plus each list layer, then visit children on the ordinary
+stack. Use ordinary collection for merged scopes, spreads and directives.
+Check input policies even when the multiplicity is zero. Each charged
+field adds cost, so the charged walk does work in proportion to the
+ceiling.
 Validation merges only fields with equal names and effective arguments,
 so a validated selection set has the same input checks in every merged
 scope that reaches it. Where a validated walk charges no cost, without a

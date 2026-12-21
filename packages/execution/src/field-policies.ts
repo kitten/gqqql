@@ -1137,6 +1137,20 @@ interface WalkField {
   readonly childEntries?: ScopedSelection[];
 }
 
+function directCostFields({ selections }: SelectionSet): readonly Field[] | undefined {
+  if (selections.length > 12) return;
+  for (let i = 0; i < selections.length; i++) {
+    const node = selections[i];
+    if (node.kind !== Kind.Field || node.directives.length) return;
+    const key = node.alias ?? node.name;
+    for (let j = 0; j < i; j++) {
+      const prior = selections[j] as Field;
+      if ((prior.alias ?? prior.name) === key) return;
+    }
+  }
+  return selections as readonly Field[];
+}
+
 type MemoKey = NamedType | PolicyGroups;
 
 interface TotalsTable {
@@ -1712,6 +1726,7 @@ function walkFieldPolicies(
     return cost > ceiling ? costIssue() : page;
   }
 
+  const directCost = validated && ceiling !== Infinity && !policies && !fragmentBindings;
   const plainSingles = new Map<SelectionSet, TotalsTable>();
   const boundSingles = fragmentBindings
     ? new Map<SelectionSet, Map<ValueMap, TotalsTable>>()
@@ -2030,6 +2045,37 @@ function walkFieldPolicies(
             page,
             multiplier,
           );
+        }
+        continue;
+      }
+
+      const direct =
+        directCost && !visit.root && multiplier > 0 && visit.sets.length === 1
+          ? directCostFields(visit.sets[0])
+          : undefined;
+      if (direct) {
+        for (const node of direct) {
+          const definition = getField(schema, type, node.name);
+          if (!definition) continue;
+          const weight = 1 + listDepth(definition);
+          visit.cost += weight;
+          cost += multiplier * weight;
+          if (cost > ceiling) return costIssue();
+          if (!node.selectionSet) continue;
+          const namedReturnType = schema.types.get(unwrapType(definition.type));
+          if (namedReturnType) {
+            pushChild(
+              visit,
+              [node.selectionSet],
+              undefined,
+              namedReturnType,
+              undefined,
+              0,
+              0,
+              1,
+              multiplier,
+            );
+          }
         }
         continue;
       }
