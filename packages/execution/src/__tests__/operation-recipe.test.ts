@@ -2905,3 +2905,64 @@ test('isolates unlimited input proofs from cost and checks the other inclusion b
   expect(program.cost).toMatchObject({ variable: 'show', no: { total: 2 } });
   expect(program.inputs).not.toHaveProperty('yes');
 });
+
+test.each([Infinity, 100])(
+  'keeps the clamp and defaults live on fixed nested pages at ceiling %s',
+  async ceiling => {
+    const schema = schemaFromSDL(
+      parseSchema('type Query { view: View } type View { page(n: Int): [Int] }'),
+      {
+        fieldPolicies: {
+          'View.page': { pagination: { sizeArgument: 'n', maxSize: 5, defaultSize: 2 } },
+        },
+      },
+    );
+    const document = parse('{view{a:page(n:12) b:page c:page(n:null)}}');
+    const run = (limit: number) =>
+      execute({
+        schema,
+        document,
+        root: { view: {} },
+        plainResolvers: { 'View.page': (_p, args) => [args.n] },
+        ...{ [operationCost]: limit },
+      });
+    for (let i = 0; i < 5; i++)
+      expect(await run(ceiling)).toEqual({ data: { view: { a: [5], b: [2], c: [2] } } });
+    const recipe = findOperationRecipe(document, schema, null)!;
+    expect(ceiling === Infinity ? recipe.inputs : recipe.cost).toMatchObject({ pagination: true });
+    expect(await run(9)).toMatchObject({
+      errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+    });
+    expect(await run(10)).toEqual({ data: { view: { a: [5], b: [2], c: [2] } } });
+  },
+);
+
+test('never folds a variable nested page into the literal sibling proof before a mutation', async () => {
+  const schema = schemaFromSDL(
+    parseSchema(
+      'type Query { ok:Int } type Mutation { write: View } type View { page(n: Int): [Int] }',
+    ),
+    {
+      fieldPolicies: { 'View.page': { pagination: { sizeArgument: 'n' } } },
+    },
+  );
+  const document = parse('mutation($n:Int!){write{a:page(n:2) b:page(n:$n)}}');
+  const write = vi.fn(() => null);
+  const run = (n: number) =>
+    execute({
+      schema,
+      document,
+      variables: { n },
+      plainResolvers: { 'Mutation.write': write },
+      ...{ [operationCost]: 6 },
+    });
+  for (let i = 0; i < 5; i++) expect(await run(3)).toEqual({ data: { write: null } });
+  write.mockClear();
+  expect(await run(4)).toMatchObject({
+    errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+  });
+  expect(await run(-1)).toMatchObject({
+    errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }],
+  });
+  expect(write).not.toHaveBeenCalled();
+});

@@ -373,10 +373,11 @@ export function collectFields(
       if (prepared) return prepared;
       if (!inspection && scope.conditional) {
         const group = scope.conditional.find(group => group.type === type);
-        if (group)
+        if (group) {
           return group.fields.filter(
             field => !field.node.directives.length || allows(field.node.directives, variables),
           );
+        }
       }
     }
     scope = {

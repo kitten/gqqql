@@ -119,7 +119,7 @@ export interface ChildCost {
 
 export type CostPlan =
   | ChildCost
-  | { readonly total: number; readonly scopes: number }
+  | { readonly total: number; readonly scopes: number; readonly pagination?: true }
   | { readonly variable: string; yes?: CostPlan; no?: CostPlan };
 
 export interface InputRecipe {
@@ -286,7 +286,6 @@ export function rememberOperationRecipe(
       collectIncremental,
       nested,
     );
-    // NOTE(@kitten): A wide conditional subtree must not evict the fixed part of the recipe.
     if (!compiled && nested.tried) {
       compiled = buildOperationRecipe(template, budget, collect, appliesTo, collectIncremental);
     }
@@ -328,7 +327,7 @@ export function rememberOperationRecipe(
   if (!program) {
     budget.remaining = Math.max(0, budget.remaining - 64);
     const { operation } = template;
-    // The ordinary root collector does not record conditions in the cost trace.
+    // @ref LLP 0018#before-execution
     if (
       valid &&
       budget.remaining >= 128 &&
@@ -687,9 +686,9 @@ function buildOperationRecipe(
           undefined,
           true,
         );
-        // Inclusion can change a merged field's first node, child sets and position.
-        if (candidates.some(field => field.mergedNodes?.some(node => node.directives.length)))
+        if (candidates.some(field => field.mergedNodes?.some(node => node.directives.length))) {
           continue;
+        }
         if (!root) conditionalChildren!.tried = true;
         const fields = bakeFields(candidates);
         if (!fields) return;

@@ -421,7 +421,7 @@ subscription event deadline alone cannot activate checks on a query.
 Apply the event deadline to subscription input as before. With an unlimited ceiling a fixed recipe can omit the walk
 when no selected concrete field has a pagination or bulk ID policy.
 Without an exact scope count, use the walk to learn the recurring checks.
-Record completed input-only walks that encountered no input policies under
+Record completed input-only walks that encountered no live input policies under
 the same bounded inclusion tests as structural costs. Store them separately
 because input-only grouping and deadline counts can differ. Never use an
 input-only result to authorize a finite ceiling.
@@ -449,6 +449,13 @@ by the page size. Store only the child cost per item and child checkpoint
 count. Multiply by the current positive page after charging the root.
 Reuse the child estimate only when the sum fits. Failing that, continue
 the same walk without repeating root coercion.
+
+For a positive nested page whose only declared argument is the Int size,
+a successful check of a literal or omitted value is independent of request
+bindings. Under a fixed root, record that the branch requires pagination
+during dispatch. Keep no arguments. Reapply the default and clamp during
+field coercion on every execution. Do not fold a bulk check, a zero page,
+a variable argument or a field with additional arguments this way.
 
 When the full recipe does not fit, an admitted operation can retain
 only its structural estimate under the same document and schema checks.

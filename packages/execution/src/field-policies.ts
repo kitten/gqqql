@@ -67,6 +67,7 @@ interface AppliedField {
 
 interface CostTrace {
   scopes: number;
+  pagination?: true;
   conditions?: Set<string>;
   root?: { readonly page: number; readonly weight: number };
 }
@@ -97,7 +98,7 @@ function rememberCost(
   if (recipe.budget.remaining < bytes) return;
 
   let branch: CostPlan = !trace.root
-    ? { total, scopes: trace.scopes }
+    ? { total, scopes: trace.scopes, ...(trace.pagination && { pagination: true as const }) }
     : { perItem: (total - trace.root.weight) / trace.root.page, scopes: trace.scopes - 1 };
   if (conditions) {
     const names = Array.from(conditions);
@@ -1384,7 +1385,9 @@ export function prepareFieldPolicies(
   // NOTE(@kitten): A tighter ceiling may stop at an earlier deadline checkpoint.
   if (plan && 'total' in plan && plan.total <= ceiling) {
     checkScopes(deadline, plan.scopes);
-    return coercion;
+    return plan.pagination
+      ? wrapPolicyCoercion(coercion, operation.schema.fieldPolicies!, undefined)
+      : coercion;
   }
   return walkFieldPolicies(
     operation,
@@ -1650,8 +1653,20 @@ function walkFieldPolicies(
     applied: AppliedField | undefined,
     soleRoot = false,
   ): number | ErrorRecord {
+    const fixedPage =
+      trace &&
+      applied &&
+      !trace.root &&
+      !('root' in visit && visit.root) &&
+      policy?.pagination &&
+      !policy.bulkIds &&
+      applied.pageSize !== undefined &&
+      applied.pageSize > 0 &&
+      field.definition.arguments.length === 1 &&
+      field.node.arguments.every(arg => isConstant(arg.value));
+    if (trace && fixedPage) trace.pagination = true;
     if (ceiling === Infinity) {
-      if (applied) trace = undefined;
+      if (applied && !fixedPage) trace = undefined;
       return 1;
     }
 
@@ -1670,7 +1685,7 @@ function walkFieldPolicies(
     const weight = Math.max(1, page) * (policy?.costWeight ?? 1) + page * unknownLayers;
     if (
       trace &&
-      (applied ||
+      ((applied && !fixedPage) ||
         (typeof multiplier === 'object' &&
           (!page || field.node.arguments.some(arg => arg.value.kind === Kind.Variable))))
     ) {
@@ -2075,8 +2090,9 @@ function walkFieldPolicies(
     }
   }
 
-  if (recipe && trace)
+  if (recipe && trace) {
     rememberCost(recipe, trace, variables, cost, ceiling === Infinity ? 'inputs' : 'cost');
+  }
   if (!hasPolicies) return coercion;
   return wrapPolicyCoercion(coercion, policies!, rootApplied);
 }
