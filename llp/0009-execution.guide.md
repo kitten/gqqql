@@ -389,6 +389,11 @@ then expand the survivors in the same order when building the pending index.
 Keep the existing tail from the 64th promise separate. Its survivors move to
 the end on the first cancellation scan. This distinction preserves timeout
 error order and the first failure to reach a shared nullable boundary.
+Register individual field promises directly, without allocating generic
+success and failure callbacks around their settlement handlers. Keep column
+settlement separate to claim each slot directly. Each live promise releases
+its own signals and schedules a drain. Ignore late rejections and observe
+abandoned results after cancellation.
 
 Root cancellation and deadline capture still visit request-wide work. Settle
 each pending asynchronous list cursor read through an active cursor ticket

@@ -4163,18 +4163,36 @@ export class Engine<Context> {
     field: FieldPlan,
     args: Arguments,
   ): void {
-    this.settlePending(
-      value,
-      [position],
+    this.useQueue();
+    if (this.rootPosition.dead) return quiet(value);
+
+    const ticket = { positions: [position] };
+    (this.active ??= new Set()).add(ticket);
+    if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
+    Promise.resolve(value).then(
       value => {
-        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-        this.complete(field.definition.type, position, value, field, args);
+        if (!this.takeTicket(ticket)) return quiet(value);
+        try {
+          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+          this.complete(field.definition.type, position, value, field, args);
+        } catch (cause) {
+          this.resumeFieldFailure(position, field, cause);
+        }
+        this.requestDrain();
       },
       cause => {
-        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-        this.fail(position, field, cause);
+        if (!this.takeTicket(ticket)) return;
+        this.resumeFieldFailure(position, field, cause);
+        this.requestDrain();
       },
     );
+  }
+
+  private resumeFieldFailure(position: Position, field: FieldPlan, cause: unknown): void {
+    this.resume(error => {
+      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+      this.fail(position, field, error);
+    }, cause);
   }
 
   private settleColumn(
