@@ -420,8 +420,6 @@
             "packages/execution/src/engine.ts": {
               "Engine.constructor/data/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.dispatchSingle/data/leading-spread/for/try": "@ref LLP 0009#result-representation",
-              "responseRecord/literal": "@ref LLP 0009#result-representation",
-              "responseRecord/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.completeObjectArray/data/leading-spread/typeof-object-string/then": "@ref LLP 0009#result-representation",
               "Engine.completeObjectArray/data/leading-spread/typeof-object-string/else": "@ref LLP 0009#result-representation"
             },
@@ -443,7 +441,8 @@
               "getArgumentValues/args": "@ref LLP 0011#execution-dictionaries"
             },
             "packages/execution/src/projector.ts": {
-              "project/data/leading-spread": "@ref LLP 0009#result-representation"
+              "responseRecord/literal": "@ref LLP 0009#result-representation",
+              "responseRecord/leading-spread": "@ref LLP 0009#result-representation"
             }
           }
         ]

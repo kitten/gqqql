@@ -67,7 +67,13 @@ export function canProjectArrays(): boolean {
   return arrayIteratorPrototype.next === arrayIteratorNext && !('return' in arrayIteratorPrototype);
 }
 
+// @ref LLP 0009#result-representation
+export const wideResponseThreshold = 20;
 const emptyResponse = {};
+
+export function responseRecord(wide: boolean): Record<string, unknown> {
+  return wide ? { __proto__: null } : { ...emptyResponse, __proto__: null };
+}
 
 export interface ProjectionBudget {
   total: number;
@@ -136,9 +142,9 @@ export function project(
       return bail;
     }
 
-    const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
-    const source = value as Record<string, unknown>;
     const fields = output.fields;
+    const data = responseRecord(fields.length >= wideResponseThreshold);
+    const source = value as Record<string, unknown>;
     let index = 0;
     while (index < fields.length) {
       let field = fields[index++];

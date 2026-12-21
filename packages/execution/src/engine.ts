@@ -35,7 +35,7 @@ import {
 } from './plan';
 import { onAbort, type AbortSource, StreamCancellation } from './stream';
 import type { IncrementalDelivery, StageCollector } from './incremental';
-import { canProjectArrays } from './projector';
+import { canProjectArrays, responseRecord, wideResponseThreshold } from './projector';
 import { expansionBudget, isList, type ExpansionBudget } from './expansion';
 import { tryDepthCompletion } from './depth';
 import {
@@ -127,11 +127,7 @@ const emptyResponse = {};
 function wideResponse(scope: SelectionScope | undefined, type: ObjectType): boolean {
   if (!(scope instanceof RecipeScope) || scope.groups.length !== 1) return false;
   const group = scope.groups[0];
-  return group.type === type && group.fields.length >= 20;
-}
-
-function responseRecord(wide: boolean): Data {
-  return wide ? { __proto__: null } : { ...emptyResponse, __proto__: null };
+  return group.type === type && group.fields.length >= wideResponseThreshold;
 }
 
 const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;

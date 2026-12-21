@@ -3292,3 +3292,31 @@ test.each([19, 20, 24])(
     }
   },
 );
+
+// @ref LLP 0009#result-representation
+test.each([19, 20, 32])(
+  'projects %i ordered keys and falls back on a late promise',
+  async width => {
+    const schema = buildTestSchema(
+      'type Query { rows: [Row!]! } type Row { value: Int! last: Int! }',
+    );
+    const keys = [
+      '__proto__',
+      'constructor',
+      ...Array.from({ length: width - 3 }, (_, i) => 'k' + i),
+    ];
+    const selection = keys.map(key => key + ': value').join(' ');
+    const document = parse('{ rows { ' + selection + ' last } }');
+    for (const value of [1, 2, 3, 4, 5]) {
+      const last = value === 4 ? Promise.resolve(value + 1) : value + 1;
+      const root = { rows: [{ value, last }] };
+      const result = await execute({ schema, document, root });
+      const expected = Object.fromEntries([...keys.map(key => [key, value]), ['last', value + 1]]);
+      expect(result).toEqual({ data: { rows: [expected] } });
+      const [record] = result.data!.rows as object[];
+      expect(Object.getPrototypeOf(record)).toBeNull();
+      expect(Object.keys(record)).toEqual([...keys, 'last']);
+    }
+    expect(findOperationRecipe(document, schema, null)?.projection).toBeDefined();
+  },
+);

@@ -771,7 +771,9 @@ narrow records lets V8 start with fast properties. On Node 22 and 24 these
 records switch to a dictionary at the twentieth distinct response key.
 Choose once per concrete array and once per nested object column, before
 walking the parents. Use the child selection and its concrete type for
-a nested column, regardless of the width of its parent.
+a nested column, regardless of the width of its parent. For projected
+objects use the number of output instructions, including aliases. Share
+the allocation choice and threshold with breadth completion.
 Keep the same insertion order and allocate no placeholder keys. This
 allocation hint requires no selection traversal or extra recipe state.
 
