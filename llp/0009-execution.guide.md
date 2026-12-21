@@ -379,7 +379,18 @@ tracking. A field failure visits the nulled boundary's signal and
 list cursor entries and removes each from its ancestor sets. Shared
 signals and unindexed pending tickets still require scans. Resume each liveness check at its last live slot,
 wrapping to include swapped or appended loader destinations. Before the
-pending index exists, cancellation can scan all active tickets. Root cancellation and deadline capture still visit request-wide work. Settle
+pending index exists, cancellation can scan all active tickets.
+
+For columns with at least eight rows, group consecutive pending fields from
+the second promise onward. Keep the first 63 registrations in their original
+order relative to other pending work. End a group before synchronous completion
+can register nested work. On partial cancellation, prune these groups in place,
+then expand the survivors in the same order when building the pending index.
+Keep the existing tail from the 64th promise separate. Its survivors move to
+the end on the first cancellation scan. This distinction preserves timeout
+error order and the first failure to reach a shared nullable boundary.
+
+Root cancellation and deadline capture still visit request-wide work. Settle
 each pending asynchronous list cursor read through an active cursor ticket
 inside `resume` and request a drain after settlement so direct non-null failures
 stop pulling immediately and queued child waves drain across async turns to

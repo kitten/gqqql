@@ -579,3 +579,79 @@ it('skips rows nulled by a child list timeout before a sibling batch field', () 
     clock.mockRestore();
   }
 });
+
+it.each([
+  [8, 1],
+  [20, 2],
+  [68, 1],
+  [68, 2],
+])(
+  'preserves pending timeout order across %i rows and %i partial cancellations',
+  async (size, cancelled) => {
+    const schema = buildTestSchema(
+      'type Query { rows: [Row] } type Row { x: Int y: Int ok: Boolean! }',
+    );
+    const rows = Array.from({ length: size }, (_, i) => i);
+    const waiting = deferredPromise<number>();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const result = await execute({
+        schema,
+        document: parse('{ rows { x y ok } }'),
+        root: { rows },
+        ...{ [operationDeadline]: 10 },
+        plainResolvers: {
+          'Row.x': () => waiting.promise,
+          'Row.y': () => waiting.promise,
+          'Row.ok': i => {
+            if (i === size - 1) clock.mockReturnValue(11);
+            return Number(i) < cancelled ? null : true;
+          },
+        },
+      });
+      const paths = (indices: number[], key: string) => indices.map(i => ['rows', i, key]);
+      const prefix = rows.slice(cancelled, 63);
+      const tail = rows.slice(63);
+      expect(result.errors?.map(error => error.path)).toEqual([
+        ...paths(rows.slice(0, cancelled), 'ok'),
+        ...paths(prefix, 'x'),
+        ...paths(prefix, 'y'),
+        ...paths(tail, 'x'),
+        ...paths(tail, 'y'),
+      ]);
+    } finally {
+      clock.mockRestore();
+      waiting.reject(new Error('late'));
+    }
+  },
+);
+
+it('keeps a nested list item between pending field groups at timeout', async () => {
+  const schema = buildTestSchema('type Query { rows: [Row] } type Row { values: [Int] end: Int }');
+  const rows = Array.from({ length: 8 }, (_, i) => i);
+  const waiting = deferredPromise<number[]>();
+  const item = deferredPromise<number>();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const result = await execute({
+      schema,
+      document: parse('{ rows { values end } }'),
+      root: { rows },
+      ...{ [operationDeadline]: 10 },
+      plainResolvers: {
+        'Row.values': i => (i === 4 ? [item.promise] : waiting.promise),
+        'Row.end': i => {
+          if (i === 7) clock.mockReturnValue(11);
+          return 1;
+        },
+      },
+    });
+    expect(result.errors?.map(error => error.path)).toEqual(
+      rows.map(i => (i === 4 ? ['rows', i, 'values', 0] : ['rows', i, 'values'])),
+    );
+  } finally {
+    clock.mockRestore();
+    waiting.resolve([]);
+    item.resolve(1);
+  }
+});

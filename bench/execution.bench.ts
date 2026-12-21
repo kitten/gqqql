@@ -91,3 +91,25 @@ for (const count of [1, 512]) {
   ], true);
   bench(label, async () => { await run(); }, matrixOptions);
 }
+
+// @ref LLP 0013#workloads
+describe('pending field columns', async () => {
+  const schema = ordinary.schemaFromSDL('type Query { rows: [Row] } type Row { a: Int b: Int c: Int d: Int }');
+  const document = ordinary.parse('{ rows { a b c d } }');
+  expect(ordinary.validate(schema, document)).toEqual([]);
+  for (const count of [4, 8, 20, 63, 64, 80, 256]) {
+    const rows = Array.from({ length: count }, (_, i) => i);
+    const expected = { data: { rows: rows.map(i => ({ a: i, b: i, c: i, d: i })) } };
+    for (const sparse of [false, true]) {
+      const read = (i: unknown) => sparse && i !== 0 ? i : Promise.resolve(i);
+      const request = {
+        schema, document, root: { rows }, validate: false,
+        plainResolvers: { 'Row.a': read, 'Row.b': read, 'Row.c': read, 'Row.d': read },
+      };
+      const name = count + ' rows, ' + (sparse ? 'first row pending' : 'all pending');
+      const run = () => ordinary.execute(request);
+      await preflight(name, run, expected, true);
+      bench(name, async () => { await run(); }, matrixOptions);
+    }
+  }
+});

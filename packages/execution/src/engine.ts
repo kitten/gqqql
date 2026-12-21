@@ -116,7 +116,8 @@ function formatExecutionError(error: ExecutionError) {
   return error[aborted] ? markSafeError(formatted) : formatted;
 }
 
-const pendingColumnThreshold = 64;
+const pendingColumnMinRows = 8;
+const pendingColumnTail = 64;
 const arrayIterator = Array.prototype[Symbol.iterator];
 
 const releasedTarget: Data = {};
@@ -304,6 +305,7 @@ interface Pending {
 }
 
 interface PendingColumn {
+  readonly prefix: boolean;
   readonly positions: (Position | undefined)[];
   remaining: number;
   tickets?: WeakMap<Position, Pending>;
@@ -437,6 +439,29 @@ export function isAlive(position: Position): boolean {
     if (current.dead) return false;
   }
   return true;
+}
+
+// @ref LLP 0009#executor
+function pruneColumn(column: PendingColumn): boolean {
+  for (let i = 0; i < column.positions.length; i++) {
+    const position = column.positions[i];
+    if (position && !isAlive(position)) {
+      column.positions[i] = undefined;
+      column.remaining--;
+    }
+  }
+  return column.remaining > 0;
+}
+
+function splitColumn(column: PendingColumn, active: Set<Pending | PendingColumn>): void {
+  const tickets = (column.tickets = new WeakMap<Position, Pending>());
+  for (const position of column.positions) {
+    if (!position || !isAlive(position)) continue;
+    const individual = { positions: [position] };
+    tickets.set(position, individual);
+    active.add(individual);
+  }
+  column.positions.length = 0;
 }
 
 function someAlive(work: { readonly positions: readonly Position[]; live?: number }): boolean {
@@ -3042,19 +3067,23 @@ export class Engine<Context> {
         }
         if (!pending(value)) {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+          // @ref LLP 0009#executor
+          if (column?.prefix) column = undefined;
           this.complete(field.definition.type, position, value, field, valueArgs, true, true);
           continue;
         }
         write(position, null);
         if (
-          records.length >= pendingColumnThreshold &&
+          records.length >= pendingColumnMinRows &&
           !this.rootPosition.dead &&
           !this.scannedPending &&
           !this.pendingIndex &&
           !column?.tickets &&
-          ++pendingCount >= pendingColumnThreshold
+          ++pendingCount >= 2
         ) {
-          column ??= { positions: [], remaining: 0 };
+          if (!column || pendingCount === pendingColumnTail) {
+            column = { positions: [], remaining: 0, prefix: pendingCount < pendingColumnTail };
+          }
           this.settleColumn(value, column, position, field, valueArgs);
           continue;
         }
@@ -4319,7 +4348,7 @@ export class Engine<Context> {
   private cancelDeadWork(boundary: Position): void {
     if (boundary.parent) this.delivery?.discardSources(boundary);
     else this.delivery?.discardDeadSources();
-    const active = this.active;
+    let active = this.active;
     const index = this.pendingIndex;
     if (this.rootPosition.dead) {
       if (active) {
@@ -4347,18 +4376,16 @@ export class Engine<Context> {
         }
       }
     } else if (active?.size) {
+      let prefixes = false;
       for (const ticket of active) {
         if ('remaining' in ticket) {
-          active.delete(ticket);
-          const positions = ticket.positions;
-          const tickets = (ticket.tickets = new WeakMap<Position, Pending>());
-          for (const position of positions) {
-            if (!position || !isAlive(position)) continue;
-            const individual = { positions: [position] };
-            tickets.set(position, individual);
-            active.add(individual);
+          if (ticket.prefix) {
+            if (pruneColumn(ticket)) prefixes = true;
+            else active.delete(ticket);
+          } else {
+            active.delete(ticket);
+            splitColumn(ticket, active);
           }
-          positions.length = 0;
         } else if (!someAlive(ticket)) {
           active.delete(ticket);
           ticket.cursor?.close();
@@ -4366,6 +4393,15 @@ export class Engine<Context> {
       }
       if (this.scannedPending && active.size) {
         const index: PendingIndex = { byBoundary: new Map(), unindexed: new Set() };
+        // @ref LLP 0009#executor
+        if (prefixes) {
+          const ordered = new Set<Pending | PendingColumn>();
+          for (const ticket of active) {
+            if ('remaining' in ticket) splitColumn(ticket, ordered);
+            else ordered.add(ticket);
+          }
+          this.active = active = ordered;
+        }
         for (const ticket of active) {
           if (!('remaining' in ticket)) this.indexTicket(ticket, index);
         }
