@@ -1247,6 +1247,14 @@ export class Engine<Context> {
       if (typeof deadline === 'number') {
         this.deadline = deadline = new ExecutionDeadline(this.options.signal, deadline);
       }
+      if (
+        !this.delivery &&
+        deadline &&
+        this.abortListener &&
+        deadline.observeExecution(this.abortListener)
+      ) {
+        return;
+      }
       if (deadline?.signal.aborted) this.abort();
       else if (deadline) {
         deadline.signal.addEventListener('abort', (this.abortListener ??= this.abort.bind(this)), {

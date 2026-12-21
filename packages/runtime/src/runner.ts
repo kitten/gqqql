@@ -343,7 +343,20 @@ export function createRunner<Context = unknown, M = undefined>(
     deadline: ExecutionDeadline | undefined,
     documentId?: string,
     batchIndex?: number,
+    inlineParent?: 'private' | 'caller',
   ): PromiseOrValue<Context> {
+    if (deadline && parent && inlineParent) {
+      const input = {
+        metadata,
+        operation,
+        get signal() {
+          return deadline.signal;
+        },
+        documentId,
+        batchIndex,
+      };
+      return deadline.wait(adoptContext(input), undefined, inlineParent);
+    }
     const signal = deadline?.signal ?? parent;
     if (!signal) {
       return context!(new LocalContextInput(metadata, operation, documentId, batchIndex));
@@ -423,6 +436,7 @@ export function createRunner<Context = unknown, M = undefined>(
             deadline,
             documentId,
             batchIndex,
+            'caller',
           );
           value = parent || deadline || pending(created) ? await created : created;
           if (host && formatResult) host.context = value;

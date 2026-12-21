@@ -535,6 +535,15 @@ includes untimed HTTP requests and the separate adoption step for batch
 members. Keep the
 context deadline active through execution so it takes precedence over
 equal-time cancellation scheduled by a resolver.
+For timed inline context creation, keep an own enumerable signal on the
+factory input. If the factory has not read it when it returns, watch a private
+dependent signal through context settlement and pending execution. A caller
+can stop propagation on its own signal. A batch worker already owns a private
+dependent signal when no callback can receive it directly. Keep the direct
+execution cancellation listener too, so synchronous cancellation still
+interrupts dispatch. Materialize the public combination on first read or
+timeout, preserving its first reason even for a retained context input.
+Detach the watcher and clear its callback when the operation ends.
 Preserve the original expiry when a transport or executor takes ownership
 of it. Arm the timeout signal (`setTimeout` plus the composed `AbortSignal`)
 lazily only when asynchronous work suspends or requests a watched deadline

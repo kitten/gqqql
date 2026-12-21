@@ -98,6 +98,65 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+test.each(['context', 'execution'])(
+  'observes cancellation during %s even when a caller stops propagation',
+  async phase => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const parent = new AbortController();
+    parent.signal.addEventListener('abort', event => event.stopImmediatePropagation());
+    const started = deferredPromise<void>();
+    const stall = () => {
+      started.resolve();
+      return new Promise<number>(() => {});
+    };
+    const runner = createRunner({
+      schema: opsSchema,
+      security: { deadlines: { queryMs: 100 } },
+      createContext: phase === 'context' ? stall : () => 1,
+      plainResolvers: { 'Query.fast': stall },
+    });
+    const result = runner.run({ query: '{fast}' }, { signal: parent.signal });
+    await started.promise;
+    parent.abort('closed');
+    if (phase === 'context') await expect(result).rejects.toBe('closed');
+    else expect((await result).result.errors?.[0]?.message).toBe('Execution was aborted.');
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+test.each(['context', 'execution', 'success'])(
+  'preserves the first reason on late context signal access after %s',
+  async phase => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const parent = new AbortController();
+    const started = deferredPromise<void>();
+    const stall = () => {
+      started.resolve();
+      return new Promise<number>(() => {});
+    };
+    let read!: () => AbortSignal;
+    const runner = createRunner({
+      schema: opsSchema,
+      security: { deadlines: { queryMs: 100 } },
+      createContext(input) {
+        read = () => input.signal;
+        return phase === 'context' ? stall() : 1;
+      },
+      plainResolvers: { 'Query.fast': phase === 'execution' ? stall : () => 1 },
+    });
+    const pending = runner.run({ query: '{fast}' }, { signal: parent.signal });
+    if (phase !== 'success') {
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(100);
+      expect((await pending).result.errors?.[0]).toMatchObject(timeout);
+    } else expect((await pending).result.data).toEqual({ fast: 1 });
+    expect(vi.getTimerCount()).toBe(0);
+    parent.abort('closed');
+    expect(read()).toBe(read());
+    expect(read().reason).toBe(phase === 'success' ? 'closed' : deadlineExceeded);
+  },
+);
+
 test('prevents later mutation root writes when an earlier mutation exceeds mutationMs', async () => {
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => now);

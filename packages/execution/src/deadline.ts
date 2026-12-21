@@ -35,6 +35,9 @@ export class ExecutionDeadline {
   private tripped = false;
   private controller: AbortController | undefined;
   private composed: AbortSignal | undefined;
+  private guard?: AbortSignal;
+  private listener?: () => void;
+  private notify?: () => void;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -45,7 +48,7 @@ export class ExecutionDeadline {
   get signal(): AbortSignal {
     if (this.composed) return this.composed;
     const controller = (this.controller ??= new AbortController());
-    if (this.tripped) controller.abort(deadlineExceeded);
+    if (this.tripped && !this.guard) controller.abort(deadlineExceeded);
     const signal = controller.signal;
     return (this.composed = this.parent ? AbortSignal.any([this.parent, signal]) : signal);
   }
@@ -71,7 +74,16 @@ export class ExecutionDeadline {
 
   expire(): void {
     this.tripped = true;
+    if (this.guard && !this.composed) void this.signal;
     this.controller?.abort(deadlineExceeded);
+    if (this.notify) this.wake();
+  }
+
+  private wake(): void {
+    if (!this.tripped && this.guard?.reason === deadlineExceeded) this.tripped = true;
+    const notify = this.notify;
+    this.notify = undefined;
+    notify?.();
   }
 
   watch(): AbortSignal {
@@ -95,13 +107,29 @@ export class ExecutionDeadline {
   }
 
   stop(): void {
+    if (this.listener) {
+      this.guard!.removeEventListener('abort', this.listener);
+      this.listener = this.notify = undefined;
+    }
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
   }
 
-  wait<T>(work: PromiseOrValue<T>, discard?: (value: T) => void): PromiseOrValue<T> {
+  // @ref LLP 0018#execution-and-delivery
+  observeExecution(abort: () => void): boolean {
+    if (!this.guard) return false;
+    if (this.guard.aborted || this.composed?.aborted) abort();
+    else this.notify = abort;
+    return true;
+  }
+
+  wait<T>(
+    work: PromiseOrValue<T>,
+    discard?: (value: T) => void,
+    inlineParent?: 'private' | 'caller',
+  ): PromiseOrValue<T> {
     const remaining = this.tripped
       ? 0
       : this.end === Infinity
@@ -116,26 +144,41 @@ export class ExecutionDeadline {
       }
       return work;
     }
-    const signal = this.signal;
+    // @ref LLP 0018#execution-and-delivery
+    const guard =
+      inlineParent && this.parent && !this.composed && !expired
+        ? inlineParent === 'private'
+          ? this.parent
+          : AbortSignal.any([this.parent])
+        : undefined;
+    const signal = guard ?? this.signal;
     if (expired) this.expire();
     if (!signal.aborted && this.timer === undefined && this.end !== Infinity) this.arm(remaining);
     return new Promise<T>((resolve, reject) => {
-      const aborted = () => reject(signal.reason);
+      const aborted = () => reject(this.signal.reason);
       if (signal.aborted) aborted();
-      else signal.addEventListener('abort', aborted, { once: true });
+      else if (guard) {
+        this.guard = guard;
+        this.notify = aborted;
+        this.listener = this.wake.bind(this);
+        guard.addEventListener('abort', this.listener, { once: true });
+      } else signal.addEventListener('abort', aborted, { once: true });
+      const finish = () => {
+        if (guard) this.notify = undefined;
+        else signal.removeEventListener('abort', aborted);
+        if (this.expired()) this.expire();
+        return signal.aborted || this.tripped;
+      };
       Promise.resolve(work).then(
         value => {
-          signal.removeEventListener('abort', aborted);
-          if (this.expired()) this.expire();
-          if (signal.aborted) {
+          if (finish()) {
             aborted();
             discard?.(value);
           } else resolve(value);
         },
         error => {
-          signal.removeEventListener('abort', aborted);
-          if (this.expired()) this.expire();
-          reject(signal.aborted ? signal.reason : error);
+          if (finish()) aborted();
+          else reject(error);
         },
       );
     });
