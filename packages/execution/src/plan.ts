@@ -25,13 +25,7 @@ import { EMPTY_VALUES, type ValueMap } from '@gqqql/values';
 import { InputPlan } from '@gqqql/values/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
-import {
-  fieldRecord,
-  recipeCompiledScope,
-  RecipeScope,
-  recipeKey,
-  type RecipeScopeIndex,
-} from './operation-recipe';
+import { fieldRecord, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
 import type { SelectionIndex } from './selection';
 import { RequestScope, RequestScopeIndex } from './request-scope';
 import { fieldShape, fieldShapes } from './request-field';
@@ -380,15 +374,10 @@ export function collectFields(
         }
       }
     }
-    scope = {
-      sets: scope.sets,
-      coordinate: scope.coordinate,
-      concrete: recipeCompiledScope(operation, scope),
-    };
   }
   const bindings = operation.bindings;
   const local = scope instanceof RequestScope ? scope : undefined;
-  if (!bindings && scope.sets.length === 1) {
+  if (!(scope instanceof RecipeScope) && !bindings && scope.sets.length === 1) {
     const concrete = local ? local.compiled : scope.concrete;
     const scheduled = concrete?.get(type);
     if (scheduled instanceof DirectSchedule) return scheduled.fields;

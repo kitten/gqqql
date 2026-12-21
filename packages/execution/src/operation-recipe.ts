@@ -390,7 +390,6 @@ export function bindArgumentRecipes(
 
 class RecipeScopeMap implements ScopeIndex {
   #rest?: WeakMap<SelectionSet, ScopeIndex>;
-  compiled?: WeakMap<RecipeScope, SelectionScope['concrete']>;
   readonly [recipeKey] = this;
 
   constructor(readonly program: Program) {}
@@ -440,17 +439,6 @@ export function fieldRecord(
     node,
     children,
   };
-}
-
-export function recipeCompiledScope(
-  operation: OperationPlan,
-  scope: RecipeScope,
-): SelectionScope['concrete'] {
-  const state = (operation.scopes as RecipeScopeIndex)[recipeKey]!;
-  const compiled = (state.compiled ??= new WeakMap());
-  let concrete = compiled.get(scope);
-  if (!concrete) compiled.set(scope, (concrete = new WeakMap()));
-  return concrete;
 }
 
 class ResolverSelectionScope implements SelectionScope {

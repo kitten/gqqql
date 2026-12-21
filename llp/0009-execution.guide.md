@@ -221,7 +221,8 @@ with multiple possible objects, retry once with those groups collected
 per request. Limit this retry to ordinary operations without delivery
 directives or fragment arguments. For a single fragment on a specific
 possible object, optionally alongside `__typename`, prepare that object
-alone. Collect other objects normally.
+alone. Collect other objects normally. Skip direct-schedule lookups on
+shared scopes because only request-local scopes can store those schedules.
 Charge the retained child scopes, keep
 the concrete siblings and conditional candidates, and assume no complete
 coverage of input policies or response expansion. If needed, retry without
