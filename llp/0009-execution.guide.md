@@ -769,7 +769,9 @@ the concrete type can predict the response width. At 20 or more fields,
 allocate a bare null-prototype record. The leading empty spread used for
 narrow records lets V8 start with fast properties. On Node 22 and 24 these
 records switch to a dictionary at the twentieth distinct response key.
-Choose once per concrete array.
+Choose once per concrete array and once per nested object column, before
+walking the parents. Use the child selection and its concrete type for
+a nested column, regardless of the width of its parent.
 Keep the same insertion order and allocate no placeholder keys. This
 allocation hint requires no selection traversal or extra recipe state.
 

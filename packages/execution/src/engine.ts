@@ -2653,6 +2653,7 @@ export class Engine<Context> {
     const sources = batch.sources;
     const datas = batch.datas;
     const length = datas.length;
+    const wide = wideResponse(field.children, objectType);
     const childSources = new Array<unknown>(length);
     const childDatas = new Array<Data>(length);
     let indices: number[] | undefined;
@@ -2728,7 +2729,7 @@ export class Engine<Context> {
           return [i, value, pos];
         }
         if (owned) this.releaseSignals(owned);
-        const childData: Data = { ...emptyResponse, __proto__: null };
+        const childData = responseRecord(wide);
         data[key] = childData;
         childSources[count] = value;
         childDatas[count] = childData;
@@ -2777,6 +2778,7 @@ export class Engine<Context> {
     const datas = batch.datas;
     const length = datas.length;
     const context = this.context;
+    const wide = wideResponse(field.children, objectType);
     const childSources = new Array<unknown>(length);
     const childDatas = new Array<Data>(length);
     let indices: number[] | undefined;
@@ -2854,7 +2856,7 @@ export class Engine<Context> {
           return [i, value, view && viewPosition(view, true)];
         }
         if (owned) this.releaseSignals(owned);
-        const childData: Data = { ...emptyResponse, __proto__: null };
+        const childData = responseRecord(wide);
         data[key] = childData;
         childSources[count] = value;
         childDatas[count] = childData;

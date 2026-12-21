@@ -3254,3 +3254,41 @@ test.each([19, 20, 24])(
     }
   },
 );
+
+// @ref LLP 0009#result-representation
+test.each([19, 20, 24])(
+  'keeps ordered keys on nested columns with %i child fields',
+  async width => {
+    const schema = buildTestSchema(
+      'type Query { rows: [Row!]! } type Row { child: Child } type Child { value: Int! }',
+    );
+    const keys = [
+      '__proto__',
+      'constructor',
+      ...Array.from({ length: width - 2 }, (_, i) => 'k' + i),
+    ];
+    const selection = keys.map(key => key + ': value').join(' ');
+    const document = parse('{ rows { child { ' + selection + ' } } }');
+    const rows = Array.from({ length: 20 }, (_, i) => ({ child: i === 3 ? null : { value: i } }));
+    const plainResolvers = {
+      'Query.rows': async () => rows,
+      'Row.child': (row: (typeof rows)[number]) => row.child,
+      'Child.value': (child: { value: number }) => child.value,
+    };
+    for (let repeat = 0; repeat < 4; repeat++) {
+      const result = await execute({ schema, document, plainResolvers });
+      expect(result.errors).toBeUndefined();
+      const data = result.data!.rows as { child: Record<string, number> | null }[];
+      expect(data).toHaveLength(rows.length);
+      for (const [i, { child }] of data.entries()) {
+        if (i === 3) {
+          expect(child).toBeNull();
+        } else {
+          expect(Object.getPrototypeOf(child)).toBeNull();
+          expect(Object.keys(child!)).toEqual(keys);
+          expect(child!.__proto__).toBe(i);
+        }
+      }
+    }
+  },
+);
