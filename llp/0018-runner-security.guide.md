@@ -472,7 +472,10 @@ an admission decision or a deadline on a recipe.
 Check the operation deadline during policy traversal. Where cost is
 charged, visit each ordered merged selection scope, fragment binding and
 concrete type combination once per request. Charge its subtree cost at
-each use with the incoming list multiplicity. Check input policies even
+each use with the incoming list multiplicity. Keep the first whole-type
+or group total directly on the walk-local scope record. Allocate a map
+only for additional keys and keep partial abstract slices separate.
+Check input policies even
 when that multiplicity is zero. Each charged field adds cost, so the
 charged walk does work in proportion to the ceiling.
 Validation merges only fields with equal names and effective arguments,

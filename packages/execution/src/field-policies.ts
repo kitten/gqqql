@@ -1140,12 +1140,27 @@ interface WalkField {
 type MemoKey = NamedType | PolicyGroups;
 
 interface TotalsTable {
-  readonly map: Map<MemoKey, number>;
+  first: MemoKey | undefined;
+  value: number | undefined;
+  rest: Map<MemoKey, number> | undefined;
   slices?: Map<PolicyGroups, Map<number, Map<number, number>>>;
 }
 
 function createTotals(): TotalsTable {
-  return { map: new Map() };
+  return { first: undefined, value: undefined, rest: undefined, slices: undefined };
+}
+
+function getTotal(totals: TotalsTable, key: MemoKey): number | undefined {
+  return totals.first === key ? totals.value : totals.rest?.get(key);
+}
+
+function setTotal(totals: TotalsTable, key: MemoKey, value: number): void {
+  if (totals.first === undefined || totals.first === key) {
+    totals.first = key;
+    totals.value = value;
+  } else {
+    (totals.rest ??= new Map()).set(key, value);
+  }
 }
 
 function getSliceTotal(
@@ -1862,7 +1877,7 @@ function walkFieldPolicies(
         const memoKey: MemoKey | undefined = full ? (group.owner ?? group) : undefined;
         const unit =
           visit.cost ??
-          (memoKey ? totals.map.get(memoKey) : getSliceTotal(totals, group, start, end));
+          (memoKey ? getTotal(totals, memoKey) : getSliceTotal(totals, group, start, end));
         if (unit !== undefined && (unit !== -1 || !multiplier)) {
           if (visit.cost === undefined && multiplier) {
             cost += multiplier * unit;
@@ -1870,7 +1885,7 @@ function walkFieldPolicies(
           }
           if (visit.cost !== undefined) {
             const stored = marks && !multiplier ? -1 : unit;
-            if (memoKey) totals.map.set(memoKey, stored);
+            if (memoKey) setTotal(totals, memoKey, stored);
             else setSliceTotal(totals, group, start, end, stored);
           }
           if (parent && size && unit !== -1) {
@@ -1886,7 +1901,7 @@ function walkFieldPolicies(
 
         visit.cost = 0;
         // NOTE(@kitten): An unvalidated cyclic scope reaches itself while open and costs without bound.
-        if (memoKey) totals.map.set(memoKey, Infinity);
+        if (memoKey) setTotal(totals, memoKey, Infinity);
         else setSliceTotal(totals, group, start, end, Infinity);
 
         const fields = (group[mode] ??= {
@@ -1941,7 +1956,7 @@ function walkFieldPolicies(
       }
 
       const { type, multiplier, parent, size, totals } = visit;
-      const unit = visit.cost ?? totals.map.get(type);
+      const unit = visit.cost ?? getTotal(totals, type);
       if (unit !== undefined && (unit !== -1 || !multiplier)) {
         // NOTE(@kitten): A nested input error precedes a later sibling's cost failure.
         const peers = visit.fromGroup ? size - 1 : 0;
@@ -1952,14 +1967,14 @@ function walkFieldPolicies(
           cost += multiplier * remaining * unit;
           if (cost > ceiling) return costIssue();
         }
-        if (visit.cost !== undefined) totals.map.set(type, marks && !multiplier ? -1 : unit);
+        if (visit.cost !== undefined) setTotal(totals, type, marks && !multiplier ? -1 : unit);
         if (parent && size && unit !== -1) parent.cost! += size * unit;
         pending.pop();
         continue;
       }
 
       visit.cost = 0;
-      totals.map.set(type, Infinity);
+      setTotal(totals, type, Infinity);
       if (trace) trace.scopes++;
       if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
 
