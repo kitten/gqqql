@@ -133,9 +133,10 @@ const failure = { message: 'Expected a non-null input value.', extensions: { inp
 it.each(['query', 'mutation'] as const)(
   'fails %s root collection before resolving any root fields',
   async kind => {
+    const root = kind === 'query' ? 'Query' : 'Mutation';
     const document = parse(`
     ${kind}($n: Int = 1) { other ...Root(n: $n) }
-    fragment Root($n: Int!) on ${kind === 'query' ? 'Query' : 'Mutation'} { item { echo(n: $n) } }
+    fragment Root($n: Int!) on ${root} { item { echo(n: $n) } }
   `);
     const resolve = vi.fn();
     expect(
@@ -143,7 +144,7 @@ it.each(['query', 'mutation'] as const)(
         schema,
         document,
         variables: { n: null },
-        fallbackResolver: resolve,
+        resolvers: { [root + '.other']: resolve, [root + '.item']: resolve },
         validate: true,
       }),
     ).toEqual({ data: null, errors: [failure] });

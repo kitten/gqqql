@@ -630,7 +630,7 @@ it('honors cancellation and selected resolver precedence for a plain scalar root
     document: parse('{ value }'),
     signal: controller.signal,
     plainResolvers: { 'Query.value': plain },
-    fallbackResolver: () => 99,
+    root: { value: 99 },
     resolvers: { 'Query.other': () => 98 },
   };
   const result = execute(request);
@@ -1205,12 +1205,7 @@ it.each(['rich', 'resumed plain'] as const)(
     );
     const score = vi.fn((parent: unknown) => (parent === 0 ? 2147483648 : 2));
     const callbacks = { 'Row.id': id, 'Row.score': score };
-    const fallbackResolver = vi.fn((_parent, _args, _context, field: ResolverField) => {
-      expect(field.coordinate).toBe('Query.rows');
-      return rows;
-    });
-    const options =
-      mode === 'rich' ? { resolvers: callbacks } : { plainResolvers: callbacks, fallbackResolver };
+    const options = mode === 'rich' ? { resolvers: callbacks } : { plainResolvers: callbacks };
     expect(
       await execute({
         schema,
@@ -1235,7 +1230,6 @@ it.each(['rich', 'resumed plain'] as const)(
     });
     expect(id.mock.calls.map(([parent]) => parent)).toEqual([0, 1, 2]);
     expect(score.mock.calls.map(([parent]) => parent)).toEqual([0, 2]);
-    expect(fallbackResolver).toHaveBeenCalledTimes(mode === 'rich' ? 0 : 1);
   },
 );
 

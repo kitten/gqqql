@@ -9,6 +9,7 @@ import {
   executeIncrementally,
   getSelection,
   SelectionLimitError,
+  type FieldResolver,
   type IncrementalPayload,
   type ResolverField,
   type ResolverSelection,
@@ -140,6 +141,10 @@ it('matches schema names against actual children across aliases and alternating 
   const observations: ResolverSelection[] = [];
   for (const show of [false, true, false, true]) {
     const calls: string[][] = [];
+    const read: FieldResolver = (_parent, _args, _context, field) => {
+      calls.push([String(field.path()[1]), field.name]);
+      return field.name === 'next' ? {} : 1;
+    };
     const result = await execute({
       schema,
       document,
@@ -152,10 +157,9 @@ it('matches schema names against actual children across aliases and alternating 
           observations.push(getSelection(field));
           return {};
         },
-      },
-      fallbackResolver(_parent, _args, _context, field) {
-        calls.push([String(field.path()[1]), field.name]);
-        return field.name === 'next' ? {} : 1;
+        'Row.next': read,
+        'Row.a': read,
+        'Row.b': read,
       },
     });
     expect(result.errors).toBeUndefined();
@@ -368,6 +372,10 @@ it('unions concrete alternatives without mixing response keys, then narrows on e
     return type;
   });
   const calls: string[] = [];
+  const read: FieldResolver = (_parent, _args, _context, field) => {
+    calls.push(field.coordinate!);
+    return field.children ? {} : field.namedReturnType?.name === 'String' ? 'x' : 1;
+  };
   const result = await execute({
     schema: abstractSchema,
     document: select,
@@ -392,12 +400,16 @@ it('unions concrete alternatives without mixing response keys, then narrows on e
         expect(selection.forType('Person').names()).toEqual([]);
         return [{ type: 'Film' }, { type: 'Book' }];
       },
+      'Film.id': read,
+      'Film.minutes': read,
+      'Film.author': read,
+      'Book.id': read,
+      'Book.pages': read,
+      'Book.author': read,
+      'Studio.city': read,
+      'Person.name': read,
     },
     abstractResolvers: { Hit: types },
-    fallbackResolver(_parent, _args, _context, field) {
-      calls.push(field.coordinate!);
-      return field.children ? {} : field.namedReturnType?.name === 'String' ? 'x' : 1;
-    },
   });
   expect(result.errors).toBeUndefined();
   expect(types).toHaveBeenCalledTimes(2);

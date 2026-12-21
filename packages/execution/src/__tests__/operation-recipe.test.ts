@@ -17,6 +17,7 @@ import {
   fieldFailure,
   lazy,
   type BatchResolver,
+  type FieldResolver,
   type ObjectLoader,
   type ResolverField,
 } from '../index';
@@ -1829,6 +1830,10 @@ test('binds prepared object columns at their turn and skips invalidated children
   const document = parse('{ first { child { id } gate } second { child { id } gate } }');
   for (let run = 0; run < 4; run++) {
     const calls: string[] = [];
+    const read: FieldResolver<Record<string, unknown>> = (parent, _args, _context, field) => {
+      calls.push(field.path().join('.'));
+      return parent[field.name];
+    };
     const result = await execute({
       schema,
       document,
@@ -1843,10 +1848,7 @@ test('binds prepared object columns at their turn and skips invalidated children
           return parent.gate;
         },
       },
-      fallbackResolver: (parent, _args, _context, field) => {
-        calls.push(field.path().join('.'));
-        return parent[field.name];
-      },
+      resolvers: { 'Query.first': read, 'Query.second': read, 'Child.id': read },
     });
     expect(result).toMatchObject({
       data: { first: null, second: { child: { id: 5 }, gate: 2 } },
@@ -1862,6 +1864,45 @@ test('binds prepared object columns at their turn and skips invalidated children
       'second.child.id',
     ]);
   }
+});
+
+test('reads a parent method only after checking live registries following a pending root', async () => {
+  const document = parse('{ row { first: one second: one } }');
+  for (let run = 0; run < 4; run++) {
+    const calls: string[] = [];
+    const result = await execute({
+      schema,
+      document,
+      batchResolvers: {
+        get 'Row.one'() {
+          calls.push('batch');
+          return undefined;
+        },
+      },
+      resolvers: {
+        'Query.row': async () => ({
+          two: 1,
+          one(this: { two: number }) {
+            calls.push('method');
+            return this.two;
+          },
+        }),
+        get 'Row.one'() {
+          calls.push('rich');
+          return undefined;
+        },
+      },
+      plainResolvers: {
+        get 'Row.one'() {
+          calls.push('plain');
+          return calls.length === 3 ? () => 42 : undefined;
+        },
+      },
+    });
+    expect(result).toEqual({ data: { row: { first: 42, second: 1 } } });
+    expect(calls).toEqual(['batch', 'rich', 'plain', 'batch', 'rich', 'plain', 'method']);
+  }
+  expect(findOperationRecipe(document, schema, null)).toBeTruthy();
 });
 
 test('keeps resolver precedence local to each prepared column', async () => {
@@ -2574,7 +2615,7 @@ test('projects collected literal directives and merged fragment children', async
   expect(
     await execute({
       ...request,
-      fallbackResolver: (_, __, ___, field) => (field.name === 'row' ? request.root.row : 42),
+      resolvers: { 'Row.one': () => 42 },
     }),
   ).toEqual({ data: { row: { one: 42 } } });
 });

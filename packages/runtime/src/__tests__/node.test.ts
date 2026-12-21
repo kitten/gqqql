@@ -217,18 +217,13 @@ test('decodes native GET targets with the same query boundaries as Fetch', async
   }
 });
 
-test('uses configured fallbacks for missing field and subscription resolvers on Fetch and Node', async () => {
+test('uses default field reads and a configured subscription source on Fetch and Node', async () => {
   const fallbackSubscribeResolver = vi.fn(async function* () {
     yield { greeting: 'event' };
   });
   const handle = createRunner({
     schema,
-    fallbackResolver: (parent, _args, _context, field) =>
-      field.coordinate === 'Subscription.greeting'
-        ? (parent as { greeting: string }).greeting
-        : field.coordinate === 'Query.item'
-          ? {}
-          : 'fallback',
+    root,
     fallbackSubscribeResolver,
     resolvers: { 'Query.greeting': () => 'explicit' },
   });
@@ -241,7 +236,7 @@ test('uses configured fallbacks for missing field and subscription resolvers on 
   const nodeQuery = await read(base + selection, { headers: { 'GraphQL-Require-Preflight': '1' } });
   expect(nodeQuery.status).toBe(200);
   expect(JSON.parse(nodeQuery.body.toString())).toEqual({
-    data: { greeting: 'explicit', item: { label: 'fallback' } },
+    data: { greeting: 'explicit', item: { label: 'Bean' } },
   });
   expect(await fetchQuery.text()).toBe(nodeQuery.body.toString());
 
