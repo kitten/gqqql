@@ -143,8 +143,8 @@ export interface Position {
   target: Data | unknown[];
   readonly slot: Key;
   dead: boolean;
-  ownedSignals?: SignalScope[];
-  loadedObject?: string;
+  ownedSignals: SignalScope[] | undefined;
+  loadedObject: string | undefined;
 }
 
 type ScalarResume = readonly [number, unknown, Position?];
@@ -986,6 +986,8 @@ function createPosition(
     target,
     slot,
     dead: false,
+    ownedSignals: undefined,
+    loadedObject: undefined,
   };
 }
 

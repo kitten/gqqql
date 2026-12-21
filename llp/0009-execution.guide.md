@@ -378,6 +378,8 @@ and a child field column preserves it. Both advance the response depth.
 Dispatch fields across their ready parents, with one batch call for the
 group. The mutation root advances serially. Loaders drain at the current
 boundary before the next ready depth.
+Initialize each position with slots for owned signals and the loaded object
+type. Leave both empty until a resolver requests a signal or a loader runs.
 Pending results settle independently. Null propagation follows the nearest
 nullable ancestor and invalidates its descendants immediately.
 
