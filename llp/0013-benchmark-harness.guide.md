@@ -208,6 +208,11 @@ profilers can wrap the direct driver without a separate profiling framework.
 Profile the emitted projector chunk rather than Vitest's source transform
 when investigating projection or recipe module layout (LLP 0009).
 
+Run `pnpm run bench execution.bench.ts -t "prepared response width"` to
+measure the [response record allocation choice](0009-execution.guide.md#result-representation)
+at 19 and 20 keys. Compare narrower and wider rows with the same resolver.
+Preflight ordered results after the asynchronous root settles.
+
 Run `pnpm run bench execution.bench.ts -t "prepared fields after a pending root"`
 to measure queued dispatch after the root suspends. Compare one and twenty
 records with merged selections, ordinary property reads and a field with a
