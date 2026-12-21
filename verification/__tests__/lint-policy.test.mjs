@@ -90,15 +90,27 @@ const cases = [
     rule: 'no-null-proto-in-hot-path', file: 'packages/execution/src/engine.ts',
     allowed: `class Engine {
       completeObjectArray(object) {
-        for (; i < length; i++) { const data = { ...empty, __proto__: null }; }
-        for (; i < length; i++) {
-          try { const data = { ...empty, __proto__: null }; } catch {}
-        }
         if (typeof object === "string") { const data = { ...empty, __proto__: null }; }
         else { const data = { ...empty, __proto__: null }; }
       }
     }`,
-    forbidden: 'class Engine { completeObjectArray(object) { const data = { ...empty, __proto__: null }; } }',
+    forbidden: `class Engine {
+      completeObject() { const data = { ...empty, __proto__: null }; }
+      completeObjectArray(object) {
+        const data = { ...empty, __proto__: null };
+        for (; i < length; i++) { const data = { ...empty, __proto__: null }; }
+        for (; i < length; i++) {
+          try { const data = { ...empty, __proto__: null }; } catch {}
+        }
+      }
+    }`,
+    count: 4,
+  },
+  {
+    rule: 'no-null-proto-in-hot-path', file: 'packages/execution/src/projector.ts',
+    allowed: 'function responseRecord(wide) { return wide ? { __proto__: null } : { ...empty, __proto__: null }; }',
+    forbidden: 'function project(wide) { const data = wide ? { __proto__: null } : { ...empty, __proto__: null }; }',
+    count: 2,
   },
   {
     rule: 'no-defensive-input-copy', file: 'packages/graphql-js/src/value.ts',
@@ -325,7 +337,7 @@ const cases = [
   {
     rule: 'no-null-proto-in-hot-path', file: 'packages/execution/src/engine.ts',
     allowed: 'const releasedTarget = {};\nconst scheduler = { ready: false };\n'
-      + 'const emptyResponse = {}; class Engine { completeObject() { const data = { ...emptyResponse, __proto__: null }; return data; } }',
+      + 'const emptyResponse = {}; class Engine { constructor() { const data = { ...emptyResponse, __proto__: null }; } }',
     forbidden: 'const releasedTarget = Object.create(null);\nconst scheduler = Object.create(null);\n'
       + 'const queue = { "__proto__": null, ready: false };\n'
       + 'const unlisted = { ...seed, __proto__: null };\n'
