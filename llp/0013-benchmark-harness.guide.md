@@ -208,6 +208,11 @@ profilers can wrap the direct driver without a separate profiling framework.
 Profile the emitted projector chunk rather than Vitest's source transform
 when investigating projection or recipe module layout (LLP 0009).
 
+Run `pnpm run bench execution.bench.ts -t "prepared fields after a pending root"`
+to measure queued dispatch after the root suspends. Compare one and twenty
+records with merged selections, ordinary property reads and a field with a
+variable argument. Preflight the result and asynchronous settlement.
+
 Run `pnpm run bench execution.bench.ts -t "pending field columns"` to compare
 four asynchronous fields across small lists, the eight-row grouping threshold,
 and the 63/64 boundary. Check sparse columns with only the first row pending

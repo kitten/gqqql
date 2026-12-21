@@ -93,6 +93,28 @@ for (const count of [1, 512]) {
 }
 
 // @ref LLP 0013#workloads
+describe('prepared fields after a pending root', async () => {
+  const schema = ordinary.schemaFromSDL('type Query { rows: [Row!]! } type Row { id: Int! a: Int b: Int value(n: Int!): Int! }');
+  const document = ordinary.parse('query($n: Int!) { rows { id a value(n: $n) b id } }');
+  expect(ordinary.validate(schema, document)).toEqual([]);
+  for (const count of [1, 20]) {
+    const rows = Array.from({ length: count }, (_, id) => ({ id, a: id + 1, b: id + 2 }));
+    const expected = { data: { rows: rows.map(({ id, a, b }) => ({ id, a, value: id + 3, b })) } };
+    const request = {
+      schema, document, variables: { n: 3 }, validate: false,
+      plainResolvers: {
+        'Query.rows': async () => rows,
+        'Row.value': (row: { id: number }, args: { n: number }) => row.id + args.n,
+      },
+    };
+    const name = count + (count === 1 ? ' record' : ' records') + ', merged and argument-bearing fields';
+    const run = () => ordinary.execute(request);
+    await preflight(name, run, expected, true);
+    bench(name, async () => { await run(); }, matrixOptions);
+  }
+});
+
+// @ref LLP 0013#workloads
 describe('pending field columns', async () => {
   const schema = ordinary.schemaFromSDL('type Query { rows: [Row] } type Row { a: Int b: Int c: Int d: Int }');
   const document = ordinary.parse('{ rows { a b c d } }');
