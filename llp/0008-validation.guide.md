@@ -46,6 +46,11 @@ Push the current scope even on a failed lookup so leaving an unknown field
 or condition restores the exact parent scope.
 Each built-in rule declares its hook and AST kinds beside its check. Default
 validation routes directly to the prepared checks in specification-rule order.
+Skip the standard field hooks only when every field hook in the full
+schedule checks argument requirements or argument and directive uniqueness,
+the schema field declares no arguments and the selection has at most one
+argument and at most one directive. Continue checking field shape, admission,
+merging and the child nodes themselves. Always run configured visitors.
 Resolve configured factories in caller order on each call, including
 groups, subsets and repeated checks. Preserve their diagnostic order and
 keep configured completion distinct from standard validation.

@@ -8,6 +8,36 @@ import { specifiedRules, validate } from '../index';
 const schema = schemaFromSDL(parseSchema('type Query { q: Int } type Subscription { t: Int }'));
 const rules = [specifiedRules.singleRootField];
 
+test('standard field checks preserve child diagnostics and configured hooks in order', () => {
+  const graph = schemaFromSDL(parseSchema('type Query { q: Int required(n: Int!): Int }'));
+  const document = parse(`{
+    q
+    a: q(extra: 1) @unknown
+    b: q(extra: 1, extra: 2)
+    c: q @skip(if: false) @skip(if: true)
+    required
+    d: required(n: null)
+  }`);
+  const expected = validate(graph, document, { rules: Object.values(specifiedRules) });
+  expect(expected).toHaveLength(9);
+  for (const maxErrors of [1, 4, Infinity]) {
+    expect(validate(graph, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
+  }
+  const fields: string[] = [];
+  expect(
+    validate(graph, document, {
+      additionalRules: [
+        () => ({
+          enter(node) {
+            if (node.kind === Kind.Field) fields.push(node.alias ?? node.name);
+          },
+        }),
+      ],
+    }),
+  ).toEqual(expected);
+  expect(fields).toEqual(['q', 'a', 'b', 'c', 'required', 'd']);
+});
+
 test('reads shared subscription root selections independently of the operation count', () => {
   const operations = Array.from({ length: 64 }, (_, i) => 'subscription S' + i + '{ ...A }');
   for (const body of ['t ', '...B ', '... on Subscription { t } ']) {

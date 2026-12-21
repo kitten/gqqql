@@ -218,6 +218,14 @@ const standardRoutes = Object.values(registrations).filter(
   rule => rule !== fieldSelections && rule !== leafFieldSelections,
 );
 const incrementalRoutes = [...standardRoutes, incrementalDelivery];
+// @ref LLP 0008#design-notes
+const onlyArgumentAndDirectiveChecks = incrementalRoutes.every(
+  rule =>
+    !rule.kinds.includes(Kind.Field) ||
+    rule === argumentUniqueness ||
+    rule === requiredArguments ||
+    rule === directivesAreUniquePerLocation,
+);
 const standardSchedule = schedule(standardRoutes, false);
 const incrementalSchedule = schedule(incrementalRoutes, false);
 const standardMergeGate = schedule(standardRoutes, true);
@@ -465,7 +473,15 @@ export function validate(
       ) {
         if (context.merging && context.merging !== true) context.merging.enter(node);
       }
-      if (checks) {
+      if (
+        checks &&
+        (node.kind !== Kind.Field ||
+          !standard ||
+          !onlyArgumentAndDirectiveChecks ||
+          node.arguments.length >= 2 ||
+          node.directives.length >= 2 ||
+          context.frame.field?.arguments.length)
+      ) {
         const route = routes.enter[node.kind] ?? EMPTY;
         for (let i = 0; i < route.length; i++) checks[route[i]](node);
       }
