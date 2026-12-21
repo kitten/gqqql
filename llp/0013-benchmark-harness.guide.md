@@ -216,6 +216,9 @@ regular expression followed by `first`, `hit`, `admission` or `warm` to separate
 fresh text, first validation hit, fourth request (recipe construction) and
 repeated requests.
 For example, use `node bench/operation-cost.mjs 'wide|conditional' admission`.
+Set `GQQQL_SECURITY_LAYERS=1` and select `'interface|abstractFanout'` to
+compare fixed interface selections sharing a concrete child with wide
+conditional selections that exceed the budget when expanded across all types.
 Keep preparation outside the timed window for admission. Each JSON line
 reports elapsed and CPU microseconds per call for one window. Pair by
 row and window index, with arm zero unlimited and arm one finite. Set

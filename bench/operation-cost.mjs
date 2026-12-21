@@ -42,7 +42,24 @@ if (process.env.GQQQL_SECURITY_LAYERS === '1') {
     type View { row(n: Int): Row! }
     type Row { value: Int! tags: [Int!]! }
   `);
+  const product = { __typename: 'Book', id: 1, name: 'Novel', available: true, row };
+  const products = count => ({
+    schema: api.schemaFromSDL(api.parseSchema(`
+      type Query { product: Product view: View }
+      type View { row: Row product: Product }
+      type Row { value: Int! tags: [Int!]! }
+      interface Product { id: Int name: String available: Boolean row: Row }
+      ${repeat(count, i => 'type ' + (i ? 'Item' + i : 'Book') +
+        ' implements Product { id: Int name: String available: Boolean row: Row }').join('\n')}
+    `)),
+    resolvers: { 'Query.product': () => product, 'Query.view': () => view, 'View.row': () => row, 'View.product': () => product },
+  });
   fixtures.push(
+    ['interface', '{product{id name available row{value tags __typename}}}',
+      [[{}, { product: { id: 1, name: 'Novel', available: true, row: { ...row, __typename: 'Row' } } }]], undefined, products(2)],
+    ['abstractFanout', 'query($show:Boolean!){view{ ' + columns + ' product @include(if:$show){id name available}}}',
+      [[{ show: false }, { view: wide }], [{ show: true }, { view: { ...wide, product: { id: 1, name: 'Novel', available: true } } }]],
+      undefined, products(64)],
     ['oversize', '{view{' + makeColumns(30) + '}}', [[{}, { view: makeWide(30) }]]],
     ['nestedPages', '{view{' + columns.replaceAll(':row {', ':row(n:1) {') + '}}',
       [[{}, { view: wide }]], undefined, {

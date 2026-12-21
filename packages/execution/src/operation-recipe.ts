@@ -7,7 +7,12 @@ import {
 } from '@gqqql/values/internal';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Field, type Operation, type SelectionSet } from '@gqqql/ast';
-import type { InputType, Object as ObjectType, Schema } from '@gqqql/schema/internal';
+import {
+  hasPossibleType,
+  type InputType,
+  type Object as ObjectType,
+  type Schema,
+} from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type CoercionResult, type ValueMap } from '@gqqql/values';
 import type {
   appliesTo as acceptsTypeCondition,
@@ -278,7 +283,7 @@ export function rememberOperationRecipe(
   const budget = existing?.budget ?? { remaining: valid ? documentBudget(template.document) : 0 };
   let compiled: CompiledRecipe | undefined;
   if (valid) {
-    const nested = { tried: false };
+    const nested = { tried: false, polymorphic: false };
     compiled = buildOperationRecipe(
       template,
       budget,
@@ -287,6 +292,17 @@ export function rememberOperationRecipe(
       collectIncremental,
       nested,
     );
+    if (!compiled && nested.polymorphic) {
+      compiled = buildOperationRecipe(
+        template,
+        budget,
+        collect,
+        appliesTo,
+        undefined,
+        nested,
+        true,
+      );
+    }
     if (!compiled && nested.tried) {
       compiled = buildOperationRecipe(template, budget, collect, appliesTo, collectIncremental);
     }
@@ -509,6 +525,30 @@ function hasVariableDirective(
   );
 }
 
+function concreteBranch(operation: OperationPlan, scope: SelectionScope): ObjectType | undefined {
+  if (scope.sets.length !== 1) return;
+
+  const nodes = scope.sets[0].selections;
+  if (nodes.length > 2) return;
+
+  let target: ObjectType | undefined;
+  for (const node of nodes) {
+    if (node.kind === Kind.Field) {
+      if (node.name !== '__typename') return;
+      continue;
+    }
+    const condition =
+      node.kind === Kind.InlineFragment
+        ? node.typeCondition
+        : operation.fragments.get(node.name)?.typeCondition;
+    const type = condition && operation.schema.types.get(condition);
+    if (!type || type.kind !== Kind.ObjectType || target) return;
+    target = type;
+  }
+
+  return target;
+}
+
 function distinctSiblings(set: SelectionSet): boolean {
   const keys = new Set<string>();
   let fixed = false;
@@ -553,7 +593,8 @@ function buildOperationRecipe(
   collect: typeof collectFields,
   appliesTo: typeof acceptsTypeCondition,
   collectIncremental?: typeof collectIncrementalFields,
-  conditionalChildren?: { tried: boolean },
+  conditionalChildren?: { tried: boolean; polymorphic: boolean },
+  deferPolymorphic = false,
 ): CompiledRecipe | undefined {
   const delivery = collectIncremental !== undefined;
   let remaining = budget.remaining - 160 - operation.fragments.size * 40;
@@ -629,6 +670,21 @@ function buildOperationRecipe(
         policyScopes = undefined;
         const possibilities = operation.schema.possibleTypes.get(result.name);
         if (possibilities) {
+          if (possibilities.length > 1 && !delivery && !operation.hasFragmentArguments) {
+            if (deferPolymorphic) {
+              needsIndex = true;
+              policyFree = false;
+              expansion = 'unknown';
+              const target = concreteBranch(operation, children);
+              if (target && hasPossibleType(possibilities, target)) {
+                remaining -= 32;
+                queue.push({ scope: children, type: target });
+              } else remaining -= 96 + children.sets.length * 8;
+              if (remaining < 0) return;
+              continue;
+            }
+            if (conditionalChildren) conditionalChildren.polymorphic = true;
+          }
           remaining -= possibilities.length * 32;
           if (remaining < 0) return;
           const siblings = possibilities.length > 1 ? { fixedFields: false } : undefined;

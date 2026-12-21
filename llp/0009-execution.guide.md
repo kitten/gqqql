@@ -163,8 +163,7 @@ dispatch. In non-incremental descendants without fragment bindings, retain
 a separate candidate group per concrete type when only fields have variable
 inclusion and every merged field is unconditional. Expand fixed spreads
 in encounter order. Filter candidates against current variables and reuse
-their fixed child groups. Fall back to the original fixed scope budget if
-these optional groups would exceed it. Collect other variable-dependent scopes normally. Never cache
+their fixed child groups. Collect other variable-dependent scopes normally. Never cache
 a selected group for a particular input or treat a conditional group as fixed
 for projection. A cost branch tests the current coerced variable independently
 of field collection. Charge each test and total 64 accounting bytes from
@@ -217,7 +216,17 @@ an abstract field selects only fields with fixed inclusion, inspect that
 fact once across its possible objects. Still collect and charge separate
 descriptors for every concrete type. Fragments require inspection for each type.
 
-Leave oversize plans request-local. A valid failed attempt can reserve another 64
+If the recipe exceeds its budget after expanding an interface or union
+with multiple possible objects, retry once with those groups collected
+per request. Limit this retry to ordinary operations without delivery
+directives or fragment arguments. For a single fragment on a specific
+possible object, optionally alongside `__typename`, prepare that object
+alone. Collect other objects normally.
+Charge the retained child scopes, keep
+the concrete siblings and conditional candidates, and assume no complete
+coverage of input policies or response expansion. If needed, retry without
+optional conditional descendants as before. Leave remaining oversize plans
+request-local. A valid failed attempt can reserve another 64
 bytes for an input summary holder. Charge each retained cost test and leaf
 against the same remaining document budget and evict with the attempt.
 Recheck current resolver bindings and array

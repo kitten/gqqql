@@ -1,5 +1,5 @@
 import { inputDeadlineExceeded } from '../deadline';
-import { executeValidated, operationCost, operationDeadline } from '../internal';
+import { executeValidated, operationCost, operationDeadline, responseLimits } from '../internal';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Operation } from '@gqqql/ast';
@@ -78,6 +78,113 @@ test('shares inspection across fixed interface fields and charges their common c
     groups: [{ fields: expect.any(Array) }, { fields: expect.any(Array) }],
   });
   expect(program.budget.remaining).toBeGreaterThanOrEqual(0);
+});
+
+test('keeps concrete siblings when an abstract group exceeds the recipe budget', async () => {
+  const schema = buildTestSchema(
+    [
+      'type Query { row: Row } type Row { value: Int node: Node } interface Node { ids: [[Int]] }',
+      ...Array.from({ length: 12 }, (_, i) => 'type T' + i + ' implements Node { ids: [[Int]] }'),
+    ].join('\n'),
+  );
+  const document = parse(
+    'query($show: Boolean!){ row { value node @include(if:$show) { __typename ids } } }',
+  );
+  const load = vi.fn((__typename: string) => ({ value: 1, node: { __typename, ids: [[2]] } }));
+  const run = (name: string, show: boolean, cost = 100, ordinary = Infinity) =>
+    execute({
+      schema,
+      document,
+      variables: { show },
+      plainResolvers: { 'Query.row': () => load(name) },
+      ...{
+        [operationCost]: cost,
+        [responseLimits]: { total: Infinity, ordinary, introspection: Infinity },
+      },
+    });
+  for (const name of ['T1', 'T2', 'T11']) {
+    expect(await run(name, true)).toEqual({
+      data: { row: { value: 1, node: { __typename: name, ids: [[2]] } } },
+    });
+  }
+  const recipe = findOperationRecipe(document, schema, null)!;
+  expect(recipe.budget.remaining).toBeGreaterThanOrEqual(0);
+  expect(recipe).toMatchObject({ policyFree: false, expansion: 'unknown' });
+  const row = recipe.root.fields(recipe.rootType)![0].children;
+  expect(row).toMatchObject({
+    conditional: [{ fields: [{ name: 'value' }, { name: 'node', children: { groups: [] } }] }],
+  });
+  expect(await run('T0', false)).toEqual({ data: { row: { value: 1 } } });
+  load.mockClear();
+  expect(await run('T0', true, 2)).toMatchObject({
+    errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+  });
+  expect(load).not.toHaveBeenCalled();
+  expect(await run('T0', true, 100, 0)).toMatchObject({
+    data: null,
+    errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+  });
+});
+
+test('keeps the selected object branch and collects other concrete types on demand', async () => {
+  const schema = buildTestSchema(
+    [
+      'type Query { items: [Item] } interface Item { id: Int }',
+      ...Array.from({ length: 48 }, (_, i) => 'type T' + i + ' implements Item { id: Int }'),
+    ].join('\n'),
+  );
+  const document = parse('{items{...Details __typename}} fragment Details on T1 {id}');
+  const items = [
+    { __typename: 'T1', id: 1 },
+    { __typename: 'T2', id: 2 },
+  ];
+  for (let i = 0; i < 5; i++) {
+    expect(await execute({ schema, document, root: { items } })).toEqual({
+      data: { items: [{ __typename: 'T1', id: 1 }, { __typename: 'T2' }] },
+    });
+  }
+  const recipe = findOperationRecipe(document, schema, null)!;
+  expect(recipe.root.fields(recipe.rootType)![0].children).toMatchObject({
+    groups: [{ type: { name: 'T1' }, fields: [{ name: 'id' }, { name: '__typename' }] }],
+  });
+});
+
+test('checks pages on unprepared interface members before a mutation write', async () => {
+  const schema = schemaFromSDL(
+    parseSchema(
+      [
+        'type Query { ok: Boolean } type Mutation { save: Item } interface Item { page(n: Int): [Int] }',
+        ...Array.from(
+          { length: 32 },
+          (_, i) => 'type T' + i + ' implements Item { page(n: Int): [Int] }',
+        ),
+      ].join('\n'),
+    ),
+    { fieldPolicies: { 'Item.page': { pagination: { sizeArgument: 'n' } } } },
+  );
+  const document = parse('mutation($n: Int!) { save { page(n: $n) } }');
+  const save = vi.fn(() => null);
+  const run = (n: number, limit: number) =>
+    execute({
+      schema,
+      document,
+      variables: { n },
+      plainResolvers: { 'Mutation.save': save },
+      ...{ [operationCost]: limit },
+    });
+  for (let i = 0; i < 5; i++) expect(await run(2, 100)).toEqual({ data: { save: null } });
+  expect(findOperationRecipe(document, schema, null)).toMatchObject({
+    policyFree: false,
+    expansion: 'unknown',
+  });
+  save.mockClear();
+  expect(await run(-1, Infinity)).toMatchObject({
+    errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }],
+  });
+  expect(await run(10, 3)).toMatchObject({
+    errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+  });
+  expect(save).not.toHaveBeenCalled();
 });
 
 test('admits a frozen parser-owned direct document on its second execution', async () => {
