@@ -3320,3 +3320,56 @@ test.each([19, 20, 32])(
     expect(findOperationRecipe(document, schema, null)?.projection).toBeDefined();
   },
 );
+
+// @ref LLP 0009#executor
+test('keeps sparse child paths when a sibling suspends a prepared column', async () => {
+  const schema = buildTestSchema(`
+    type Query { rows: [Row!]! }
+    type Row { child: Item sibling: Int }
+    type Item { value: Int }
+  `);
+  const document = parse(`query Read($include: Boolean!) {
+    rows { child { value } sibling child { value @include(if: $include) } }
+  }`);
+  const rows = [{ child: 1 }, { child: null }, { child: 3 }];
+  for (const suspend of [false, true, false, true, false]) {
+    const calls: string[] = [];
+    const result = await execute({
+      schema,
+      document,
+      root: { rows },
+      variables: { include: suspend },
+      plainResolvers: {
+        'Row.sibling': () => {
+          calls.push('sibling');
+          return suspend ? Promise.resolve(2) : 2;
+        },
+      },
+      resolvers: {
+        'Item.value': (parent, _args, _context, field) => {
+          expect(field.signal.aborted).toBe(false);
+          calls.push(field.path().join('.') + '/' + (field.mergedNodes?.length ?? 1));
+          return parent;
+        },
+      },
+    });
+    expect(result).toEqual({
+      data: {
+        rows: [
+          { child: { value: 1 }, sibling: 2 },
+          { child: null, sibling: 2 },
+          { child: { value: 3 }, sibling: 2 },
+        ],
+      },
+    });
+    const count = suspend ? 2 : 1;
+    expect(calls).toEqual([
+      'sibling',
+      'sibling',
+      'sibling',
+      'rows.0.child.value/' + count,
+      'rows.2.child.value/' + count,
+    ]);
+  }
+  expect(findOperationRecipe(document, schema, 'Read')?.cursorTarget?.name).toBe('Row');
+});

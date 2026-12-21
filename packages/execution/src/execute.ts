@@ -26,13 +26,7 @@ import {
   inputPlan,
   InputPlan,
 } from '@gqqql/values/internal';
-import {
-  createCoercion,
-  Engine,
-  PreparedColumnEngine,
-  PreparedEngine,
-  type Coercion,
-} from './engine';
+import { createCoercion, Engine, DispatchMode, type Coercion } from './engine';
 import type { CollectedFields } from './selection';
 import { prepareFieldPolicies } from './field-policies';
 import {
@@ -393,18 +387,19 @@ function executeTemplate<Context>(
     throw requestProblem('Subscriptions use subscribe().');
   }
 
-  const Scheduler =
+  const mode =
     cursor === undefined || operation.operation.operation !== 'query'
-      ? Engine
+      ? DispatchMode.Ordinary
       : cursor
-        ? PreparedEngine
-        : PreparedColumnEngine;
+        ? DispatchMode.Cursor
+        : DispatchMode.Columns;
   return (
     (!direct && !operation.bindings
       ? bindPlainRoot(request, operation, cancellation, asyncLists, inputs, prepared)
       : undefined) ??
-    new Scheduler(operation, request, variables, coercion, deadline, cancellation, asyncLists).run(
+    new Engine(operation, request, variables, coercion, deadline, cancellation, asyncLists).run(
       request.root,
+      mode,
     )
   );
 }

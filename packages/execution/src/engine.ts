@@ -1081,7 +1081,16 @@ export class ListCursor {
   }
 }
 
+// @ref LLP 0009#executor
+export const enum DispatchMode {
+  Ordinary,
+  Cursor,
+  Columns,
+}
+
 export class Engine<Context> {
+  private mode = DispatchMode.Ordinary;
+  private ready: Work<readonly FieldPlan[]> | undefined;
   private waves: (Wave | undefined)[] | undefined;
   private waveCount = 0;
   private minDepth = shallowQueueLimit;
@@ -1097,10 +1106,10 @@ export class Engine<Context> {
   private scannedPending = false;
   private abortListener?: () => void;
   private views?: ResolverState;
-  protected lazyQueue: LoaderQueue<Context> | undefined;
+  private lazyQueue: LoaderQueue<Context> | undefined;
   private errors: ExecutionError[] | undefined;
   private readonly context: Context;
-  protected readonly rootPosition: Position;
+  private readonly rootPosition: Position;
   private readonly result: { data: Data | null };
   private serial:
     | { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number }
@@ -1151,7 +1160,8 @@ export class Engine<Context> {
     this.rootPosition = createPosition(undefined, 'data', false, this.result, 'data', listDepth);
   }
 
-  run(source: unknown): PromiseOrValue<ExecutionResult> {
+  run(source: unknown, mode = DispatchMode.Ordinary): PromiseOrValue<ExecutionResult> {
+    this.mode = mode;
     const root = { position: this.rootPosition, source, data: this.result.data! };
     if (this.plan.operation.operation === 'mutation') {
       try {
@@ -1456,7 +1466,7 @@ export class Engine<Context> {
     for (const position of positions) if (isAlive(position)) misses.add(position);
   }
 
-  protected checkDepthDeadline(): void {
+  private checkDepthDeadline(): void {
     if (this.deadline !== undefined && !this.deadlineMisses && deadlinePassed(this.deadline)) {
       this.missDeadline();
     }
@@ -1495,7 +1505,8 @@ export class Engine<Context> {
     });
   }
 
-  protected drain(): ExecutionResult | undefined {
+  private drain(): ExecutionResult | undefined {
+    if (this.ready) this.drainCursor();
     while (
       this.waveCount ||
       this.overflowQueue?.depths.length ||
@@ -1662,7 +1673,7 @@ export class Engine<Context> {
     return wave;
   }
 
-  protected enqueueRecords(
+  private queueRecords(
     scope: SelectionScope,
     type: ObjectType,
     target: Target | Target[],
@@ -1703,7 +1714,7 @@ export class Engine<Context> {
     return this.lastEnqueued!.records;
   }
 
-  protected enqueueBatch(scope: SelectionScope, type: ObjectType, batch: ColumnBatch): void {
+  private queueBatch(scope: SelectionScope, type: ObjectType, batch: ColumnBatch): void {
     const depth = batch.depth;
     if (depth < shallowQueueLimit) {
       const waves = (this.waves ??= []);
@@ -1729,7 +1740,11 @@ export class Engine<Context> {
     this.enqueueRecords(scope, type, materializeBatch(batch));
   }
 
-  protected fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
+  private fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
+    if (this.mode !== DispatchMode.Ordinary && scope instanceof RecipeScope) {
+      const fields = scope.fields(type);
+      if (fields) return fields;
+    }
     const cache = this.delivery
       ? this.delivery.requestFields()
       : (this.views?.collection ?? this.views ?? this);
@@ -1747,7 +1762,11 @@ export class Engine<Context> {
     }
   }
 
-  protected resolveRecord(work: Work): void {
+  private resolveRecord(work: Work): void {
+    if (this.mode !== DispatchMode.Ordinary && work.scope instanceof RecipeScope) {
+      const fields = work.scope.fields(work.type);
+      if (fields) return this.resolvePreparedColumns(work, fields);
+    }
     if (this.delivery?.partition && !this.deadlineMisses && deadlinePassed(this.deadline)) {
       this.missDeadline();
     }
@@ -1900,11 +1919,7 @@ export class Engine<Context> {
     );
   }
 
-  protected resolveField(
-    field: FieldPlan,
-    records: readonly Target[],
-    singleDispatch = false,
-  ): void {
+  private resolveField(field: FieldPlan, records: readonly Target[], singleDispatch = false): void {
     if (
       this.errors !== undefined &&
       (this.rootPosition.dead || !records.some(record => isAlive(record.position)))
@@ -1959,7 +1974,7 @@ export class Engine<Context> {
     }
   }
 
-  protected resolvePreparedColumns(work: Work, fields: readonly FieldPlan[]): void {
+  private resolvePreparedColumns(work: Work, fields: readonly FieldPlan[]): void {
     if (work.batch) {
       const batch = work.batch;
       for (let i = 0; i < fields.length; i++) this.resolveBatchField(fields[i], batch);
@@ -2181,11 +2196,7 @@ export class Engine<Context> {
     }
   }
 
-  protected dispatchSingle(
-    this: PreparedEngine<Context>,
-    fields: readonly FieldPlan[],
-    record: Target,
-  ): void {
+  private dispatchSingle(fields: readonly FieldPlan[], record: Target): void {
     for (let i = 0; i < fields.length;) {
       const field = fields[i++];
       const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
@@ -2324,7 +2335,7 @@ export class Engine<Context> {
     return new LazyPositionResolverView(plan, args, this.resolverState(), position);
   }
 
-  protected resolveBatchField(field: FieldPlan, batch: ColumnBatch): void {
+  private resolveBatchField(field: FieldPlan, batch: ColumnBatch): void {
     const datas = batch.datas;
     const length = datas.length;
     if (this.errors !== undefined) {
@@ -3399,8 +3410,6 @@ export class Engine<Context> {
       this.fail(position, field, cause);
     }
   }
-
-  protected useQueue(): void {}
 
   private resolveAbstract(
     position: Position,
@@ -4579,7 +4588,7 @@ export class Engine<Context> {
     }
   }
 
-  protected drainLoaders(): void {
+  private drainLoaders(): void {
     const lazyQueue = this.lazyQueue!;
     const { sources, ordered } = lazyQueue.pending!;
     lazyQueue.pending = undefined;
@@ -4799,36 +4808,13 @@ export class Engine<Context> {
       this.deadlineMisses = new Set([...previous, ...positions]);
     }
   }
-}
 
-class DirectRecipeEngine<Context> extends Engine<Context> {
-  protected override fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
-    return (
-      (scope instanceof RecipeScope ? scope.fields(type) : undefined) ??
-      super.fieldsFor(scope, type)
-    );
-  }
-}
-
-export class PreparedColumnEngine<Context> extends DirectRecipeEngine<Context> {
-  protected override resolveRecord(work: Work): void {
-    const scope = work.scope;
-    const fields = scope instanceof RecipeScope ? scope.fields(work.type) : undefined;
-    if (fields) this.resolvePreparedColumns(work, fields);
-    else super.resolveRecord(work);
-  }
-}
-
-export class PreparedEngine<Context> extends PreparedColumnEngine<Context> {
-  private ready: Work<readonly FieldPlan[]> | undefined;
-  private queued = false;
-
-  protected override enqueueRecords(
+  private enqueueRecords(
     scope: SelectionScope,
     type: ObjectType,
     target: Target | Target[],
   ): Target[] {
-    if (!this.queued) {
+    if (this.mode === DispatchMode.Cursor) {
       const ready = this.ready;
       const depth = (Array.isArray(target) ? target[0] : target).position.depth;
       if (ready) {
@@ -4845,28 +4831,22 @@ export class PreparedEngine<Context> extends PreparedColumnEngine<Context> {
       }
       this.useQueue();
     }
-    return super.enqueueRecords(scope, type, target);
+    return this.queueRecords(scope, type, target);
   }
 
-  protected override enqueueBatch(
-    scope: SelectionScope,
-    type: ObjectType,
-    batch: ColumnBatch,
-  ): void {
-    if (!this.queued && !this.ready) {
+  private enqueueBatch(scope: SelectionScope, type: ObjectType, batch: ColumnBatch): void {
+    if (this.mode === DispatchMode.Cursor && !this.ready) {
       const fields = scope instanceof RecipeScope ? scope.fields(type) : undefined;
       if (fields) {
         this.ready = createWork(batch.depth, scope, type, emptyTargets, fields, batch);
         return;
       }
-      this.useQueue();
-    } else if (!this.queued) {
-      this.useQueue();
     }
-    super.enqueueBatch(scope, type, batch);
+    this.useQueue();
+    this.queueBatch(scope, type, batch);
   }
 
-  protected override drain(): ExecutionResult | undefined {
+  private drainCursor(): void {
     while (this.ready) {
       if (this.rootPosition.dead) {
         this.ready = undefined;
@@ -4884,19 +4864,19 @@ export class PreparedEngine<Context> extends PreparedColumnEngine<Context> {
       }
       if (this.lazyQueue?.pending) this.drainLoaders();
     }
-    return super.drain();
   }
 
-  canContinueDirectly(): boolean {
-    return !this.ready && !this.queued;
+  private canContinueDirectly(): boolean {
+    return !this.ready && this.mode === DispatchMode.Cursor;
   }
 
-  protected override useQueue(): void {
-    this.queued = true;
+  private useQueue(): void {
+    if (this.mode !== DispatchMode.Cursor) return;
+    this.mode = DispatchMode.Columns;
     const ready = this.ready;
     if (!ready) return;
     this.ready = undefined;
-    if (ready.batch) super.enqueueBatch(ready.scope, ready.type, ready.batch);
-    else super.enqueueRecords(ready.scope, ready.type, ready.records);
+    if (ready.batch) this.queueBatch(ready.scope, ready.type, ready.batch);
+    else this.queueRecords(ready.scope, ready.type, ready.records);
   }
 }

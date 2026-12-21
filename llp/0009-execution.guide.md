@@ -428,7 +428,10 @@ one field has a concrete object as its named return type and no field has
 an abstract return type. Scalar fields do not create ready groups. Choose
 the cursor or the prepared-column dispatcher on the ordinary depth queue
 at query entry. Misses, incremental delivery and serial mutations use
-the ordinary scheduler.
+the ordinary scheduler. Use one engine layout across all three modes.
+Select the mode on the request and change only cursor mode to column
+mode when work moves to the queue. Keep ordinary dispatch independent
+of prepared field lookup.
 
 Dispatch the root before entering the cursor. For each descendant group,
 dispatch each prepared field in plan order across its parents before advancing.
