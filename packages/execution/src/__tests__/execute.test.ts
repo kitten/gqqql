@@ -2777,3 +2777,41 @@ it('selects a plain resolver once per column and reads it again for the next ali
     },
   });
 });
+
+// @ref LLP 0009#executor
+it('coerces boxed scalars once and keeps lazy, pending and failed rows separate', async () => {
+  const schema = buildTestSchema('scalar Box type Query { rows: [Row] } type Row { value: Box }');
+  const probe = vi.fn(() => undefined);
+  const coerceResult = vi.fn((value: unknown) => {
+    const n = (value as { n: number }).n;
+    if (n === 4) throw new Error('invalid box');
+    return n;
+  });
+  const values = [
+    {
+      n: 1,
+      get then() {
+        return probe();
+      },
+    },
+    Promise.resolve({ n: 2 }),
+    lazy(() => [{ n: 3 }], 'key'),
+    { n: 4 },
+    fieldFailure(new Error('no box')),
+    null,
+    { n: 7 },
+  ];
+  const result = await execute({
+    schema,
+    document: parse('{ rows { value } }'),
+    root: { rows: values.map(value => ({ value })) },
+    scalars: new Map([['Box', { coerceResult }]]),
+  });
+  expect(result.data).toEqual({ rows: [1, 2, 3, null, null, null, 7].map(value => ({ value })) });
+  expect(result.errors?.map(error => error.path)).toEqual([
+    ['rows', 3, 'value'],
+    ['rows', 4, 'value'],
+  ]);
+  expect(probe).toHaveBeenCalledTimes(1);
+  expect(coerceResult).toHaveBeenCalledTimes(5);
+});

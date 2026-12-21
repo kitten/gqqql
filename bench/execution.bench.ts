@@ -113,3 +113,18 @@ describe('pending field columns', async () => {
     }
   }
 });
+
+// @ref LLP 0013#workloads
+describe('scalar columns', async () => {
+  const schema = ordinary.schemaFromSDL('scalar Box type Query { rows: [Row] } type Row { value: Box }');
+  const document = ordinary.parse('{ rows { a: value b: value c: value d: value } }');
+  expect(ordinary.validate(schema, document)).toEqual([]);
+  const rows = Array.from({ length: 64 }, (_, i) => ({ value: { i } }));
+  const expected = { data: { rows: rows.map(({ value: { i } }) => ({ a: i, b: i, c: i, d: i })) } };
+  const scalars = new Map([['Box', { coerceResult: (box: unknown) => (box as { i: number }).i }]]);
+  const request = { schema, document, root: { rows }, scalars, validate: false };
+  const name = '64 rows, object-valued custom scalar';
+  const run = () => ordinary.execute(request);
+  await preflight(name, run, expected, false);
+  bench(name, () => { run(); }, matrixOptions);
+});

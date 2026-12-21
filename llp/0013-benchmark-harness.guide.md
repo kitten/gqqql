@@ -212,7 +212,9 @@ Run `pnpm run bench execution.bench.ts -t "pending field columns"` to compare
 four asynchronous fields across small lists, the eight-row grouping threshold,
 and the 63/64 boundary. Check sparse columns with only the first row pending
 alongside dense columns. Use the deadline list tests for partial cancellation
-and nested suspension order.
+and nested suspension order. Run the same command with `-t "scalar columns"`
+for four aliases of an object-valued custom scalar across 64 rows. Preflight
+the decoded values and synchronous settlement before timing.
 
 ## Security policy comparisons
 

@@ -3044,18 +3044,34 @@ export class Engine<Context> {
           quiet(value);
           continue;
         }
-        if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
-          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-          const output = (coerce ??= this.coercion.leafCoercer(leaf))(value);
-          if (this.deadlineMisses) this.missDeadline([position]);
-          else write(position, output);
-          continue;
-        }
         if (!pending(value)) {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           // @ref LLP 0009#executor
           if (column?.prefix) column = undefined;
-          this.complete(field.definition.type, position, value, field, valueArgs, true, true);
+          if (!leaf || value == null) {
+            this.complete(field.definition.type, position, value, field, valueArgs, true, true);
+            continue;
+          }
+          if (typeof value === 'object' || typeof value === 'function') {
+            if (!this.canComplete(position, value)) continue;
+            if (
+              this.completeSpecial(
+                field.definition.type,
+                position,
+                value,
+                field,
+                valueArgs,
+                true,
+                true,
+              )
+            ) {
+              continue;
+            }
+            if (!this.canComplete(position, value)) continue;
+          }
+          const output = (coerce ??= this.coercion.leafCoercer(leaf))(value);
+          if (this.deadlineMisses) this.missDeadline([position]);
+          else write(position, output);
           continue;
         }
         write(position, null);
@@ -3103,6 +3119,47 @@ export class Engine<Context> {
     );
   }
 
+  private completeSpecial(
+    type: TypeRef,
+    position: Position,
+    value: unknown,
+    field: FieldPlan,
+    args: Arguments,
+    fieldValue: boolean,
+    synchronous: boolean,
+  ): boolean {
+    if (isFieldFailure(value)) {
+      this.fail(position, field, failureCause(value));
+      return true;
+    }
+    if (isLazy<Context>(value)) {
+      this.completeLazy(type, position, value, field, args, fieldValue);
+      return true;
+    }
+    if (!synchronous && pending(value)) {
+      this.completePending(type, position, value, field, args, fieldValue);
+      return true;
+    }
+    if (this.returnedErrors && value instanceof Error) {
+      this.fail(position, field, this.returnedErrorCause(value));
+      return true;
+    }
+    return false;
+  }
+
+  private canComplete(position: Position, value: unknown): boolean {
+    if (this.errors !== undefined && !isAlive(position)) {
+      quiet(value);
+      return false;
+    }
+    if (this.deadlineMisses) {
+      this.missDeadline([position]);
+      quiet(value);
+      return false;
+    }
+    return true;
+  }
+
   private complete(
     type: TypeRef,
     position: Position,
@@ -3112,32 +3169,9 @@ export class Engine<Context> {
     fieldValue = true,
     synchronous = false,
   ): void {
-    if (this.errors !== undefined && !isAlive(position)) {
-      quiet(value);
-      return;
-    }
-    if (this.deadlineMisses) {
-      this.missDeadline([position]);
-      quiet(value);
-      return;
-    }
+    if (!this.canComplete(position, value)) return;
     try {
-      if (isFieldFailure(value)) {
-        this.fail(position, field, failureCause(value));
-        return;
-      }
-      if (isLazy<Context>(value)) {
-        this.completeLazy(type, position, value, field, args, fieldValue);
-        return;
-      }
-      if (!synchronous && pending(value)) {
-        this.completePending(type, position, value, field, args, fieldValue);
-        return;
-      }
-      if (this.returnedErrors && value instanceof Error) {
-        this.fail(position, field, this.returnedErrorCause(value));
-        return;
-      }
+      if (this.completeSpecial(type, position, value, field, args, fieldValue, synchronous)) return;
       if (value == null) {
         if (position.required || (this.itemBoundary && position.parent === this.rootPosition)) {
           this.failNull(position, field);
@@ -3268,15 +3302,8 @@ export class Engine<Context> {
 
         return;
       }
-      if (this.errors !== undefined && !isAlive(position)) {
-        quiet(value);
-        return;
-      }
-      if (this.deadlineMisses) {
-        this.missDeadline([position]);
-        quiet(value);
-        return;
-      }
+      if (!this.canComplete(position, value)) return;
+
       const schemaType = field.namedReturnType;
       if (!schemaType) throw new TypeError('Unknown field type ' + type.name + '.');
       if (schemaType.kind === Kind.ScalarType || schemaType.kind === Kind.EnumType) {

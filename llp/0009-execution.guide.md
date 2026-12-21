@@ -448,6 +448,9 @@ Resume ordinary completion at the first row that needs it, reusing the
 value and any position already obtained. Reuse the resolver chosen for this
 column when falling back to row dispatch, including list and abstract fields.
 Look it up anew for each subsequent field, including aliases.
+For object-valued scalar results, check for thenables, field failures, lazy
+values and returned errors before applying the column's result coercer.
+Recheck liveness and deadline state around observable marker checks.
 
 A response position carries its enclosing write target and ancestry.
 Preserve response order across suspension, timeouts and null propagation.
