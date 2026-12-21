@@ -3220,3 +3220,37 @@ test('binds merged and argument-bearing fields at their turn after a pending roo
   }
   expect(findOperationRecipe(document, schema, 'Read')?.cursorTarget?.name).toBe('Row');
 });
+
+// @ref LLP 0009#result-representation
+test.each([19, 20, 24])(
+  'preserves response keys on prepared records with %i fields',
+  async width => {
+    const schema = buildTestSchema(
+      'type Query { row: Row rows: [Row] } type Row { value: Int later: Int }',
+    );
+    const keys = ['__proto__', 'later', 'constructor', 'toString'];
+    while (keys.length < width) keys.push('key' + keys.length);
+    const fields = keys.map(key => (key === 'later' ? key : key + ': value')).join(' ');
+    const document = parse('{ row { ' + fields + ' } rows { ' + fields + ' } }');
+    for (const value of [1, 2, 3, 4]) {
+      const row = { value, later: Promise.resolve(value + 1) };
+      const root = { row: Promise.resolve(row), rows: [row, null, row] };
+      const result = await execute({ schema, document, root });
+      const expected = Object.fromEntries(
+        keys.map(key => [key, key === 'later' ? value + 1 : value]),
+      );
+      expect(result).toEqual({ data: { row: expected, rows: [expected, null, expected] } });
+      const rows = result.data!.rows as object[];
+      for (const record of [result.data!.row as object, rows[0], rows[2]]) {
+        expect(Object.getPrototypeOf(record)).toBeNull();
+        expect(Object.keys(record)).toEqual(keys);
+        expect(Object.getOwnPropertyDescriptor(record, '__proto__')).toEqual({
+          value,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+    }
+  },
+);

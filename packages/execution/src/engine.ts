@@ -123,6 +123,17 @@ const arrayIterator = Array.prototype[Symbol.iterator];
 const releasedTarget: Data = {};
 const emptyResponse = {};
 
+// @ref LLP 0009#result-representation
+function wideResponse(scope: SelectionScope | undefined, type: ObjectType): boolean {
+  if (!(scope instanceof RecipeScope) || scope.groups.length !== 1) return false;
+  const group = scope.groups[0];
+  return group.type === type && group.fields.length >= 20;
+}
+
+function responseRecord(wide: boolean): Data {
+  return wide ? { __proto__: null } : { ...emptyResponse, __proto__: null };
+}
+
 const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 
 type Data = Record<string, unknown>;
@@ -3591,6 +3602,7 @@ export class Engine<Context> {
     write(position, result);
     const timed = this.deadline !== undefined;
     if (typeof object !== 'string' && scope && standardIterator && !resolve) {
+      const wide = wideResponse(scope, object);
       let i = 0;
       for (; i < length; i++) {
         const entry = entries[i];
@@ -3614,7 +3626,7 @@ export class Engine<Context> {
           this.expireList(position, entries);
           return;
         }
-        const data: Data = { ...emptyResponse, __proto__: null };
+        const data = responseRecord(wide);
         result[i] = data;
       }
 
@@ -3671,7 +3683,7 @@ export class Engine<Context> {
             result[index] = null;
             this.fail(child, field, this.returnedErrorCause(entry));
           } else {
-            const data: Data = { ...emptyResponse, __proto__: null };
+            const data = responseRecord(wide);
             result[index] = data;
             records[count++] = { position: child, source: entry, data };
           }
@@ -4103,7 +4115,7 @@ export class Engine<Context> {
     type: ObjectType,
     scope: SelectionScope | undefined,
   ): void {
-    const data: Data = { ...emptyResponse, __proto__: null };
+    const data = responseRecord(wideResponse(scope, type));
     write(position, data);
     if (scope) this.enqueueRecords(scope, type, { position, source, data });
   }

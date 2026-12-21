@@ -422,9 +422,8 @@
               "Engine.dispatchSingle/data/leading-spread/for/try": "@ref LLP 0009#result-representation",
               "Engine.completeDirectObjectBatch/childData/leading-spread/for/try": "@ref LLP 0009#result-representation",
               "Engine.completeObjectPrefixBatch/childData/leading-spread/for/try": "@ref LLP 0009#result-representation",
-              "Engine.completeObject/data/leading-spread": "@ref LLP 0009#result-representation",
-              "Engine.completeObjectArray/data/leading-spread/for": "@ref LLP 0009#result-representation",
-              "Engine.completeObjectArray/data/leading-spread/for/try": "@ref LLP 0009#result-representation",
+              "responseRecord/literal": "@ref LLP 0009#result-representation",
+              "responseRecord/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.completeObjectArray/data/leading-spread/typeof-object-string/then": "@ref LLP 0009#result-representation",
               "Engine.completeObjectArray/data/leading-spread/typeof-object-string/else": "@ref LLP 0009#result-representation"
             },
