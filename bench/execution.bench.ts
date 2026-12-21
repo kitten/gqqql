@@ -94,19 +94,34 @@ for (const count of [1, 512]) {
 
 // @ref LLP 0013#workloads
 describe('prepared response width', async () => {
-  const schema = ordinary.schemaFromSDL('type Query { rows: [Row!]! } type Row { value: Int! }');
-  const rows = Array.from({ length: 20 }, (_, id) => id);
-  const plainResolvers = { 'Query.rows': async () => rows, 'Row.value': (id: number) => id };
+  const schema = ordinary.schemaFromSDL(
+    'type Query { rows: [Row!]! } type Row { value: Int! child: Row! }',
+  );
+  const rows = Array.from({ length: 20 }, (_, value) => ({ value, child: { value } }));
+  const root = { rows };
+  const plainResolvers = {
+    'Query.rows': async () => rows,
+    'Row.value': (row: { value: number }) => row.value,
+  };
   for (const width of [8, 19, 20, 24, 32]) {
     const keys = Array.from({ length: width }, (_, i) => 'k' + i);
-    const document = ordinary.parse('{ rows { ' + keys.map(k => k + ': value').join(' ') + ' } }');
-    expect(ordinary.validate(schema, document)).toEqual([]);
-    const request = { schema, document, plainResolvers, validate: false };
-    const expected = { data: { rows: rows.map(id => Object.fromEntries(keys.map(k => [k, id]))) } };
-    const name = '20 rows, ' + width + ' response keys';
-    const run = () => ordinary.execute(request);
-    await preflight(name, run, expected, true);
-    bench(name, async () => { await run(); }, matrixOptions);
+    const selection = keys.map(k => k + ': value').join(' ');
+    const records = rows.map(({ value }) => Object.fromEntries(keys.map(k => [k, value])));
+    for (const mode of ['plain', 'nested', 'projected']) {
+      const nested = mode === 'nested';
+      const projected = mode === 'projected';
+      const fields = nested ? 'child { ' + selection + ' }' : selection;
+      const document = ordinary.parse('{ rows { ' + fields + ' } }');
+      expect(ordinary.validate(schema, document)).toEqual([]);
+      const request = {
+        schema, document, root, plainResolvers: projected ? undefined : plainResolvers, validate: false,
+      };
+      const expected = { data: { rows: nested ? records.map(child => ({ child })) : records } };
+      const name = mode + ', 20 rows, ' + width + ' response keys';
+      const run = () => ordinary.execute(request);
+      await preflight(name, run, expected, !projected);
+      bench(name, projected ? () => { run(); } : async () => { await run(); }, matrixOptions);
+    }
   }
 });
 

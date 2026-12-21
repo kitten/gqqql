@@ -210,8 +210,9 @@ when investigating projection or recipe module layout (LLP 0009).
 
 Run `pnpm run bench execution.bench.ts -t "prepared response width"` to
 measure the [response record allocation choice](0009-execution.guide.md#result-representation)
-at 19 and 20 keys. Compare narrower and wider rows with the same resolver.
-Preflight ordered results after the asynchronous root settles.
+at 19 and 20 keys. Compare narrower and wider rows for plain fields, nested
+object columns and projected property reads. Preflight ordered results and
+check that only the cases with an asynchronous root suspend.
 
 Run `pnpm run bench execution.bench.ts -t "prepared fields after a pending root"`
 to measure queued dispatch after the root suspends. Compare one and twenty
