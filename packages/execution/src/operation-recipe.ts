@@ -32,6 +32,7 @@ type DispatchLeaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof K
 const builtinStep = Symbol('built-in arguments');
 const inputStep = Symbol('prepared argument layout');
 type DispatchField = FieldPlan & {
+  readonly streamSuppressed?: boolean;
   readonly [dispatchStep]?: true | DispatchLeaf;
   readonly [builtinStep]?: boolean;
   readonly [inputStep]?: ArgumentLayout;
@@ -613,7 +614,7 @@ function buildOperationRecipe(
   function bakeFields(source: readonly FieldPlan[]): DispatchField[] | undefined {
     const fields: DispatchField[] = [];
     for (const shape of source) {
-      const { children, coordinate } = shape;
+      const { children, coordinate, streamSuppressed }: DispatchField = shape;
       const policy = coordinate && policies?.[coordinate];
       if (policy && (policy.pagination || policy.bulkIds)) policyFree = false;
       remaining -=
@@ -632,25 +633,33 @@ function buildOperationRecipe(
           if (children || item.kind === Kind.ListType) expansion = 'ordinary';
         }
       }
+      let layout: ArgumentLayout | undefined;
       if (definition.arguments.length) {
         const index = fields.length;
         const repeated =
           source[index - 1]?.definition === definition ||
           source[index + 1]?.definition === definition;
-        const layout =
-          repeated && definition.argumentMap.size === definition.arguments.length
-            ? argumentLayout(operation.schema, definition.arguments, shape.node.arguments)
-            : undefined;
-        fields.push({
-          ...shape,
-          children: nested,
-          [inputStep]: layout,
-          [builtinStep]:
-            layout !== undefined && builtinArguments(operation.schema, definition.arguments),
-        });
-      } else {
-        fields.push({ ...shape, children: nested, [dispatchStep]: step(shape) });
+        if (repeated && definition.argumentMap.size === definition.arguments.length) {
+          layout = argumentLayout(operation.schema, definition.arguments, shape.node.arguments);
+        }
       }
+      fields.push({
+        name: shape.name,
+        responseKey: shape.responseKey,
+        definition,
+        parentType: shape.parentType,
+        namedReturnType: shape.namedReturnType,
+        coordinate,
+        nullable: shape.nullable,
+        node: shape.node,
+        children: nested,
+        mergedNodes: shape.mergedNodes,
+        streamSuppressed,
+        [dispatchStep]: definition.arguments.length ? undefined : step(shape),
+        [inputStep]: layout,
+        [builtinStep]:
+          layout !== undefined && builtinArguments(operation.schema, definition.arguments),
+      });
       const result = shape.namedReturnType;
       if (!children || !result) continue;
       if (result.kind === Kind.ObjectType) queue.push({ scope: children, type: result });

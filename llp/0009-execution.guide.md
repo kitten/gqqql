@@ -141,7 +141,10 @@ Retain only fixed projection instructions, fixed-inclusion field groups by selec
 type, schema field metadata, input policy coverage,
 [structural cost estimates](0018-runner-security.guide.md#before-execution),
 cursor eligibility and its concrete root target, and one readonly
-descriptor per prepared field. Bind callbacks from the
+descriptor per prepared field. Build descriptors with the same layout for
+argumentless, argument-bearing and merged selections. Preserve every
+merged node and the suppression of streaming on merged fields. Only
+argumentless fields can carry a direct dispatch step. Bind callbacks from the
 current request's resolver registries once for each grouped field dispatch,
 before walking its parents. Do not retain functions supplied by a request or assume that
 the same schema supplies the same registries.

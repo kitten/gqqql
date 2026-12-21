@@ -297,6 +297,15 @@ it('resolves overlapping groups once and honors include, skip and if', async () 
   ).toEqual({ data: { loose: [1, 2] } });
 });
 
+// @ref LLP 0009#executor
+it('preserves stream suppression when preparing merged list fields', async () => {
+  const document = parse('{ loose @stream(initialCount: 1) loose }');
+  for (const value of [1, 2, 3, 4]) {
+    const root = { loose: [value, value + 1] };
+    expect(await executeIncrementally({ schema, document, root })).toEqual({ data: root });
+  }
+});
+
 it('reuses static overlaps and keeps variable-dependent partitions per request', async () => {
   const document = parse('{ viewer { name ... @defer { name bio } } }');
   for (const name of ['Ada', 'Sam']) {
