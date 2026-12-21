@@ -42,6 +42,44 @@ test('checks membership of large interfaces and unions for every abstract result
   expect(result.errors?.map(error => error.path)).toEqual([['nodes', 3]]);
 });
 
+test('shares inspection across fixed interface fields and charges their common child once', async () => {
+  const schema = buildTestSchema(`
+    type Query { product: Product }
+    interface Product { id: Int name: String featured: Boolean supplier: Supplier }
+    type Hardcover implements Product { id: Int name: String featured: Boolean supplier: Supplier }
+    type Paperback implements Product { id: Int name: String featured: Boolean supplier: Supplier }
+    type Supplier { id: Int name: String description: String }
+  `);
+  const document = parse('{ product { id name featured supplier { id name description } } }');
+  const supplier = { id: 2, name: 'Store', description: 'Bookshop' };
+  for (const __typename of ['Hardcover', 'Paperback', 'Hardcover']) {
+    const product = { __typename, id: 1, name: 'Book', featured: true, supplier };
+    expect(
+      await execute({
+        schema,
+        document,
+        root: { product },
+        plainResolvers: { 'Hardcover.name': () => 'Bound' },
+      }),
+    ).toEqual({
+      data: {
+        product: {
+          id: 1,
+          name: __typename === 'Hardcover' ? 'Bound' : 'Book',
+          featured: true,
+          supplier,
+        },
+      },
+    });
+  }
+  const program = findOperationRecipe(document, schema, null)!;
+  const child = program.root.fields(program.rootType)![0].children;
+  expect(child).toMatchObject({
+    groups: [{ fields: expect.any(Array) }, { fields: expect.any(Array) }],
+  });
+  expect(program.budget.remaining).toBeGreaterThanOrEqual(0);
+});
+
 test('admits a frozen parser-owned direct document on its second execution', async () => {
   const document = parse('{ row { one } }');
   expect(Object.getPrototypeOf(document)).toBe(Object.prototype);

@@ -211,8 +211,13 @@ limit without a shared budget.
 These charges estimate structural storage, not heap size.
 Charge the fragment index, selection inspection, concrete expansion,
 field descriptors, coordinates and retained lists. Fit optional argument
-and projection instructions within the same remaining budget. Leave
-oversize plans request-local. A valid failed attempt can reserve another 64
+and projection instructions within the same remaining budget. Charge a
+scope and concrete type once, even when several parents reach it. When
+an abstract field selects only fields with fixed inclusion, inspect that
+fact once across its possible objects. Still collect and charge separate
+descriptors for every concrete type. Fragments require inspection for each type.
+
+Leave oversize plans request-local. A valid failed attempt can reserve another 64
 bytes for an input summary holder. Charge each retained cost test and leaf
 against the same remaining document budget and evict with the attempt.
 Recheck current resolver bindings and array

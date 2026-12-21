@@ -573,7 +573,11 @@ function buildOperationRecipe(
     delivery || operation.hasFragmentArguments ? 'unknown' : 'flat';
   let policyScopes: number | undefined = delivery ? undefined : 0;
   const policies = operation.schema.fieldPolicies;
-  const queue = [{ scope: operation.root, type: operation.rootType }];
+  const queue: {
+    scope: SelectionScope;
+    type: ObjectType;
+    siblings?: { fixedFields: boolean };
+  }[] = [{ scope: operation.root, type: operation.rootType }];
   const visited = new Map<SelectionScope, Set<ObjectType>>();
   const setsSeen = new Set<SelectionSet>();
   const inspection: SelectionSet[] = [];
@@ -627,27 +631,31 @@ function buildOperationRecipe(
         if (possibilities) {
           remaining -= possibilities.length * 32;
           if (remaining < 0) return;
-          for (const candidate of possibilities) queue.push({ scope: children, type: candidate });
+          const siblings = possibilities.length > 1 ? { fixedFields: false } : undefined;
+          for (const candidate of possibilities) {
+            queue.push({ scope: children, type: candidate, siblings });
+          }
         }
       }
     }
     return fields;
   }
   while (queue.length) {
-    const { scope, type } = queue.pop()!;
-    remaining -= 96 + scope.sets.length * 8;
-    if (remaining < 0) return;
-
+    const { scope, type, siblings } = queue.pop()!;
     let types = visited.get(scope);
     if (!types) visited.set(scope, (types = new Set()));
     if (types.has(type)) continue;
     types.add(type);
+    remaining -= 96 + scope.sets.length * 8;
+    if (remaining < 0) return;
+
     if (type.name.startsWith('__')) expansion = 'unknown';
     if (scope.sets.length > 1) policyScopes = undefined;
     else if (policyScopes !== undefined) policyScopes++;
     setsSeen.clear();
-    inspection.push(...scope.sets);
+    if (!siblings?.fixedFields) inspection.push(...scope.sets);
     let fixed = true;
+    let fieldsOnly = true;
     let fieldConditionsOnly = true;
     while (inspection.length) {
       const set = inspection.pop()!;
@@ -656,6 +664,7 @@ function buildOperationRecipe(
       remaining -= 40 * set.selections.length;
       if (remaining < 0) return;
       for (const node of set.selections) {
+        if (node.kind !== Kind.Field) fieldsOnly = false;
         if (hasVariableDirective(node, delivery)) {
           fixed = false;
           if (node.kind !== Kind.Field) fieldConditionsOnly = false;
@@ -675,6 +684,7 @@ function buildOperationRecipe(
       }
     }
 
+    if (siblings && fixed && fieldsOnly) siblings.fixedFields = true;
     if (!fixed) {
       needsIndex = true;
       policyFree = false;
