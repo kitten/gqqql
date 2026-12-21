@@ -2057,11 +2057,13 @@ function walkFieldPolicies(
         for (const node of direct) {
           const definition = getField(schema, type, node.name);
           if (!definition) continue;
+
           const weight = 1 + listDepth(definition);
           visit.cost += weight;
           cost += multiplier * weight;
           if (cost > ceiling) return costIssue();
           if (!node.selectionSet) continue;
+
           const namedReturnType = schema.types.get(unwrapType(definition.type));
           if (namedReturnType) {
             pushChild(
