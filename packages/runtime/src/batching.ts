@@ -69,6 +69,7 @@ export async function runBatch<Result>(
   parameters: RequestParameters[],
   maxConcurrency: number,
   signal: AbortSignal,
+  reuseSignal: boolean,
   execute: (parameters: RequestParameters, index: number, signal: AbortSignal) => Promise<Result>,
 ): Promise<Result[]> {
   const results = new Array<Result>(parameters.length);
@@ -79,9 +80,10 @@ export async function runBatch<Result>(
   }
 
   async function worker() {
+    let member: AbortSignal | undefined;
     while (canStart()) {
       const index = next++;
-      const member = AbortSignal.any([signal, failure.signal]);
+      if (!member || !reuseSignal) member = AbortSignal.any([signal, failure.signal]);
       try {
         results[index] = await execute(parameters[index], index, member);
       } catch (cause) {

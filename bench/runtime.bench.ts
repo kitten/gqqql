@@ -112,6 +112,29 @@ for (const maxConcurrency of [1, 4]) {
   bench(label, async () => { await run(); }, matrixOptions);
 }
 
+for (const timed of [false, true]) {
+  const runner = createRunner({
+    ...options,
+    batching: { maxOperations: 20, maxConcurrency: 20 },
+    plainResolvers: { 'Query.echo': async (_root, args) => args.n },
+    createContext: () => ({}),
+    formatError: error => error,
+    security: {
+      limits: { maxOperationCost: 32 },
+      deadlines: timed ? { queryMs: 30000, mutationMs: 30000 } : undefined,
+    },
+  });
+  const host = { signal: new AbortController().signal };
+  const inputs = Array.from({ length: 20 }, (_, n) => ({
+    query: 'query Echo($n:Int!){echo(n:$n)}', variables: { n },
+  }));
+  const label = 'decoded batch with caller signal, deadlines ' + (timed ? 'on' : 'off');
+  const run = () => runner.run(inputs, host);
+  await preflight(label, async () => (await run()).map(o => o.result),
+    inputs.map(({ variables }) => ({ data: { echo: variables.n } })), true);
+  bench(label, async () => { await run(); }, matrixOptions);
+}
+
 const bundle = Array.from({ length: 256 }, (_, i) => 'query Q' + i + '{ echo(n:' + i + ') }').join('\n');
 const trusted = { ...options, trustedDocuments: new Map([['bundle', bundle]]) };
 await preflight('trusted bundle', async () => (await createRunner(trusted).run({

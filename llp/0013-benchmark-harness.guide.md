@@ -31,6 +31,8 @@ root aliases with and without a repeated key. Measure list coercion separately
 using a prepared literal and 192 supplied variables. The runtime matrix
 covers decoded, Fetch and WebSocket operations with repeated or rotating
 sources, phase and operation observers, output hooks and additional rules.
+Compare a decoded batch of twenty promise-returning fields with a caller
+signal and synchronous context creation, with and without operation deadlines.
 Assert the transformed custom scalar output before timing its hook. Time registration
 of a multi-operation trusted document separately from serving requests.
 For eight single-query documents, compare registration alone and registration

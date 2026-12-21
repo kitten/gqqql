@@ -297,6 +297,11 @@ export function createRunner<Context = unknown, M = undefined>(
   const formatResult = formatOne
     ? errorFormatter<Context, M>(formatOne, security.maskErrors)
     : formatWhole;
+  // @ref LLP 0016#http-batching
+  const reuseBatchSignal =
+    !formatWhole &&
+    (!context ||
+      (security.deadlines.queryMs !== Infinity && security.deadlines.mutationMs !== Infinity));
   // @ref LLP 0016#operation-observation
   function reportPlan(duration: number, metadata: M, batchIndex?: number) {
     callHost(() => onPhase!('plan', duration, metadata, batchIndex));
@@ -436,7 +441,7 @@ export function createRunner<Context = unknown, M = undefined>(
             deadline,
             documentId,
             batchIndex,
-            'caller',
+            batchIndex !== undefined && reuseBatchSignal ? 'private' : 'caller',
           );
           value = parent || deadline || pending(created) ? await created : created;
           if (host && formatResult) host.context = value;
@@ -503,12 +508,23 @@ export function createRunner<Context = unknown, M = undefined>(
     project: (outcome: OperationResult) => T,
   ) {
     if (trusted?.ready) await trusted.wait(signal);
-    return runBatch(members, concurrency, signal, async (parameters, batchIndex, signal) => {
-      const host = { metadata, batchIndex, signal };
-      const outcome = await runInline(undefined, metadata, signal, host, parameters);
-      signal.throwIfAborted();
-      return project(formatResult ? { ...outcome, result: formatOutcome(outcome, host) } : outcome);
-    });
+    return runBatch(
+      members,
+      concurrency,
+      signal,
+      reuseBatchSignal,
+      async (parameters, batchIndex, signal) => {
+        const host = { metadata, batchIndex, signal };
+        const outcome = await runInline(undefined, metadata, signal, host, parameters);
+        signal.throwIfAborted();
+        if (reuseBatchSignal && formatOne && outcome.result.errors?.length) {
+          host.signal = AbortSignal.any([signal]);
+        }
+        return project(
+          formatResult ? { ...outcome, result: formatOutcome(outcome, host) } : outcome,
+        );
+      },
+    );
   }
 
   function run(body: unknown, host?: RunHost<M>) {

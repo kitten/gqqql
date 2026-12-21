@@ -163,7 +163,13 @@ limits per batch. Hosts own admission across requests (LLP 0018).
 
 Invoke `createContext` separately with the same metadata
 and original member index after validation. Each member owns
-its execution, signals, loader state, budgets and deadline (LLP 0018).
+its execution, host-visible signals, loader state, budgets and deadline (LLP 0018).
+One worker can reuse its private combination of disconnect and batch
+failure across successive members when no whole-result formatter is
+configured and context creation is absent or always timed. Timed contexts
+receive their own composed deadline signal. Give an error formatter a
+distinct member signal when an error reaches it. Keep separate member
+signals when an untimed context or whole-result formatter can observe them.
 On disconnect stop dispatch and propagate cancellation to active work.
 Mutation root fields remain serial within their operation. Separate members
 can overlap and finish in any order. There is no transaction or rollback.

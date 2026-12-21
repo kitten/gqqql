@@ -323,6 +323,55 @@ test.each(['decoded', 'fetch'])(
   },
 );
 
+test.each([0, 1000])(
+  'isolates context and error signals on serial members with a %i ms deadline',
+  async ms => {
+    const controller = new AbortController();
+    const contexts: AbortSignal[] = [];
+    const errors: AbortSignal[] = [];
+    const runner = createRunner({
+      schema,
+      batching,
+      security: { deadlines: { queryMs: ms, mutationMs: ms } },
+      createContext({ signal }) {
+        contexts.push(signal);
+      },
+      formatError(error, { signal }) {
+        errors.push(signal!);
+        return error;
+      },
+      plainResolvers: {
+        'Query.value'() {
+          throw new Error('private');
+        },
+      },
+    });
+    const results = await runner.run([read, read, read], { signal: controller.signal });
+    expect(results.map(r => r.result.errors?.[0].message)).toEqual(
+      Array(3).fill('Internal server error.'),
+    );
+    expect(new Set(contexts).size).toBe(3);
+    expect(new Set(errors).size).toBe(3);
+    for (let i = 0; i < 3; i++) expect(contexts[i] === errors[i]).toBe(!ms);
+    controller.abort('closed');
+    for (const signal of [...contexts, ...errors]) expect(signal.reason).toBe('closed');
+  },
+);
+
+test('keeps whole-result formatter signals separate even without context creation', async () => {
+  const signals = new Set<AbortSignal>();
+  const runner = createRunner({
+    schema,
+    batching,
+    formatResult({ result }, { signal }) {
+      signals.add(signal!);
+      return result;
+    },
+  });
+  await runner.run([read, read, read]);
+  expect(signals.size).toBe(3);
+});
+
 test('defaults to serial members and preserves serial mutation root fields', async () => {
   const events: string[] = [];
   const run = createFetchHandler(
