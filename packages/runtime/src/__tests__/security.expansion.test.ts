@@ -441,3 +441,24 @@ test.each([
     completed: parts[0].pending.map(({ id }: { id: string }) => ({ id, errors: [totalError] })),
   });
 });
+
+test.each([
+  ['matrix @include(if:$show)', 1, Infinity],
+  ['rows @include(if:$show) { values }', 1, Infinity],
+  ['__type(name:"Query") @include(if:$show) { fields { args { name } } }', Infinity, 1],
+] as const)(
+  'keeps nested reservations after warming excluded %s',
+  async (selection, ordinary, introspection) => {
+    const query = 'query($show:Boolean!){rows {id} more:' + selection + '}';
+    const runner = createRunner({
+      schema,
+      root: { rows: [{ id: 1, values: [1] }], matrix: [[1]] },
+      security: { ...security(ordinary), introspection: { maxNestedListExpansion: introspection } },
+    });
+    for (let i = 0; i < 6; i++)
+      expect((await runner.run({ query, variables: { show: false } })).result).toEqual({
+        data: { rows: [{ id: 1 }] },
+      });
+    expect((await runner.run({ query, variables: { show: true } })).result).toEqual(stopped);
+  },
+);

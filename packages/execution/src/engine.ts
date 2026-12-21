@@ -1072,7 +1072,7 @@ export class Engine<Context> {
       development || (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true;
     const data: Data = { ...emptyResponse, __proto__: null };
     this.result = { data };
-    this.expansion = delivery ? delivery.expansion : expansionBudget(options);
+    this.expansion = delivery ? delivery.expansion : expansionBudget(options, plan);
     let listDepth = 0;
     if (basePath) for (const key of basePath) if (typeof key === 'number') listDepth++;
     this.rootPosition = createPosition(undefined, 'data', false, this.result, 'data', listDepth);

@@ -132,6 +132,7 @@ export interface InputRecipe {
 }
 
 export interface CompiledRecipe extends InputRecipe {
+  readonly expansion: 'flat' | 'ordinary' | 'unknown';
   readonly root: RecipeScope;
   readonly read: OperationRecipe | undefined;
 }
@@ -568,6 +569,8 @@ function buildOperationRecipe(
     return baked;
   }
   let policyFree = true;
+  let expansion: CompiledRecipe['expansion'] =
+    delivery || operation.hasFragmentArguments ? 'unknown' : 'flat';
   let policyScopes: number | undefined = delivery ? undefined : 0;
   const policies = operation.schema.fieldPolicies;
   const queue = [{ scope: operation.root, type: operation.rootType }];
@@ -588,6 +591,14 @@ function buildOperationRecipe(
 
       const nested = children && bake(children);
       const definition = shape.definition;
+      if (expansion === 'flat') {
+        const type =
+          definition.type.kind === Kind.NonNullType ? definition.type.type : definition.type;
+        if (type.kind === Kind.ListType) {
+          const item = type.type.kind === Kind.NonNullType ? type.type.type : type.type;
+          if (children || item.kind === Kind.ListType) expansion = 'ordinary';
+        }
+      }
       if (definition.arguments.length) {
         const index = fields.length;
         const repeated =
@@ -631,6 +642,7 @@ function buildOperationRecipe(
     if (!types) visited.set(scope, (types = new Set()));
     if (types.has(type)) continue;
     types.add(type);
+    if (type.name.startsWith('__')) expansion = 'unknown';
     if (scope.sets.length > 1) policyScopes = undefined;
     else if (policyScopes !== undefined) policyScopes++;
     setsSeen.clear();
@@ -687,12 +699,15 @@ function buildOperationRecipe(
           true,
         );
         if (candidates.some(field => field.mergedNodes?.some(node => node.directives.length))) {
+          expansion = 'unknown';
           continue;
         }
         if (!root) conditionalChildren!.tried = true;
         const fields = bakeFields(candidates);
         if (!fields) return;
         (bake(scope).conditional ??= []).push({ type, fields });
+      } else {
+        expansion = 'unknown';
       }
       continue;
     }
@@ -754,6 +769,7 @@ function buildOperationRecipe(
     root,
     read: needsIndex ? lookupRecipe(scopes.values()) : undefined,
     fieldInputs,
+    expansion,
     policyFree,
     policyScopes,
     budget,

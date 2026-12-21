@@ -6,7 +6,8 @@ import {
   type ExecutionIntegrationOptions,
   type ExpansionLimits,
 } from './integration';
-import type { FieldPlan } from './plan';
+import { recipeKey, type RecipeScopeIndex } from './operation-recipe';
+import type { FieldPlan, OperationPlan } from './plan';
 import type { ResolverOptions } from './resolvers';
 
 function limitError(name: string): ResponseError {
@@ -53,7 +54,11 @@ export class ExpansionBudget {
   }
 }
 
-export function expansionBudget<Context>(options: ResolverOptions<Context>) {
+export function expansionBudget<Context>(options: ResolverOptions<Context>, plan?: OperationPlan) {
   const limits = (options as ExecutionIntegrationOptions<Context>)[responseLimits];
+  if (limits && limits.total === Infinity && plan) {
+    const shape = (plan.scopes as RecipeScopeIndex)[recipeKey]?.program.expansion;
+    if (shape === 'flat' || (shape === 'ordinary' && limits.ordinary === Infinity)) return;
+  }
   return limits && new ExpansionBudget(limits);
 }

@@ -609,6 +609,14 @@ objects cannot move charges into introspection. Accept positive safe integers
 and `Infinity`. Reset all counters for each operation or subscription event.
 Share them across all siblings and delivery stages.
 
+With an unlimited total, omit nested accounting on a complete recipe
+without introspection if every list returns a non-list leaf directly.
+There is then no list ancestor of any field or second item layer.
+If only the introspection counter is finite, proof that every concrete
+parent is an application type suffices. Cover all conditional alternatives
+and possible concrete types. Keep accounting on incomplete or staged
+plans, and whenever the total is finite.
+
 For nested expansion, exempt the first list on each path and ordinary fields beneath it.
 Start counting at each position introducing another list, even for an empty
 or null result. This includes an inner list at an index of a list of lists.
