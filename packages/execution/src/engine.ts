@@ -4780,7 +4780,7 @@ export class PreparedColumnEngine<Context> extends DirectRecipeEngine<Context> {
   }
 }
 
-export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
+export class PreparedEngine<Context> extends PreparedColumnEngine<Context> {
   private ready: PreparedWave | undefined;
   private queued = false;
 

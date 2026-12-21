@@ -3172,3 +3172,51 @@ test('folds literal pages separately for concrete implementations and dispatches
   });
   expect(nodes).not.toHaveBeenCalled();
 });
+
+// @ref LLP 0009#executor
+test('binds merged and argument-bearing fields at their turn after a pending root', async () => {
+  const schema = buildTestSchema(`
+    type Query { row: Row }
+    type Row { first: Int value(n: Int = 5): Int last: Int }
+  `);
+  const document = parse(`query Read($n: Int!) {
+    row { first a: value(n: $n) last }
+    row { a: value(n: $n) b: value }
+  }`);
+  const events: string[] = [];
+  let offset = 0;
+  const request = {
+    schema,
+    document,
+    plainResolvers: {
+      'Query.row': async () => ({}),
+      'Row.first': () => {
+        events.push('first');
+        return ++offset;
+      },
+      get 'Row.last'() {
+        const current = offset;
+        return () => {
+          events.push('last');
+          return current;
+        };
+      },
+    },
+  };
+  for (const n of [1, 2, 3, 4]) {
+    events.length = 0;
+    const result = await execute({
+      ...request,
+      variables: { n },
+      resolvers: {
+        'Row.value': (_parent, args, _context, field) => {
+          events.push('value:' + args.n + ':' + (field.mergedNodes?.length ?? 1));
+          return args.n;
+        },
+      },
+    });
+    expect(result).toEqual({ data: { row: { first: n, a: n, last: n, b: 5 } } });
+    expect(events).toEqual(['first', 'value:' + n + ':2', 'last', 'value:5:1']);
+  }
+  expect(findOperationRecipe(document, schema, 'Read')?.cursorTarget?.name).toBe('Row');
+});

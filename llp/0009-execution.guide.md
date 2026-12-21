@@ -431,7 +431,9 @@ and the loader flush at the end of the current wave.
 Transfer queued work to the ordinary depth queue on a competing or
 unprepared group, a pending result, a lazy value, ungrouped abstract
 resolution or a call to the request’s abstract resolver. Use that queue
-for the rest of the request. Share completion, positions and deadline
+for the rest of the request. For queued groups with fixed fields, continue
+to use prepared column dispatch at the group's turn. Keep dynamic collection
+for unprepared groups. Share completion, positions and deadline
 checks across the schedulers. Bind resolvers from the current request.
 Retain no scheduler state or callbacks on the recipe.
 
