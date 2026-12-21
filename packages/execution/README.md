@@ -134,9 +134,9 @@ the default property lookup. See the [request declaration](https://github.com/ki
 ### `ResolverOptions<Context = unknown>`
 
 Pass request state in `context` and an optional `AbortSignal` in `signal`.
-For each field coordinate the lookup order is `batchResolvers`, `resolvers`,
-`plainResolvers`, then `fallbackResolver`. The default reads the property
-named by the field. If it’s a method, the executor calls it on the parent
+For each field coordinate the executor checks `batchResolvers`, `resolvers`
+and `plainResolvers` in order. If none matches, it reads the property named
+by the field. If it’s a method, the executor calls it on the parent
 with the arguments, context and field metadata.
 
 `abstractResolvers` uses interface and union names. `objectLoaders` uses

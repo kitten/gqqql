@@ -187,7 +187,6 @@ export function prepareRunner<Context, Metadata = undefined>(
       abstractResolvers: options.abstractResolvers,
       objectLoaders: options.objectLoaders,
       subscribeResolvers: options.subscribeResolvers,
-      fallbackResolver: options.fallbackResolver,
       fallbackSubscribeResolver: options.fallbackSubscribeResolver,
       scalars: options.scalars,
       [inputPlan]: parameters[inputPlan] ?? (enums && new InputPlan(options.scalars, enums)),

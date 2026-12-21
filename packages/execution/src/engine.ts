@@ -1992,12 +1992,7 @@ export class Engine<Context> {
         field.coordinate !== undefined &&
         field.namedReturnType?.kind === Kind.ObjectType &&
         !field.parentType.name.startsWith('__');
-      if (
-        (!step && !concreteRoot) ||
-        (step && step !== true && options.fallbackResolver) ||
-        this.errors !== undefined ||
-        this.deadlineMisses
-      ) {
+      if ((!step && !concreteRoot) || this.errors !== undefined || this.deadlineMisses) {
         this.resolveField(field, records, root);
         continue;
       }
@@ -2024,15 +2019,14 @@ export class Engine<Context> {
         this.resolveBatch(batch, field, records, args);
         continue;
       }
-      const explicit = lookup(options.resolvers, coordinate);
+      const resolve = lookup(options.resolvers, coordinate);
       if (!step || step === true) {
-        const plain = !explicit ? lookup(options.plainResolvers, coordinate) : undefined;
-        const resolve = explicit ?? (plain ? undefined : options.fallbackResolver);
+        const plain = !resolve ? lookup(options.plainResolvers, coordinate) : undefined;
         this.resolveRows(field, records, args, plain, resolve);
         continue;
       }
-      if (explicit) {
-        this.resolvePerObject(field, records, args, explicit);
+      if (resolve) {
+        this.resolvePerObject(field, records, args, resolve);
         continue;
       }
       const plain = lookup(options.plainResolvers, coordinate);
@@ -2218,9 +2212,8 @@ export class Engine<Context> {
         continue;
       }
 
-      const explicit = lookup(this.options.resolvers, coordinates);
-      const plain = !explicit && lookup(this.options.plainResolvers, coordinates);
-      const resolve = explicit ?? this.options.fallbackResolver;
+      const resolve = lookup(this.options.resolvers, coordinates);
+      const plain = !resolve && lookup(this.options.plainResolvers, coordinates);
       const parent = record.source;
       const key = field.responseKey;
       const required = !field.nullable;
@@ -2422,18 +2415,17 @@ export class Engine<Context> {
       return;
     }
 
-    const explicit = coordinates ? lookup(this.options.resolvers, coordinates) : undefined;
+    const resolve = coordinates ? lookup(this.options.resolvers, coordinates) : undefined;
     const direct =
-      explicit && coordinates
+      resolve && coordinates
         ? lookup(
             (this.options as ExecutionIntegrationOptions<Context>)[directResolver],
             coordinates,
           )
         : undefined;
     const plain =
-      !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
+      !resolve && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
-    const resolve = explicit ?? (useProperty && !plain ? this.options.fallbackResolver : undefined);
     const type = field.definition.type;
     const namedType = field.namedReturnType;
     const isNamed = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType;
@@ -2443,7 +2435,7 @@ export class Engine<Context> {
         : undefined;
 
     let prefetched: ScalarResume | undefined;
-    if (leaf && (plain || (useProperty ? !resolve || length > 1 : !resolve))) {
+    if (leaf && (!resolve || (useProperty && length > 1))) {
       prefetched = direct
         ? this.completeDirectScalarBatch(field, batch, leaf, direct)
         : resolve
@@ -2995,7 +2987,7 @@ export class Engine<Context> {
     field: FieldPlan,
     records: readonly Target[],
     valueArgs: Arguments,
-    explicit: FieldResolver<unknown, Arguments, Context> | undefined,
+    resolve: FieldResolver<unknown, Arguments, Context> | undefined,
   ): void {
     const coordinates = field.coordinate;
     if (coordinates === undefined && field.name === '__typename') {
@@ -3006,9 +2998,8 @@ export class Engine<Context> {
       return;
     }
     const plain =
-      !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
+      !resolve && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
-    const resolve = explicit ?? (useProperty && !plain ? this.options.fallbackResolver : undefined);
     const type = field.definition.type;
     const namedType = field.namedReturnType;
     const leaf =
@@ -3017,7 +3008,7 @@ export class Engine<Context> {
         ? namedType
         : undefined;
     let prefetched: ScalarResume | undefined;
-    if (leaf && (plain || (useProperty ? !resolve || records.length > 1 : !resolve))) {
+    if (leaf && (!resolve || (useProperty && records.length > 1))) {
       prefetched = this.completeScalarPrefix(
         field,
         records,

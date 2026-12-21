@@ -454,8 +454,9 @@ Retain no scheduler state or callbacks on the recipe.
 
 Choose prepared dispatch per field. An unrelated resolver registration
 must leave ordinary property reads eligible. Coerce arguments before
-reading callbacks, then apply batch, rich, plain and fallback precedence
-at the field’s turn. Preserve default methods, live registry reads and
+reading callbacks. At the field’s turn, check the batch, rich and plain
+registries in order. For an unregistered application field, read the property
+by schema name and call methods on the parent. Preserve live registry reads and
 the same deadline, error and suspension boundaries as ordinary dispatch.
 For prepared record columns, use a known concrete object result to enter
 ordinary row completion directly after resolver lookup. This applies to

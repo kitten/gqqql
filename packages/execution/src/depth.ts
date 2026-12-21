@@ -21,7 +21,7 @@ export function tryDepthCompletion<Context>(
   asyncLists: boolean,
   expansion?: ProjectionBudget,
 ): unknown {
-  if (options.fallbackResolver || !canProjectArrays()) return;
+  if (!canProjectArrays()) return;
   const { resolvers, plainResolvers, batchResolvers, objectLoaders } = options;
   try {
     if (resolvers || plainResolvers || batchResolvers) {

@@ -65,7 +65,6 @@ export interface ResolverOptions<Context = unknown> {
   readonly context?: Context;
   readonly resolvers?: ResolverRegistry<FieldResolver<any, any, Context>>;
   readonly plainResolvers?: ResolverRegistry<PlainFieldResolver<any, any, Context>>;
-  readonly fallbackResolver?: FieldResolver<any, any, Context>;
   readonly batchResolvers?: ResolverRegistry<BatchResolver<Context, any, any>>;
   readonly objectLoaders?: Readonly<Record<string, ObjectLoader<Context>>>;
   readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context, any>>;
