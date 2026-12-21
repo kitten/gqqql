@@ -2482,6 +2482,7 @@ export class Engine<Context> {
           if (value == null ? required : typeof value === 'object' || typeof value === 'function') {
             return [i, value, undefined];
           }
+
           const output = value == null ? null : canonicalIntResult(value);
           if (this.deadlineMisses) return [i, value, undefined];
           datas[i][key] = output;

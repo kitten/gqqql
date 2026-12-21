@@ -654,3 +654,54 @@ test('terminates a subscription and closes its source when a non-null event fail
   expect(closed).toBe(true);
   expect(yielded).toBe(1);
 });
+
+test('a cost-only subscription keeps its input deadline on SSE and WebSocket', async () => {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const schema = schemaFromSDL(
+    parseSchema('scalar Key type Query { ok: Int } type Subscription { tick(key:Key): Int }'),
+    {
+      fieldPolicies: { 'Subscription.tick': { costWeight: 2 } },
+    },
+  );
+  const open = vi.fn(async function* () {
+    yield { tick: 1 };
+  });
+  const options = {
+    schema,
+    security: { deadlines: { subscriptionEventMs: 10 } },
+    subscribeResolvers: { 'Subscription.tick': open },
+    scalars: new Map([
+      [
+        'Key',
+        {
+          coerceInput: (v: unknown) => {
+            now += 11;
+            return v;
+          },
+        },
+      ],
+    ]),
+  };
+  const payload = { query: 'subscription($k:Key){tick(key:$k)}', variables: { k: 'a' } };
+  const response = await createFetchHandler(createRunner(options))(
+    new Request(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify(payload),
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect(await response.text()).toMatch(/event: next.*OPERATION_TIMEOUT.*event: complete/s);
+  const ws = await openWs(options);
+  try {
+    await ws.subscribe('s', payload);
+    expect(ws.frames).toEqual([
+      { type: 'connection_ack' },
+      { type: 'error', id: 's', payload: [timeout] },
+    ]);
+  } finally {
+    ws.closed();
+  }
+  expect(open).not.toHaveBeenCalled();
+});

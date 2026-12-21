@@ -2986,3 +2986,44 @@ test('a timed Int coercion error does not reread the source array', async () => 
     expect(read).toHaveBeenCalledTimes(2);
   }
 });
+
+test('folds literal pages separately for concrete implementations and dispatches each clamp', async () => {
+  const schema = schemaFromSDL(
+    parseSchema(`
+    type Query { nodes: [Node] }
+    interface Node { page(n:Int): [Int] }
+    type A implements Node { page(n:Int): [Int] }
+    type B implements Node { page(n:Int): [Int] }
+  `),
+    {
+      fieldPolicies: {
+        'Node.page': { pagination: { sizeArgument: 'n', maxSize: 2 } },
+        'B.page': { pagination: { sizeArgument: 'n', maxSize: 3 } },
+      },
+    },
+  );
+  const document = parse('{ nodes { ... on Node { page(n:10) } } }');
+  const nodes = vi.fn(() => [{ __typename: 'A' }, { __typename: 'B' }]);
+  const run = (limit: number) =>
+    execute({
+      schema,
+      document,
+      plainResolvers: {
+        'Query.nodes': nodes,
+        'A.page': (_p, args) => [args.n],
+        'B.page': (_p, args) => [args.n],
+      },
+      ...{ [operationCost]: limit },
+    });
+  for (let i = 0; i < 5; i++)
+    expect(await run(7)).toEqual({ data: { nodes: [{ page: [2] }, { page: [3] }] } });
+  expect(findOperationRecipe(document, schema, null)?.cost).toMatchObject({
+    total: 7,
+    pagination: true,
+  });
+  nodes.mockClear();
+  expect(await run(6)).toMatchObject({
+    errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+  });
+  expect(nodes).not.toHaveBeenCalled();
+});
