@@ -252,12 +252,27 @@ function appendRecords(records: Target[], target: Target | Target[]): void {
   } else records.push(target);
 }
 
-interface Work {
+type WorkFields = readonly FieldPlan[] | undefined;
+
+interface Work<Fields extends WorkFields = WorkFields> {
   readonly depth: number;
   readonly scope: SelectionScope;
   readonly type: ObjectType;
   records: Target[];
-  batch?: ColumnBatch;
+  readonly fields: Fields;
+  batch: ColumnBatch | undefined;
+}
+
+// @ref LLP 0009#executor
+function createWork<Fields extends WorkFields>(
+  depth: number,
+  scope: SelectionScope,
+  type: ObjectType,
+  records: Target[],
+  fields: Fields,
+  batch?: ColumnBatch,
+): Work<Fields> {
+  return { depth, scope, type, records, fields, batch };
 }
 
 const shallowQueueLimit = 32;
@@ -1247,12 +1262,7 @@ export class Engine<Context> {
         if (fields) {
           for (const planned of fields) this.resolveField(planned, records, true);
         } else {
-          this.resolveRecord({
-            depth: 0,
-            scope: this.plan.root,
-            type: this.plan.rootType,
-            records,
-          });
+          this.resolveRecord(createWork(0, this.plan.root, this.plan.rootType, records, undefined));
         }
       }
       if (this.lazyQueue?.pending) this.drainLoaders();
@@ -1587,7 +1597,7 @@ export class Engine<Context> {
         afterScope = i + 1;
       }
 
-      const entry = { depth, scope, type, records: recordsOf(target) };
+      const entry = createWork(depth, scope, type, recordsOf(target), undefined);
       this.lastEnqueued = entry;
       if (wave.length < smallWaveLimit) {
         if (afterScope === wave.length) wave.push(entry);
@@ -1613,14 +1623,14 @@ export class Engine<Context> {
         this.lastEnqueued = wave;
         return wave;
       }
-      const entry = { depth, scope, type, records: recordsOf(target) };
+      const entry = createWork(depth, scope, type, recordsOf(target), undefined);
       this.lastEnqueued = entry;
       return [wave, entry];
     }
     let concrete = wave.get(scope);
     if (!concrete) wave.set(scope, (concrete = new Map()));
     let entry = concrete.get(type);
-    if (!entry) concrete.set(type, (entry = { depth, scope, type, records: [] }));
+    if (!entry) concrete.set(type, (entry = createWork(depth, scope, type, [], undefined)));
     this.lastEnqueued = entry;
     appendRecords(flushWorkBatch(entry), target);
     return wave;
@@ -1641,7 +1651,7 @@ export class Engine<Context> {
       const waves = (this.waves ??= []);
       const wave = waves[depth];
       if (!wave) {
-        const entry = { depth, scope, type, records: recordsOf(target) };
+        const entry = createWork(depth, scope, type, recordsOf(target), undefined);
         waves[depth] = entry;
         this.waveCount++;
         if (depth < this.minDepth) this.minDepth = depth;
@@ -1656,7 +1666,7 @@ export class Engine<Context> {
     const overflow = (this.overflowQueue ??= { waves: new Map(), depths: [] });
     const wave = overflow.waves.get(depth);
     if (!wave) {
-      const entry = { depth, scope, type, records: recordsOf(target) };
+      const entry = createWork(depth, scope, type, recordsOf(target), undefined);
       overflow.waves.set(depth, entry);
       pushDepth(overflow.depths, depth);
       this.lastEnqueued = entry;
@@ -1672,7 +1682,7 @@ export class Engine<Context> {
     if (depth < shallowQueueLimit) {
       const waves = (this.waves ??= []);
       if (!waves[depth]) {
-        const entry: Work = { depth, scope, type, records: emptyTargets, batch };
+        const entry = createWork(depth, scope, type, emptyTargets, undefined, batch);
         waves[depth] = entry;
         this.waveCount++;
         if (depth < this.minDepth) this.minDepth = depth;
@@ -1683,7 +1693,7 @@ export class Engine<Context> {
     } else {
       const overflow = (this.overflowQueue ??= { waves: new Map(), depths: [] });
       if (!overflow.waves.has(depth)) {
-        const entry: Work = { depth, scope, type, records: emptyTargets, batch };
+        const entry = createWork(depth, scope, type, emptyTargets, undefined, batch);
         overflow.waves.set(depth, entry);
         pushDepth(overflow.depths, depth);
         this.lastEnqueued = entry;
@@ -4768,10 +4778,6 @@ export class Engine<Context> {
   }
 }
 
-interface PreparedWave extends Work {
-  readonly fields: readonly FieldPlan[];
-}
-
 class DirectRecipeEngine<Context> extends Engine<Context> {
   protected override fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
     return (
@@ -4791,7 +4797,7 @@ export class PreparedColumnEngine<Context> extends DirectRecipeEngine<Context> {
 }
 
 export class PreparedEngine<Context> extends PreparedColumnEngine<Context> {
-  private ready: PreparedWave | undefined;
+  private ready: Work<readonly FieldPlan[]> | undefined;
   private queued = false;
 
   protected override enqueueRecords(
@@ -4810,7 +4816,7 @@ export class PreparedEngine<Context> extends PreparedColumnEngine<Context> {
       } else {
         const fields = scope instanceof RecipeScope ? scope.fields(type) : undefined;
         if (fields) {
-          this.ready = { depth, scope, type, fields, records: recordsOf(target) };
+          this.ready = createWork(depth, scope, type, recordsOf(target), fields);
           return this.ready.records;
         }
       }
@@ -4827,7 +4833,7 @@ export class PreparedEngine<Context> extends PreparedColumnEngine<Context> {
     if (!this.queued && !this.ready) {
       const fields = scope instanceof RecipeScope ? scope.fields(type) : undefined;
       if (fields) {
-        this.ready = { depth: batch.depth, scope, type, fields, records: emptyTargets, batch };
+        this.ready = createWork(batch.depth, scope, type, emptyTargets, fields, batch);
         return;
       }
       this.useQueue();

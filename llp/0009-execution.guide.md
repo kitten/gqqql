@@ -365,6 +365,9 @@ without scanning all active depths. At that depth, group work by selection scope
 and concrete type and preserve insertion order. As with response keys,
 scan a short array of groups to avoid allocating maps for small waves.
 Index larger waves by scope and then type to bound repeated searches.
+Construct root, cursor and queued work with the same slots in the same
+order. Only cursor work carries a prepared field list. Queued work binds
+the fields at dispatch. Keep the batch slot when converting to records.
 Dispatch fields across their ready parents, with one batch call for the
 group. The mutation root advances serially. Loaders drain at the current
 boundary before the next ready depth.
