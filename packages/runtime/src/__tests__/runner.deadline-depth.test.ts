@@ -124,6 +124,50 @@ test.each(['context', 'execution'])(
   },
 );
 
+test.each(['context', 'execution'])(
+  'enforces the %s deadline when the context stops abort propagation',
+  async phase => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    for (const transport of ['decoded', 'with parent', 'fetch']) {
+      const started = deferredPromise<void>();
+      const stall = () => {
+        started.resolve();
+        return new Promise<number>(() => {});
+      };
+      const stop = vi.fn((event: Event) => event.stopImmediatePropagation());
+      let read!: () => AbortSignal;
+      const runner = createRunner({
+        schema: opsSchema,
+        security: { deadlines: { queryMs: 100 } },
+        createContext(input) {
+          read = () => input.signal;
+          input.signal.addEventListener('abort', stop);
+          return phase === 'context' ? stall() : 1;
+        },
+        plainResolvers: { 'Query.fast': stall },
+      });
+      const result =
+        transport === 'fetch'
+          ? createFetchHandler(runner)(post('{fast}')).then(response => response.json())
+          : runner
+              .run(
+                { query: '{fast}' },
+                transport === 'with parent' ? { signal: new AbortController().signal } : {},
+              )
+              .then(outcome => outcome.result);
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(100);
+      expect(stop).toHaveBeenCalledOnce();
+      expect(stop.mock.calls[0][0].target).toBe(read());
+      expect(read().reason).toBe(deadlineExceeded);
+      expect(await Promise.race([result, 'still pending']), transport).toMatchObject({
+        errors: [phase === 'execution' ? { ...timeout, path: ['fast'] } : timeout],
+      });
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  },
+);
+
 test.each(['context', 'execution', 'success'])(
   'preserves the first reason on late context signal access after %s',
   async phase => {

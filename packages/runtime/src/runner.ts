@@ -350,24 +350,24 @@ export function createRunner<Context = unknown, M = undefined>(
     batchIndex?: number,
     inlineParent?: 'private' | 'caller',
   ): PromiseOrValue<Context> {
-    if (deadline && parent && inlineParent) {
+    if (deadline) {
+      let signal: AbortSignal | undefined;
       const input = {
         metadata,
         operation,
         get signal() {
-          return deadline.signal;
+          // @ref LLP 0018#execution-and-delivery
+          return (signal ??= AbortSignal.any([deadline.signal]));
         },
         documentId,
         batchIndex,
       };
       return deadline.waitForContext(adoptContext(input), inlineParent);
     }
-    const signal = deadline?.signal ?? parent;
-    if (!signal) {
+    if (!parent) {
       return context!(new LocalContextInput(metadata, operation, documentId, batchIndex));
     }
-    const input = { metadata, operation, signal, documentId, batchIndex };
-    return deadline ? deadline.waitForContext(adoptContext(input)) : cancellableContext(input);
+    return cancellableContext({ metadata, operation, signal: parent, documentId, batchIndex });
   }
 
   async function cancellableContext(input: Parameters<ContextFactory<Context, M>>[0]) {
