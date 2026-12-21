@@ -224,6 +224,14 @@ row and window index, with arm zero unlimited and arm one finite. Set
 with `node --expose-gc --trace-gc-nvp` for allocation between forced
 collections. Exclude forced pauses and keep that run out of latency samples.
 
+Set `GQQQL_SECURITY_LAYERS=1` for additional rows. The oversize, nestedPages
+and unusedPage rows compare the same cost ceilings. The timedInt, timedMeta
+and timedEmpty rows compare unlimited and finite query deadlines with cost
+disabled. The mutationTimer row changes only the mutation deadline while
+running an untimed query. The introspectionOnly row enables just the
+introspection expansion budget with no total or application limit. Keep
+the finite arm at the default 30 seconds for deadline comparisons.
+
 Run `GQQQL_BENCH_FULL=1 pnpm run bench runtime.bench.ts -t "operation cost"`
 for the decoded connection rows. Use the same two-item page with unsized
 edges. Without field policies compare disabled and admitted at four.
