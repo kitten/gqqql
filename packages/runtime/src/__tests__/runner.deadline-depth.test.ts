@@ -764,3 +764,21 @@ test('a cost-only subscription keeps its input deadline on SSE and WebSocket', a
   }
   expect(open).not.toHaveBeenCalled();
 });
+
+// @ref LLP 0018#execution-and-delivery
+test('a queued abort during synchronous timed context adoption prevents a mutation write', async () => {
+  const controller = new AbortController();
+  const write = vi.fn(() => 1);
+  const runner = createRunner({
+    schema: buildTestSchema('type Query { read: Int } type Mutation { write: Int }'),
+    security: { deadlines: { mutationMs: 9000 } },
+    createContext() {
+      queueMicrotask(() => queueMicrotask(() => controller.abort()));
+      return {};
+    },
+    plainResolvers: { 'Mutation.write': write },
+  });
+  const outcome = await runner.run({ query: 'mutation { write }' }, { signal: controller.signal });
+  expect(outcome.result.errors).toEqual([{ message: 'Execution was aborted.' }]);
+  expect(write).not.toHaveBeenCalled();
+});

@@ -360,14 +360,14 @@ export function createRunner<Context = unknown, M = undefined>(
         documentId,
         batchIndex,
       };
-      return deadline.wait(adoptContext(input), undefined, inlineParent);
+      return deadline.waitForContext(adoptContext(input), inlineParent);
     }
     const signal = deadline?.signal ?? parent;
     if (!signal) {
       return context!(new LocalContextInput(metadata, operation, documentId, batchIndex));
     }
     const input = { metadata, operation, signal, documentId, batchIndex };
-    return deadline ? deadline.wait(adoptContext(input)) : cancellableContext(input);
+    return deadline ? deadline.waitForContext(adoptContext(input)) : cancellableContext(input);
   }
 
   async function cancellableContext(input: Parameters<ContextFactory<Context, M>>[0]) {

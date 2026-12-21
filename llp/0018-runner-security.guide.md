@@ -532,8 +532,10 @@ then again on context return and settlement, including on failure.
 Preserve the ordering of context adoption, cancellation and resolver
 dispatch so a queued abort can still prevent a mutation write. This
 includes untimed HTTP requests and the separate adoption step for batch
-members. Keep the
-context deadline active through execution so it takes precedence over
+members. Pass the adopted context promise directly to the deadline wait
+without probing it for thenability again. Retain the settlement turn even
+when the factory returns a synchronous context. Keep the context deadline
+active through execution so it takes precedence over
 equal-time cancellation scheduled by a resolver.
 For timed inline context creation, keep an own enumerable signal on the
 factory input. If the factory has not read it when it returns, watch a private

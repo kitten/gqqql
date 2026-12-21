@@ -125,26 +125,42 @@ export class ExecutionDeadline {
     return true;
   }
 
-  wait<T>(
-    work: PromiseOrValue<T>,
+  private remaining(): number {
+    if (this.tripped) return 0;
+    const remaining = this.end === Infinity ? Infinity : this.end - performance.now();
+    return this.composed?.reason === deadlineExceeded ? 0 : remaining;
+  }
+
+  wait<T>(work: PromiseOrValue<T>, discard?: (value: T) => void): PromiseOrValue<T> {
+    const remaining = this.remaining();
+    if (pending(work)) return this.suspend(work, remaining, discard);
+    if (remaining <= 0) {
+      this.expire();
+      discard?.(work);
+      throw deadlineExceeded;
+    }
+    return work;
+  }
+
+  // @ref LLP 0018#execution-and-delivery
+  waitForContext<T>(work: Promise<T>, inlineParent?: 'private' | 'caller'): Promise<T> {
+    return this.suspend(work, this.remaining(), undefined, inlineParent);
+  }
+
+  private finishWait(signal: AbortSignal, aborted: () => void): boolean {
+    if (signal === this.guard) this.notify = undefined;
+    else signal.removeEventListener('abort', aborted);
+    if (this.expired()) this.expire();
+    return signal.aborted || this.tripped;
+  }
+
+  private suspend<T>(
+    work: PromiseLike<T>,
+    remaining: number,
     discard?: (value: T) => void,
     inlineParent?: 'private' | 'caller',
-  ): PromiseOrValue<T> {
-    const remaining = this.tripped
-      ? 0
-      : this.end === Infinity
-        ? Infinity
-        : this.end - performance.now();
-    const expired = remaining <= 0 || this.composed?.reason === deadlineExceeded;
-    if (!pending(work)) {
-      if (expired) {
-        this.expire();
-        discard?.(work);
-        throw deadlineExceeded;
-      }
-      return work;
-    }
-    // @ref LLP 0018#execution-and-delivery
+  ): Promise<T> {
+    const expired = remaining <= 0;
     const guard =
       inlineParent && this.parent && !this.composed && !expired
         ? inlineParent === 'private'
@@ -163,21 +179,15 @@ export class ExecutionDeadline {
         this.listener = this.wake.bind(this);
         guard.addEventListener('abort', this.listener, { once: true });
       } else signal.addEventListener('abort', aborted, { once: true });
-      const finish = () => {
-        if (guard) this.notify = undefined;
-        else signal.removeEventListener('abort', aborted);
-        if (this.expired()) this.expire();
-        return signal.aborted || this.tripped;
-      };
       Promise.resolve(work).then(
         value => {
-          if (finish()) {
+          if (this.finishWait(signal, aborted)) {
             aborted();
             discard?.(value);
           } else resolve(value);
         },
         error => {
-          if (finish()) aborted();
+          if (this.finishWait(signal, aborted)) aborted();
           else reject(error);
         },
       );
