@@ -79,7 +79,7 @@ import {
   type SelectionSource,
   type CollectedFields,
 } from './selection';
-import { dispatchStep, RecipeScope } from './operation-recipe';
+import { dispatchStep, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
 import {
   deadlineError,
   deadlineExceeded,
@@ -212,7 +212,15 @@ function flushWorkBatch(work: Work): Target[] {
   return work.records;
 }
 
-function requiresTimedPositions(set: SelectionSet): boolean {
+function requiresTimedPositions(plan: OperationPlan): boolean {
+  const program = (plan.scopes as RecipeScopeIndex)[recipeKey]?.program;
+  const set = plan.operation.selectionSet;
+  return program
+    ? (program.timedPositions ??= inspectTimedPositions(set))
+    : inspectTimedPositions(set);
+}
+
+function inspectTimedPositions(set: SelectionSet): boolean {
   if (set.selections.length !== 1) return true;
   const remaining = [set];
   while (remaining.length) {
@@ -2461,6 +2469,31 @@ export class Engine<Context> {
     const sources = batch.sources;
     const datas = batch.datas;
     const length = datas.length;
+    if (!resolve && useProperty && builtin === canonicalIntResult && !this.errors) {
+      for (let i = 0; i < length; i++) {
+        const source = sources[i];
+        let value: unknown;
+        try {
+          value = readFieldProperty(source, name);
+        } catch (cause) {
+          return [i, fieldFailure(cause), undefined];
+        }
+        if (this.rootPosition.dead) {
+          quiet(value);
+          return;
+        }
+        if (
+          this.deadlineMisses ||
+          this.errors ||
+          typeof value !== 'number' ||
+          (value | 0) !== value
+        ) {
+          return [i, value, undefined];
+        }
+        datas[i][key] = value;
+      }
+      return;
+    }
     const context = this.context;
     for (let i = 0; i < length; i++) {
       if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
@@ -3432,10 +3465,7 @@ export class Engine<Context> {
       return false;
     }
     // NOTE(@kitten): Timed async-list and meta-field completion needs individual response positions.
-    if (
-      this.deadline !== undefined &&
-      (this.asyncLists || requiresTimedPositions(this.plan.operation.selectionSet))
-    ) {
+    if (this.deadline !== undefined && (this.asyncLists || requiresTimedPositions(this.plan))) {
       return false;
     }
 
@@ -3753,7 +3783,7 @@ export class Engine<Context> {
     let index = 0;
     let resume = -1;
     let first: unknown;
-    if (builtin === canonicalIntResult && this.deadline === undefined) {
+    if (builtin === canonicalIntResult) {
       for (; index < length; index++) {
         const entry = entries[index];
         if (

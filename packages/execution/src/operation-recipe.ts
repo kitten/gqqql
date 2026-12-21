@@ -140,6 +140,7 @@ interface Program extends CompiledRecipe {
   readonly asyncLists: boolean;
   readonly delivery: boolean;
   projection?: DepthPlan | null;
+  timedPositions?: boolean;
   readonly cursorTarget: ObjectType | undefined;
   readonly operation: Operation;
   readonly rootType: ObjectType;

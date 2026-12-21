@@ -2769,3 +2769,102 @@ test('retains only bounded cost evidence for oversized plans and rechecks strict
     lookup.mockRestore();
   }
 });
+
+test('reuses timed selection eligibility while keeping sibling deadlines and reads live', () => {
+  const document = parse('{ row { one kind:__typename two } }');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const read = vi.fn(() => 1);
+  try {
+    const root = {
+      row: {
+        get one() {
+          return read();
+        },
+        two: 2,
+      },
+    };
+    const request = { schema, document, root, [operationDeadline]: 10 };
+    for (let i = 0; i < 4; i++)
+      expect(execute(request)).toEqual({ data: { row: { one: 1, kind: 'Row', two: 2 } } });
+    expect(findOperationRecipe(document, schema, null)?.timedPositions).toBe(true);
+    read.mockClear();
+    expect(
+      execute({
+        ...request,
+        root: {
+          get row() {
+            clock.mockReturnValue(10);
+            return root.row;
+          },
+        },
+      }),
+    ).toMatchObject({
+      errors: ['one', 'kind', 'two'].map(k => ({
+        path: ['row', k],
+        extensions: { code: 'OPERATION_TIMEOUT' },
+      })),
+    });
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test('keeps timed integer array coercion, paths and accessor counts at the prefix boundary', () => {
+  const schema = buildTestSchema('type Query { nums: [Int] }');
+  const document = parse('{nums}');
+  const read = vi.fn(() => 2147483648);
+  const nums = [-0, -2147483648, 2147483647, 0, 1];
+  Object.defineProperty(nums, 3, { get: read });
+  const request = {
+    schema,
+    document,
+    root: { nums },
+    [operationDeadline]: performance.now() + 60000,
+  };
+  expect(execute(request)).toMatchObject({
+    data: { nums: [-0, -2147483648, 2147483647, null, 1] },
+    errors: [{ path: ['nums', 3] }],
+  });
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+test('resumes timed Int property columns on methods, invalid numbers and thrown getters', async () => {
+  const schema = buildTestSchema('type Query { rows: [Row] } type Row { n: Int }');
+  const document = parse('{rows{__typename n}}');
+  for (const [bad, expected] of [
+    [() => 2147483648, null],
+    [
+      () => {
+        throw Error('read failed');
+      },
+      null,
+    ],
+    [() => () => 7, 7],
+  ] as const) {
+    const read = vi.fn(bad);
+    const rows = [
+      { n: -0 },
+      {
+        get n() {
+          return read();
+        },
+      },
+      { n: 2 },
+    ];
+    for (let i = 0; i < 4; i++) {
+      const request = {
+        schema,
+        document,
+        root: { rows },
+        [operationDeadline]: performance.now() + 60000,
+      };
+      const result = await execute(request);
+      expect(result.data).toEqual({ rows: [-0, expected, 2].map(n => ({ __typename: 'Row', n })) });
+      expect(result.errors?.map(e => e.path)).toEqual(
+        expected === null ? [['rows', 1, 'n']] : undefined,
+      );
+    }
+    expect(read).toHaveBeenCalledTimes(4);
+  }
+});

@@ -428,10 +428,12 @@ the same position. Use canonical built-in result coercion even when
 custom scalar hooks are present.
 In plain scalar batches, call the canonical String and ID coercers at
 separate sites so their common property results can specialize independently.
-Keep Unicode validation, integer ID conversion and scalar error handling in
+For default Int properties copy a prefix of signed 32-bit values at the
+field's normal turn. Resume with the value or failure already read. Keep
+Unicode validation, integer ID conversion and scalar error handling in
 those coercers.
 
-For untimed arrays of built-in Int results, copy the leading signed 32-bit
+For both timed and untimed arrays of built-in Int results, copy the leading signed 32-bit
 integers directly, preserving negative zero. Check for cancellation and
 deadline misses after each indexed read. At the first execution error or
 value outside this prefix, resume ordinary completion with the value
@@ -804,7 +806,9 @@ or unsupported child shapes and staged work use ordinary breadth completion.
 Resolve selected `__typename` from the concrete parent type without reading
 a source property. Fall back to ordinary completion for timed selections
 containing `__typename`, fragments, directives or multiple authored root
-selections and for timed incremental-profile work. Check
+selections and for timed incremental-profile work. Memoize the structural
+position requirement on the selected operation recipe. Preserve the same
+per-depth checks and sibling paths for timed meta-fields. Check
 the deadline before adopting projected output.
 Use canonical built-in scalar coercion
 for projected results.
