@@ -3800,6 +3800,7 @@ export class Engine<Context> {
         }
         result[index] = entry;
       }
+      if (index === length && result.length === length) return true;
     }
     for (; index < length; index++) {
       const entry = index === resume ? first : entries[index];
