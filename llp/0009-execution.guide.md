@@ -428,10 +428,12 @@ the same position. Use canonical built-in result coercion even when
 custom scalar hooks are present.
 In plain scalar batches, call the canonical String and ID coercers at
 separate sites so their common property results can specialize independently.
-For default Int properties copy a prefix of signed 32-bit values at the
-field's normal turn. Resume with the value or failure already read. Keep
-Unicode validation, integer ID conversion and scalar error handling in
-those coercers.
+Keep Unicode validation and integer ID conversion in those coercers.
+For default Int properties, coerce primitive values with the canonical
+Int coercer at the field's normal turn. Record a thrown getter or invalid
+number on its own row, then check liveness on subsequent rows. Pass the
+value already read to ordinary completion for methods, objects, missing
+required values or deadline misses.
 
 For both timed and untimed arrays of built-in Int results, copy the leading signed 32-bit
 integers directly, preserving negative zero. Check for cancellation and
