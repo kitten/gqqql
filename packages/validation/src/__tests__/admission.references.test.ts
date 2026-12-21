@@ -1,16 +1,45 @@
 import { resolveFeatures } from '@gqqql/ast/internal';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { parse } from '@gqqql/query-parser';
-import { profileSchemaFromSDL, schemaFromSDL } from '@gqqql/schema/internal';
+import { profileSchemaFromSDL, rootType, schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';
 import { policy } from './policy';
+import { AdmissionPointer } from '../admission';
 import { createContext } from '../context';
 import { ruleCompletion } from '../integration';
 import { validate } from '../internal';
 import { specifiedRules, type ValidationRule } from '../index';
 
 const schema = schemaFromSDL(parseSchema('type Query { value(n: Int): Int }'));
+
+test('admission restores a definition’s own scope after unknown fields and conditions', () => {
+  const root = rootType(schema, 'query')!;
+  const options = policy();
+  const value = {
+    field: root.fieldMap.get('value')!,
+    next: undefined,
+    listDepth: 0,
+    introspectionRoot: false,
+    ordinary: options.proofDepth,
+    introspection: options.proofDepth,
+  };
+  const scope = { type: root, fields: new Map([['value', value]]) };
+  const admission = { ...options, scopes: new Map([[root, scope]]) };
+  const operation = new AdmissionPointer(schema, admission, 'query');
+  const fragment = new AdmissionPointer(schema, admission, { typeCondition: 'Query' });
+  expect(operation.selectField('value')).toBe(value.field);
+  expect(fragment.selectCondition('Missing')).toBeUndefined();
+  expect(fragment.selectField('value')).toBeUndefined();
+  expect(fragment.selected).toBeUndefined();
+  expect(fragment.leave()).toBeUndefined();
+  expect(fragment.leave()).toBe(root);
+  expect(fragment.selectField('missing')).toBeUndefined();
+  expect(fragment.leave()).toBe(root);
+  expect(operation.selected).toBe(value);
+  expect(operation.leave()).toBe(root);
+  expect(fragment.selectField('value')).toBe(value.field);
+});
 
 test('admission shares ordered spread facts without changing bounded reference diagnostics', () => {
   for (const source of [

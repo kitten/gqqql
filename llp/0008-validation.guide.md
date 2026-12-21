@@ -40,6 +40,10 @@ contain static kinds and preparation functions, never validation contexts or doc
 
 The [rule context](../packages/validation/src/context.ts) maintains the
 current schema position and indexes definitions and fragment references.
+For static admission, each operation or fragment gets a fresh schema pointer
+with its own stack and selected field. Share its methods across definitions.
+Push the current scope even on a failed lookup so leaving an unknown field
+or condition restores the exact parent scope.
 Each built-in rule declares its hook and AST kinds beside its check. Default
 validation routes directly to the prepared checks in specification-rule order.
 Resolve configured factories in caller order on each call, including

@@ -43,10 +43,6 @@ interface AdmissionScope {
   readonly fields: ReadonlyMap<string, FieldAdmission>;
 }
 
-export interface AdmissionPointer extends SchemaPointer {
-  readonly selected: FieldAdmission | undefined;
-}
-
 export interface AdmissionPolicy {
   readonly limits: {
     readonly maxAliasesPerOperation: number;
@@ -83,43 +79,51 @@ const enum Check {
   All = Path | Count | Deny,
 }
 
-export function createAdmissionPointer(
-  schema: Schema,
-  policy: AdmissionPolicy,
-  root: OperationKind | { readonly typeCondition: string },
-): AdmissionPointer {
-  const { scopes } = policy;
-  const stack: (AdmissionScope | undefined)[] = [];
-  function condition(name: string): AdmissionScope | undefined {
-    const type = schema.types.get(name);
-    return isCompositeType(type) ? scopes.get(type) : undefined;
+// @ref LLP 0008#design-notes
+export class AdmissionPointer implements SchemaPointer {
+  private readonly stack: (AdmissionScope | undefined)[] = [];
+  private scope: AdmissionScope | undefined;
+  selected: FieldAdmission | undefined;
+
+  constructor(
+    private readonly schema: Schema,
+    private readonly policy: AdmissionPolicy,
+    root: OperationKind | { readonly typeCondition: string },
+  ) {
+    if (typeof root === 'string') {
+      const type = rootType(schema, root);
+      this.scope = type && policy.scopes.get(type);
+    } else {
+      this.scope = this.condition(root.typeCondition);
+    }
   }
-  const type = typeof root === 'string' ? rootType(schema, root) : undefined;
-  let current = typeof root === 'string' ? type && scopes.get(type) : condition(root.typeCondition);
-  let selected: FieldAdmission | undefined;
-  return {
-    get current() {
-      return current?.type;
-    },
-    get selected() {
-      return selected;
-    },
-    selectField(name) {
-      selected = current?.fields.get(name);
-      stack.push(current);
-      current = selected?.next;
-      return selected?.field;
-    },
-    selectCondition(name) {
-      stack.push(current);
-      if (name !== null) current = condition(name);
-      return current?.type;
-    },
-    leave() {
-      if (stack.length) current = stack.pop();
-      return current?.type;
-    },
-  };
+
+  private condition(name: string): AdmissionScope | undefined {
+    const type = this.schema.types.get(name);
+    return isCompositeType(type) ? this.policy.scopes.get(type) : undefined;
+  }
+
+  get current(): OutputType | undefined {
+    return this.scope?.type;
+  }
+
+  selectField(name: string): SchemaField | undefined {
+    const selected = (this.selected = this.scope?.fields.get(name));
+    this.stack.push(this.scope);
+    this.scope = selected?.next;
+    return selected?.field;
+  }
+
+  selectCondition(name: string | null): OutputType | undefined {
+    this.stack.push(this.scope);
+    if (name !== null) this.scope = this.condition(name);
+    return this.scope?.type;
+  }
+
+  leave(): OutputType | undefined {
+    if (this.stack.length) this.scope = this.stack.pop();
+    return this.scope?.type;
+  }
 }
 
 export function pendingAdmissionChecks(

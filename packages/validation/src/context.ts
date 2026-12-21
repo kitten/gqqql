@@ -31,10 +31,9 @@ import { Next, type Visitor } from '@gqqql/visitor';
 import {
   Admission,
   admitVariableType,
-  createAdmissionPointer,
+  AdmissionPointer,
   pendingAdmissionChecks,
   type AdmissionFrame,
-  type AdmissionPointer,
 } from './admission';
 import type { ValidationOptions } from './validate';
 
@@ -366,7 +365,7 @@ export function createContext(
           context.definition = node;
           pointer =
             admission && admissionPolicy
-              ? createAdmissionPointer(schema, admissionPolicy, node.operation)
+              ? new AdmissionPointer(schema, admissionPolicy, node.operation)
               : createSchemaPointer(schema, node.operation);
           break;
         case Kind.Fragment:
@@ -374,7 +373,7 @@ export function createContext(
           context.definition = node;
           pointer =
             admission && admissionPolicy
-              ? createAdmissionPointer(schema, admissionPolicy, {
+              ? new AdmissionPointer(schema, admissionPolicy, {
                   typeCondition: node.typeCondition,
                 })
               : createSchemaPointer(schema, { typeCondition: node.typeCondition });
