@@ -2469,33 +2469,34 @@ export class Engine<Context> {
     const sources = batch.sources;
     const datas = batch.datas;
     const length = datas.length;
+    let i = 0;
     if (!resolve && useProperty && builtin === canonicalIntResult && !this.errors) {
-      for (let i = 0; i < length; i++) {
+      for (; i < length; i++) {
         const source = sources[i];
-        let value: unknown;
         try {
-          value = readFieldProperty(source, name);
+          const value = readFieldProperty(source, name);
+          if (this.rootPosition.dead) {
+            quiet(value);
+            return;
+          }
+          if (value == null ? required : typeof value === 'object' || typeof value === 'function') {
+            return [i, value, undefined];
+          }
+          const output = value == null ? null : canonicalIntResult(value);
+          if (this.deadlineMisses) return [i, value, undefined];
+          datas[i][key] = output;
         } catch (cause) {
-          return [i, fieldFailure(cause), undefined];
+          const failed = createPosition(batchPosition(batch, i), key, required, datas[i]);
+          if (this.deadlineMisses) return [i, fieldFailure(cause), failed];
+          this.fail(failed, field, cause);
+          if (this.rootPosition.dead) return;
+          i++;
+          break;
         }
-        if (this.rootPosition.dead) {
-          quiet(value);
-          return;
-        }
-        if (
-          this.deadlineMisses ||
-          this.errors ||
-          typeof value !== 'number' ||
-          (value | 0) !== value
-        ) {
-          return [i, value, undefined];
-        }
-        datas[i][key] = value;
       }
-      return;
     }
     const context = this.context;
-    for (let i = 0; i < length; i++) {
+    for (; i < length; i++) {
       if (this.errors !== undefined && !isBatchAlive(batch, i)) continue;
       const source = sources[i];
       const data = datas[i];

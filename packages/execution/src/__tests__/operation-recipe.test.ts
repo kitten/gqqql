@@ -2966,3 +2966,23 @@ test('never folds a variable nested page into the literal sibling proof before a
   });
   expect(write).not.toHaveBeenCalled();
 });
+
+test('a timed Int coercion error does not reread the source array', async () => {
+  const schema = buildTestSchema('type Query {rows:[Row]} type Row {n:Int}');
+  const document = parse('{rows{__typename n}}');
+  const read = vi.fn(() => ({ n: 2147483648 }));
+  const rows = [{ n: 1 }, { n: 2 }];
+  Object.defineProperty(rows, 0, { get: read });
+  const request = {
+    schema,
+    document,
+    root: { rows },
+    [operationDeadline]: performance.now() + 60000,
+  };
+  for (let i = 0; i < 5; i++) {
+    read.mockClear();
+    const result = await execute(request);
+    expect(result.errors?.map(e => e.path)).toEqual([['rows', 0, 'n']]);
+    expect(read).toHaveBeenCalledTimes(2);
+  }
+});
