@@ -245,7 +245,9 @@ For individual errors, supply synchronous `formatError(error, info)`.
 Reject configuration of both callbacks at construction. Adapt the per-error
 callback once at startup, leaving the unconfigured request path unchanged.
 Call it once per readonly response error in order, including in each batch
-member and delivery below. Skip successes and transport rejections,
+member and delivery below. For decoded successes with only per-error
+formatting configured, return the original outcome directly. Whole-result
+formatters still receive successes. Skip per-error formatting on transport rejections,
 including invalid body encoding or JSON, unsupported media types and
 mutations over GET or HEAD. Preserve existing whole-result handling. Pass
 the private `cause`, `phase`, selected `operation`, `context` and `signal`

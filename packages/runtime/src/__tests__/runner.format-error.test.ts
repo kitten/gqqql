@@ -351,3 +351,21 @@ test('keeps subscription and incremental errors in their original delivery slots
   expect(seen).toHaveLength(4);
   expect(seen).toContainEqual(['Read', ['later']]);
 });
+
+// @ref LLP 0016#decoded-operations
+test('skips only per-error formatting on successful decoded operations and batch members', async () => {
+  const options = { schema, root: { ok: 1 }, batching: { maxOperations: 2 } };
+  const formatError = vi.fn(() => ({ message: 'unexpected error' }));
+  const errors = createRunner({ ...options, formatError });
+  const whole = createRunner({ ...options, formatResult: () => ({ data: { ok: 2 } }) });
+  const body = { query: '{ ok }' };
+  for (const [runner, ok] of [
+    [errors, 1],
+    [whole, 2],
+  ] as const) {
+    const expected = { result: { data: { ok } } };
+    expect(await runner.run(body)).toMatchObject(expected);
+    expect(await runner.run([body, body])).toMatchObject([expected, expected]);
+  }
+  expect(formatError).not.toHaveBeenCalled();
+});

@@ -489,9 +489,14 @@ export function createRunner<Context = unknown, M = undefined>(
     }
   }
 
+  function formatDecoded(outcome: OperationResult, host: Host): OperationResult {
+    if (formatOne && !outcome.result.errors?.length) return outcome;
+    return { ...outcome, result: formatOutcome(outcome, host) };
+  }
+
   async function formattedInline(body: unknown, host: Host): Promise<OperationResult> {
     const outcome = await runInline(body, host.metadata, host.signal, host);
-    return { ...outcome, result: formatOutcome(outcome, host) };
+    return formatDecoded(outcome, host);
   }
 
   async function decodedBatch(values: unknown[], metadata: M, signal: AbortSignal) {
@@ -520,9 +525,7 @@ export function createRunner<Context = unknown, M = undefined>(
         if (reuseBatchSignal && formatOne && outcome.result.errors?.length) {
           host.signal = AbortSignal.any([signal]);
         }
-        return project(
-          formatResult ? { ...outcome, result: formatOutcome(outcome, host) } : outcome,
-        );
+        return project(formatResult ? formatDecoded(outcome, host) : outcome);
       },
     );
   }
