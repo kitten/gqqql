@@ -60,7 +60,7 @@ export interface IncrementalGroup {
 export class RecipeScope implements SelectionScope {
   readonly groups: { readonly type: ObjectType; readonly fields: readonly FieldPlan[] }[] = [];
   incrementalGroups?: IncrementalGroup[];
-  conditional?: readonly FieldPlan[];
+  conditional?: { readonly type: ObjectType; readonly fields: readonly FieldPlan[] }[];
 
   constructor(
     readonly sets: readonly SelectionSet[],
@@ -257,9 +257,22 @@ export function rememberOperationRecipe(
   }
 
   const budget = existing?.budget ?? { remaining: valid ? documentBudget(template.document) : 0 };
-  const compiled = valid
-    ? buildOperationRecipe(template, budget, collect, appliesTo, collectIncremental)
-    : undefined;
+  let compiled: CompiledRecipe | undefined;
+  if (valid) {
+    const nested = { tried: false };
+    compiled = buildOperationRecipe(
+      template,
+      budget,
+      collect,
+      appliesTo,
+      collectIncremental,
+      nested,
+    );
+    // NOTE(@kitten): A wide conditional subtree must not evict the fixed part of the recipe.
+    if (!compiled && nested.tried) {
+      compiled = buildOperationRecipe(template, budget, collect, appliesTo, collectIncremental);
+    }
+  }
   let program: Program | undefined;
   if (compiled) {
     const { root } = compiled;
@@ -502,6 +515,7 @@ function buildOperationRecipe(
   collect: typeof collectFields,
   appliesTo: typeof acceptsTypeCondition,
   collectIncremental?: typeof collectIncrementalFields,
+  conditionalChildren?: { tried: boolean },
 ): CompiledRecipe | undefined {
   const delivery = collectIncremental !== undefined;
   let remaining = budget.remaining - 160 - operation.fragments.size * 40;
@@ -585,6 +599,7 @@ function buildOperationRecipe(
     setsSeen.clear();
     inspection.push(...scope.sets);
     let fixed = true;
+    let fieldConditionsOnly = true;
     while (inspection.length) {
       const set = inspection.pop()!;
       if (setsSeen.has(set)) continue;
@@ -592,7 +607,10 @@ function buildOperationRecipe(
       remaining -= 40 * set.selections.length;
       if (remaining < 0) return;
       for (const node of set.selections) {
-        if (hasVariableDirective(node, delivery)) fixed = false;
+        if (hasVariableDirective(node, delivery)) {
+          fixed = false;
+          if (node.kind !== Kind.Field) fieldConditionsOnly = false;
+        }
         if (
           node.kind === Kind.InlineFragment &&
           appliesTo(operation.schema, type, node.typeCondition)
@@ -611,18 +629,33 @@ function buildOperationRecipe(
     if (!fixed) {
       needsIndex = true;
       policyFree = false;
+      const root = scope === operation.root;
       if (
-        scope === operation.root &&
+        fieldConditionsOnly &&
         !delivery &&
         !operation.hasFragmentArguments &&
-        operation.operation.operation === 'query' &&
-        distinctSiblings(scope.sets[0])
+        (root
+          ? operation.operation.operation === 'query' && distinctSiblings(scope.sets[0])
+          : conditionalChildren)
       ) {
-        const fields = bakeFields(
-          collect(operation, scope, type, EMPTY_VALUES, false, undefined, false, undefined, true),
+        const candidates = collect(
+          operation,
+          scope,
+          type,
+          EMPTY_VALUES,
+          false,
+          undefined,
+          false,
+          undefined,
+          true,
         );
+        // Inclusion can change a merged field's first node, child sets and position.
+        if (candidates.some(field => field.mergedNodes?.some(node => node.directives.length)))
+          continue;
+        if (!root) conditionalChildren!.tried = true;
+        const fields = bakeFields(candidates);
         if (!fields) return;
-        bake(scope).conditional = fields;
+        (bake(scope).conditional ??= []).push({ type, fields });
       }
       continue;
     }
@@ -640,7 +673,11 @@ function buildOperationRecipe(
       }
 
       const target = bake(scope);
-      (target.incrementalGroups ??= []).push({ type, fields: incFields, deferred: bakedDeferred });
+      (target.incrementalGroups ??= []).push({
+        type,
+        fields: incFields,
+        deferred: bakedDeferred,
+      });
       if (bakedDeferred.length === 0) target.groups.push({ type, fields: incFields });
     } else {
       const fields = bakeFields(collect(operation, scope, type, EMPTY_VALUES));

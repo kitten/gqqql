@@ -159,7 +159,12 @@ including omitted arguments with defaults. Keep fixed parents and bind
 locals anew. For ordinary queries without fragment bindings, a flat root
 of distinct field keys with at least one unconditional field can retain
 descriptors in source order. Filter them against current variables before
-dispatch. Collect other variable-dependent scopes normally. Never cache
+dispatch. In non-incremental descendants without fragment bindings, retain
+a separate candidate group per concrete type when only fields have variable
+inclusion and every merged field is unconditional. Expand fixed spreads
+in encounter order. Filter candidates against current variables and reuse
+their fixed child groups. Fall back to the original fixed scope budget if
+these optional groups would exceed it. Collect other variable-dependent scopes normally. Never cache
 a selected group for a particular input or treat a conditional group as fixed
 for projection. A cost branch tests the current coerced variable independently
 of field collection. Charge each test and total 64 accounting bytes from

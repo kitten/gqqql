@@ -2655,3 +2655,75 @@ test('replays recurring abstract peer and merged scope deadline checks on cost h
     now.mockRestore();
   }
 });
+
+test('filters nested candidates per concrete type without losing static fragment children', async () => {
+  const schema = buildTestSchema(`
+    type Query { nodes: [Node!]! }
+    interface Node { id: Int }
+    type A implements Node { id: Int child: A }
+    type B implements Node { id: Int other: Int }
+  `);
+  const document = parse(`
+    query($on:Boolean!) { nodes {
+      ... on A { ...Fixed mid:id @skip(if:$on) ...Fixed }
+      ... on B { mid:other @include(if:$on) }
+      last:id
+    }}
+    fragment Fixed on A { child { id id } }
+  `);
+  const root = {
+    nodes: [
+      { __typename: 'A', id: 1, child: { id: 2 } },
+      { __typename: 'B', id: 3, other: 4 },
+    ],
+  };
+  for (const on of [false, true, false, true]) {
+    const result = await execute({ schema, document, variables: { on }, root });
+    expect(JSON.stringify(result.data)).toBe(
+      JSON.stringify({
+        nodes: [
+          { child: { id: 2 }, ...(!on && { mid: 1 }), last: 1 },
+          { ...(on && { mid: 4 }), last: 3 },
+        ],
+      }),
+    );
+  }
+  const scope = findOperationRecipe(document, schema, null)!.root.groups[0].fields[0].children;
+  expect(scope).toMatchObject({
+    conditional: expect.arrayContaining([
+      expect.objectContaining({ type: expect.objectContaining({ name: 'A' }) }),
+      expect.objectContaining({ type: expect.objectContaining({ name: 'B' }) }),
+    ]),
+  });
+});
+
+test('collects overlapping conditional nodes and variable spreads in encounter order', async () => {
+  const document = parse(`query($on:Boolean!) {
+    row { first:row @include(if:$on){ one } two ...Shared @skip(if:$on) first:row { two } ...Shared }
+  } fragment Shared on Row { one }`);
+  const root = { row: { one: 1, two: 2, row: { one: 3, two: 4 } } };
+  for (const on of [false, true, false, true]) {
+    const result = await execute({ schema, document, root, variables: { on } });
+    expect(JSON.stringify(result.data)).toBe(
+      JSON.stringify({
+        row: on
+          ? { first: { one: 3, two: 4 }, two: 2, one: 1 }
+          : { two: 2, one: 1, first: { two: 4 } },
+      }),
+    );
+  }
+});
+
+test('keeps the fixed parent when conditional descendants exceed the shared budget', async () => {
+  const fields = Array.from({ length: 500 }, (_, i) => 'a' + i + ':one').join(' ');
+  const document = parse(
+    'query($on:Boolean!){ row { two row @include(if:$on) {' + fields + '} } }',
+  );
+  for (const on of [false, true, false]) {
+    expect(
+      await execute({ schema, document, variables: { on }, root: { row: { two: 2, row: null } } }),
+    ).toEqual({ data: { row: on ? { two: 2, row: null } : { two: 2 } } });
+  }
+  const root = findOperationRecipe(document, schema, null)!.root;
+  expect(root.groups[0].fields[0].children).not.toHaveProperty('conditional', expect.anything());
+});
