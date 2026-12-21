@@ -147,15 +147,12 @@ export function prepareRunner<Context, Metadata = undefined>(
     if (milliseconds !== Infinity) return performance.now() + milliseconds;
   }
 
-  const enforceInputPolicies =
+  const alwaysCheckInputs =
     security.limits.maxOperationCost !== Infinity ||
     (active.fieldPolicies !== undefined &&
-      (queryMs !== Infinity ||
-        mutationMs !== Infinity ||
-        security.deadlines.subscriptionEventMs !== Infinity ||
-        Object.values(active.fieldPolicies).some(
-          policy => 'pagination' in policy || 'bulkIds' in policy,
-        )));
+      Object.values(active.fieldPolicies).some(
+        policy => 'pagination' in policy || 'bulkIds' in policy,
+      ));
 
   const expansion =
     security.limits.maxResponseNodes === Infinity &&
@@ -175,6 +172,7 @@ export function prepareRunner<Context, Metadata = undefined>(
     context: Context | undefined,
     signal?: AbortSignal,
     deadline?: number | ExecutionDeadline,
+    subscription = false,
   ): ExecutionIntegrationOptions<Context> {
     return {
       schema,
@@ -196,7 +194,13 @@ export function prepareRunner<Context, Metadata = undefined>(
       signal,
       [operationDeadline]: deadline,
       [subscriptionEventDeadline]: security.deadlines.subscriptionEventMs,
-      [operationCost]: enforceInputPolicies ? security.limits.maxOperationCost : undefined,
+      [operationCost]:
+        alwaysCheckInputs ||
+        (active.fieldPolicies !== undefined &&
+          (deadline !== undefined ||
+            (subscription && security.deadlines.subscriptionEventMs !== Infinity)))
+          ? security.limits.maxOperationCost
+          : undefined,
       [responseLimits]: expansion,
       maxFieldErrors: security.limits.maxFieldErrors,
       [validatedDocument]: true,

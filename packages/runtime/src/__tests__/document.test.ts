@@ -2,6 +2,9 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#decisions
 import type { Document } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
+import { operationCost } from '@gqqql/execution/internal';
+import { schemaFromSDL } from '@gqqql/schema';
+import { parseSchema } from '@gqqql/schema-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { admissionBoundsOf, parseBounded } from '@gqqql/query-parser/internal';
 import { inputPlan } from '@gqqql/values/internal';
@@ -474,4 +477,28 @@ test('startup seeding skips sources that would exceed the UTF-8 budget without e
   expect(runner.readDocument('first', undefined)).toBe(admitted[0]);
   expect(runner.readDocument('overflow', undefined)).not.toBe(admitted[1]);
   expect(runner.readDocument('first', undefined)).not.toBe(admitted[0]);
+});
+
+test('only the selected operation deadline enables a cost-only policy walk', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { hello: String }'), {
+    fieldPolicies: { 'Query.hello': { costWeight: 3 } },
+  });
+  const runner = prepareRunner({
+    schema,
+    security: { deadlines: { mutationMs: 10, subscriptionEventMs: 20 } },
+  });
+  const document = runner.readDocument(query, undefined);
+  const request = (deadline?: number, subscription = false) =>
+    runner.executionRequest(
+      schema,
+      document,
+      { documentKey: query },
+      undefined,
+      undefined,
+      deadline,
+      subscription,
+    );
+  expect(request()[operationCost]).toBeUndefined();
+  expect(request(10)[operationCost]).toBe(Infinity);
+  expect(request(undefined, true)[operationCost]).toBe(Infinity);
 });

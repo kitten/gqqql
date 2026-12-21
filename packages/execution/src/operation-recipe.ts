@@ -124,6 +124,7 @@ export type CostPlan =
 
 export interface InputRecipe {
   cost?: CostPlan;
+  inputs?: CostPlan;
   readonly policyFree: boolean;
   readonly policyScopes: number | undefined;
   readonly budget: { remaining: number };

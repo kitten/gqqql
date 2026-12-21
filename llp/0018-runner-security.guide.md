@@ -415,10 +415,16 @@ Finish the first object in traversal order before charging the rest of
 its group. Preserve deadline checks and input error order. Check the
 deadline when indexing a new field or condition and on each newly opened
 concrete scope. Charge the sum at every use with its own list multiplicity.
-With an unlimited ceiling, no deadlines and only cost declarations, skip
-the walk entirely. With an unlimited ceiling a fixed recipe can omit the walk
+With an unlimited ceiling and only cost declarations, skip the walk
+when the selected operation has no applicable deadline. A mutation or
+subscription event deadline alone cannot activate checks on a query.
+Apply the event deadline to subscription input as before. With an unlimited ceiling a fixed recipe can omit the walk
 when no selected concrete field has a pagination or bulk ID policy.
-Keep the timed walk when that recipe lacks an exact scope count.
+Without an exact scope count, use the walk to learn the recurring checks.
+Record completed input-only walks that encountered no input policies under
+the same bounded inclusion tests as structural costs. Store them separately
+because input-only grouping and deadline counts can differ. Never use an
+input-only result to authorize a finite ceiling.
 
 With a finite ceiling, fold structural costs into the existing bounded
 [operation recipe](0009-execution.guide.md#operation-recipes) only after a

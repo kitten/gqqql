@@ -78,11 +78,12 @@ function rememberCost(
   trace: CostTrace,
   variables: ValueMap,
   total: number,
+  slot: 'cost' | 'inputs',
 ): void {
   const conditions = trace.conditions;
   if (conditions && conditions.size > maxConditions) return;
 
-  let plan = recipe.cost;
+  let plan = recipe[slot];
   let parent: Extract<CostPlan, { variable: string }> | undefined;
   let side: 'yes' | 'no' = 'yes';
   while (plan) {
@@ -110,7 +111,7 @@ function rememberCost(
   }
   recipe.budget.remaining -= bytes;
   if (parent) parent[side] = branch;
-  else recipe.cost = branch;
+  else recipe[slot] = branch;
 }
 
 function listDepth(field: SchemaField): number {
@@ -1367,7 +1368,7 @@ export function prepareFieldPolicies(
   validated: boolean,
   recipe?: InputRecipe,
 ): Coercion | ErrorRecord {
-  let plan = ceiling === Infinity ? undefined : recipe?.cost;
+  let plan = ceiling === Infinity ? recipe?.inputs : recipe?.cost;
   while (plan && 'variable' in plan) {
     plan = InputPlan.variable(variables, plan.variable) === true ? plan.yes : plan.no;
   }
@@ -1419,8 +1420,7 @@ function walkFieldPolicies(
   const cache = schemaCache(schema);
   const mode = ceiling === Infinity ? 'inputOnly' : 'withCost';
   const fragmentBindings = operation.bindings;
-  let trace: CostTrace | undefined =
-    recipe && ceiling !== Infinity && !fragmentBindings ? { scopes: 0 } : undefined;
+  let trace: CostTrace | undefined = recipe && !fragmentBindings ? { scopes: 0 } : undefined;
   const analysis = fragmentBindings
     ? analyzeFragmentArguments(
         operation,
@@ -1650,7 +1650,10 @@ function walkFieldPolicies(
     applied: AppliedField | undefined,
     soleRoot = false,
   ): number | ErrorRecord {
-    if (ceiling === Infinity) return 1;
+    if (ceiling === Infinity) {
+      if (applied) trace = undefined;
+      return 1;
+    }
 
     const multiplier = policy?.costMultiplier;
     const size =
@@ -2072,7 +2075,8 @@ function walkFieldPolicies(
     }
   }
 
-  if (recipe && trace) rememberCost(recipe, trace, variables, cost);
+  if (recipe && trace)
+    rememberCost(recipe, trace, variables, cost, ceiling === Infinity ? 'inputs' : 'cost');
   if (!hasPolicies) return coercion;
   return wrapPolicyCoercion(coercion, policies!, rootApplied);
 }

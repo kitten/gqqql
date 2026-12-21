@@ -2868,3 +2868,40 @@ test('resumes timed Int property columns on methods, invalid numbers and thrown 
     expect(read).toHaveBeenCalledTimes(4);
   }
 });
+
+test('isolates unlimited input proofs from cost and checks the other inclusion branch', async () => {
+  const schema = schemaFromSDL(
+    parseSchema('type Query { view: View } type View { n: Int page(first: Int): Int }'),
+    {
+      fieldPolicies: { 'View.page': { pagination: { sizeArgument: 'first', maxSize: 5 } } },
+    },
+  );
+  const document = parse(
+    'query($show:Boolean!,$n:Int!){view{n page(first:$n) @include(if:$show)}}',
+  );
+  const load = vi.fn(() => ({ n: 1 }));
+  const run = (show: boolean, n: number, limit = Infinity) =>
+    execute({
+      schema,
+      document,
+      variables: { show, n },
+      plainResolvers: { 'Query.view': load, 'View.page': (_p, args) => args.first },
+      ...{ [operationCost]: limit },
+    });
+  for (let i = 0; i < 4; i++) expect(await run(false, -1)).toEqual({ data: { view: { n: 1 } } });
+  const program = findOperationRecipe(document, schema, null)!;
+  expect(program.inputs).toMatchObject({ variable: 'show', no: { total: 0, scopes: 2 } });
+  expect(program.cost).toBeUndefined();
+  load.mockClear();
+  expect(await run(false, 0, 1)).toMatchObject({
+    errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+  });
+  expect(await run(true, -1)).toMatchObject({
+    errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }],
+  });
+  expect(load).not.toHaveBeenCalled();
+  expect(await run(true, 20)).toEqual({ data: { view: { n: 1, page: 5 } } });
+  expect(await run(false, -1, 2)).toEqual({ data: { view: { n: 1 } } });
+  expect(program.cost).toMatchObject({ variable: 'show', no: { total: 2 } });
+  expect(program.inputs).not.toHaveProperty('yes');
+});

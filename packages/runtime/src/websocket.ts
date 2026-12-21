@@ -247,6 +247,7 @@ export function createWebSocketRunner<Context = unknown, M = undefined>(
             context,
             signal,
             deadlineAt(selected),
+            selected.operation === 'subscription',
           );
           onPhase?.('plan', selection, metadata, undefined, id);
           notifyOperation?.(

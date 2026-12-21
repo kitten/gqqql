@@ -807,6 +807,7 @@ export function createRunner<Context = unknown, M = undefined>(
                 ? (request.executionSignal?.() ?? request.signal)
                 : undefined,
           deadline ?? expires,
+          subscription,
         );
         const executeStart = onPhase ? performance.now() : 0;
         if (controller) {
