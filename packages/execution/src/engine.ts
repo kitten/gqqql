@@ -162,10 +162,34 @@ interface ColumnBatch {
   readonly key: Key | undefined;
   readonly required: boolean;
   readonly targets: readonly Data[] | unknown[];
-  readonly indices?: readonly number[];
+  readonly indices: readonly number[] | undefined;
   readonly sources: readonly unknown[];
   readonly datas: readonly Data[];
-  positions?: (Position | undefined)[];
+  positions: (Position | undefined)[] | undefined;
+}
+
+// @ref LLP 0009#executor
+function createColumnBatch(
+  parent: Position | ColumnBatch,
+  key: Key | undefined,
+  required: boolean,
+  targets: ColumnBatch['targets'],
+  sources: readonly unknown[],
+  datas: readonly Data[],
+  indices?: readonly number[],
+): ColumnBatch {
+  return {
+    listDepth: key === undefined ? parent.listDepth + 1 : parent.listDepth,
+    depth: parent.depth + 1,
+    parent,
+    key,
+    required,
+    targets,
+    indices,
+    sources,
+    datas,
+    positions: undefined,
+  };
 }
 
 const emptyTargets: Target[] = [];
@@ -2633,17 +2657,19 @@ export class Engine<Context> {
     if (!count) return;
     childSources.length = count;
     childDatas.length = count;
-    this.enqueueBatch(field.children!, objectType, {
-      listDepth: batch.listDepth,
-      depth: batch.depth + 1,
-      parent: batch,
-      key: field.responseKey,
-      required: !field.nullable,
-      targets: batch.datas,
-      indices,
-      sources: childSources,
-      datas: childDatas,
-    });
+    this.enqueueBatch(
+      field.children!,
+      objectType,
+      createColumnBatch(
+        batch,
+        field.responseKey,
+        !field.nullable,
+        batch.datas,
+        childSources,
+        childDatas,
+        indices,
+      ),
+    );
   }
 
   private completeDirectObjectBatch(
@@ -3641,16 +3667,11 @@ export class Engine<Context> {
       if (i === length) {
         result.length = length;
         if (length && (this.errors === undefined || isAlive(position))) {
-          this.enqueueBatch(scope, object, {
-            listDepth: position.listDepth + 1,
-            depth: position.depth + 1,
-            parent: position,
-            key: undefined,
-            required,
-            targets: result,
-            sources: entries,
-            datas: result as Data[],
-          });
+          this.enqueueBatch(
+            scope,
+            object,
+            createColumnBatch(position, undefined, required, result, entries, result as Data[]),
+          );
         }
         return;
       }

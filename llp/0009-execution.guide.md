@@ -368,6 +368,9 @@ Index larger waves by scope and then type to bound repeated searches.
 Construct root, cursor and queued work with the same slots in the same
 order. Only cursor work carries a prepared field list. Queued work binds
 the fields at dispatch. Keep the batch slot when converting to records.
+Give list and child columns the same slots for indices and positions.
+Allocate the arrays only when needed. A list column increases list depth
+and a child field column preserves it. Both advance the response depth.
 Dispatch fields across their ready parents, with one batch call for the
 group. The mutation root advances serially. Loaders drain at the current
 boundary before the next ready depth.
