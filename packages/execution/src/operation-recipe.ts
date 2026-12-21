@@ -14,6 +14,7 @@ import {
   type Schema,
 } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type CoercionResult, type ValueMap } from '@gqqql/values';
+import type { FieldShape } from './request-field';
 import type {
   appliesTo as acceptsTypeCondition,
   collectFields,
@@ -418,27 +419,34 @@ export function useOperationRecipe(
   };
 }
 
+// @ref LLP 0009#field-plans
 export function fieldRecord(
-  name: string,
-  responseKey: string,
+  node: Field,
   definition: FieldPlan['definition'],
   parentType: ObjectType,
-  namedReturnType: FieldPlan['namedReturnType'],
-  coordinate: string | undefined,
-  nullable: boolean,
-  node: Field,
+  shape: FieldShape,
   children: SelectionScope | undefined,
-): FieldPlan {
+  mergedNodes?: readonly Field[],
+  streamSuppressed?: boolean,
+  dispatch?: DispatchField[typeof dispatchStep],
+  layout?: ArgumentLayout,
+  builtin = false,
+): DispatchField {
   return {
-    name,
-    responseKey,
+    name: node.name,
+    responseKey: node.alias ?? node.name,
     definition,
     parentType,
-    namedReturnType,
-    coordinate,
-    nullable,
+    namedReturnType: shape.namedReturnType,
+    coordinate: shape.coordinate,
+    nullable: shape.nullable,
     node,
     children,
+    mergedNodes,
+    streamSuppressed,
+    [dispatchStep]: dispatch,
+    [inputStep]: layout,
+    [builtinStep]: builtin,
   };
 }
 
@@ -643,23 +651,20 @@ function buildOperationRecipe(
           layout = argumentLayout(operation.schema, definition.arguments, shape.node.arguments);
         }
       }
-      fields.push({
-        name: shape.name,
-        responseKey: shape.responseKey,
-        definition,
-        parentType: shape.parentType,
-        namedReturnType: shape.namedReturnType,
-        coordinate,
-        nullable: shape.nullable,
-        node: shape.node,
-        children: nested,
-        mergedNodes: shape.mergedNodes,
-        streamSuppressed,
-        [dispatchStep]: definition.arguments.length ? undefined : step(shape),
-        [inputStep]: layout,
-        [builtinStep]:
+      fields.push(
+        fieldRecord(
+          shape.node,
+          definition,
+          shape.parentType,
+          shape,
+          nested,
+          shape.mergedNodes,
+          streamSuppressed,
+          definition.arguments.length ? undefined : step(shape),
+          layout,
           layout !== undefined && builtinArguments(operation.schema, definition.arguments),
-      });
+        ),
+      );
       const result = shape.namedReturnType;
       if (!children || !result) continue;
       if (result.kind === Kind.ObjectType) queue.push({ scope: children, type: result });

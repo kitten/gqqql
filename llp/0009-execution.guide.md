@@ -44,7 +44,11 @@ when ordinary completion takes over.
 Build a request-local execution view for each execution or delivery. Compile
 fields lazily per concrete type and selection scope when a document plan
 supplies no group. Fields hold the response key,
-definition, child scope and nullability. Collection evaluates directives and
+definition, child scope and nullability. Construct collected, merged and
+prepared fields with one layout. Reserve the merge and dispatch slots on
+each field. Only recipe construction supplies prepared steps and argument
+layouts. Keep these internal slots behind the resolver views.
+Collection evaluates directives and
 merges in first-seen response order. Collect fields once for a reusable
 selection scope, concrete object type and set of bindings. Share those
 fields across phases of the execution and events of the same subscription;

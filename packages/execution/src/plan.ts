@@ -251,28 +251,13 @@ function fieldPlan(
   shapes = fieldShapes(operation.schema, type),
   variables?: ValueMap,
 ): FieldPlan {
-  const { coordinate, namedReturnType, nullable } = fieldShape(
-    shapes,
-    operation.schema,
-    type,
-    definition,
-  );
+  const shape = fieldShape(shapes, operation.schema, type, definition);
   const child = !node.selectionSet
     ? undefined
     : variables
-      ? boundScope(operation.bindings!, [{ set: node.selectionSet, variables }], coordinate)
+      ? boundScope(operation.bindings!, [{ set: node.selectionSet, variables }], shape.coordinate)
       : scopeFor(operation.scopes, [node.selectionSet]);
-  return fieldRecord(
-    node.name,
-    node.alias ?? node.name,
-    definition,
-    type,
-    namedReturnType,
-    coordinate,
-    nullable,
-    node,
-    child,
-  );
+  return fieldRecord(node, definition, type, shape, child);
 }
 
 export function appliesTo(schema: Schema, type: ObjectType, condition: string | null): boolean {
@@ -525,25 +510,29 @@ function mergeFields(
 ): FieldPlan {
   const first = fields[0];
   const mergedNodes = fields.map(field => field.node);
-  const merged = {
-    ...first,
+  const children = first.children
+    ? operation.bindings
+      ? boundScope(
+          operation.bindings,
+          fields.flatMap(field =>
+            field.children ? entriesFor(operation.bindings!, field.children) : [],
+          ),
+          first.coordinate,
+        )
+      : scopeFor(
+          operation.scopes,
+          mergedNodes.flatMap(node => (node.selectionSet ? [node.selectionSet] : [])),
+        )
+    : undefined;
+  const merged = fieldRecord(
+    first.node,
+    first.definition,
+    first.parentType,
+    first,
+    children,
     mergedNodes,
-    children: first.children
-      ? operation.bindings
-        ? boundScope(
-            operation.bindings,
-            fields.flatMap(field =>
-              field.children ? entriesFor(operation.bindings!, field.children) : [],
-            ),
-            first.coordinate,
-          )
-        : scopeFor(
-            operation.scopes,
-            mergedNodes.flatMap(node => (node.selectionSet ? [node.selectionSet] : [])),
-          )
-      : undefined,
-    ...(incremental && { streamSuppressed: true }),
-  };
+    incremental || undefined,
+  );
   if (operation.bindings) {
     operation.bindings.fields.set(
       merged,

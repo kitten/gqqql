@@ -8,11 +8,11 @@ import {
 } from '@gqqql/schema/internal';
 import type { FieldPlan } from './plan';
 
-type Shape = Pick<FieldPlan, 'namedReturnType' | 'coordinate' | 'nullable'>;
-type TypeFields = WeakMap<ObjectType, WeakMap<SchemaField, Shape>>;
+export type FieldShape = Pick<FieldPlan, 'namedReturnType' | 'coordinate' | 'nullable'>;
+type TypeFields = WeakMap<ObjectType, WeakMap<SchemaField, FieldShape>>;
 const shapesBySchema = new WeakMap<Schema, TypeFields>();
 
-export function fieldShapes(schema: Schema, type: ObjectType): WeakMap<SchemaField, Shape> {
+export function fieldShapes(schema: Schema, type: ObjectType): WeakMap<SchemaField, FieldShape> {
   let types = shapesBySchema.get(schema);
   if (!types) shapesBySchema.set(schema, (types = new WeakMap()));
   let fields = types.get(type);
@@ -21,11 +21,11 @@ export function fieldShapes(schema: Schema, type: ObjectType): WeakMap<SchemaFie
 }
 
 export function fieldShape(
-  cache: WeakMap<SchemaField, Shape>,
+  cache: WeakMap<SchemaField, FieldShape>,
   schema: Schema,
   type: ObjectType,
   definition: SchemaField,
-): Shape {
+): FieldShape {
   let shape = cache.get(definition);
   if (!shape) {
     cache.set(
