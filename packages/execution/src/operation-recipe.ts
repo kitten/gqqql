@@ -98,6 +98,7 @@ export type RecipeScopeIndex = ScopeIndex & { [recipeKey]?: RecipeScopeMap };
 interface Attempt {
   readonly operation: Operation;
   readonly program?: Program;
+  readonly fallback?: InputRecipe;
 }
 
 interface SharedPlan extends Attempt {
@@ -121,14 +122,17 @@ export type CostPlan =
   | { readonly total: number; readonly scopes: number }
   | { readonly variable: string; yes?: CostPlan; no?: CostPlan };
 
-export interface CompiledRecipe {
+export interface InputRecipe {
   cost?: CostPlan;
   readonly policyFree: boolean;
   readonly policyScopes: number | undefined;
   readonly budget: { remaining: number };
+  readonly fieldInputs?: ArgumentRecipes;
+}
+
+export interface CompiledRecipe extends InputRecipe {
   readonly root: RecipeScope;
   readonly read: OperationRecipe | undefined;
-  readonly fieldInputs: ArgumentRecipes | undefined;
 }
 
 interface Program extends CompiledRecipe {
@@ -233,6 +237,18 @@ export function findOperationRecipe(
   if (entry.budget.remaining >= 160) return null;
 }
 
+// @ref LLP 0018#before-execution
+export function fallbackInputs(plan: OperationPlan, host?: RecipeCache): InputRecipe | undefined {
+  const entry = (host ?? programs).get(plan.document);
+  if (typeof entry !== 'object' || entry.schema.deref() !== plan.schema) return;
+  const attempt =
+    entry.operation === plan.operation
+      ? entry
+      : entry.others?.find(item => item.operation === plan.operation);
+  if (host && attempt?.fallback) entry.recent = true;
+  return attempt?.fallback;
+}
+
 export function rememberOperationRecipe(
   template: OperationPlan,
   asyncLists: boolean,
@@ -306,9 +322,28 @@ export function rememberOperationRecipe(
       cursorTarget,
     };
   }
-  if (!program) budget.remaining = Math.max(0, budget.remaining - 64);
+  let fallback: InputRecipe | undefined;
+  if (!program) {
+    budget.remaining = Math.max(0, budget.remaining - 64);
+    const { operation } = template;
+    // The ordinary root collector does not record conditions in the cost trace.
+    if (
+      valid &&
+      budget.remaining >= 128 &&
+      !template.hasFragmentArguments &&
+      !collectIncremental &&
+      operation.operation !== 'subscription' &&
+      (!operation.variables.length ||
+        operation.selectionSet.selections.every(
+          node => node.kind === Kind.Field && !node.directives.length,
+        ))
+    ) {
+      budget.remaining -= 64;
+      fallback = { budget, policyFree: false, policyScopes: undefined };
+    }
+  }
   if (existing) {
-    (existing.others ??= []).push({ operation: template.operation, program });
+    (existing.others ??= []).push({ operation: template.operation, program, fallback });
   } else {
     cache.set(template.document, {
       schema: new WeakRef(template.schema),
@@ -318,6 +353,7 @@ export function rememberOperationRecipe(
       operation: template.operation,
       budget,
       program,
+      fallback,
     });
   }
   return program;

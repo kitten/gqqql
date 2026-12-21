@@ -35,12 +35,7 @@ import {
   type operationDeadline,
 } from './deadline';
 import type { Coercion } from './engine';
-import {
-  RecipeScope,
-  type ChildCost,
-  type CompiledRecipe,
-  type CostPlan,
-} from './operation-recipe';
+import { RecipeScope, type ChildCost, type InputRecipe, type CostPlan } from './operation-recipe';
 import {
   appliesTo,
   collectFields,
@@ -79,7 +74,7 @@ interface CostTrace {
 const maxConditions = 4;
 
 function rememberCost(
-  recipe: CompiledRecipe,
+  recipe: InputRecipe,
   trace: CostTrace,
   variables: ValueMap,
   total: number,
@@ -1370,7 +1365,7 @@ export function prepareFieldPolicies(
   ceiling: number,
   deadline: DeadlineOptions[typeof operationDeadline],
   validated: boolean,
-  recipe?: CompiledRecipe,
+  recipe?: InputRecipe,
 ): Coercion | ErrorRecord {
   let plan = ceiling === Infinity ? undefined : recipe?.cost;
   while (plan && 'variable' in plan) {
@@ -1416,7 +1411,7 @@ function walkFieldPolicies(
   ceiling: number,
   deadline: DeadlineOptions[typeof operationDeadline],
   validated: boolean,
-  recipe: CompiledRecipe | undefined,
+  recipe: InputRecipe | undefined,
   childCost: ChildCost | undefined,
 ): Coercion | ErrorRecord {
   const schema = operation.schema;

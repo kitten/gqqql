@@ -2727,3 +2727,45 @@ test('keeps the fixed parent when conditional descendants exceed the shared budg
   const root = findOperationRecipe(document, schema, null)!.root;
   expect(root.groups[0].fields[0].children).not.toHaveProperty('conditional', expect.anything());
 });
+
+test('retains only bounded cost evidence for oversized plans and rechecks stricter ceilings', async () => {
+  const aliases = Array.from({ length: 450 }, (_, i) => 'a' + i + ':one').join(' ');
+  const document = parse(
+    'query Wide($on:Boolean!) {row {' +
+      aliases +
+      ' row {two @include(if:$on)}}} query Small {row{two}}',
+  );
+  const load = vi.fn(() => null);
+  const run = (on: boolean, ceiling: number, operationName = 'Wide') =>
+    execute({
+      schema,
+      document,
+      operationName,
+      variables: { on },
+      plainResolvers: { 'Query.row': load },
+      ...{ [operationCost]: ceiling },
+    });
+  for (let i = 0; i < 5; i++) expect(await run(false, 452)).toEqual({ data: { row: null } });
+  expect(findOperationRecipe(document, schema, 'Wide')).toBeUndefined();
+  const row = schema.types.get('Row')!;
+  if (row.kind !== Kind.ObjectType) throw Error('Expected object');
+  const lookup = vi.spyOn(row.fieldMap, 'get');
+  try {
+    await run(false, 452);
+    expect(lookup).not.toHaveBeenCalled();
+    load.mockClear();
+    for (const [on, limit] of [
+      [true, 452],
+      [false, 451],
+    ] as const) {
+      expect(await run(on, limit)).toMatchObject({
+        errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+      });
+    }
+    expect(load).not.toHaveBeenCalled();
+    expect(await run(true, 453)).toEqual({ data: { row: null } });
+    expect(await run(false, 2, 'Small')).toEqual({ data: { row: null } });
+  } finally {
+    lookup.mockRestore();
+  }
+});

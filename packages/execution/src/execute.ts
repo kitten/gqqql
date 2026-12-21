@@ -62,9 +62,10 @@ import {
   hasBuiltinArguments,
   type RecipeCache,
   findOperationRecipe,
+  fallbackInputs,
   rememberOperationRecipe,
   useOperationRecipe,
-  type CompiledRecipe,
+  type InputRecipe,
 } from './operation-recipe';
 import {
   defaultField,
@@ -164,7 +165,7 @@ function prepareOperation<Context>(
   request: ExecutionRequest<Context>,
   template: OperationPlan,
   inputs?: InputPlan,
-  recipe?: CompiledRecipe,
+  recipe?: InputRecipe,
   deadline = (request as DeadlineOptions)[operationDeadline],
 ) {
   const { scalars } = request;
@@ -372,7 +373,7 @@ function executeTemplate<Context>(
   inputs: InputPlan | undefined,
   cancellation: AbortSource | undefined,
   asyncLists: boolean,
-  recipe?: CompiledRecipe,
+  recipe?: InputRecipe,
   cursor?: boolean,
 ): PromiseOrValue<GraphQLResult> {
   const deadline = (request as DeadlineOptions)[operationDeadline];
@@ -545,7 +546,7 @@ export function executeValidated<Context>(
     );
     if (timedStaged || template.delivery) {
       let plan = template;
-      let recipe: CompiledRecipe | undefined;
+      let recipe: InputRecipe | undefined;
       if (prior === null && operation.operation !== 'subscription') {
         const valid = checked || !validate(schema, document).length;
         const admitted = rememberOperationRecipe(
@@ -578,8 +579,17 @@ export function executeValidated<Context>(
         incrementalOptions,
       ).run(request.root);
     }
+    const useFallback =
+      reuse && (request as ExecutionIntegrationOptions<Context>)[operationCost] !== undefined;
     if (prior === undefined) {
-      return executeTemplate(request, template, inputs, cancellation, asyncLists);
+      return executeTemplate(
+        request,
+        template,
+        inputs,
+        cancellation,
+        asyncLists,
+        useFallback ? fallbackInputs(template, cache) : undefined,
+      );
     }
 
     const valid = checked || !validate(schema, document).length;
@@ -598,7 +608,7 @@ export function executeValidated<Context>(
       inputs,
       cancellation,
       asyncLists,
-      recipe,
+      recipe ?? (useFallback ? fallbackInputs(template, cache) : undefined),
     );
   } catch (error) {
     if (!isRequestProblem(error)) throw error;

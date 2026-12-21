@@ -444,6 +444,12 @@ count. Multiply by the current positive page after charging the root.
 Reuse the child estimate only when the sum fits. Failing that, continue
 the same walk without repeating root coercion.
 
+When the full recipe does not fit, an admitted operation can retain
+only its structural estimate under the same document and schema checks.
+The ordinary root collector does not trace directive tests. Restrict this
+fallback to operations without variables or with direct, directive-free
+root fields. Keep the ordinary walk for live root policies on this route.
+
 Use the ordinary walk for missing branches, exhausted budgets, fragment
 bindings, zero list sizes, and live policies or sizes below the root or
 among multiple roots. Check every input even under zero multiplicity. Never
