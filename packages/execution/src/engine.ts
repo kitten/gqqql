@@ -2388,51 +2388,37 @@ export class Engine<Context> {
         ? namedType
         : undefined;
 
+    let prefetched: ScalarResume | undefined;
     if (leaf && (plain || (useProperty ? !resolve || length > 1 : !resolve))) {
-      const prefetched = direct
+      prefetched = direct
         ? this.completeDirectScalarBatch(field, batch, leaf, direct)
         : resolve
           ? this.completeRichScalarBatch(field, batch, leaf, args.value, resolve)
           : this.completePlainScalarBatch(field, batch, leaf, plain, args.value, useProperty);
       if (!prefetched) return;
-      this.resolveRows(
-        field,
-        materializeBatch(batch),
-        args.value,
-        plain,
-        resolve,
-        leaf,
-        prefetched,
-        useProperty,
-      );
-      return;
-    }
-
-    if (
+    } else if (
       isNamed &&
       namedType?.kind === Kind.ObjectType &&
       field.children &&
       useProperty &&
       !hasObjectLoader(this.options.objectLoaders, namedType)
     ) {
-      const prefetched = direct
+      prefetched = direct
         ? this.completeDirectObjectBatch(field, batch, namedType, direct)
         : this.completeObjectPrefixBatch(field, batch, namedType, plain, args.value, resolve);
       if (!prefetched) return;
-      this.resolveRows(
-        field,
-        materializeBatch(batch),
-        args.value,
-        plain,
-        resolve,
-        undefined,
-        prefetched,
-        true,
-      );
-      return;
     }
 
-    this.resolvePerObject(field, materializeBatch(batch), args.value, explicit);
+    this.resolveRows(
+      field,
+      materializeBatch(batch),
+      args.value,
+      plain,
+      resolve,
+      leaf,
+      prefetched,
+      useProperty,
+    );
   }
 
   private completeDirectScalarBatch(

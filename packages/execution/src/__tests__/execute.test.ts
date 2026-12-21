@@ -2751,3 +2751,29 @@ it('shares the active schema and named fragments with rich and batch resolvers',
   }
   expect(seen[0].fragments).toBe(seen[1].fragments);
 });
+
+// @ref LLP 0009#executor
+it('selects a plain resolver once per column and reads it again for the next alias', async () => {
+  const schema = buildTestSchema('type Query { rows: [Row] } type Row { values: [Int] }');
+  let reads = 0;
+  const result = await execute({
+    schema,
+    document: parse('{ rows { first: values second: values } }'),
+    root: { rows: [{}, {}] },
+    plainResolvers: {
+      get 'Row.values'() {
+        const value = ++reads;
+        return () => [value];
+      },
+    },
+  });
+  expect(reads).toBe(2);
+  expect(result).toEqual({
+    data: {
+      rows: [
+        { first: [1], second: [2] },
+        { first: [1], second: [2] },
+      ],
+    },
+  });
+});

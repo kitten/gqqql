@@ -445,7 +445,9 @@ completion for other introspection leaves, relying on the depth-wave and
 argument-coercion deadline boundaries (and already-tripped deadline state)
 rather than per-row clock checks.
 Resume ordinary completion at the first row that needs it, reusing the
-value and any position already obtained.
+value and any position already obtained. Reuse the resolver chosen for this
+column when falling back to row dispatch, including list and abstract fields.
+Look it up anew for each subsequent field, including aliases.
 
 A response position carries its enclosing write target and ancestry.
 Preserve response order across suspension, timeouts and null propagation.
