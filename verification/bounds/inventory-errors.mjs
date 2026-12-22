@@ -1,9 +1,15 @@
 // @ref LLP 0003#error-records
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { formatError, responseErrorCause, syntaxError, syntaxLocation } from '@gqqql/errors';
+import {
+  markSafeError,
+  formatError,
+  responseErrorCause,
+  syntaxError,
+  syntaxLocation,
+} from '@gqqql/errors';
 
-export function errorRecordProperties({ property }) {
+export function errorRecordProperties({ api, property }) {
   property({
     name: 'native error records',
     states: ['location', 'response', 'cause'],
@@ -52,6 +58,56 @@ export function errorRecordProperties({ property }) {
       assert.equal(responseErrorCause(explicit), null);
       assert.equal(responseErrorCause({ ...response }), undefined);
       assert.equal(responseErrorCause(wire), undefined);
+    },
+  });
+
+  // @ref LLP 0018#execution-and-delivery
+  const wire = x => JSON.parse(JSON.stringify(x));
+  const scalarSchema = api.schemaFromSDL('scalar Token type Query { value:Token }');
+  property({
+    name: 'scalar failure disclosure',
+    states: ['format', 'marked', 'masked', 'control'],
+    examples: ['marked', 'masked', 'copy', 'missing', 'invalid', 'undefined'],
+    arbitrary: fc.constantFrom('marked', 'masked', 'copy', 'missing', 'invalid', 'undefined'),
+    draws: 0,
+    async predicate(mode, observe) {
+      for (const data of [null, undefined, {}, false, { message: 7 }])
+        assert.throws(() => markSafeError(data), TypeError);
+      const original = { message: 'retry', extensions: { private: true } };
+      const safe = markSafeError(original, { code: 'RETRY' });
+      assert.equal(safe, original);
+      const cause = mode === 'marked' ? safe : mode === 'copy' ? { ...safe } : new Error('secret');
+      const scalars = new Map([
+        [
+          'Token',
+          mode === 'missing'
+            ? {}
+            : {
+                coerceResult() {
+                  if (mode === 'invalid') return null;
+                  if (mode === 'undefined') return;
+                  throw cause;
+                },
+              },
+        ],
+      ]);
+      const runner = api.createRunner({ schema: scalarSchema, root: { value: 1 }, scalars });
+      const { result } = await runner.run({ query: '{ alias:value }' });
+      const error = result.errors[0];
+      observe('format', error.message);
+      assert.deepEqual(wire(result.data), { alias: null });
+      const visible = mode === 'marked';
+      observe(visible ? 'marked' : 'masked', error.extensions.code);
+      assert.deepEqual(wire(error), {
+        message: visible ? 'retry' : 'Internal server error.',
+        extensions: { code: visible ? 'RETRY' : 'INTERNAL_SERVER_ERROR' },
+        path: ['alias'],
+      });
+      observe('control', true);
+      assert.deepEqual(formatError({ message: 'a', coordinate: 'T.f' }), {
+        message: 'a',
+        extensions: { coordinate: 'T.f' },
+      });
     },
   });
 }
