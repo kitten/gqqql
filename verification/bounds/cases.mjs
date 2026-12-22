@@ -23,6 +23,7 @@ import { schemaProperties } from './schema.mjs';
 import { shimProperties } from './shim.mjs';
 import { subscriptionProperties } from './subscription.mjs';
 import { syntaxProperties } from './syntax.mjs';
+import { validationProperties } from './validation.mjs';
 import { visitorProperties } from './visitor.mjs';
 
 export const oracleSeeds = [20604, 60207];
@@ -35,6 +36,7 @@ const suite = { api, schema, ...runnerDomains(schema), property };
 languageProperties(suite);
 syntaxProperties(suite);
 errorRecordProperties(suite);
+validationProperties(suite);
 admissionProperties(suite);
 builderProperties(suite);
 visitorProperties(suite);

@@ -331,6 +331,15 @@ membership such as the running subscription set to the model checker.
   Check malformed containers and unknown keys for each options group.
   Never infer acceptance from `number` or the constructor. Vary [limits](../verification/helpers/runner-limits.ts)
   and ignored characters on cold and warm runners.
+- [Validation](../verification/bounds/validation.mjs) counts distinct
+  [root keys](0018-runner-security.guide.md#validation) through inline and
+  repeated named fragments before evaluating conditions. Keep unknown spreads
+  out of that count. Check [rule completion](0008-validation.guide.md#design-notes)
+  and [host cache reuse](0018-runner-security.guide.md#reuse-proof) through
+  visits, cache writes and resolver calls. Exercise all [feature profiles](0017-feature-profiles.guide.md#profile-boundaries)
+  with parsed and copied roots. On cold and warm calls compare coerced values,
+  input error paths and [pagination and cost decisions](0018-runner-security.guide.md#before-execution)
+  across changing variables at fixed ceilings.
 - [Batching](../verification/bounds/batch.mjs) enumerates the initial choices
   of the [HTTP batch model](0016-runner.guide.md#http-batching). Vary
   completion order, envelope size, holes and throwing accessors.

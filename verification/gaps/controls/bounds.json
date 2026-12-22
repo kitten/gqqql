@@ -286,5 +286,53 @@
     "replace": "(nesting += change) > nestingLimit + 1",
     "author": "gqqql verification",
     "intent": "Admit an extra level of syntax nesting"
+  },
+  {
+    "id": "root-prefix",
+    "source": "packages/validation/src/admission.ts",
+    "find": "keys.add(item.alias ?? item.name);",
+    "replace": "keys.add(item.name);",
+    "author": "gqqql verification",
+    "intent": "Forget aliases on fields before the first inline fragment"
+  },
+  {
+    "id": "rule-completion",
+    "source": "packages/validation/src/validate.ts",
+    "find": "if (active) pending?.delete(active);",
+    "replace": "if (active) pending?.add(active);",
+    "author": "gqqql verification",
+    "intent": "Certify an additional rule that reported a diagnostic"
+  },
+  {
+    "id": "host-policy",
+    "source": "packages/runtime/src/document.ts",
+    "find": "document.#policy === policy.identity &&",
+    "replace": "true &&",
+    "author": "gqqql verification",
+    "intent": "Reuse a host document after the parser policy changed"
+  },
+  {
+    "id": "profile-import",
+    "source": "packages/ast/src/features.ts",
+    "find": "ParsedRoot.fragmentArguments(document) ?? usesFeature(document, 'fragmentArguments')",
+    "replace": "ParsedRoot.fragmentArguments(document) ?? false",
+    "author": "gqqql verification",
+    "intent": "Treat copied documents as standard grammar without checking their contents"
+  },
+  {
+    "id": "variable-default",
+    "source": "packages/values/src/input.ts",
+    "find": "raw === undefined ? definition.defaultValue : null",
+    "replace": "raw == null ? definition.defaultValue : null",
+    "author": "gqqql verification",
+    "intent": "Apply a variable default to explicit null"
+  },
+  {
+    "id": "page-clamp",
+    "source": "packages/execution/src/field-policies.ts",
+    "find": "Math.min(value, maxSize)",
+    "replace": "value",
+    "author": "gqqql verification",
+    "intent": "Ignore the configured page size ceiling"
   }
 ]
