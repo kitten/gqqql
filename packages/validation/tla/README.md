@@ -3,7 +3,7 @@
 These TLA+ models check how [validation](../README.md) shares a tree walk
 between rules and stops work when a request exceeds its budget.
 
-After [installation](../../../README.md#building-from-source), run a model from
+After [installation](../../../verification/README.md#setup), run a model from
 the repository root.
 
 ```sh

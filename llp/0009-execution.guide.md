@@ -898,4 +898,4 @@ callback dispatch and error publication.
 
 The execution, breadth, cancellation and subscription models cover observable
 scheduling and lifetime. Run the strict kit and published examples for
-conformance changes. Verify changed models with the spec gate (LLP 0012).
+conformance changes. Verify changed models with the spec gate (LLP 0022).

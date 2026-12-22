@@ -4,7 +4,7 @@ These TLA+ models check whether [building a schema](../README.md) preserves
 field order, type references and operation roots when definitions refer to
 each other or extensions arrive in batches.
 
-After [installation](../../../README.md#building-from-source), run all three models
+After [installation](../../../verification/README.md#setup), run all three models
 from the repository root.
 
 ```sh

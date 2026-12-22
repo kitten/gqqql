@@ -11,7 +11,7 @@ The [package index](../packages/README.md) routes implemented contracts to LLPs.
 
 The installed `@0no-co/graphql-tla` package supplies the conformance protocol,
 vectors and bounded scenario models. The adapter and report acceptance contract
-is in [LLP 0012](0012-tla-verification.guide.md); commands are in
+is in [LLP 0022](0022-gqqql-verification.guide.md); commands are in
 [verification/README.md](../verification/README.md). Oracle comparisons with
 GraphQL.js are not independently authored specification expectations.
 
@@ -70,7 +70,7 @@ status snapshots, govern the current code.
 [LLP 0017](0017-feature-profiles.guide.md#fragment-argument-semantics) defines
 binding, validation and collection semantics. The pinned oracle supplies the
 proposal vectors; its findings remain separately graded under
-[LLP 0012](0012-tla-verification.guide.md).
+[LLP 0022](0022-gqqql-verification.guide.md).
 
 ### Incremental delivery
 

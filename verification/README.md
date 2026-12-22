@@ -1,14 +1,18 @@
 # GraphQL conformance checks
 
 This private workspace compares [gqqql](../README.md) with the pinned
-`graphql-tla` reference and runs the [TLA+ models](../llp/0012-tla-verification.guide.md#model-runner).
+`graphql-tla` reference and runs the [TLA+ models](../llp/0022-gqqql-verification.guide.md#model-runner).
+
+## Setup
+
+Use a current patch of [Node 22 or 24](../.github/workflows/ci.yml) and the
+pnpm version in [package.json](../package.json). Run `pnpm install --frozen-lockfile`
+and all commands below from the repository root.
 
 ## Reproduce the reports
 
-After [building the packages](../README.md#building-from-source), run the comparison
-from the repository root.
-
 ```sh
+pnpm run build
 pnpm --filter ./verification run conformance:built
 ```
 
@@ -20,7 +24,7 @@ Ordinary execution errors omit source locations, so a passing run can show
 failures for `errorLocationsPresent`. For operations with fragment arguments,
 the kit reports the same advisory under the INFO check `fragmentArguments`.
 The runner accepts no other fragment argument failures.
-The [report guide](../llp/0012-tla-verification.guide.md#steps)
+The [report guide](../llp/0022-gqqql-verification.guide.md#report-coverage)
 explains which checks have no applicable cases.
 
 | To investigate | Open |

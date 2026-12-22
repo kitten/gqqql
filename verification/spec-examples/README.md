@@ -6,7 +6,7 @@ These tests cover the 153 examples and 65 counterexamples in the
 ## Run the examples
 
 The specification has its own licence (OWFa 1.0), so the tests read a
-locally generated copy. After [installation](../../README.md#building-from-source),
+locally generated copy. After [installation](../README.md#setup),
 run this from the repository root with `curl` available.
 
 ```sh

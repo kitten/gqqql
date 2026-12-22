@@ -33,7 +33,7 @@ Import `GraphQLResult`, `ExecutionResult`, `RequestError`, and
 media negotiation and streaming helpers from `@gqqql/runtime/response`.
 
 Private workspace packages: `verification` (graphql-tla adapter and TLA+
-runner, LLP 0012) and `bench` (LLP 0013). There is no separate engine package.
+runner, LLP 0022) and `bench` (LLP 0013). There is no separate engine package.
 Execution owns Engine-scoped loader state; the runner/host owns document caches.
 Keep their lifetimes separate and add no orchestration layer to the hot path.
 

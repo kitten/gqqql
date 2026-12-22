@@ -3,7 +3,7 @@
 These TLA+ models check when a [runner](../README.md) can reuse a validation
 result, serve a registered operation or dispatch an HTTP batch.
 
-After [installation](../../../README.md#building-from-source), run the relevant check from
+After [installation](../../../verification/README.md#setup), run the relevant check from
 the repository root.
 
 ```sh
@@ -41,7 +41,7 @@ the new checks pass. Eviction clears the stored evidence. The model treats coerc
 success or failure. The [coercion comparison](../../../verification/reports/coerce.json)
 checks the values themselves.
 
-The [model guide](../../../llp/0012-tla-verification.guide.md#model-runner)
+The [model guide](../../../llp/0022-gqqql-verification.guide.md#model-runner)
 covers the separate checks for schema provenance and parser bounds.
 
 ## When can a batch member start?

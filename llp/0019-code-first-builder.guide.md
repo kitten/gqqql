@@ -508,7 +508,7 @@ reuse belongs only inside an already cached parent such as the input plan
 in [LLP 0009](0009-execution.guide.md#field-plans).
 
 Run the owning TLA+ models and mutation needles whenever execution/runtime behavior
-changes. [LLP 0012](0012-tla-verification.guide.md) and the
+changes. [LLP 0022](0022-gqqql-verification.guide.md#model-runner) and the
 [execution model guide](../packages/execution/tla/README.md) own model registration
 and properties: breadth frontier, complete ordered fan-out, liveness/cancellation,
 no failure caching, projection isolation, fresh delivery/event scopes and serial

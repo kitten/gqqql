@@ -5,14 +5,14 @@ when fields finish out of order, work is cancelled or a client asks for
 another payload.
 
 To check what happens when a client stops reading while the next item is
-on its way, run this from the repository root after [installation](../../../README.md#building-from-source).
+on its way, run this from the repository root after [installation](../../../verification/README.md#setup).
 
 ```sh
 pnpm --filter ./verification run models Cancel
 ```
 
 Replace `Cancel` with a name below to select another model. The
-[model runner](../../../llp/0012-tla-verification.guide.md#model-runner)
+[model runner](../../../llp/0022-gqqql-verification.guide.md#model-runner)
 also checks each mutant, a version with one deliberate fault. The named
 property has to catch the fault and the other properties have to pass.
 
