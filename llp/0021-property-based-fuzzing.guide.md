@@ -25,8 +25,10 @@ paths and command defaults in the consuming suite.
 
 ## Choose a property
 
-List the public entry points and the decisions that select different
-implementations. For each contract choose the following.
+Start with a rule the caller can observe. Give the property a stable
+name and link it back to the rule. From the rule, identify which property
+checks each effect. List the entry points and the decisions that select
+different implementations.
 
 | Question | Example for a resource that can be closed once |
 | --- | --- |
@@ -50,8 +52,8 @@ assertion on the critical effect.
    values distinct wherever the interface permits them.
 2. Supply representatives for open domains. Test limits immediately below,
    at and above a boundary. Derive acceptance from the contract. A numeric
-   type gives no such rule. Use stable labels and fresh factories for live
-   objects.
+   type, a model's finite domain and a generator's work budget each leave
+   that question open. Use stable labels and fresh factories for live objects.
 3. Vary how values arrive. Consider a getter, a rejected promise, a pending
    iterator or a listener that changes event propagation. Cross applicable
    host behaviour with the entry points that accept it.
@@ -67,8 +69,9 @@ assertion on the critical effect.
 
 This Vitest helper expects a factory that takes a cleanup callback and
 returns a resource with an asynchronous `close()` method. The example
-contract requires cleanup to start by the next host turn and all callers
-to wait for it. Supply a factory that calls the implementation under test.
+contract requires cleanup to start by the next host turn. All callers
+must wait for release and succeed by the following turn. Supply a factory
+that calls the implementation under test.
 
 ```js
 import assert from 'node:assert/strict';
@@ -107,10 +110,13 @@ export function checkClose(open, seed) {
 }
 ```
 
-This example uses a Node host with `Promise.withResolvers`. Adjust the
-checkpoint to the actual contract. Add separate obligations for rejection
-or cancellation. Release blocked work in teardown, bound cleanup and
-preserve the original failure if cleanup also fails.
+This example uses a Node host with `Promise.withResolvers`. The two-caller
+example exercises overlap even if every random draw selects one caller.
+A control that starts cleanup on every call should fail the first count
+before release. The check covers successful cleanup under these host turns.
+Give rejection, cancellation and calls after completion their own checks.
+Release blocked work in teardown, bound cleanup and preserve the original
+failure if cleanup also fails.
 
 ## Replay and shrink
 
@@ -134,15 +140,18 @@ input. Keep the original seed and index when removing duplicate histories.
   tests and outcomes missed by both.
 - **Histories.** An optional TanStack Oracles suite can reuse each property
   with one history per distinct input. Declare owned sources, record
-  checkpoints and require the expected states. Check determinism on clean
-  code before interpreting mutations.
+  checkpoints and require the expected states. For a guarded assertion,
+  verify the trigger and the effect in the same history. Aggregate counts
+  can combine unrelated runs. Check determinism on clean code before
+  interpreting mutations.
 - **Schedules.** If a model is available, generate legal action sequences
   from its graph. A driver maps each action to calls and observable effects.
   Derive coverage obligations independently of the generated paths.
-- **Sensitivity.** Inject a plausible fault in a temporary copy. Require
-  the intended assertion to reject it. Keep unreached mutations, survivors,
-  crashes, timeouts and unrelated failures separate. Investigate equivalent
-  mutations before adding assertions.
+- **Sensitivity.** Inject a plausible fault in a temporary copy. Inspect
+  the failing input and checkpoint to confirm the intended assertion
+  rejected it. Keep unreached mutations, survivors, crashes, timeouts and
+  unrelated failures separate. Investigate equivalent mutations before
+  adding assertions.
 
 ## Run discovery
 

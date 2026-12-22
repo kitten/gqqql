@@ -7,8 +7,7 @@
 
 An LLP is a numbered document that owns a durable decision. It tells a
 maintainer what behaviour to preserve, why it matters and how to check it.
-This guide can travel on its own. Choose local owners, paths, commands and
-review rules in the adopting repository.
+The adopting repository chooses its owners, paths, commands and review rules.
 
 ## Set up a repository
 
@@ -23,9 +22,10 @@ review rules in the adopting repository.
    and retire it with the document. When importing a guide, resolve number
    collisions once and update its references.
 
-Use `NNNN-slug.explainer.md` for what a system promises and why.
-Use `NNNN-slug.guide.md` for a procedure. Keep headings stable. A guide
-can start with this example.
+Use `NNNN-slug.explainer.md` for what a system promises and why. Start with
+who acts, under which conditions and what an observer can see. Use
+`NNNN-slug.guide.md` for a procedure. Give prerequisites before each step
+and the expected result beside it. Keep headings stable.
 
 ```md
 # LLP 0042: Closing a resource
@@ -38,28 +38,55 @@ can start with this example.
 ## Closing
 
 Concurrent callers share one cleanup operation. Starting it twice can
-release a resource after another caller has acquired it. Suspend cleanup,
-call close twice and count starts before releasing the first call.
+release a resource after another caller has acquired it. In the test
+named "concurrent close shares cleanup", suspend cleanup and call close
+twice. Expect one start and no completed calls before release.
 ```
 
 ## Documentation authority
 
-Give each decision one owner. A specification defines external behaviour.
-An LLP records the adopted interpretation, tradeoffs and justified exceptions.
-A model states what holds within its assumptions. Tests exercise the
-implementation. READMEs explain usage and route readers to those owners.
+Give each decision one owner. Group rules by behaviour even when several
+modules implement it. A specification defines external behaviour. An LLP
+records the adopted interpretation, tradeoffs and justified exceptions.
+Separate what a source requires, what a check observed and what the
+project decided. READMEs explain usage and route readers to those owners.
 
 Keep a reusable method independent of package names, workspace paths,
 fixtures and release policy. Record the local application separately and
 link from it to the method. A reader copying the method should be able
 to identify every input they need to supply.
 
+## Connect claims to evidence
+
+Give a rule a stable heading or identifier. Name the test, model property
+or other check that could contradict it. From the check, point back to the
+rule. A source reference, test registration or shared index can carry that
+link. Follow it in both directions when either side changes.
+
+Distinguish what the model checks, what the implementation tests exercise
+and what rests on prose alone. A rule may need several checks. In the
+closing example, counting starts checks ownership. Establishing eventual
+completion also requires assumptions about the cleanup operation.
+
+Keep the evidence needed to apply or challenge the decision. This includes
+relevant inputs, bounds, counterexamples, source revisions and observation
+points. Keep a count if it defines a limit or justifies the conclusion.
+Leave incidental timings, retries, progress reports and unrelated findings
+in the handoff. If readers receive a subset of the repository, check that
+they can still follow the evidence for claims in that subset.
+
 ## Workflow
 
 Read the governing document before changing behaviour. Update the contract
 and its evidence in the same change. For a refactor, check that the existing
 contract and evidence still apply. Keep the active text about the current
-system. Leave experiments and superseded decisions in history.
+system. Leave superseded decisions in history.
+
+When shortening an LLP, compare the claims before and after. Preserve who
+acts, action order, negation, quantifiers, the direction of implications
+and any fairness assumptions. An enabled action may never run. A result
+for one build or finite trace applies only within its stated scope.
+Retain exceptions and limits beside the claims they qualify.
 
 ## References
 
@@ -69,7 +96,12 @@ Keep numbered documents self-contained or link to repository artifacts.
 Route external material through the reference index. Attribute summaries,
 date snapshots and mark claims that still need verification.
 
+Check incoming references before moving a heading, example or line-cited
+passage. Preserve identifiers, formulas, quoted evidence and commands
+when reflowing text. Verify any intentional changes against their sources.
+
 Check unique numbers, active status, file names, heading anchors, local
-links and source references. Include these checks in the repository's
-normal validation command. Before merging, follow the contributor entry
-point to the owner and from the owner to a check that could fail.
+links and source references. Include automated checks in the normal
+validation command and identify what reviewers still need to inspect.
+Before merging, follow the contributor entry point to the owner and
+replay a check against the stated conditions.
