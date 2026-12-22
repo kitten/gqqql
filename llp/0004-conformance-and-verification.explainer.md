@@ -131,7 +131,7 @@ if the path produces a different input.
 ### Model-derived schedules
 
 Run `pnpm bounds models` or `pnpm bounds models --seed 20604`.
-Keep the shared harness independent of package
+Keep the [shared harness](../verification/harness/) independent of package
 imports, repository layout, environment variables and suite selection.
 It owns property registration, replay, graph traversal, scheduling and the
 Vitest and Oracles
@@ -262,7 +262,7 @@ with a unique `name`, required `states`, fast-check `arbitrary`, mandatory
 `examples`, `predicate` and optional `draws` (default 64). Use
 `observe(checkpoint, value)` for public effects. Reserve `assertions` for the
 adapter. Assert values, counts and
-order in the predicate. Propagate unexpected exceptions. The runner
+order in the predicate. Propagate unexpected exceptions. The [runner](../verification/harness/property.mjs)
 only accepts shrinks that fail at the same last observed checkpoint and
 keeps crashes distinct from assertion failures. Use distinct checkpoint
 names for effects that must shrink separately.

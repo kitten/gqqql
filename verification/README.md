@@ -9,7 +9,7 @@ The [LLP workflow](../llp/0002-using-llp.guide.md),
 [TLA+ method](../llp/0012-tla-verification.guide.md) and
 [property-based fuzzing guide](../llp/0021-property-based-fuzzing.guide.md)
 are independent. Each describes the inputs another project supplies.
-The shared harness contains the reusable JavaScript modules.
+The [shared harness](harness/) contains the reusable JavaScript modules.
 The bounds suite and mutation adapter show one application.
 
 ## Setup
@@ -114,7 +114,7 @@ describes what the shape checks cover.
 ## Connect a model to the harness
 
 The cyclic gate test is a small example
-without a GraphQL dependency. Use the harness with the Vitest,
+without a GraphQL dependency. Use the [harness](harness/) with the Vitest,
 fast-check and tla-ts versions in [verification's manifest](package.json).
 For a standalone Vitest file with local model and driver maps, register them as follows.
 

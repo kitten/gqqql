@@ -1,0 +1,139 @@
+// @ref LLP 0004#generated-bounds
+import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
+import fc from 'fast-check';
+
+export function matrix(domains) {
+  let examples = [{}];
+  const fields = {};
+  for (const [name, values] of Object.entries(domains)) {
+    fields[name] = fc.constantFrom(...values);
+    examples = examples.flatMap(row => values.map(value => ({ ...row, [name]: value })));
+  }
+  return { arbitrary: fc.record(fields), examples };
+}
+
+function withInputs(spec) {
+  const { inputs, predicate, arbitrary = fc.constant(null), examples = [null] } = spec;
+  assert.ok(examples.length, spec.name + ' requires a mandatory fixture');
+  const cases = examples.flatMap(sample => inputs.examples.map(args => ({ args, sample })));
+  return {
+    ...spec,
+    examples: cases,
+    arbitrary: fc.record({ args: inputs.arbitrary, sample: arbitrary }),
+    verifyInputs(rows) {
+      assert.equal(
+        rows.length,
+        examples.length * inputs.examples.length,
+        spec.name + ' lost mandatory inputs',
+      );
+      for (const [index, sample] of examples.entries()) {
+        const start = index * inputs.examples.length;
+        const group = rows.slice(start, start + inputs.examples.length);
+        for (const row of group)
+          assert.deepEqual(row.sample, sample, spec.name + ' missing fixture');
+        inputs.verify(group.map(row => row.args));
+      }
+    },
+    async predicate({ args, sample }, observe) {
+      let invoked = false;
+      function invoke(target, ...prefix) {
+        const values = inputs.arguments(args);
+        invoked = true;
+        return target(...prefix, ...values);
+      }
+      const result = await predicate(sample, observe, invoke, args);
+      if (!invoked) throw new Error(spec.name + ' did not consume the generated arguments');
+      return result;
+    },
+  };
+}
+
+export function properties() {
+  const checks = [];
+  function property(spec) {
+    const id = 'bounds-' + spec.name.replaceAll(' ', '-');
+    assert.ok(!checks.some(check => check.id === id), 'Duplicate property ' + id);
+    const check = { draws: 64, ...spec, id };
+    checks.push(spec.inputs ? withInputs(check) : check);
+  }
+  return { checks, property };
+}
+
+export function histories({ arbitrary, examples, draws, verifyInputs }, seed, seen) {
+  verifyInputs?.(examples);
+  const inputs = fc.sample(arbitrary, { seed, examples, numRuns: examples.length + draws });
+  const rows = [];
+  for (const [index, value] of inputs.entries()) {
+    const input = fc.stringify(value);
+    if (seen) {
+      // NOTE(@kitten): Different values can share a printable label. Keep their original paths.
+      const matches = seen.get(input) ?? [];
+      if (matches.some(previous => isDeepStrictEqual(previous, value))) continue;
+      matches.push(value);
+      seen.set(input, matches);
+    }
+    rows.push({ seed, path: String(index), input });
+  }
+  return rows;
+}
+
+export async function checkProperty(spec, seed, replay, onPass) {
+  if (replay || !spec.inputs) return run(spec, { seed, selection: replay, onPass });
+  const passed = [];
+  const failure = await run(spec, {
+    seed,
+    onPass(input) {
+      if (passed.length < spec.examples.length) passed.push(input);
+      onPass?.(input);
+    },
+  });
+  if (!failure) spec.verifyInputs(passed);
+  return failure;
+}
+
+export function checkHistory(spec, history, observe) {
+  return run(spec, { seed: history.seed, selection: history, observe });
+}
+
+async function run(
+  { name, arbitrary, examples, predicate, draws },
+  { seed, selection, observe, onPass },
+) {
+  let observed;
+  let original;
+  const check = async input => {
+    if (selection) observed = fc.stringify(input);
+    let checkpoint;
+    const record = (name, value) => {
+      checkpoint = name;
+      observe?.(name, value);
+    };
+    try {
+      const result = await predicate(input, record);
+      if (result !== false) onPass?.(input);
+      return result;
+    } catch (error) {
+      const assertion = error?.code === 'ERR_ASSERTION';
+      original ??= { assertion, checkpoint };
+      if (original.assertion === assertion && original.checkpoint === checkpoint) throw error;
+      // NOTE(@kitten): A smaller input failing at a different checkpoint loses the witness.
+      return true;
+    }
+  };
+  const result = await fc.check(fc.asyncProperty(arbitrary, check), {
+    seed,
+    examples: examples.map(x => [x]),
+    numRuns: examples.length + draws,
+    ...(selection && { path: selection.path, endOnFailure: true, numRuns: 1 }),
+  });
+  if (selection) assert.equal(observed, selection.input, 'Replay input changed');
+  if (!result.failed) return;
+  const witness = {
+    name,
+    seed,
+    path: result.counterexamplePath,
+    input: fc.stringify(result.counterexample[0]),
+  };
+  return { witness, error: result.errorInstance };
+}
