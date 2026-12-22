@@ -130,25 +130,63 @@ function streamBatch(required) {
     },
     choices({ value, out }) {
       if (value.finished) return [];
-      // NOTE(@kitten): A batched loader takes all keys and returns one ordered vector.
       const items = value.itemState.range;
       const start = items.indexOf('pending') + 1;
       const next = items.indexOf('loading') + 1;
-      if (start) return out.filter(e => e.action === 'StartLoader(' + start + ')');
-      if (!next) return out.filter(e => e.action === 'FinishBatch');
+      if (!start && !next) return out.filter(e => e.action === 'FinishBatch');
+      // NOTE(@kitten): A loader takes every key before returning one ordered vector.
+      if (next) {
+        if (start) return out.filter(e => e.action === 'StartLoader(' + start + ')');
+        return out.filter(
+          e =>
+            e.action === 'ResolveOk(' + next + ',FALSE)' ||
+            e.action === 'FailNonNull(' + next + ',TRUE)',
+        );
+      }
+      // NOTE(@kitten): Independent field gates can settle in any order.
       return out.filter(
         e =>
-          e.action === 'ResolveOk(' + next + ',FALSE)' ||
-          e.action === 'FailNonNull(' + next + ',TRUE)',
+          (items.every(item => item === 'pending') && e.action === 'StartLoader(1)') ||
+          e.action.startsWith('ResolveOk(') ||
+          e.action.startsWith('FailNonNull('),
       );
     },
     translate(path) {
       const last = path.at(-1);
       assert.equal(last.action, 'FinishBatch');
-      const { loaderNullAt, emittedPrefix, terminalErrorAt } = last.to.value;
-      return { required, nulls: [...loaderNullAt.range], emittedPrefix, terminalErrorAt };
+      const {
+        loaderNullAt,
+        emittedPrefix,
+        terminalErrorAt,
+        stagedChild,
+        emittedStagedChildren,
+        itemState,
+      } = last.to.value;
+      const common = { required, emittedPrefix, terminalErrorAt };
+      if (path[0].action.startsWith('StartLoader('))
+        return { ...common, nulls: [...loaderNullAt.range] };
+      const steps = path.slice(0, -1).map(({ from, to }) => {
+        const states = to.value.itemState.range;
+        const index = states.findIndex((state, i) => state !== from.value.itemState.range[i]);
+        assert.ok(index >= 0);
+        return {
+          index,
+          fail: states[index] !== 'ok',
+          // NOTE(@kitten): Already settled resolvers no longer own a live signal.
+          signals: states.map((state, i) =>
+            state === 'pending' || state === 'cancelled' ? to.value.signalAborted.range[i] : null,
+          ),
+        };
+      });
+      return {
+        ...common,
+        steps,
+        errors: itemState.range.flatMap((state, i) => (state === 'nullableErr' ? [i] : [])),
+        child: stagedChild.range[0],
+        published: emittedStagedChildren.elements.includes(1),
+      };
     },
-    minPaths: required ? 4 : 8,
-    minEdges: required ? 13 : 25,
+    minPaths: required ? 55 : 80,
+    minEdges: required ? 88 : 111,
   };
 }

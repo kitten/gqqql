@@ -143,10 +143,11 @@ test('mandatory paths can shrink without generator context', async () => {
 test('stream plans retain every loader null position and nullable combination', () => {
   const plans = name => models.find(spec => spec.model.name === name).model.plans;
   const failures = plans('StreamRequired')
+    .filter(p => p.nulls)
     .map(p => p.terminalErrorAt)
     .sort();
   assert.deepEqual(failures, [0, 1, 2, 3]);
-  const nullable = plans('StreamNullable');
+  const nullable = plans('StreamNullable').filter(p => p.nulls);
   assert.equal(new Set(nullable.map(p => p.nulls.join())).size, 8);
   assert.ok(nullable.every(p => p.emittedPrefix === 3 && p.terminalErrorAt === 0));
 });
@@ -226,4 +227,30 @@ test('shrinking a mandatory batch failure preserves the failing API observation'
   const replay = await checkProperty(spec, 20604, witness);
   assert.deepEqual(replay.witness, witness);
   assert.match(replay.error.message, /fault at release/);
+});
+
+test('stream field schedules exercise live prefixes, cancelled suffixes and staged children', () => {
+  const plans = name =>
+    models.find(spec => spec.model.name === name).model.plans.filter(p => p.steps);
+  const required = plans('StreamRequired');
+  const middle = required.find(p => p.steps[0].index === 1 && p.steps[0].fail && p.child);
+  assert.deepEqual(middle.steps[0].signals, [false, null, true]);
+  assert.deepEqual(
+    middle.steps.map(step => step.index),
+    [1, 0],
+  );
+  assert.equal(middle.emittedPrefix, 1);
+  assert.equal(middle.terminalErrorAt, 2);
+  assert.equal(middle.published, false);
+  assert.ok(required.some(p => p.published && p.emittedPrefix === 3));
+  assert.ok(
+    required.some(p => p.steps[0].index === 2 && p.steps[0].fail && p.terminalErrorAt === 1),
+  );
+  const nullable = plans('StreamNullable');
+  assert.ok(nullable.some(p => p.published && p.errors.join() === '1,2'));
+  for (const order of ['012', '021', '102', '120', '201', '210']) {
+    const matches = nullable.filter(p => p.steps.map(step => step.index).join('') === order);
+    assert.equal(new Set(matches.map(p => p.errors.join())).size, 8);
+    assert.ok(matches.every(p => p.emittedPrefix === 3 && p.terminalErrorAt === 0));
+  }
 });

@@ -1,16 +1,16 @@
 // @ref LLP 0004#model-derived-schedules
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
-import { createLoader } from '@gqqql/execution';
-import { createGraphQL } from '@gqqql/runtime';
+import { beforeNextTurn } from './schedule-helpers.mjs';
+import { streamBatch, streamStates } from './stream-schedules.mjs';
 import { deferredPromise } from '../helpers/deferred';
 
 export const drivers = {
   StreamRequired: {
     run: streamBatch,
-    states: ['pending', 'loaded', 'prefix', 'complete', 'failure'],
+    states: [...streamStates, 'failure'],
   },
-  StreamNullable: { run: streamBatch, states: ['pending', 'loaded', 'prefix', 'complete'] },
+  StreamNullable: { run: streamBatch, states: streamStates },
   SubscriptionOverlap: {
     run: readEvents,
     states: [
@@ -31,13 +31,6 @@ export const drivers = {
     states: ['first worker', 'release', 'disconnect', 'disconnected', 'completed'],
   },
 };
-
-async function beforeNextTurn(work, message) {
-  const pending = Symbol();
-  const result = await Promise.race([work, turn(pending)]);
-  assert.notEqual(result, pending, message);
-  return result;
-}
 
 // @ref LLP 0009#subscription-source-failures
 export async function readEvents({ api, schema }, { steps, expected }, delays, observe) {
@@ -232,84 +225,5 @@ async function runBatch({ api, schema }, plan, delays, observe) {
       outcome.rows.map(row => row.result.data.one),
       plan.expected,
     );
-  }
-}
-
-// @ref LLP 0010#execution-and-validation-decisions
-async function streamBatch(
-  _,
-  { required, nulls, emittedPrefix, terminalErrorAt },
-  delays,
-  observe,
-) {
-  const api = createGraphQL({ features: { incrementalDelivery: true } });
-  const schema = api.schemaFromSDL(
-    'type Query { items: [Item' + (required ? '!' : '') + '] } type Item { n: Int! }',
-  );
-  const keys = nulls.map((_, i) => i + 1);
-  const rows = keys.map(n => (nulls[n - 1] ? null : { n }));
-  const gate = deferredPromise();
-  const loaded = [];
-  const loader = createLoader({
-    async batch(batch) {
-      loaded.push([...batch]);
-      await gate.promise;
-      return batch.map(n => rows[n - 1]);
-    },
-  });
-  const output = await api.executeIncrementally({
-    schema,
-    document: api.parse('{ items @stream { n } }'),
-    root: { items: keys },
-    objectLoaders: { Item: { loader, isKey: n => typeof n === 'number' } },
-  });
-  let finished = false;
-  try {
-    const { value: initial } = await beforeNextTurn(output.next(), 'Missing initial payload');
-    observe('pending', initial?.pending);
-    assert.equal(initial?.hasNext, true);
-    assert.deepEqual(initial.data.items, []);
-    assert.equal(initial.pending.length, 1);
-    const [{ id, path }] = initial.pending;
-    assert.deepEqual(path, ['items']);
-    const read = output.next();
-    const waiting = Symbol();
-    assert.equal(
-      await Promise.race([read, turn(waiting)]),
-      waiting,
-      'Published before loader release',
-    );
-    observe('loaded', loaded);
-    assert.deepEqual(loaded, [keys]);
-    for (const delay of delays) if (delay) await turn();
-    gate.resolve();
-    const { value: last } = await beforeNextTurn(read, 'Loader batch did not finish');
-    assert.deepEqual(loaded, [keys]);
-    assert.equal(last?.hasNext, false);
-    const prefix = last.incremental ?? [];
-    observe('prefix', prefix.length);
-    assert.equal(prefix.length, emittedPrefix ? 1 : 0);
-    if (emittedPrefix) {
-      assert.equal(prefix[0].id, id);
-      assert.deepEqual(prefix[0].subPath, [0]);
-      assert.deepEqual(
-        prefix[0].items.map(item => item?.n ?? null),
-        rows.slice(0, emittedPrefix).map(row => row?.n ?? null),
-      );
-    }
-    assert.equal(last.completed?.length, 1);
-    assert.equal(last.completed[0].id, id);
-    const paths = last.completed[0].errors?.map(error => error.path) ?? [];
-    observe(terminalErrorAt ? 'failure' : 'complete', paths);
-    assert.deepEqual(paths, terminalErrorAt ? [['items', terminalErrorAt - 1]] : []);
-    assert.equal((await beforeNextTurn(output.next(), 'Stream stayed open')).done, true);
-    finished = true;
-  } finally {
-    gate.resolve();
-    if (!finished)
-      await beforeNextTurn(
-        Promise.resolve().then(() => output.return()),
-        'Cleanup stalled',
-      ).catch(() => {});
   }
 }
