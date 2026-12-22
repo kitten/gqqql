@@ -87,10 +87,11 @@ export function responseStream(
     cancellation: StreamCancellation,
     deadline?: number,
   ) => PromiseOrValue<ExecutionResult>,
-  signal?: AbortSignal,
+  parent?: AbortSignal,
   deadlineMs = Infinity,
 ): AsyncIterableIterator<ExecutionResult> {
   const iterator = source[Symbol.asyncIterator]();
+  const signal = parent && AbortSignal.any([parent]);
   const cancellation = new StreamCancellation();
   let exhausted = false;
   let yielding = false;

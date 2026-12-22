@@ -68,6 +68,24 @@ it.each(['reject', 'block', 'cancel'])('orders a failed pull behind an event (%s
   expect(close).toHaveBeenCalledOnce();
 });
 
+it('closes a blocked source even if the caller stops abort propagation', async () => {
+  const controller = new AbortController();
+  controller.signal.addEventListener('abort', event => event.stopImmediatePropagation());
+  const close = vi.fn(async () => ({ done: true, value: undefined }) as const);
+  const next = vi.fn(() => new Promise<never>(() => {}));
+  const stream = responseStream(
+    { [Symbol.asyncIterator]: () => ({ next, return: close }) },
+    () => ({ data: null }),
+    controller.signal,
+  );
+  const read = stream.next();
+  await Promise.resolve();
+  expect(next).toHaveBeenCalledOnce();
+  controller.abort();
+  expect(close).toHaveBeenCalledOnce();
+  expect((await read).done).toBe(true);
+});
+
 it('shares the first default abort reason with a late signal observer', () => {
   const cancellation = new StreamCancellation();
   cancellation.abort();

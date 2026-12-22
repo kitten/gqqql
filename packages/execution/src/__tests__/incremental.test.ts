@@ -403,6 +403,7 @@ it.each(['abort', 'return'])(
   'releases queued reads and retained resolver signals on %s',
   async stop => {
     const controller = new AbortController();
+    controller.signal.addEventListener('abort', event => event.stopImmediatePropagation());
     const started = deferredPromise<void>();
     const blocked = deferredPromise<IteratorResult<number>>();
     const close = vi.fn(async () => ({ done: true, value: undefined }));
@@ -433,7 +434,7 @@ it.each(['abort', 'return'])(
     await started.promise;
     if (stop === 'abort') controller.abort('gone');
     else expect(await output.return!()).toEqual({ done: true, value: undefined });
-    expect(await payload).toEqual({ done: true, value: undefined });
+    expect(await Promise.race([payload, 'pending'])).toEqual({ done: true, value: undefined });
     expect(await queued).toEqual({ done: true, value: undefined });
     expect(next).toHaveBeenCalledOnce();
     expect(readSignal().aborted).toBe(true);

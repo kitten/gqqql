@@ -840,8 +840,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
     this.deadline =
       typeof deadline === 'number' ? new ExecutionDeadline(options.signal, deadline) : deadline;
     if (parent) {
+      if (parent instanceof AbortSignal) this.parent = AbortSignal.any([parent]);
       this.onParentAbort = () => this.abort();
-      onAbort(parent, this.onParentAbort);
+      onAbort(this.parent, this.onParentAbort);
     }
   }
 

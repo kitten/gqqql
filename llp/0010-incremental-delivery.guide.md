@@ -134,7 +134,8 @@ or a positive finite millisecond window), coalesce staggered async `@defer` and
 `@stream` completions before flushing to the wire. Always flush immediately —
 cancelling any open yield or flush timer — when no other pending work remains
 unsettled, when a batch reaches its size bound, or on abort or deadline expiry.
-Cancellation must release blocked reads, cancel open flush and lookahead
+Observe the caller's abort through a private dependent signal even when
+another listener stops propagation. Cancellation must release blocked reads, cancel open flush and lookahead
 timers without dangling handles, and release queued demand. Preserve the
 delivery lifetime and abort reason of resolver signals, including signals
 first accessed after stage detachment.

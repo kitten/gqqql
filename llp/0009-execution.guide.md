@@ -729,6 +729,8 @@ execute concurrently. Borrow the same readonly request across events.
 Give each event its own response state and, when a finite event deadline is
 configured, its own absolute deadline independent of setup. Share a delivery's deadline across its stages. Arm timers only
 for suspended work. Deliver results and failures in source order.
+Listen for subscription cancellation on a private dependent of the caller's
+signal so a source listener cannot prevent cleanup of a blocked pull.
 Allow cancellation between deliveries, including when the next event
 has already settled. Release outstanding reads and cancel active events
 on unsubscribe. Close the source at most once and leave an exhausted
