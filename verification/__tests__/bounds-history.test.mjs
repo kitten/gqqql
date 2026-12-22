@@ -250,3 +250,34 @@ test('calibration requires the recorded assertion on a current, individual input
     /must fail/,
   );
 });
+
+test('a passing shrink-path replay never evaluates a sibling or a changed input', async () => {
+  const spec = {
+    name: 'two flags',
+    arbitrary: fc.tuple(fc.boolean(), fc.boolean()),
+    examples: [[true, true]],
+    draws: 0,
+    predicate: ([, second]) => assert.equal(second, false),
+  };
+  const seed = 20604;
+  const { witness } = await checkProperty(spec, seed);
+  assert.equal(witness.path, '0:0');
+  assert.deepEqual((await checkProperty(spec, seed, witness)).witness, witness);
+  const seen = [];
+  const clean = {
+    ...spec,
+    predicate(input) {
+      seen.push(input);
+    },
+  };
+  assert.equal(await checkProperty(clean, seed, witness), undefined);
+  await assert.rejects(
+    checkProperty(clean, seed, { ...witness, input: '[true,false]' }),
+    /Replay input changed/,
+  );
+  await assert.rejects(
+    checkProperty(clean, seed, { ...witness, path: '0:99' }),
+    /Replay path has no input/,
+  );
+  assert.deepEqual(seen, [[false, true]]);
+});

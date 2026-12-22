@@ -100,10 +100,8 @@ async function run(
   { name, arbitrary, examples, predicate, draws },
   { seed, selection, observe, onPass },
 ) {
-  let observed;
   let original;
   const check = async input => {
-    if (selection) observed = fc.stringify(input);
     let checkpoint;
     const record = (name, value) => {
       checkpoint = name;
@@ -121,19 +119,24 @@ async function run(
       return true;
     }
   };
-  const result = await fc.check(fc.asyncProperty(arbitrary, check), {
-    seed,
-    examples: examples.map(x => [x]),
-    numRuns: examples.length + draws,
-    ...(selection && { path: selection.path, endOnFailure: true, numRuns: 1 }),
-  });
-  if (selection) assert.equal(observed, selection.input, 'Replay input changed');
+  const property = fc.asyncProperty(arbitrary, check);
+  let options;
+  if (selection) {
+    // NOTE(@kitten): fc.check continues through shrink siblings after a passing path.
+    const inputs = fc.sample(arbitrary, { seed, examples, path: selection.path, numRuns: 1 });
+    assert.equal(inputs.length, 1, 'Replay path has no input');
+    assert.equal(fc.stringify(inputs[0]), selection.input, 'Replay input changed');
+    options = { seed, examples: [inputs], numRuns: 1, maxSkipsPerRun: 0, endOnFailure: true };
+  } else {
+    options = { seed, examples: examples.map(x => [x]), numRuns: examples.length + draws };
+  }
+  const result = await fc.check(property, options);
   if (!result.failed) return;
   const witness = {
     name,
     seed,
-    path: result.counterexamplePath,
-    input: fc.stringify(result.counterexample[0]),
+    path: selection?.path ?? result.counterexamplePath,
+    input: selection?.input ?? fc.stringify(result.counterexample[0]),
   };
   return { witness, error: result.errorInstance };
 }

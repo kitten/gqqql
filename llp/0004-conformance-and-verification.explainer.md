@@ -138,8 +138,10 @@ No build or global test tools are needed.
 
 `-t` filters Vitest test names in `check`, `fuzz` and `oracles`. On failure,
 `check` and `fuzz` print a replay command and save the name, signed 32-bit seed,
-shrink path and minimized input in `.scratch/bounds/`. Replay fails
-if the path produces a different input.
+shrink path and minimized input in `.scratch/bounds/`. Replay samples one
+input at the saved path, checks its identity before invoking the predicate
+and executes that input exactly once. A passing replay cannot visit a sibling
+in the shrink tree.
 
 The [standalone consumer](../verification/__tests__/portable-guides.test.mjs)
 copies [property registration and shrinking](../verification/harness/property.mjs)
