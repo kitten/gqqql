@@ -10,7 +10,7 @@ The [LLP workflow](../llp/0002-using-llp.guide.md),
 [property-based fuzzing guide](../llp/0021-property-based-fuzzing.guide.md)
 are independent. Each describes the inputs another project supplies.
 The [shared harness](harness/) contains the reusable JavaScript modules.
-The [bounds suite](bounds/) and mutation adapter show one application.
+The [bounds suite](bounds/) and [mutation adapter](gaps/) show one application.
 
 ## Setup
 

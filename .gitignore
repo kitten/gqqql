@@ -5,3 +5,5 @@ coverage/
 *.log
 /verification/spec-examples/fixtures.local.json
 .turbo/
+/.scratch/bounds/
+/.oracle-gaps-*/

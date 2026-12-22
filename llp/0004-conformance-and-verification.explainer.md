@@ -134,7 +134,7 @@ Run `pnpm bounds models` or `pnpm bounds models --seed 20604`.
 Keep the [shared harness](../verification/harness/) independent of package
 imports, repository layout, environment variables and suite selection.
 It owns property registration, replay, graph traversal, scheduling and the
-[Vitest](../verification/harness/vitest.mjs) and Oracles
+[Vitest](../verification/harness/vitest.mjs) and [Oracles](../verification/harness/oracles.mjs)
 adapters. Keep model sources, legal actions, API observations, seeds and
 mutation ownership in the consuming suite. The harness is private tooling.
 
@@ -219,7 +219,7 @@ counterexamples on success and failure.
 2. Check the fixed [Oracles histories](#tanstack-oracles) and new inputs
    from this seed for checkpoint reach and determinism. Run the mutation
    survey on those same histories. Stop on a failed baseline.
-3. Run the [calibration controls](#mutation-gaps) and select
+3. Run the [calibration controls](#mutation-gaps) and [select](../verification/gaps/select.mjs)
    one mutation per owned file across all operators. Use the fresh seed even
    on unchanged files. The pinned tool's `--sample` uses a fixed shuffle.
 
@@ -232,7 +232,7 @@ New contracts and observations require new cases.
 
 ### TanStack Oracles
 
-`pnpm bounds oracles` runs a separate Vitest suite
+`pnpm bounds oracles` runs a [separate Vitest suite](../verification/gaps/vitest.config.mjs)
 on demand. Run one test (history) per distinct input for each property
 across mandatory examples and draws from seeds 20604 and 60207. With
 `--seed N`, include draws from N. Collapse repeats only when their replay
@@ -441,8 +441,8 @@ results. The full call survey can take many batches. Use `--source` or
 `--only` for a quick iteration.
 
 Combine `--source` with either `--sample` or `--only`. The pinned CLI lacks an
-operator filter, so recheck the internal instrumenter and sampler
-on upgrades. The report checks reject
+operator filter, so recheck the [internal instrumenter and sampler](../verification/gaps/select.mjs)
+on upgrades. The [report checks](../verification/gaps/report.mjs) reject
 provisional or failing baselines, skipped, excluded or unstable tests,
 type diagnostics and empty or incomplete selections.
 

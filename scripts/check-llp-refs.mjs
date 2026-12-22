@@ -102,6 +102,7 @@ function* scanFiles(dir, errors) {
     const path = join(dir, name);
     if (name.toLowerCase() === 'llps') errors.push(`${toPosix(relative(ROOT, path))}: use the llp directory name`);
     if (entry.isDirectory()) {
+      if (dir === ROOT && /^\.oracle-gaps-\d+$/.test(name)) continue;
       if (!SKIP_DIRS.has(name)) yield* scanFiles(path, errors);
     } else if (entry.isFile() && (TEXT_EXTENSIONS.has(extname(name)) || name === '.gitignore')) {
       yield path;
