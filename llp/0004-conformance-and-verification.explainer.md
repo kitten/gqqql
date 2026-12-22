@@ -478,7 +478,9 @@ across abstract alternatives and fragment bindings. Reject nested violations
 before any mutation write.
 
 Retain [resolver metadata](../verification/bounds/resolver-views.mjs) across
-loader waves and changing mappings. Check [execution paths](../verification/bounds/execution-paths.mjs)
+loader waves and changing mappings. Contrast bare loader functions with
+cached and uncached handles. Use shared object keys for identity comparisons
+and fresh equivalents for configured key normalization. Check [execution paths](../verification/bounds/execution-paths.mjs)
 for alias identity, serial cutoff, list expiry and warm admission with
 changing directives. Follow [incremental results](../verification/bounds/incremental.mjs)
 by pending ID and list index through nested delivery, deadlines and shared limits.

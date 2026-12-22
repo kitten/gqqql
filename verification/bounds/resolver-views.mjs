@@ -1,7 +1,7 @@
 // @ref LLP 0009#operation-recipes
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { getSelection, createLoader, orderResults } from '@gqqql/execution';
+import { getSelection, createLoader, lazy, orderResults } from '@gqqql/execution';
 import { matrix } from '../harness/property.mjs';
 
 export function viewProperties({ api, property }) {
@@ -176,25 +176,25 @@ export function viewProperties({ api, property }) {
 
   // @ref LLP 0009#loader-scopes-and-loadable-objects
   const nodes = api.schemaFromSDL('type Query { nodes:[Node] } type Node { n:Int next:Node }');
-  const routes = matrix({ cache: [false, true], promised: [false, true] });
+  const routes = matrix({ mode: ['uncached', 'cached', 'bare'], promised: [false, true] });
   property({
     name: 'operation loader waves',
     states: ['keys', 'data', 'lifetime'],
     examples: routes.examples.map(route => [route, [2, 1, 2, 3]]),
     arbitrary: fc.tuple(routes.arbitrary, fc.array(fc.nat(4), { minLength: 1, maxLength: 10 })),
     draws: 24,
-    async predicate([{ cache, promised }, ids], observe) {
+    async predicate([{ mode, promised }, ids], observe) {
       const seen = [];
-      const loader = createLoader({
-        cache,
-        cacheKey: key => key.id,
-        batch(keys, ctx) {
-          seen.push(keys.map(k => k.id));
-          const rows = [...keys].reverse().map(({ id }) => ({ id, value: ctx + id }));
-          const ordered = orderResults(keys, rows, row => row, { cacheKey: key => key.id });
-          return promised ? Promise.resolve(ordered) : ordered;
-        },
-      });
+      const cache = mode === 'cached';
+      const cacheKey = key => key.id;
+      const batch = (keys, ctx) => {
+        seen.push(keys.map(cacheKey));
+        const rows = [...keys].reverse().map(({ id }) => ({ id, value: ctx + id }));
+        const ordered = orderResults(keys, rows, row => row, { cacheKey });
+        return promised ? Promise.resolve(ordered) : ordered;
+      };
+      const loader = createLoader({ cache, cacheKey, batch });
+      const shared = new Map(ids.map(id => [id, { id }]));
       const document = api.parse('{ nodes { n copy:n next { n } } }');
       const root = { nodes: ids.map(id => ({ id, next: { id } })) };
       const unique = [...new Set(ids)];
@@ -206,7 +206,10 @@ export function viewProperties({ api, property }) {
           root,
           context,
           plainResolvers: {
-            'Node.n': ({ id }) => loader.load({ id }, row => row.value),
+            'Node.n': ({ id }) =>
+              mode === 'bare'
+                ? lazy(batch, shared.get(id), row => row.value)
+                : loader.load({ id }, row => row.value),
           },
         });
         observe('keys', seen.slice());
