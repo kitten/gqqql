@@ -2672,7 +2672,7 @@ test('subscription cancellation clears the event deadline and observes late clea
   expect(cleanup).toHaveBeenCalledOnce();
 });
 
-test('forwards a request abort while opening a subscription', async () => {
+test('forwards a request abort while opening a subscription despite stopped propagation', async () => {
   const opening = deferredPromise<AbortSignal>();
   const run = createFetchHandler(
     createRunner({
@@ -2690,6 +2690,7 @@ test('forwards a request abort while opening a subscription', async () => {
   const request = new Request(post('subscription { one }', 'text/event-stream'), {
     signal: controller.signal,
   });
+  request.signal.addEventListener('abort', event => event.stopImmediatePropagation());
   const response = run(request);
   const signal = await opening.promise;
   controller.abort(new Error('disconnected'));

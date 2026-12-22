@@ -90,7 +90,11 @@ helpers do not construct runners.
   per operation with `next` and `complete` events. Expose the same framing
   for async iterables of GraphQL results through `encodeSubscriptionEventStream`.
   Serialize concurrent pulls, mask unexpected failures and close the source
-  on cancellation. Keep `subscriptionEvents` internal. Evidence:
+  on cancellation. Watch the request through a private dependent signal while
+  opening a subscription and reading its events. An earlier request listener
+  can stop event propagation without preventing the request signal from
+  aborting. Preserve the original signal for formatting callbacks.
+  Keep `subscriptionEvents` internal. Evidence:
   [transport references](references.md#graphql-over-http-and-related).
 - WebSocket with the `graphql-transport-ws` sub-protocol is implemented in
   an isolated adapter. See the WebSocket adapter below.

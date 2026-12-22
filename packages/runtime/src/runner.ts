@@ -845,9 +845,10 @@ export function createRunner<Context = unknown, M = undefined>(
         const executeStart = onPhase ? performance.now() : 0;
         if (controller) {
           const signal = request.signal;
+          const watcher = AbortSignal.any([signal]);
           const abort = () => controller.abort(signal.reason);
-          if (signal.aborted) abort();
-          else signal.addEventListener('abort', abort, { once: true });
+          if (watcher.aborted) abort();
+          else watcher.addEventListener('abort', abort, { once: true });
           try {
             const result = await subscribeWithEventSchema(execution, active, () => {
               phase = 'execution';
@@ -857,7 +858,7 @@ export function createRunner<Context = unknown, M = undefined>(
               const format = formatResult
                 ? executionFormatter(operation, { metadata, documentId, context: value, signal })
                 : undefined;
-              return events(metadata, reply, signal, result, phase, format, abort);
+              return events(metadata, reply, watcher, result, phase, format, abort);
             }
             const failure = formatResult
               ? formatOutcome(
@@ -865,9 +866,9 @@ export function createRunner<Context = unknown, M = undefined>(
                   { metadata, documentId, context: value, signal },
                 )
               : result;
-            return events(metadata, reply, signal, prepend(failure), phase);
+            return events(metadata, reply, watcher, prepend(failure), phase);
           } finally {
-            signal.removeEventListener('abort', abort);
+            watcher.removeEventListener('abort', abort);
           }
         }
 
