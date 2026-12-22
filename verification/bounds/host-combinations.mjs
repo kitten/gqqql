@@ -27,6 +27,8 @@ export function hostProperties({ property }) {
   iteratorProperties(api, property);
   abstractAndMethodProperty(api, property);
   siblingFailureProperty(api, property);
+  midColumnAbortProperty(api, property);
+  abstractLoaderAndPendingArrayProperty(api, property);
   batchAndLoaderProperty(api, property);
 }
 
@@ -635,6 +637,194 @@ function siblingFailureProperty(api, property) {
       observe('contained', result.errors?.length);
       assert.ok(result.errors?.length >= 1);
       assert.ok(result.errors.some(e => e.path?.join('.') === 'box.' + failField));
+    },
+  });
+}
+
+// @ref LLP 0009#executor
+function midColumnAbortProperty(api, property) {
+  const schema = api.schemaFromSDL(`
+    type Query { rows: [Row!]! nested: [[Row!]!] }
+    type Row { id: Int! child: Child! extra: String }
+    type Child { tag: String! }
+  `);
+
+  property({
+    name: 'host mid-column synchronous abort',
+    states: ['stopped', 'aborted', 'bubbled'],
+    ...factors({
+      binding: ['getter', 'plain', 'rich'],
+      trigger: ['controllerAbort', 'nonNullSibling'],
+      shape: ['directObject', 'nestedList'],
+    }),
+    draws: 0,
+    async predicate({ binding, trigger, shape }, observe) {
+      const controller = new AbortController();
+      const calls = [];
+      const makeRows = () =>
+        [0, 1, 2].map(id => ({
+          id,
+          get child() {
+            if (binding !== 'getter') return { tag: 'ok-' + id };
+            calls.push(id);
+            if (id === 1) {
+              if (trigger === 'controllerAbort') controller.abort('mid-col');
+              else return null;
+            }
+            return { tag: 'ok-' + id };
+          },
+          extra: 'e-' + id,
+        }));
+      const rows = makeRows();
+      const root = shape === 'nestedList' ? { nested: [rows] } : { rows };
+      const query =
+        shape === 'nestedList'
+          ? '{ nested { id child { tag } extra } }'
+          : '{ rows { id child { tag } extra } }';
+      const document = api.parse(query);
+      const resolveChild = (row, _args, _ctx, field) => {
+        if (binding === 'rich' && field?.signal?.aborted) return { tag: 'skipped' };
+        calls.push(row.id);
+        if (row.id === 1) {
+          if (trigger === 'controllerAbort') controller.abort('mid-col');
+          else return null;
+        }
+        return { tag: 'ok-' + row.id };
+      };
+      const options = {
+        schema,
+        document,
+        root,
+        signal: controller.signal,
+        ...(binding === 'getter' ? { plainResolvers: { 'Child.tag': c => c.tag } } : {}),
+        ...(binding === 'plain' ? { plainResolvers: { 'Row.child': resolveChild } } : {}),
+        ...(binding === 'rich' ? { resolvers: { 'Row.child': resolveChild } } : {}),
+      };
+
+      const result = await withoutUnhandledRejections(async () => {
+        const out = await byNextTurn(api.execute(options));
+        assert.notEqual(out, pending);
+        return out;
+      });
+      assert.equal(calls.includes(0), true);
+      assert.equal(calls.includes(1), true);
+      assert.equal(calls.includes(2), false, 'Row 2 should not execute after row 1 ' + trigger);
+      observe('stopped', calls.join(','));
+      if (trigger === 'controllerAbort') {
+        assert.equal(controller.signal.aborted, true);
+        observe('aborted', result.errors?.length ?? 0);
+      } else {
+        assert.ok(result.errors?.length >= 1);
+        observe('bubbled', result.data);
+      }
+    },
+  });
+}
+
+// @ref LLP 0009#loader-scopes-and-loadable-objects
+function abstractLoaderAndPendingArrayProperty(api, property) {
+  const schema = api.schemaFromSDL(`
+    interface Node { id: ID! }
+    type Item implements Node { id: ID! name: String! }
+    union Choice = Item
+    type Query {
+      nodes: [Node]
+      choices: [Choice]
+      items: [Item]
+    }
+  `);
+
+  property({
+    name: 'host abstract object loaders and pending array elements',
+    states: ['interfaceLoader', 'unionLoader', 'pendingElement'],
+    ...factors({
+      target: ['interface', 'union', 'pendingArray'],
+      asyncElement: [false, true],
+    }),
+    draws: 0,
+    async predicate({ target, asyncElement }, observe) {
+      const batches = [];
+      const loader = createLoader({
+        cache: true,
+        batch: keys => {
+          batches.push([...keys]);
+          return keys.map(id => ({ __typename: 'Item', id: String(id), name: 'item-' + id }));
+        },
+      });
+
+      if (target === 'pendingArray') {
+        const elems = [
+          asyncElement ? Promise.resolve({ id: '1', name: 'a' }) : { id: '1', name: 'a' },
+          Promise.resolve({ id: '2', name: 'b' }),
+        ];
+        // NOTE(@kitten): Override Symbol.iterator on the array to exercise the non-standard iterator object-array path.
+        const items = Object.assign([...elems], {
+          *[Symbol.iterator]() {
+            yield* elems;
+          },
+        });
+        const result = await withoutUnhandledRejections(async () => {
+          const out = await byNextTurn(
+            api.execute({
+              schema,
+              document: api.parse('{ items { id name } }'),
+              root: { items },
+            }),
+          );
+          assert.notEqual(out, pending);
+          return out;
+        });
+        assert.equal(result.errors, undefined, JSON.stringify(result.errors));
+        assert.deepEqual(JSON.parse(JSON.stringify(result.data)), {
+          items: [
+            { id: '1', name: 'a' },
+            { id: '2', name: 'b' },
+          ],
+        });
+        observe('pendingElement', asyncElement);
+        return;
+      }
+
+      const query =
+        target === 'interface'
+          ? '{ nodes { id ... on Item { name } } }'
+          : '{ choices { ... on Item { id name } } }';
+      const field = target === 'interface' ? 'nodes' : 'choices';
+      const abstractType = target === 'interface' ? 'Node' : 'Choice';
+      const bareKey = { __typename: 'Item', key: 10 };
+      const result = await withoutUnhandledRejections(async () => {
+        const out = await byNextTurn(
+          api.execute({
+            schema,
+            document: api.parse(query),
+            root: {
+              [field]: [
+                { __typename: 'Item', id: '1', name: 'direct' },
+                asyncElement ? Promise.resolve(bareKey) : bareKey,
+              ],
+            },
+            objectLoaders: {
+              Item: {
+                loader,
+                isKey: v => v === bareKey,
+                toKey: v => v.key,
+              },
+            },
+          }),
+        );
+        assert.notEqual(out, pending);
+        return out;
+      });
+      assert.equal(batches.length, 0);
+      assert.deepEqual(JSON.parse(JSON.stringify(result.data)), {
+        [field]: [{ id: '1', name: 'direct' }, null],
+      });
+      assert.equal(result.errors?.length, 1);
+      assert.equal(
+        result.errors[0].message,
+        `Abstract type ${abstractType} cannot return a bare loader key.`,
+      );
+      observe(target === 'interface' ? 'interfaceLoader' : 'unionLoader', result.errors.length);
     },
   });
 }

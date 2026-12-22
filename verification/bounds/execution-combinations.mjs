@@ -1,6 +1,7 @@
 // @ref LLP 0010#execution-and-validation-decisions
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
+import { getSelection } from '@gqqql/execution';
 import * as shim from '@gqqql/graphql-js';
 import { createGraphQL, graphqlTransportWs } from '@gqqql/runtime';
 import { createFetchHandler } from '@gqqql/runtime/fetch';
@@ -26,6 +27,7 @@ async function withoutUnhandledRejections(run) {
 export function executionCombinationProperties({ property }) {
   incrementalMatrixProperty(property);
   fieldPolicyMatrixProperty(property);
+  fragmentArgSelectionProperty(property);
   coercionHostMatrixProperty(property);
   mergeConflictMatrixProperty(property);
   shimExecutionHostMatrixProperty(property);
@@ -570,6 +572,100 @@ function fieldPolicyMatrixProperty(property) {
 
 // @ref LLP 0009#operation-recipes
 // @ref LLP 0011#variable-and-argument-adaptation
+// @ref LLP 0009#resolver-selections
+function fragmentArgSelectionProperty(property) {
+  const api = createGraphQL({ features: { fragmentArguments: true } });
+  const schema = api.schemaFromSDL(`
+    type Query { box: Box }
+    type Box {
+      shown: String
+      hidden: String
+      num(v: Float): Float
+    }
+  `);
+
+  property({
+    name: 'fragment argument selection defaults and signed zero',
+    states: ['omitted', 'explicit', 'signedZero', 'warm'],
+    ...factors({
+      onArg: ['omitted', 'true', 'false'],
+      offArg: ['omitted', 'true', 'false'],
+      signedZero: [false, true],
+      reuse: [false, true],
+    }),
+    draws: 0,
+    async predicate({ onArg, offArg, signedZero, reuse }, observe) {
+      const args = [];
+      if (onArg !== 'omitted') args.push('on: ' + onArg);
+      if (offArg !== 'omitted') args.push('off: ' + offArg);
+      const spread = args.length ? `...F(${args.join(', ')})` : '...F';
+      const zeroSpreads = signedZero ? ' ...Z(v: 0.0) ...ZNeg(v: -0.0)' : '';
+      const query = `
+        query { box { ${spread}${zeroSpreads} } }
+        fragment F($on: Boolean = true, $off: Boolean = false, $opt: Float) on Box {
+          shown @include(if: $on)
+          hidden @skip(if: $off)
+          optNum: num(v: $opt)
+        }
+        ${
+          signedZero
+            ? `
+          fragment Z($v: Float = 0.0) on Box { pos: num(v: $v) }
+          fragment ZNeg($v: Float = 0.0) on Box { neg: num(v: $v) }
+        `
+            : ''
+        }
+      `;
+      const document = api.parse(query);
+      assert.deepEqual(api.validate(schema, document), []);
+
+      const expectShown = onArg !== 'false';
+      const expectHidden = offArg !== 'true';
+
+      async function runOnce() {
+        const seenSelection = {};
+        const received = {};
+        const result = await api.execute({
+          schema,
+          document,
+          resolvers: {
+            'Query.box': (_parent, _args, _ctx, field) => {
+              const sel = getSelection(field);
+              seenSelection.shown = sel.has('shown');
+              seenSelection.hidden = sel.has('hidden');
+              seenSelection.names = [...sel.names()];
+              return {};
+            },
+            'Box.shown': () => 'yes',
+            'Box.hidden': () => 'also',
+            'Box.num': (_parent, fieldArgs, _ctx, field) => {
+              received[field.responseKey] = fieldArgs.v;
+              return fieldArgs.v;
+            },
+          },
+        });
+        assert.equal(result.errors, undefined, JSON.stringify(result.errors));
+        assert.equal(seenSelection.shown, expectShown);
+        assert.equal(seenSelection.hidden, expectHidden);
+        assert.equal(result.data.box.shown, expectShown ? 'yes' : undefined);
+        assert.equal(result.data.box.hidden, expectHidden ? 'also' : undefined);
+        if (signedZero) {
+          assert.equal(Object.is(received.pos, 0), true);
+          assert.equal(Object.is(received.neg, -0), true);
+          observe('signedZero', true);
+        }
+      }
+
+      await runOnce();
+      observe(onArg === 'omitted' || offArg === 'omitted' ? 'omitted' : 'explicit', true);
+      if (reuse) {
+        await runOnce();
+        observe('warm', true);
+      }
+    },
+  });
+}
+
 function coercionHostMatrixProperty(property) {
   const api = createGraphQL();
   const sdl = `

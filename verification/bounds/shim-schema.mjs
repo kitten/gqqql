@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import * as g from '@gqqql/graphql-js';
+import { createGraphQL } from '@gqqql/runtime';
 import { matrix } from '../harness/property.mjs';
+
+const extSym = Symbol('schemaExt');
 
 function programmatic(n, reverse) {
   const choice = new g.GraphQLEnumType({
@@ -44,7 +47,12 @@ function programmatic(n, reverse) {
     isRepeatable: true,
     args: { n: { type: g.GraphQLInt, defaultValue: n } },
   });
-  return new g.GraphQLSchema({ query, directives: [...g.specifiedDirectives, directive] });
+  const extensions = { [extSym]: 'kept', version: n };
+  return new g.GraphQLSchema({
+    query,
+    directives: [...g.specifiedDirectives, directive],
+    extensions,
+  });
 }
 
 export function shimSchemaProperties({ property }) {
@@ -59,6 +67,8 @@ export function shimSchemaProperties({ property }) {
     arbitrary: fc.record({ n: fc.integer(), reverse: fc.boolean() }),
     predicate({ n, reverse }, observe) {
       const schema = programmatic(n, reverse);
+      assert.equal(schema.toConfig().extensions, schema.extensions);
+      assert.equal(schema.toConfig().extensions[extSym], 'kept');
       const fields = Object.keys(schema.getQueryType().getFields());
       assert.deepEqual(fields, reverse ? ['pick', 'result'] : ['result', 'pick']);
       const sorted = g.lexicographicSortSchema(schema);
@@ -150,6 +160,31 @@ export function shimSchemaProperties({ property }) {
         assert.equal(String(tags.type), '[Color!]!');
         assert.deepEqual(tags.defaultValue, ['RED']);
         assert.equal(client.getType('Color').getValue('BLUE').deprecationReason, 'legacy');
+      }
+    },
+  });
+
+  // @ref LLP 0011#shapes-at-the-boundary-decided
+  property({
+    name: 'shim lexicographic sort preserves feature profile',
+    states: ['enabled', 'disabled'],
+    ...matrix({ fragmentArguments: [true, false] }),
+    draws: 0,
+    predicate({ fragmentArguments }, observe) {
+      const api = createGraphQL({ features: { fragmentArguments } });
+      const native = api.schemaFromSDL('type Query { z: Int a: Int }');
+      const wrapped = g.wrapSchema(native);
+      const sorted = g.lexicographicSortSchema(wrapped);
+      assert.deepEqual(Object.keys(sorted.getQueryType().getFields()), ['a', 'z']);
+      const query = 'query { ...F(on: true) } fragment F($on: Boolean!) on Query { a @include(if: $on) }';
+      const res = g.graphqlSync({ schema: sorted, source: query, rootValue: { a: 7 } });
+      if (fragmentArguments) {
+        assert.equal(res.errors, undefined, JSON.stringify(res.errors));
+        assert.deepEqual({ ...res.data }, { a: 7 });
+        observe('enabled', true);
+      } else {
+        assert.ok(res.errors?.length >= 1);
+        observe('disabled', res.errors.length);
       }
     },
   });

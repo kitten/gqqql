@@ -468,4 +468,49 @@ export function coercionProperties({ api, property }) {
       assert.deepEqual(calls, mode === 'missing' ? [] : ['input', 'literal', 'output']);
     },
   });
+
+  // @ref LLP 0009#field-plans
+  const surrogateCases = [
+    { text: 'plain', valid: true },
+    { text: '\ud83d\ude00', valid: true },
+    { text: 'a\ud83d\ude00b', valid: true },
+    { text: '\ud800', valid: false },
+    { text: 'a\ud800', valid: false },
+    { text: '\ud800a', valid: false },
+    { text: '\ud800\ud800', valid: false },
+    { text: '\udc00', valid: false },
+    { text: 'a\udc00b', valid: false },
+    { text: '\udc00\ud800', valid: false },
+  ];
+  property({
+    name: 'string surrogate well-formedness',
+    states: ['validString', 'invalidString', 'validID', 'invalidID'],
+    ...matrix({ sample: surrogateCases }),
+    draws: 0,
+    predicate({ sample: { text, valid } }, observe) {
+      const strIn = compile('String');
+      const strOut = leaf('String');
+      const idIn = compile('ID');
+      const idOut = leaf('ID');
+      const si = strIn.coerceInput(text);
+      const so = strOut.coerce(text);
+      const ii = idIn.coerceInput(text);
+      const io = idOut.coerce(text);
+      assert.equal(si.ok, valid);
+      assert.equal(so.ok, valid);
+      assert.equal(ii.ok, valid);
+      assert.equal(io.ok, valid);
+      if (valid) {
+        assert.equal(si.value, text);
+        assert.equal(so.value, text);
+        assert.equal(ii.value, text);
+        assert.equal(io.value, text);
+        observe('validString', text.length);
+        observe('validID', text.length);
+      } else {
+        observe('invalidString', text.length);
+        observe('invalidID', text.length);
+      }
+    },
+  });
 }

@@ -298,4 +298,111 @@ export function cancellationProperties({ api, schema, methods, inputs, property 
       },
     );
   }
+
+  // @ref LLP 0018#execution-and-delivery
+  property({
+    name: 'deadline guarded execution observation',
+    states: ['midField', 'duringContext', 'timeout', 'guarded', 'unguarded'],
+    examples: [
+      { contextAsync: true, finiteDeadline: true, abortTiming: 'midField', transport: 'runner' },
+      { contextAsync: false, finiteDeadline: true, abortTiming: 'midField', transport: 'runner' },
+      { contextAsync: true, finiteDeadline: true, abortTiming: 'duringContext', transport: 'runner' },
+      { contextAsync: true, finiteDeadline: true, abortTiming: 'midField', transport: 'fetch' },
+      { contextAsync: true, finiteDeadline: true, abortTiming: 'timeout', transport: 'runner' },
+      { contextAsync: true, finiteDeadline: false, abortTiming: 'midField', transport: 'runner' },
+    ],
+    arbitrary: fc.record({
+      contextAsync: fc.boolean(),
+      finiteDeadline: fc.boolean(),
+      abortTiming: fc.constantFrom('midField', 'duringContext', 'timeout'),
+      transport: fc.constantFrom('runner', 'fetch'),
+    }),
+    draws: 0,
+    async predicate({ contextAsync, finiteDeadline, abortTiming, transport }, observe) {
+      const controller = new AbortController();
+      const contextGate = deferredPromise();
+      const enteredField = deferredPromise();
+      const fieldGate = deferredPromise();
+      let fieldCalls = 0;
+      let fieldSignal;
+      let now = 0;
+      const useFake = abortTiming === 'timeout' && finiteDeadline;
+      if (useFake) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const clock = useFake ? vi.spyOn(performance, 'now').mockImplementation(() => now) : undefined;
+      try {
+        const runner = api.createRunner({
+          schema,
+          security: {
+            deadlines: { queryMs: finiteDeadline ? 5000 : Infinity },
+            maskErrors: false,
+          },
+          createContext: contextAsync ? () => contextGate.promise : () => ({}),
+          resolvers: {
+            'Query.one': (_parent, _args, _ctx, field) => {
+              fieldCalls++;
+              fieldSignal = field.signal;
+              enteredField.resolve();
+              return fieldGate.promise;
+            },
+          },
+        });
+        const work =
+          transport === 'fetch'
+            ? createFetchHandler(runner)(
+                new Request('https://example.invalid/graphql', {
+                  method: 'POST',
+                  signal: controller.signal,
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({ query: '{ one }' }),
+                }),
+              ).then(async r => ({ status: r.status, body: await r.text() }))
+            : runner.run({ query: '{ one }' }, { signal: controller.signal });
+
+        if (abortTiming === 'duringContext' && contextAsync) {
+          await turn();
+          controller.abort('stop-ctx');
+          contextGate.resolve({});
+          const outcome = await work.catch(reason => ({ rejected: reason }));
+          assert.equal(fieldCalls, 0);
+          assert.ok(outcome);
+          observe('duringContext', transport);
+          observe('guarded', true);
+          return;
+        }
+
+        contextGate.resolve({});
+        await enteredField.promise;
+        observe(contextAsync && finiteDeadline ? 'guarded' : 'unguarded', transport);
+
+        if (abortTiming === 'timeout' && finiteDeadline) {
+          now = 6000;
+          vi.advanceTimersByTime(6000);
+          const outcome = await work;
+          assert.equal(fieldSignal.aborted, true);
+          const code =
+            transport === 'fetch'
+              ? JSON.parse(outcome.body).errors?.[0]?.extensions?.code
+              : outcome.result.errors?.[0]?.extensions?.code;
+          assert.equal(code, 'OPERATION_TIMEOUT');
+          observe('timeout', transport);
+        } else {
+          controller.abort('stop-field');
+          await turn();
+          assert.equal(fieldSignal.aborted, true);
+          const outcome = await Promise.race([
+            work.catch(reason => ({ rejected: reason })),
+            turn().then(() => 'stalled'),
+          ]);
+          assert.notEqual(outcome, 'stalled', 'Execution stalled after caller abort');
+          observe('midField', transport);
+        }
+      } finally {
+        contextGate.resolve({});
+        fieldGate.resolve(1);
+        clock?.mockRestore();
+        if (useFake) vi.useRealTimers();
+        await turn();
+      }
+    },
+  });
 }

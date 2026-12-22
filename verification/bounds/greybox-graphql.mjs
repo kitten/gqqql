@@ -1269,6 +1269,21 @@ function greyboxValidationPolicyAstProperty(property) {
     {
       op: 'query',
       fragArgs: false,
+      frags: [],
+      sels: [
+        {
+          k: 'f',
+          n: 'alpha',
+          a: null,
+          am: 'none',
+          c: [{ k: 'f', n: 'id', a: null, am: 'none', c: null }],
+        },
+      ],
+      limits: { maxCost: 512, maxDepth: 16, maxAliases: 32, mergeBudget: 512, varsN: 2 },
+    },
+    {
+      op: 'query',
+      fragArgs: false,
       frags: [
         {
           n: 'FBase',
@@ -1315,7 +1330,7 @@ function greyboxValidationPolicyAstProperty(property) {
           ],
         },
       ],
-      limits: { maxCost: 64, maxDepth: 16, maxAliases: 32, mergeBudget: 512, varsN: 2 },
+      limits: { maxCost: 512, maxDepth: 16, maxAliases: 32, mergeBudget: 512, varsN: 2 },
     },
     {
       op: 'mutation',
@@ -1420,11 +1435,13 @@ function greyboxValidationPolicyAstProperty(property) {
       let writes = 0;
       const runner = api.createRunner({
         schema,
-        limits: {
-          maxOperationCost: genome.limits.maxCost,
-          maxDepth: genome.limits.maxDepth,
-          maxAliases: genome.limits.maxAliases,
-          mergeComparisonLimit: genome.limits.mergeBudget,
+        security: {
+          limits: {
+            maxOperationCost: genome.limits.maxCost,
+            maxDepth: genome.limits.maxDepth,
+            maxAliasesPerOperation: genome.limits.maxAliases,
+            maxFieldMergeComparisons: genome.limits.mergeBudget,
+          },
         },
         plainResolvers: {
           'Query.choices': () => [],
@@ -1497,6 +1514,11 @@ function renderSchemaParts(genome) {
     .map(f => `  ${f.n}: ${f.t}${f.d ? ' = ' + renderDefaultVal(f.t, f.d) : ''}`)
     .join('\n');
   baseLines.push(`input Inp${oneOf} {\n${inputFields}\n}`);
+  if (genome.badRoot === 'queryScalar') {
+    baseLines.push('schema { query: Custom }');
+  } else if (genome.badRoot === 'mutationScalar') {
+    baseLines.push('schema { query: Query mutation: Custom }');
+  }
   baseLines.push(
     `type Query {\n  a: ${genome.objects[0].n}\n  u: ${genome.unionMembers.length ? 'U' : 'String'}\n  take(inp: Inp): Custom\n}`,
   );
@@ -1680,6 +1702,48 @@ function greyboxSchemaExtensionProperty(property) {
       ],
       exts: [],
     },
+    {
+      repeatable: false,
+      badRoot: 'queryScalar',
+      i0Extra: true,
+      enumVals: ['FAST'],
+      unionMembers: ['A'],
+      oneOf: false,
+      objects: [
+        {
+          n: 'A',
+          impl: ['I0'],
+          dirs: [],
+          fields: [
+            { n: 'id', t: 'ID!', arg: null },
+            { n: 'extra', t: 'String', arg: null },
+          ],
+        },
+      ],
+      inputFields: [{ n: 'k0', t: 'Int', d: null }],
+      exts: [],
+    },
+    {
+      repeatable: false,
+      badRoot: 'mutationScalar',
+      i0Extra: true,
+      enumVals: ['FAST'],
+      unionMembers: ['A'],
+      oneOf: false,
+      objects: [
+        {
+          n: 'A',
+          impl: ['I0'],
+          dirs: [],
+          fields: [
+            { n: 'id', t: 'ID!', arg: null },
+            { n: 'extra', t: 'String', arg: null },
+          ],
+        },
+      ],
+      inputFields: [{ n: 'k0', t: 'Int', d: null }],
+      exts: [],
+    },
   ];
 
   const arbitrary = fc
@@ -1753,6 +1817,9 @@ function greyboxSchemaExtensionProperty(property) {
       }
 
       assert.equal(nativeBaseErr, shimBaseErr, 'Base schema validity diverged from shim:\n' + base);
+      if (genome.badRoot) {
+        assert.equal(nativeBaseErr, true, 'Non-object root operation type must fail schema validation');
+      }
       if (nativeBaseErr) {
         observe('invalidBase', true);
         return;

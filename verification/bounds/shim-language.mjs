@@ -499,4 +499,39 @@ export function shimLanguageProperties(suite) {
       );
     },
   });
+
+  // @ref LLP 0011#scope-decided
+  property({
+    name: 'shim parser nesting ceiling',
+    states: ['atCeiling', 'overCeiling'],
+    ...matrix({ kind: ['value', 'type'], customLexer: [false, true] }),
+    draws: 0,
+    predicate({ kind, customLexer }, observe) {
+      const make = depth =>
+        kind === 'value'
+          ? '['.repeat(depth) + '1' + ']'.repeat(depth)
+          : '['.repeat(depth) + 'Int' + ']'.repeat(depth);
+      const parseFn = kind === 'value' ? g.parseValue : g.parseType;
+      const atSrc = new g.Source(make(256));
+      const atOpts = customLexer ? { lexer: new g.Lexer(atSrc) } : undefined;
+      let ok;
+      let atError = null;
+      try {
+        ok = parseFn(atSrc, atOpts);
+      } catch (err) {
+        atError = err;
+      }
+      assert.equal(atError, null, 'Expected depth 256 to succeed: ' + atError?.message);
+      assert.ok(ok);
+      observe('atCeiling', kind);
+
+      const overSrc = new g.Source(make(257));
+      const overOpts = customLexer ? { lexer: new g.Lexer(overSrc) } : undefined;
+      assert.throws(
+        () => parseFn(overSrc, overOpts),
+        err => err instanceof g.GraphQLError && /maxSyntaxNesting/.test(err.message),
+      );
+      observe('overCeiling', kind);
+    },
+  });
 }

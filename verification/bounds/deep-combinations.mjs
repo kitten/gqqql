@@ -26,6 +26,7 @@ async function withoutUnhandledRejections(run) {
 
 export function deepCombinationProperties({ property }) {
   deepBreadthWaveProperty(property);
+  overflowDepthHeapProperty(property);
   incrementalSchedulingProperty(property);
   richFieldPolicyProperty(property);
   schemaExtensionValueProperty(property);
@@ -229,6 +230,83 @@ function deepBreadthWaveProperty(property) {
       } finally {
         clock?.mockRestore();
       }
+    },
+  });
+}
+
+// @ref LLP 0009#executor
+function overflowDepthHeapProperty(property) {
+  const api = createGraphQL();
+  const schema = api.schemaFromSDL(`
+    type Query { b0: Node b1: Node b2: Node b3: Node b4: Node b5: Node b6: Node }
+    type Node { next: Node leaf: Int }
+  `);
+
+  function chain(depth) {
+    let body = 'leaf';
+    for (let i = 0; i < depth; i++) body = `next { ${body} }`;
+    return body;
+  }
+
+  function makeChain(branch, targetDepth, gate) {
+    let node = { branch, depth: targetDepth, leaf: targetDepth + 1 };
+    for (let d = targetDepth - 1; d >= 0; d--) {
+      node = { branch, depth: d, next: node, gate: d === targetDepth - 1 ? gate : undefined };
+    }
+    return node;
+  }
+
+  const releaseOrders = [
+    '4,2,0,3,1',
+    '4,3,2,1,0',
+    '3,1,4,0,2',
+    '2,4,1,3,0',
+    '6,4,2,0,5,3,1',
+    '5,6,3,4,1,2,0',
+  ];
+
+  property({
+    name: 'overflow depth heap wave ordering',
+    states: ['fiveBranches', 'sevenBranches', 'ordered'],
+    ...factors({ orderKey: releaseOrders }),
+    draws: 0,
+    async predicate({ orderKey }, observe) {
+      const order = orderKey.split(',').map(Number);
+      const count = order.length;
+      const depths = Array.from({ length: count }, (_, i) => 33 + i * 2);
+      const query =
+        '{ ' + depths.map((d, i) => `b${i} { ${chain(d)} }`).join(' ') + ' }';
+      const document = api.parse(query);
+      const gates = depths.map(() => {
+        let resolve;
+        const promise = new Promise(r => {
+          resolve = r;
+        });
+        return { promise, resolve };
+      });
+      const root = {};
+      for (let i = 0; i < count; i++) root['b' + i] = makeChain(i, depths[i], gates[i]);
+
+      const leafOrder = [];
+      const work = api.execute({
+        schema,
+        document,
+        root,
+        plainResolvers: {
+          'Node.next': node => (node.gate ? node.gate.promise.then(() => node.next) : node.next),
+          'Node.leaf': node => {
+            leafOrder.push(node.depth);
+            return node.leaf;
+          },
+        },
+      });
+      await turn();
+      for (const idx of order) gates[idx].resolve();
+      const result = await work;
+      assert.equal(result.errors, undefined, JSON.stringify(result.errors));
+      assert.deepEqual(leafOrder, depths);
+      observe(count === 5 ? 'fiveBranches' : 'sevenBranches', count);
+      observe('ordered', leafOrder.join(','));
     },
   });
 }

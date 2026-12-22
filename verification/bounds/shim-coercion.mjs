@@ -283,4 +283,57 @@ export function shimCoercionProperties({ property }) {
       assert.equal(calls[0].other === null, nullable);
     },
   });
+
+  // @ref LLP 0011#shapes-at-the-boundary-decided
+  property({
+    name: 'shim parseLiteral-only scalar defaults',
+    states: ['inputField', 'argument', 'executed'],
+    ...matrix({ hasCoerce: [false, true] }),
+    draws: 0,
+    predicate({ hasCoerce }, observe) {
+      const calls = [];
+      const Tok = new g.GraphQLScalarType({
+        name: 'Tok',
+        serialize: v => v,
+        parseValue: v => 'pv:' + v,
+        parseLiteral(ast) {
+          calls.push('parseLiteral');
+          return 'pl:' + ast.value;
+        },
+        ...(hasCoerce
+          ? {
+              coerceInputLiteral(ast) {
+                calls.push('coerceInputLiteral');
+                return 'cil:' + ast.value;
+              },
+            }
+          : {}),
+      });
+      const Query = new g.GraphQLObjectType({
+        name: 'Query',
+        fields: { ping: { type: g.GraphQLString, resolve: () => 'ok' } },
+      });
+      const base = new g.GraphQLSchema({ query: Query, types: [Tok] });
+      const extended = g.extendSchema(
+        base,
+        g.parse(`
+          input Box { tok: Tok = "abc" }
+          extend type Query { echo(b: Box = { tok: "def" }): String }
+        `),
+      );
+      const boxField = extended.getType('Box').getFields().tok;
+      const echoArg = extended.getQueryType().getFields().echo.args[0];
+      const prefix = hasCoerce ? 'cil:' : 'pl:';
+      assert.equal(boxField.defaultValue, prefix + 'abc');
+      observe('inputField', boxField.defaultValue);
+      assert.deepEqual({ ...echoArg.defaultValue }, { tok: prefix + 'def' });
+      observe('argument', echoArg.defaultValue.tok);
+      assert.ok(calls.includes(hasCoerce ? 'coerceInputLiteral' : 'parseLiteral'));
+      extended.getQueryType().getFields().echo.resolve = (_root, args) => args.b.tok;
+      const res = g.executeSync({ schema: extended, document: g.parse('{ echo }') });
+      assert.equal(res.errors, undefined);
+      assert.equal(res.data.echo, prefix + 'def');
+      observe('executed', res.data.echo);
+    },
+  });
 }

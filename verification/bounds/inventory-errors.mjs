@@ -8,6 +8,7 @@ import {
   syntaxError,
   syntaxLocation,
 } from '@gqqql/errors';
+import * as g from '@gqqql/graphql-js';
 
 export function errorRecordProperties({ api, property }) {
   property({
@@ -108,6 +109,52 @@ export function errorRecordProperties({ api, property }) {
         message: 'a',
         extensions: { coordinate: 'T.f' },
       });
+    },
+  });
+
+  // @ref LLP 0018#execution-and-delivery
+  property({
+    name: 'shim scalar error unwrapping',
+    states: ['scalarError', 'primitiveError'],
+    examples: ['scalar', 'null', 'string'],
+    arbitrary: fc.constantFrom('scalar', 'null', 'string'),
+    draws: 0,
+    predicate(kind, observe) {
+      const scalarCause = new g.GraphQLError('tok-serialize-err', {
+        extensions: { code: 'TOK_OUT' },
+      });
+      const Tok = new g.GraphQLScalarType({
+        name: 'Tok',
+        serialize() {
+          throw scalarCause;
+        },
+      });
+      const Query = new g.GraphQLObjectType({
+        name: 'Query',
+        fields: {
+          tok: { type: Tok, resolve: () => 1 },
+          raw: {
+            type: g.GraphQLString,
+            resolve() {
+              throw kind === 'null' ? null : 'raw-boom';
+            },
+          },
+        },
+      });
+      const schema = new g.GraphQLSchema({ query: Query });
+      if (kind === 'scalar') {
+        const res = g.executeSync({ schema, document: g.parse('{ tok }') });
+        assert.equal(res.errors?.length, 1);
+        assert.equal(res.errors[0].message, 'tok-serialize-err');
+        assert.equal(res.errors[0].extensions?.code, 'TOK_OUT');
+        assert.equal(res.errors[0].originalError, scalarCause);
+        observe('scalarError', res.errors[0].message);
+      } else {
+        const res = g.executeSync({ schema, document: g.parse('{ raw }') });
+        assert.equal(res.errors?.length, 1);
+        assert.equal(res.errors[0].cause, kind === 'null' ? null : 'raw-boom');
+        observe('primitiveError', kind);
+      }
     },
   });
 }

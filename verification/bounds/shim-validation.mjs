@@ -189,4 +189,119 @@ export function shimValidationProperties({ property }) {
       assert.throws(() => g.extendSchema(extended, extension), g.GraphQLError);
     },
   });
+
+  // @ref LLP 0011#dispatch-for-specified-validation-rules
+  property({
+    name: 'shim validation hand-built AST and composite rules',
+    states: ['withLoc', 'noLoc', 'roots', 'composite'],
+    ...matrix({ withLoc: [true, false] }),
+    draws: 0,
+    predicate({ withLoc }, observe) {
+      const cause = new Error('bad-lit');
+      const FailTok = new g.GraphQLScalarType({
+        name: 'FailTok',
+        serialize: v => v,
+        parseValue: v => v,
+        parseLiteral() {
+          throw cause;
+        },
+      });
+      const Query = new g.GraphQLObjectType({
+        name: 'Query',
+        fields: {
+          f: { type: g.GraphQLString, args: { x: { type: FailTok } } },
+          ok: { type: g.GraphQLString },
+        },
+      });
+      const Mutation = new g.GraphQLObjectType({
+        name: 'Mutation',
+        fields: { m: { type: g.GraphQLString } },
+      });
+      const Subscription = new g.GraphQLObjectType({
+        name: 'Subscription',
+        fields: { s: { type: g.GraphQLString } },
+      });
+      const schema = new g.GraphQLSchema({ query: Query, mutation: Mutation, subscription: Subscription });
+
+      const source = new g.Source('{ f(x: "nope") }');
+      const valueNode = {
+        kind: g.Kind.STRING,
+        value: 'nope',
+        block: false,
+        ...(withLoc ? { loc: { start: 7, end: 13, source } } : {}),
+      };
+      const handBuilt = {
+        kind: g.Kind.DOCUMENT,
+        definitions: [
+          {
+            kind: g.Kind.OPERATION_DEFINITION,
+            operation: g.OperationTypeNode.QUERY,
+            selectionSet: {
+              kind: g.Kind.SELECTION_SET,
+              selections: [
+                {
+                  kind: g.Kind.FIELD,
+                  name: { kind: g.Kind.NAME, value: 'f' },
+                  arguments: [
+                    {
+                      kind: g.Kind.ARGUMENT,
+                      name: { kind: g.Kind.NAME, value: 'x' },
+                      value: valueNode,
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      };
+      const litErrors = g.validate(schema, handBuilt);
+      assert.equal(litErrors.length, 1);
+      assert.equal(litErrors[0].cause, cause);
+      assert.equal(litErrors[0].extensions?.coordinate, 'Query.f(x:)');
+      if (withLoc) {
+        assert.deepEqual(litErrors[0].locations, [{ line: 1, column: 8 }]);
+        assert.equal(litErrors[0].nodes?.[0]?.loc?.start, 7);
+        observe('withLoc', litErrors[0].locations.length);
+      } else {
+        assert.equal(litErrors[0].locations, undefined);
+        observe('noLoc', true);
+      }
+
+      const rootDoc = g.parse(`
+        mutation { m }
+        subscription { s }
+        fragment Bad on UnknownType { id }
+      `);
+      const seenParents = [];
+      const rootRule = context => ({
+        Field() {
+          seenParents.push(context.getParentType()?.name ?? null);
+        },
+      });
+      g.validate(schema, rootDoc, [rootRule]);
+      assert.deepEqual(seenParents, ['Mutation', 'Subscription', null]);
+      observe('roots', seenParents.join(','));
+
+      const parsedOk = g.parse('{ ok }');
+      let shouldFail = false;
+      const compositeRule = context =>
+        g.visitInParallel([
+          {
+            Field(node) {
+              if (shouldFail) {
+                context.reportError(new g.GraphQLError('composite-fail', { nodes: node }));
+              }
+            },
+          },
+        ]);
+      const firstRun = g.validate(schema, parsedOk, [compositeRule]);
+      assert.deepEqual(firstRun, []);
+      shouldFail = true;
+      const secondRun = g.validate(schema, parsedOk, [compositeRule]);
+      assert.equal(secondRun.length, 1);
+      assert.equal(secondRun[0].message, 'composite-fail');
+      observe('composite', secondRun.length);
+    },
+  });
 }

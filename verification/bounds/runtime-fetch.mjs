@@ -1,7 +1,9 @@
 // @ref LLP 0018#adapter
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
 import fc from 'fast-check';
 import { createFetchHandler } from '@gqqql/runtime/fetch';
+import { createNodeHandler } from '@gqqql/runtime/node';
 import { matrix } from '../harness/property.mjs';
 
 const url = 'https://example.invalid/graphql';
@@ -160,6 +162,70 @@ export function fetchProperties({ api, schema, property }) {
         rows,
         indices.map(i => ({ data: { one: i + 1 } })),
       );
+    },
+  });
+
+  // @ref LLP 0018#adapter
+  property({
+    name: 'runtime GET request target hash ordering',
+    states: ['accepted', 'hashBeforeQuery', 'hashAtZero'],
+    ...matrix({
+      target: [
+        '/graphql?query=%7Bone%7D#frag',
+        '/graphql#frag?query=%7Bone%7D',
+        '#frag?query=%7Bone%7D',
+      ],
+    }),
+    draws: 0,
+    async predicate({ target }, observe) {
+      const runner = api.createRunner({ schema, root: { one: 1 } });
+      const nodeHandler = createNodeHandler(runner);
+      let status = 0;
+      let body = '';
+      await new Promise((resolve, reject) => {
+        const req = Object.assign(Readable.from([]), {
+          method: 'GET',
+          url: target,
+          headers: {
+            accept: modern,
+            host: 'example.invalid',
+            'graphql-require-preflight': '1',
+          },
+        });
+        const res = {
+          statusCode: 200,
+          headersSent: false,
+          setHeader() {},
+          writeHead(code) {
+            status = code;
+            res.statusCode = code;
+            res.headersSent = true;
+            return res;
+          },
+          write(chunk) {
+            body += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+            return true;
+          },
+          end(chunk) {
+            if (chunk) body += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+            if (!status) status = res.statusCode;
+            resolve();
+          },
+          on() {},
+          once() {},
+          off() {},
+          removeListener() {},
+        };
+        Promise.resolve(nodeHandler(req, res)).catch(reject);
+      });
+      if (target.startsWith('/graphql?')) {
+        assert.equal(status, 200);
+        assert.deepEqual(JSON.parse(body), { data: { one: 1 } });
+        observe('accepted', status);
+      } else {
+        assert.equal(status, target.startsWith('#') ? 400 : 422);
+        observe(target.startsWith('#') ? 'hashAtZero' : 'hashBeforeQuery', status);
+      }
     },
   });
 }

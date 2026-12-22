@@ -138,4 +138,45 @@ export function schemaProperties({ api, property }) {
       for (const name of targets) assert.equal(base.directives.has(name), false);
     },
   });
+
+  // @ref LLP 0007#extension-validation
+  property({
+    name: 'schema unproven multi-directive extension',
+    states: ['extended', 'validated', 'unknownDirective'],
+    ...matrix({ extraCount: [2, 3], targetKind: ['type', 'directive'], unknownSecond: [false, true] }),
+    draws: 0,
+    predicate({ extraCount, targetKind, unknownSecond }, observe) {
+      const defs = [
+        'directive @d0 on OBJECT | DIRECTIVE_DEFINITION',
+        'directive @d1 on OBJECT | DIRECTIVE_DEFINITION',
+        'directive @d2 on OBJECT | DIRECTIVE_DEFINITION',
+        'directive @custom on FIELD_DEFINITION',
+        'type Query @d0 { a: Int }',
+      ];
+      for (let i = 1; i < extraCount; i++) {
+        const dir = unknownSecond && i === 1 ? '@missingDir' : `@d${i}`;
+        defs.push(
+          targetKind === 'type'
+            ? `extend type Query ${dir}`
+            : `extend directive @custom ${dir}`,
+        );
+      }
+      if (targetKind === 'directive') defs.push('extend directive @custom @d0');
+      const base = schemaFromSDL(parseSchemaExtension(defs.join('\n')));
+      const extended = api.extendSchema(base, 'extend type Query { added: String }');
+      assert.equal(
+        extended.types.get('Query').fields.some(f => f.name === 'added'),
+        true,
+      );
+      observe('extended', targetKind);
+      const found = issues(extended);
+      if (unknownSecond) {
+        assert.ok(found.length >= 1);
+        observe('unknownDirective', found.length);
+      } else {
+        assert.deepEqual(found, []);
+        observe('validated', extraCount);
+      }
+    },
+  });
 }
