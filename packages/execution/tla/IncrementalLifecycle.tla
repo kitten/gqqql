@@ -562,39 +562,50 @@ Next ==
 
 Spec == Init /\ [][Next]_Vars /\ WF_Vars(Next)
 
+\* @ref LLP 0023#incremental-invalidation
 NoBlockedStreamStart == ~streamStartedWhileBlocked
 
+\* @ref LLP 0023#incremental-invalidation
 NoPrunedStreamExecution == ~streamResolversAfterPrune
 
+\* @ref LLP 0023#incremental-invalidation
 NoDroppedLookaheadFatal ==
   deferRejected => (aborted /\ fatal \in {"stored", "delivered", "cleared"})
 
+\* @ref LLP 0023#incremental-invalidation
 PreservesSettledStreamOnTimeout ==
   (wireDone /\ streamState = "published") =>
     /\ (streamSettledCleanEnd => (~wireStreamTimedOut /\ wireStreamCleanEnd))
     /\ (streamSettledSourceErr => (~wireStreamTimedOut /\ wireStreamSourceErr))
 
+\* @ref LLP 0023#incremental-invalidation
 FoldsSettledChildrenOnTimeout ==
   (wireDone /\ deferTimedOutWithChild) => wireDeferChildFolded
 
+\* @ref LLP 0023#incremental-invalidation
 NoFoldAfterStreamInvalidation ==
   streamBatchInvalidated => ~wireStreamChildFolded
 
+\* @ref LLP 0023#incremental-invalidation
 FlushWindowBounded ==
   flushState = "armed" => (~aborted /\ ~deadline /\ ~AllActiveSettled /\ ~HasInvalidatingFailure)
 
+\* @ref LLP 0023#incremental-termination
 PreInitialFieldErrorLimit ==
   initialState = "limitAborted" =>
     (fieldErrorLimit /\ ~streamOpened /\ ~cursorOpen /\ wireDone /\ pendingIds = {})
 
+\* @ref LLP 0023#incremental-termination
 PostInitialFieldErrorLimitCleanup ==
   (initialState = "emitted" /\ fieldErrorLimit) =>
     (stageCancelled /\ ~cursorOpen /\ flushState # "armed" /\ ~wirePatchAfterLimit /\ ~wireChildAfterLimit)
 
+\* @ref LLP 0023#incremental-termination
 PostInitialFieldErrorLimitCompletesAll ==
   (initialState = "emitted" /\ fieldErrorLimit /\ wireDone /\ ~returnedEarly) =>
     (pendingIds = {})
 
+\* @ref LLP 0023#incremental-termination
 EventuallyTerminates ==
   <>(wireDone /\ ~streamInFlight /\ ~cursorOpen /\ flushState # "armed" /\ fatal # "stored")
 ====

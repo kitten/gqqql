@@ -147,9 +147,14 @@ Advance(b) ==
 Next == (\E b \in (pos + 1)..Len(Edits) : Advance(b)) \/ (pos = Len(Edits) /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars
 
+\* @ref LLP 0023#schema-extension-batches
 RouteAgrees == local = expectedLocal
+\* @ref LLP 0023#schema-extension-batches
 MembersAgree == graph.types = O!Extended(Document(pos)).types
+\* @ref LLP 0023#schema-extension-batches
 RootsAgree == mutation = O!RootTypeName(O!Extended(Document(pos)), "mutation")
+\* @ref LLP 0023#schema-extension-batches
 VerdictAgrees == errors = O!Verdict(Document(pos))
+\* @ref LLP 0023#schema-extension-batches
 ProofAgrees == proved = (native /\ errors = {})
 ====

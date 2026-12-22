@@ -26,6 +26,8 @@ Release(jobs) ==
   /\ running' = running \ jobs
   /\ UNCHANGED <<waveOK, batchOK>>
 
+\* @ref LLP 0023#ready-waves
 WaveOrder == waveOK = TRUE
+\* @ref LLP 0023#ready-waves
 WholeBatch == batchOK = TRUE
 ====

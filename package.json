@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "check": "tsc && pnpm run format:check && pnpm run lint && node scripts/check-llp-refs.mjs && node scripts/check-graph.mjs",
+    "check": "tsc && pnpm run format:check && pnpm run lint && node scripts/check-llp-refs.mjs && node scripts/check-graph.mjs && node verification/model-pairing.mjs",
     "lint": "oxlint --type-aware packages",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",

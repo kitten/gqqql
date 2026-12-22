@@ -44,6 +44,9 @@ export const finish = () => {
 /** @terminating */
 export const finished = () => phase === 'accepted' || phase === 'rejected';
 
+/* @ref LLP 0023#validation-cutoffs */
 export const boundedExpansion = () => phase === 'expansion' || phase === 'rejected' || occurrences <= 3;
+/* @ref LLP 0023#validation-cutoffs */
 export const boundedComparisons = () => comparisons <= 2;
+/* @ref LLP 0023#validation-cutoffs */
 export const boundedErrors = () => errors < 2 || phase === 'rejected';

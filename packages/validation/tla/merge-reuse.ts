@@ -103,24 +103,30 @@ export const forward = (root: Site) => {
 export const finished = () => (visits.length === 3 || stopped) && orders.length === 3 && buckets.length === 2 &&
   resolution !== 'pending' && forwarders.length === 2;
 
+/* @ref LLP 0023#merge-reuse */
 export const selectionChargesAgree = () =>
   visits.length === 0 || (visits.includes(1) && visits.includes(2)
     ? stopped : !stopped && work === 3);
 
+/* @ref LLP 0023#merge-reuse */
 export const groupingCountsAgree = () =>
   grouped.includes(1) === requested.includes(1) &&
   grouped.includes(2) === requested.includes(2) &&
   grouped.length === (requested.includes(1) ? 1 : 0) + (requested.includes(2) ? 1 : 0);
 
+/* @ref LLP 0023#merge-reuse */
 export const orderedConflictsAgree = () =>
   reportedG === orders.includes(1) && reportedF === orders.includes(2);
 
+/* @ref LLP 0023#merge-reuse */
 export const shapeReplayAgrees = () =>
   !shapes.includes(1) && shapes.includes(2) === buckets.includes(2);
 
+/* @ref LLP 0023#fragment-binding */
 export const substitutionResolved = () =>
   resolution === 'pending' ||
   (definitionRoot && !knownBinding ? resolution === 'aborted' : resolution === 'bound');
 
+/* @ref LLP 0023#fragment-binding */
 export const forwardingAgrees = () =>
   forwarders.length === 0 || (tailChecks === 1 && firstConflict === 2);

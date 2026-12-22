@@ -65,11 +65,15 @@ export const returnSettles = () => {
 export const finished = () =>
   stopped !== 'none' && !pulling && iterator !== 'returning';
 
+/* @ref LLP 0023#iterator-cancellation */
 export const abortScope = () =>
   subtreeAborted === (stopped !== 'none') && siblingAborted === (stopped === 'abort');
 
+/* @ref LLP 0023#iterator-cancellation */
 export const returnExactlyOnce = () => calls === (returnNeeded ? 1 : 0);
 
+/* @ref LLP 0023#iterator-cancellation */
 export const noLateValue = () => stopped === 'none' || values === valuesAtStop;
 
+/* @ref LLP 0023#iterator-cancellation */
 export const resumedPrefix = () => prefixRuns === (settledLive ? 1 : 0);

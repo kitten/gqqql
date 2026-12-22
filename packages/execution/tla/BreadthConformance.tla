@@ -113,5 +113,6 @@ Spec == Init /\ [][Next]_Vars /\ WF_Vars(Next)
 LOCAL Contract == INSTANCE GraphQLResponse WITH
   fx <- fixture, outcomes <- outcomes, sent <- sent, data <- sentData, errors <- sentErrors
 
+\* @ref LLP 0023#response-refinement
 Refines == Contract!Spec
 ====

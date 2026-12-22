@@ -98,9 +98,11 @@ const walkIndependently = (nodes: number[], control: Control): Outcome => {
   return { broken: later.broken, trace: [...trace, ...later.trace] };
 };
 
+/* @ref LLP 0023#validation-traversal */
 export const ruleTracesAgree = () =>
   !finished() || controls().every((control, index) =>
     rules[index].trace === walkIndependently([root], control).trace);
 
+/* @ref LLP 0023#validation-traversal */
 export const descentHasActiveRule = () =>
   finished() || pending[0].depth <= previousDepth || rules.some((rule) => rule.suspended === active);

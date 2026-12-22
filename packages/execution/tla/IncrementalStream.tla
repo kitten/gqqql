@@ -47,6 +47,7 @@ Oracle == INSTANCE Stream WITH
   completed <- Completed, cancelled <- cancelled, payloads <- Len(wire),
   feedData <- FeedData, itemsData <- ItemsData, held <- WireHeld, errors <- Errs
 
+\* @ref LLP 0023#stream-observations
 Safety ==
   /\ Oracle!clientHoldsSourcePrefix
   /\ Oracle!errorsAreReal
@@ -56,6 +57,7 @@ Safety ==
   /\ Oracle!completedWereAnnounced
   /\ Oracle!hasNextIsHonest
 
+\* @ref LLP 0023#stream-observations
 Observations ==
   /\ Oracle!nothingIsRetracted
   /\ Oracle!nothingAfterTheEnd

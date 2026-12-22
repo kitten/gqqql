@@ -128,24 +128,36 @@ export const request = (probe: Probe) => {
 /** @terminating */
 export const finished = () => attempted && (step === 0 || step === 3);
 
+/* @ref LLP 0023#admission-identity */
 export const exactParserProof = () => parserHit === (owned && source && profile && policy);
+/* @ref LLP 0023#admission-identity */
 export const exactOwner = () => applicable === (parserHit && schema);
+/* @ref LLP 0023#admission-identity */
 export const exactValidationStamp = () => stampHit ===
   (applicable && required.every((need, i) => !need || previous[i]));
+/* @ref LLP 0023#admission-identity */
 export const exactRecipe = () => recipeHit === (stampHit && !needsBinding && operation);
+/* @ref LLP 0023#admission-passes */
 export const exactBinding = () => bindingHit ===
   (needsBinding && applicable && priorBinding === hooks);
+/* @ref LLP 0023#admission-passes */
 export const onlyMissingBinding = () => bindingRan ===
   (needsBinding && !(applicable && priorBinding === hooks));
+/* @ref LLP 0023#admission-passes */
 export const successfulBindings = () => binding === expectedBinding;
+/* @ref LLP 0023#admission-passes */
 export const onlyMissing = () => ran.every((work, i) =>
   work === (required[i] && !(applicable && previous[i])));
 
+/* @ref LLP 0023#admission-passes */
 export const permanentPasses = () => completed === expected;
+/* @ref LLP 0023#admission-passes */
 export const completeAdmission = () => step === 0 || accepted ===
   (required.every((need, i) => !need || applicable && previous[i] || successful[i]) &&
     (!needsBinding || applicable && priorBinding === hooks || bindingSucceeded));
 
+/* @ref LLP 0023#admission-identity */
 export const safeBoundSkip = () => !boundSkipped || boundOwned && !boundUsesSpreads && expanded <= 2;
+/* @ref LLP 0023#admission-identity */
 export const exactSchemaValidation = () => !schemaAttempt ||
   schemaValidationRun === (schemaValidationEnabled && !(nativeDefinitions && typeChecked && originalOwner && variant < 2));

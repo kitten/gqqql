@@ -30,6 +30,7 @@ OracleDocument ==
       operations |-> IF explicitSchema THEN <<explicitQuery>> ELSE <<>>,
       extensions |-> IF explicitSchema THEN Append(typeExtensions, schemaExtension) ELSE typeExtensions]
 
+\* @ref LLP 0023#schema-publication
 OrderedFieldsAgreeWithTypeSystem ==
   LET extended == Oracle!Extended(OracleDocument)
   IN \A name \in names :
@@ -37,6 +38,7 @@ OrderedFieldsAgreeWithTypeSystem ==
          LET fields == Oracle!TypeNamed(extended, name).fields
          IN table[name].fields = [i \in DOMAIN fields |-> [name |-> fields[i].name, type |-> fields[i].type]]
 
+\* @ref LLP 0023#schema-publication
 RootsAgreeWithTypeSystem ==
   published =>
     LET extended == Oracle!Extended(OracleDocument)

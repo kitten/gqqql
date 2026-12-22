@@ -55,10 +55,16 @@ Disconnect ==
 Next == Check \/ Start \/ HostTurn \/ (\E i \in Members : Settle(i)) \/ Disconnect
 Spec == Init /\ [][Next]_Vars /\ WF_Vars(Next)
 
+\* @ref LLP 0023#batch-dispatch
 AllChecked == next > 1 => (checked = 3 /\ bad = 0)
+\* @ref LLP 0023#batch-dispatch
 Bounded == Cardinality(active) <= limit
+\* @ref LLP 0023#batch-dispatch
 OneBeforeYield == yielded \/ Cardinality(active) <= 1
+\* @ref LLP 0023#batch-dispatch
 Stopped == stoppedAt # 0 => (next = stoppedAt /\ active = {})
+\* @ref LLP 0023#batch-dispatch
 Ordered == (next = 4 /\ active = {} /\ stoppedAt = 0) => (\A i \in Members : slots[i] = i)
+\* @ref LLP 0023#batch-dispatch
 Progress == <>(bad # 0 \/ stoppedAt # 0 \/ (next = 4 /\ active = {}))
 ====

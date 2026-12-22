@@ -158,27 +158,33 @@ Next ==
 
 Spec == Init /\ [][Next]_Vars /\ WF_Vars(Next)
 
+\* @ref LLP 0023#batch-signal-lifetime
 PerRowLiveUntilSettled ==
   phase = "pending" =>
     \A r \in pendingRows :
       IF RowAlive(r) THEN rowReg[r] /\ ~rowAborted[r]
       ELSE rowAborted[r] /\ ~rowReg[r]
 
+\* @ref LLP 0023#batch-signal-lifetime
 PerRowReleasedOnSettle ==
   /\ \A r \in Rows : rowState[r] \in {"settled", "failed"} => (~rowReg[r] /\ ~rowAborted[r])
   /\ (phase = "done" => \A r \in Rows : ~rowReg[r])
 
+\* @ref LLP 0023#batch-signal-lifetime
 SharedAbortsWhenPendingDead ==
   (phase = "pending" /\ pendingRows # {} /\ (\A r \in pendingRows : ~RowAlive(r))) =>
     (sharedAborted /\ ~sharedReg)
 
+\* @ref LLP 0023#batch-signal-lifetime
 SharedNoPrematureAbort ==
   /\ (phase = "calling" /\ ~disconnected /\ (\E p \in Parents : parentAlive[p])) => ~sharedAborted
   /\ (phase = "pending" /\ ~disconnected /\ (\E r \in pendingRows : RowAlive(r))) => ~sharedAborted
 
+\* @ref LLP 0023#batch-signal-lifetime
 SharedCleanUnregister ==
   /\ (phase = "done" => ~sharedReg)
   /\ (phase = "done" /\ AllParentsAlive => ~sharedAborted)
 
+\* @ref LLP 0023#batch-signal-lifetime
 EventuallyDone == <>(phase = "done")
 ====

@@ -87,12 +87,14 @@ export const publish = () => {
 /** @terminating */
 export const finished = () => published;
 
+/* @ref LLP 0023#schema-slots */
 export const placeholdersAreEmpty = () =>
   names.values().every((name) => table[name].ready || table[name].fields.length === 0);
 
 // Symbolic projection of TypeSystem!Extended(S).types[*].fields for this
 // fixture family. The two extension orders have distinct expected sequences.
 const expectedItemFields = [back, related];
+/* @ref LLP 0023#schema-publication */
 export const orderedFieldsAgree = () =>
   (!table.Query.ready || table.Query.fields ===
     (reverseExtensions ? [item, other, sibling] : [item, sibling, other])) &&
@@ -101,11 +103,13 @@ export const orderedFieldsAgree = () =>
 // Compare both name lookup and finalization against definition order. Check
 // target slots independently of the chosen field order.
 const expectedSlot = (name: Name) => (name === 'Query') === reverseDefinitions ? 2 : 1;
+/* @ref LLP 0023#schema-slots */
 export const referencesAgree = () =>
   definitions().slice(0, registered).every((d) => table[d.name].slot === expectedSlot(d.name)) &&
   names.values().every((name) => !table[name].ready ||
     table[name].targets === table[name].fields.map((f) => expectedSlot(f.type.name)));
 
 // Symbolic projection of TypeSystem!RootTypeName(TypeSystem!Extended(S), op).
+/* @ref LLP 0023#schema-publication */
 export const rootsAgree = () =>
   !published || roots === (explicitSchema ? [explicitQuery, explicitMutation] : [defaultQuery]);

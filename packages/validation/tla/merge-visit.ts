@@ -44,9 +44,11 @@ export const compare = (firstLocal: boolean, differentShape: boolean) => {
 /** @terminating */
 export const finished = () => (visits.length === 3 || aborted) && diagnostic !== 'none';
 
+/* @ref LLP 0023#merge-reuse */
 export const repeatScanBounded = () =>
   aborted === (visits.includes(1) && visits.includes(2)) && summaries.length <= 1;
 
+/* @ref LLP 0023#merge-reuse */
 export const firstIssueAgrees = () =>
   diagnostic === 'none' || (earlier ? diagnostic === 'local' :
     incompatible ? diagnostic === 'shape' : diagnostic === 'arguments');

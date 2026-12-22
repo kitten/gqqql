@@ -82,12 +82,19 @@ export const request = (kind: RequestKind) => {
   servedPrepared = accepted && prepared;
 };
 
+/* @ref LLP 0023#registered-operations */
 export const requiresPlan = () => !published || publishedPlanned;
+/* @ref LLP 0023#registered-operations */
 export const requiresMatchingDigest = () => !published || publishedMatching;
+/* @ref LLP 0023#registered-operations */
 export const usesCurrentSchema = () => !served || servedSchema === registeredSchema;
+/* @ref LLP 0023#registered-operations */
 export const acceptsOnlyKnownId = () => !served || servedKind === 'registered';
+/* @ref LLP 0023#registered-operations */
 export const preparedRequiresCached = () => !prepared || cached;
+/* @ref LLP 0023#registered-operations */
 export const servedCachedRequiresServed = () => !servedCached || served && cached;
+/* @ref LLP 0023#registered-operations */
 export const servedPreparedRequiresServed = () => !servedPrepared || served && prepared;
 
 /** @terminating */

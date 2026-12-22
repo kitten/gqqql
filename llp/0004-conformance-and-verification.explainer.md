@@ -70,6 +70,9 @@ and the installed scenario configs in `verification/tla/`.
   mutant when checked alone. Only direct checks of the [installed Mutation
   and Subscription modules](0022-gqqql-verification.guide.md#installed-models)
   are exempt from local mutants.
+- Pair each configured property with its rule in the
+  [model property index](0023-model-pairing.guide.md). Review new predicates
+  for obligations missing from both the index and the implementation.
 - A mutant is a plausible bug, not a negation of the property.
 - Each spec header lists the source files it models and the spec sections it
   states. In a hand-written model, a comment such as

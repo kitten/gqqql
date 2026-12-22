@@ -111,23 +111,28 @@ Next ==
 
 Spec == Init /\ [][Next]_Vars /\ WF_Vars(Next)
 
+\* @ref LLP 0023#stream-batch-boundary
 LoaderNullEnforcesBoundary ==
   Required => \A i \in Items : loaderNullAt[i] => itemState[i] = "nonNullFail"
 
+\* @ref LLP 0023#stream-batch-boundary
 PrefixPreservedOnFailure ==
   LET failed == {i \in Items : itemState[i] = "nonNullFail"}
   IN failed # {} =>
        \A j \in 1..(MinOf(failed) - 1) : ~signalAborted[j] /\ itemState[j] # "cancelled"
 
+\* @ref LLP 0023#stream-batch-boundary
 SuffixCancelledOnFailure ==
   \A k \in Items :
     itemState[k] = "nonNullFail" =>
       \A j \in (k + 1)..3 : signalAborted[j] /\ itemState[j] \notin ActiveStates
 
+\* @ref LLP 0023#stream-batch-boundary
 ValidBatchEmission ==
   finished =>
     /\ emittedPrefix = (IF terminalErrorAt = 0 THEN 3 ELSE terminalErrorAt - 1)
     /\ (terminalErrorAt > 0 => emittedStagedChildren = {})
 
+\* @ref LLP 0023#stream-batch-boundary
 EventuallyFinishes == <>finished
 ====

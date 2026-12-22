@@ -172,30 +172,45 @@ Next == MarkReady \/ JoinDuplicate \/ Flush \/ FailBatch \/ Expire \/ NextWave
 
 Spec == Init /\ [][Next]_vars
 
+\* @ref LLP 0023#loader-delivery
 Dedupe == \A b \in 1..Len(batches) : \A k \in Keys :
   Cardinality({i \in 1..Len(batches[b].keys) : batches[b].keys[i] = k}) <= 1
+\* @ref LLP 0023#loader-delivery
 ResultOrdering == \A i \in 1..Len(writes) : writes[i].key = writes[i].expectedKey
+\* @ref LLP 0023#loader-delivery
 ProjectionIsolation ==
   /\ \A k \in cached : cacheSuccess[k] => cacheRaw[k] = Value(cacheEpoch[k], k)
   /\ \A i \in 1..Len(writes) : writes[i].success =>
        writes[i].selected = writes[i].raw + Projection(writes[i].position)
+\* @ref LLP 0023#loader-delivery
 LoadableMaterialized == \A i \in 1..Len(writes) : writes[i].success =>
   writes[i].raw \notin Keys
+\* @ref LLP 0023#loader-delivery
 FailureFanout == \A i \in 1..Len(failures) :
   failures[i].expected = failures[i].delivered /\
   failures[i].count = Cardinality(failures[i].expected)
+\* @ref LLP 0023#loader-scope
 NoFailureCaching ==
   /\ \A k \in cached : cacheSuccess[k]
   /\ \A i \in 1..Len(stores) : stores[i].success /\ ~stores[i].expired /\ ~stores[i].aborted
+\* @ref LLP 0023#loader-cancellation
 NoDeadWrites == \A i \in 1..Len(writes) : writes[i].aliveAtWrite
+\* @ref LLP 0023#loader-cancellation
 DeadlineSafe == \A i \in 1..Len(writes) : ~writes[i].expiredAtWrite
+\* @ref LLP 0023#loader-cancellation
 SharedSignal == ~batchAborted \/ expired \/ NoLivePending
+\* @ref LLP 0023#loader-cancellation
 AbandonedBatchAborts == pending = {} \/ ~NoLivePending \/ batchAborted
+\* @ref LLP 0023#loader-scope
 CacheReuse == \A b \in 1..Len(batches) : \A i \in 1..Len(batches[b].keys) :
   batches[b].keys[i] \notin batches[b].hits
+\* @ref LLP 0023#loader-scope
 SuccessMemoization == ~memoize \/ \A i \in 1..Len(stores) :
   stores[i].epoch = epoch => stores[i].key \in cached
+\* @ref LLP 0023#loader-scope
 EpochIsolation == \A i \in 1..Len(reads) : reads[i].currentEpoch = reads[i].storedEpoch
+\* @ref LLP 0023#loader-scope
 SerialSettlement == \A i \in 1..Len(boundaries) : boundaries[i].unsettled = {}
+\* @ref LLP 0023#loader-delivery
 WaveFrontier == \A b \in 1..Len(batches) : batches[b].ready
 =============================================================================

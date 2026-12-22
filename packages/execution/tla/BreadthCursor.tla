@@ -43,7 +43,9 @@ Drain ==
 Next == (Resolve \/ Drain) /\ UNCHANGED <<fields, running, batchOK>>
 Spec == Init /\ [][Next]_Vars
 
+\* @ref LLP 0023#ordered-child-dispatch
 AfterFlush == loaderOK
+\* @ref LLP 0023#ordered-child-dispatch
 OrderedChildren ==
   (index > Len(fields) /\ waiting = <<>> /\ ~flush) =>
     calls = SelectSeq(<<1, 2, 3>>, LAMBDA i : fields[i] = "object")

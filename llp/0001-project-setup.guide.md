@@ -135,8 +135,8 @@ LLPs, `packages/README.md` indexes them, and `llp/references.md` holds attribute
 `pnpm-workspace.yaml` lists those three workspace groups and sets no linker.
 
 The root [package manifest](../package.json) defines the everyday commands:
-`check` runs TypeScript, format checking, type-aware source lint, LLP checks and the library
-layer/import graph check; `lint` runs source Oxlint only; `test` runs Vitest
+`check` runs TypeScript, format checking, type-aware source lint, LLP checks, the library
+layer/import graph check and [model pairing](0023-model-pairing.guide.md). `lint` runs source Oxlint only; `test` runs Vitest
 with its default type tests; `build` builds all library packages; `bench`
 invokes the short source benchmark matrix.
 `format` writes the package TypeScript baseline and `format:check` verifies it. Focus type tests with

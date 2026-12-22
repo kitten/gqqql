@@ -183,23 +183,36 @@ export const close = () => {
 /** @terminating */
 export const finished = () => state === 'closed';
 
+/* @ref LLP 0023#absolute-deadline */
 export const deadlineAfterStart = () => !expired || ticks - startedAt >= 2;
+/* @ref LLP 0023#absolute-deadline */
 export const keepsOriginDeadline = () => startedAt === origin;
+/* @ref LLP 0023#absolute-deadline */
 export const deadlineEmitsTimeout = () => !expired || timedOut;
+/* @ref LLP 0023#absolute-deadline */
 export const observesAbsoluteDeadline = () => !initial && emitted === 0 || lastDelivery - startedAt < 2;
+/* @ref LLP 0023#absolute-deadline */
 export const noLateDelivery = () => !expired && !disconnect || emitted === cutoff;
+/* @ref LLP 0023#absolute-deadline */
 export const closesOnce = () => state !== 'closed' || closes === 1;
+/* @ref LLP 0023#timeout-response */
 export const inputTimeoutOmitsData = () => !expired || executing || !timeoutData;
+/* @ref LLP 0023#timeout-response */
 export const executionTimeoutKeepsCompleted = () => !expired || !executing || timeoutData && keptFirstField === firstFieldDone;
+/* @ref LLP 0023#timeout-response */
 export const executionTimeoutHasUnfinishedPath = () => !expired || !executing || timeoutPath;
 
+/* @ref LLP 0023#list-admission-timeout */
 export const listAdmissionOwnsExpiry = () => !admissionExpired ||
   listStopped && listNulled && rootNulled === listRequired &&
   listTimeouts === 1 && admitted === admittedAtExpiry;
 
+/* @ref LLP 0023#list-admission-timeout */
 export const listExpiryCutsOffQueuedDescendants = () => listTimeouts === 0 ||
   descendantTimeouts === 0 && childTimeouts <= childTimeoutsAtExpiry;
 
+/* @ref LLP 0023#list-admission-timeout */
 export const listExpiryKeepsRecordedChildTimeout = () => listTimeouts === 0 || childTimeouts >= childTimeoutsAtExpiry;
 
+/* @ref LLP 0023#list-admission-timeout */
 export const listExpiryKeepsCapturedPending = () => listTimeouts === 0 || capturedPendingTimeouts === pendingAtExpiry;

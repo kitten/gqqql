@@ -87,6 +87,7 @@ Oracle == INSTANCE Defer WITH
   deliveredWith <- [f \in Fields |-> DeliveredUnit(f)],
   errorCount <- [f \in Fields |-> ErrorCount(f)], errorKind <- [f \in Fields |-> ErrorKind(f)]
 
+\* @ref LLP 0023#deferred-observations
 Safety ==
   /\ Oracle!fieldsOnlyUnderLiveParents
   /\ Oracle!nonNullNeverNull
@@ -104,6 +105,7 @@ Safety ==
   /\ Oracle!lateExecutionWaitsForPending
   /\ Oracle!noOrphanedWork
 
+\* @ref LLP 0023#deferred-observations
 Observations ==
   /\ Oracle!dataIsNeverRetracted
   /\ Oracle!nothingChangesAfterClose

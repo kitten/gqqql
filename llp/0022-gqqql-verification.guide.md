@@ -151,9 +151,10 @@ runner's verdict.
   scenario. Follow the model's source references back to the rule. Check
   that the [premise holds](0012-tla-verification.guide.md#pair-rules-and-properties)
   in that clean scenario under its fairness assumptions.
-- Compare local invariants and temporal properties with the configuration.
-  The runner cannot flag a property omitted from both the configuration
-  and the mutant list. Include local bridges in this review.
+- `pnpm run check` compares the [rule index](0023-model-pairing.guide.md)
+  with definitions, configurations, scenarios and mutants. Classify new
+  predicates, including those in bridges. An unindexed predicate without a
+  backlink may still need to become a configured property.
 - Compare the scenario inventory, bounds and assumptions with the claim.
   Verify that the intended model and properties were loaded.
 - For hand-written models check that mutations preserve the declared

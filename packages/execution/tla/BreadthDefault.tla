@@ -60,9 +60,13 @@ Next ==
        Release({job}) /\ done' = done \cup {job} /\ UNCHANGED <<prepared, errors, listDead, wroteAfterNull>>
   \/ \E job \in Defaults \ done : PublishDefault(job)
 
+\* @ref LLP 0023#default-field-publication
 PreparedPurely == prepared \subseteq {Success}
+\* @ref LLP 0023#default-field-publication
 PublicationAtFrontier == done \cap Defaults # {} => SiblingResolver \in done \cup running
+\* @ref LLP 0023#default-field-publication
 FirstFailurePreserved == errors \in {<<>>, <<FirstFailure.path>>}
+\* @ref LLP 0023#default-field-publication
 NoWriteBelowNull == ~wroteAfterNull
 
 Spec == Init /\ [][Next]_Vars

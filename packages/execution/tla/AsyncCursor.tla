@@ -177,21 +177,27 @@ Next ==
 
 Spec == Init /\ [][Next]_Vars /\ WF_Vars(Next)
 
+\* @ref LLP 0023#cursor-pruning
 SingleReturn ==
   /\ returnCalls <= 1
   /\ (cursorState = "exhausted" => returnCalls = 0)
   /\ (cursorState = "closed" => returnCalls = 1)
 
+\* @ref LLP 0023#cursor-pruning
 NoLateItemAfterPrune == ~lateItemProcessed
 
+\* @ref LLP 0023#cursor-pruning
 NoPullAfterDead == ~listAlive => pulls = pullsAtDead
 
+\* @ref LLP 0023#cursor-pruning
 BoundedPullsAfterChildFail ==
   childFailQueuedAt > 0 => pulls <= childFailQueuedAt + 2
 
+\* @ref LLP 0023#cursor-pruning
 CleanCompletion ==
   completed =>
     (activeTickets = {} /\ cursorState # "open" /\ childQueued = "none" /\ ~drainPending)
 
+\* @ref LLP 0023#cursor-pruning
 EventuallyCompletes == <>completed
 ====

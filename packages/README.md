@@ -28,5 +28,5 @@ These methods can be adopted independently. The last column shows how this repos
 | Method | What another project supplies | Local application |
 | --- | --- | --- |
 | [0002 Using LLP](../llp/0002-using-llp.guide.md) | Decision owners, navigation and checks | [Contributor workflow](../llp/0001-project-setup.guide.md#documentation-workflow) |
-| [0012 TLA+ verification](../llp/0012-tla-verification.guide.md) | Models, bounded scenarios and drivers | [Model runner](../llp/0022-gqqql-verification.guide.md#model-runner) |
+| [0012 TLA+ verification](../llp/0012-tla-verification.guide.md) | Models, bounded scenarios and drivers | [Model runner](../llp/0022-gqqql-verification.guide.md#model-runner) and [property index](../llp/0023-model-pairing.guide.md) |
 | [0021 Property-based fuzzing](../llp/0021-property-based-fuzzing.guide.md) | Contracts, input domains and observations | [Bounds suite](../llp/0004-conformance-and-verification.explainer.md#generated-bounds) |

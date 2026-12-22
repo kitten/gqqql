@@ -59,12 +59,17 @@ export const unsubscribe = () => {
 /** @terminating */
 export const finished = () => !open && !pulling && running.size === 0;
 
+/* @ref LLP 0023#subscription-responses */
 export const orderedResponses = () => emitted.every((response, index) => response.id === index + 1);
 
+/* @ref LLP 0023#subscription-responses */
 export const eventResultsIsolated = () => emitted.every(response => response.payload === payloadOf(response.id));
 
+/* @ref LLP 0023#subscription-closure */
 export const inFlightCancelled = () => open || cancelled === runningAtClose;
 
+/* @ref LLP 0023#subscription-closure */
 export const noEmissionAfterClose = () => open || emitted.length === emittedAtClose;
 
+/* @ref LLP 0023#subscription-closure */
 export const noEventAfterClose = () => open || accepted === acceptedAtClose;
