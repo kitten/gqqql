@@ -149,7 +149,7 @@ The driver declares its checkpoint `states` and implements
 
 The [graph reader](../verification/harness/graphs.mjs) checks the committed
 TLA+ modules with one worker and derives runnable paths at suite collection.
-The drivers replay every projected
+The [drivers](../verification/bounds/drivers.mjs) replay every projected
 path as a mandatory fast-check example. Seeded draws sample those same
 paths and vary extra host turns before releases. The arbitrary maps between
 plans and indices ordered by path length, so even mandatory examples can
@@ -257,7 +257,7 @@ with the matching seed and property to shrink the first failing input.
 
 #### Extending the properties
 
-Register each property once in the shared suite
+Register each property once in the [shared suite](../verification/bounds/cases.mjs)
 with a unique `name`, required `states`, fast-check `arbitrary`, mandatory
 `examples`, `predicate` and optional `draws` (default 64). Use
 `observe(checkpoint, value)` for public effects. Reserve `assertions` for the

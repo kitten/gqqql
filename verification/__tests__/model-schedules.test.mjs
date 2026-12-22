@@ -1,0 +1,140 @@
+// @ref LLP 0004#model-derived-schedules
+import assert from 'node:assert/strict';
+import fc from 'fast-check';
+import { test } from 'vitest';
+import { checks } from '../bounds/cases.mjs';
+import { checkProjection, coverage } from '../harness/graphs.mjs';
+import { readEvents } from '../bounds/drivers.mjs';
+import { checkProperty } from '../harness/property.mjs';
+
+const models = checks.filter(spec => spec.model);
+
+test('the projection rejects gaps, disconnected paths and duplicates', () => {
+  for (const { model } of models) {
+    const [first, ...rest] = model.plans;
+    const check = plans => checkProjection({ ...model, plans });
+    assert.throws(() => check([]), /missing plans/);
+    assert.throws(() => check([first, first, ...rest]), /duplicate plan/);
+    assert.throws(
+      () => check([{ path: first.path.slice(1) }, ...rest]),
+      /unexpected or duplicate plan/,
+    );
+    assert.throws(
+      () => check([{ path: [first.path[0], ...first.path.slice(2)] }, ...rest]),
+      /unexpected or duplicate plan/,
+    );
+  }
+});
+
+test('mandatory paths and seeded walks follow the checked graph from an initial state', () => {
+  assert.equal(models.length, 4);
+  for (const { model, examples, arbitrary } of models) {
+    const paths = examples.map(({ plan }) => plan.path);
+    for (const input of examples) assert.ok(arbitrary.canShrinkWithoutContext(input));
+    const draws = fc.sample(arbitrary, { seed: 20604, numRuns: 64 });
+    assert.ok(new Set(draws.map(({ plan }) => plan.path.join())).size > 1);
+    for (const { plan } of draws) assert.ok(model.plans.includes(plan));
+    const partial = coverage(model, paths.slice(0, 1));
+    assert.ok(partial.missing.some(edge => edge.reason === 'unvisited'));
+    const full = coverage(model, paths);
+    assert.equal(full.edges, full.eligible);
+    assert.equal(full.edges + full.missing.length, model.edges.length);
+    assert.ok(full.missing.some(edge => edge.reason === 'outside driver'));
+  }
+});
+
+test('model projections retain close between deliveries and disconnect after release', () => {
+  const plans = name => models.find(spec => spec.model.name === name).model.plans;
+  const reads = plans('SubscriptionOverlap');
+  assert.ok(reads.length >= 6);
+  assert.ok(reads.some(p => p.order.join() === '2,1' && p.expected.join() === '10'));
+  const batches = plans('HttpBatch');
+  assert.ok(batches.filter(p => p.stoppedAt && p.steps.length).length >= 17);
+  assert.ok(batches.some(p => p.expected && p.steps[0].released === 3));
+});
+
+test('seeded model failures shrink to runnable plans and replay exactly', async () => {
+  for (const spec of models) {
+    const visited = [];
+    const failing = {
+      ...spec,
+      examples: [],
+      predicate({ plan }) {
+        visited.push(plan);
+        assert.fail('test fault');
+      },
+    };
+    const { witness } = await checkProperty(failing, 20604);
+    assert.match(witness.path, /:/);
+    for (const plan of visited) assert.ok(spec.model.plans.includes(plan));
+    const repeated = await checkProperty(failing, 20604, witness);
+    assert.deepEqual(repeated.witness, witness);
+  }
+});
+
+test('dropping the serial completion leaves its graph edges eligible and unvisited', () => {
+  const { model } = models.find(spec => spec.model.name === 'HttpBatch');
+  const plans = model.plans.filter(p => p.limit !== 1 || !p.expected);
+  const reduced = { ...model, plans };
+  assert.throws(() => checkProjection(reduced), /missing plans/);
+  const report = coverage(
+    reduced,
+    plans.map(p => p.path),
+  );
+  assert.equal(report.eligible - report.edges, 9);
+  assert.equal(report.missing.filter(e => e.reason === 'unvisited').length, 9);
+});
+
+test('a stalled close yields a replayable failure even if teardown throws', async () => {
+  const model = models.find(spec => spec.model.name === 'SubscriptionOverlap');
+  const example = model.examples.find(input => !input.plan.order.length);
+  const api = {
+    parse: text => text,
+    subscribe({ subscribeResolvers }) {
+      const source = subscribeResolvers['Subscription.one']();
+      let calls = 0;
+      return {
+        async next() {
+          await source.next();
+          return new Promise(() => {});
+        },
+        return() {
+          if (++calls > 1) throw new Error('cleanup failed');
+          return new Promise(() => {});
+        },
+      };
+    },
+  };
+  const spec = {
+    ...model,
+    examples: [example],
+    draws: 0,
+    predicate: ({ plan, delays }, observe) => readEvents({ api }, plan, delays, observe),
+  };
+  const { witness, error } = await checkProperty(spec, 20604);
+  assert.match(error.message, /Unsubscribe still pending/);
+  assert.deepEqual((await checkProperty(spec, 20604, witness)).witness, witness);
+});
+
+test('mandatory paths can shrink without generator context', async () => {
+  for (const spec of models) {
+    const ordered = spec.examples.toSorted((a, b) => a.plan.path.length - b.plan.path.length);
+    const examples = ordered.toReversed();
+    const failing = { ...spec, examples, draws: 0, predicate: () => assert.fail('test fault') };
+    const { witness } = await checkProperty(failing, 20604);
+    assert.match(witness.path, /^0:/);
+    assert.deepEqual(JSON.parse(witness.input).plan.path, ordered[0].plan.path);
+    assert.deepEqual((await checkProperty(failing, 20604, witness)).witness, witness);
+  }
+});
+
+test('stream plans retain every loader null position and nullable combination', () => {
+  const plans = name => models.find(spec => spec.model.name === name).model.plans;
+  const failures = plans('StreamRequired')
+    .map(p => p.terminalErrorAt)
+    .sort();
+  assert.deepEqual(failures, [0, 1, 2, 3]);
+  const nullable = plans('StreamNullable');
+  assert.equal(new Set(nullable.map(p => p.nulls.join())).size, 8);
+  assert.ok(nullable.every(p => p.emittedPrefix === 3 && p.terminalErrorAt === 0));
+});
