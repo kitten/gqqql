@@ -145,9 +145,9 @@ returning replayable driver data, and optionally `admit(value)`,
 all initial states, follow all outgoing edges and use `state.getRecord()`.
 The driver declares its checkpoint `states` and implements
 `run(suite, plan, delays, observe)`. Register both maps through
-scheduleProperties.
+[scheduleProperties](../verification/harness/schedules.mjs).
 
-The graph reader checks the committed
+The [graph reader](../verification/harness/graphs.mjs) checks the committed
 TLA+ modules with one worker and derives runnable paths at suite collection.
 The drivers replay every projected
 path as a mandatory fast-check example. Seeded draws sample those same
@@ -176,7 +176,7 @@ For cyclic projections, set `traversal: 'pairs'` and provide a driver that
 can stop and drain after any prefix. Breadth-first search finds a shortest
 path to each edge, then appends each legal successor. An initial edge with
 no successor runs alone. This can expose effects visible only on reuse,
-such as a leaked slot.
+such as [a leaked slot](../verification/__tests__/cyclic-schedules.test.mjs).
 Longer histories can still hide faults. Per model, `maxSteps` (default
 100,000) caps both the number of initial edges plus eligible pairs and
 the sum of mandatory path lengths. Exceeding either fails collection.

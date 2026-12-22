@@ -113,7 +113,7 @@ describes what the shape checks cover.
 
 ## Connect a model to the harness
 
-The cyclic gate test is a small example
+The [cyclic gate test](__tests__/cyclic-schedules.test.mjs) is a small example
 without a GraphQL dependency. Use the [harness](harness/) with the Vitest,
 fast-check and tla-ts versions in [verification's manifest](package.json).
 For a standalone Vitest file with local model and driver maps, register them as follows.
