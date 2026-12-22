@@ -1,0 +1,15 @@
+// @ref LLP 0004#generated-bounds
+import { createGraphQL } from '@gqqql/runtime';
+import { properties } from '../harness/property.mjs';
+import { limitSchema } from '../helpers/runner-limits';
+import { admissionProperties } from './admission.mjs';
+import { runnerDomains } from './domains.mjs';
+
+export const oracleSeeds = [20604, 60207];
+const { checks, property } = properties();
+export { checks };
+
+const api = createGraphQL();
+const schema = api.schemaFromSDL(limitSchema);
+const suite = { api, schema, ...runnerDomains(schema), property };
+admissionProperties(suite);

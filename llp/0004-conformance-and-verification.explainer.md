@@ -102,7 +102,7 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 ### Generated bounds
 
 Apply [property-based fuzzing](0021-property-based-fuzzing.guide.md) to the
-public contracts below. The `bounds` Vitest project runs fast-check properties
+public contracts below. The `bounds` Vitest project runs [fast-check properties](../verification/bounds/bounds.test.mjs)
 against public APIs. [TanStack Oracles](#tanstack-oracles) checks which states
 they reach and [which mutations they detect](#mutation-gaps).
 [graphql-tla](0022-gqqql-verification.guide.md) checks GraphQL conformance.
@@ -275,7 +275,7 @@ resolver registries and zero-argument abort event methods. Check generated
 TLA+ action parameters against TypeScript literal domains. Leave dynamic
 membership such as the running subscription set to the model checker.
 
-- Admission takes minima and infinity
+- [Admission](../verification/bounds/admission.mjs) takes minima and infinity
   rules from [security](0018-runner-security.guide.md) and [batching](0016-runner.guide.md#http-batching).
   Check malformed containers and unknown keys for each options group.
   Never infer acceptance from `number` or the constructor. Vary [limits](../verification/helpers/runner-limits.ts)
