@@ -290,7 +290,7 @@ membership such as the running subscription set to the model checker.
 - [Overlapping subscription reads](../verification/bounds/subscription.mjs)
   vary the order of event completion. Check [serialized pulls](0009-execution.guide.md#subscription-source-failures),
   one per read, and ordered delivery to the corresponding reader.
-- Cancellation suspends work at each
+- [Cancellation](../verification/bounds/cancellation.mjs) suspends work at each
   API boundary. Record each reviewed listener action as it runs on the caller,
   request or context signal. Check settlement before release. Test field
   cancellation, writes and iterator closure separately so each failure shrinks
@@ -333,7 +333,7 @@ independent of the product.
 The [runner projections](../verification/bounds/inputs.ts) and
 [fixture definitions](../verification/bounds/domains.mjs) select four domains.
 
-- Cross each deadline listener
+- Cross each [deadline listener](../verification/bounds/cancellation.mjs)
   with the optional host argument, signal and metadata in both context
   creation and resolver execution. Caller cancellation needs a live parent.
   Keep a control that exposes
