@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { test } from 'vitest';
+import { createGraphQL } from '@gqqql/runtime';
+import { runCursor } from '../bounds/cursor-schedules.mjs';
 import { checks } from '../bounds/cases.mjs';
 import { checkProjection, coverage } from '../harness/graphs.mjs';
 import { readEvents } from '../bounds/drivers.mjs';
@@ -27,7 +29,13 @@ test('the projection rejects gaps, disconnected paths and duplicates', () => {
 });
 
 test('mandatory paths and seeded walks follow the checked graph from an initial state', () => {
-  assert.equal(models.length, 4);
+  assert.deepEqual(models.map(spec => spec.model.name).sort(), [
+    'AsyncCursor',
+    'HttpBatch',
+    'StreamNullable',
+    'StreamRequired',
+    'SubscriptionOverlap',
+  ]);
   for (const { model, examples, arbitrary } of models) {
     const paths = examples.map(({ plan }) => plan.path);
     for (const input of examples) assert.ok(arbitrary.canShrinkWithoutContext(input));
@@ -253,4 +261,47 @@ test('stream field schedules exercise live prefixes, cancelled suffixes and stag
     assert.equal(new Set(matches.map(p => p.errors.join())).size, 8);
     assert.ok(matches.every(p => p.emittedPrefix === 3 && p.terminalErrorAt === 0));
   }
+});
+
+test('cursor failure can precede a late pull or follow natural exhaustion', () => {
+  const { model } = models.find(spec => spec.model.name === 'AsyncCursor');
+  const steps = actions =>
+    model.plans.find(p => p.steps.map(step => step.action).join() === actions).steps;
+  const late = steps('itemAsyncChildFail,itemOk,SettleAsyncChild,SettlePrunedPull');
+  assert.equal(late[2].returnCalls, 1);
+  assert.equal(late[2].completed, true);
+  assert.equal(late[3].pulls, late[2].pulls);
+  const exhausted = steps('itemAsyncChildFail,exhaust,SettleAsyncChild');
+  assert.equal(exhausted[1].completed, false);
+  assert.equal(exhausted[2].completed, true);
+  assert.equal(exhausted[2].returnCalls, 0);
+});
+
+test('dispatching a pruned item fails at the late pull and replays', async () => {
+  const cursor = models.find(spec => spec.model.name === 'AsyncCursor');
+  const native = createGraphQL({ features: { incrementalDelivery: true } });
+  const faulty = {
+    ...native,
+    execute(request) {
+      const { items } = request.root;
+      const next = items.next;
+      items.next = async () => {
+        const result = await next();
+        if (result.value?.action === 'SettlePrunedPull') request.resolvers['Item.n'](result.value);
+        return result;
+      };
+      return native.execute(request);
+    },
+  };
+  const spec = {
+    ...cursor,
+    draws: 0,
+    predicate: ({ plan, delays }, observe) => runCursor(faulty, plan, delays, observe),
+  };
+  const { error, witness } = await checkProperty(spec, 20604);
+  assert.match(error.message, /Unexpected cursor child dispatch/);
+  assert.equal(JSON.parse(witness.input).plan.steps.at(-1).action, 'SettlePrunedPull');
+  const repeated = await checkProperty(spec, 20604, witness);
+  assert.deepEqual(repeated.witness, witness);
+  assert.match(repeated.error.message, /Unexpected cursor child dispatch/);
 });

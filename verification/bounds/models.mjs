@@ -7,6 +7,13 @@ import { root } from './workspace.mjs';
 export const models = {
   StreamRequired: streamBatch(true),
   StreamNullable: streamBatch(false),
+  AsyncCursor: {
+    load: () => specification('execution', 'AsyncCursor'),
+    choices: cursorChoices,
+    translate: cursorPlan,
+    minPaths: 42,
+    minEdges: 76,
+  },
   SubscriptionOverlap: {
     load: () => specification('execution', 'SubscriptionOverlap', 'subscription-overlap.ts'),
     choices: subscriptionChoices,
@@ -189,4 +196,32 @@ function streamBatch(required) {
     minPaths: required ? 55 : 80,
     minEdges: required ? 88 : 111,
   };
+}
+
+function cursorChoices({ value, out }) {
+  // NOTE(@kitten): A turn between releases lets queued child work drain.
+  if (value.drainPending) return out.filter(edge => edge.action === 'Drain');
+  return out.filter(({ action, to }) => {
+    if (
+      action === 'SettlePull("itemAsyncChildFail")' &&
+      value.activeTickets.elements.includes('child')
+    )
+      return false;
+    // NOTE(@kitten): A real iterator needs an explicit final pull for exhaustion.
+    return !action.startsWith('SettlePull("item') || to.value.pulls > value.pulls;
+  });
+}
+
+function cursorPlan(path) {
+  const steps = [];
+  for (const [i, edge] of path.entries()) {
+    if (edge.action === 'Drain') continue;
+    const next = path[i + 1];
+    const { pulls, returnCalls, completed } = (next?.action === 'Drain' ? next : edge).to.value;
+    const action = /^SettlePull\("([a-zA-Z]+)"\)$/.exec(edge.action)?.[1] ?? edge.action;
+    steps.push({ action, pulls, returnCalls, completed });
+  }
+  const end = path.at(-1).to.value;
+  assert.ok(end.completed && !end.pullInFlight);
+  return { steps, listAlive: end.listAlive };
 }

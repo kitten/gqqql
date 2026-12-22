@@ -1,6 +1,7 @@
 // @ref LLP 0004#model-derived-schedules
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
+import { asyncCursor } from './cursor-schedules.mjs';
 import { beforeNextTurn } from './schedule-helpers.mjs';
 import { streamBatch, streamStates } from './stream-schedules.mjs';
 import { deferredPromise } from '../helpers/deferred';
@@ -11,6 +12,7 @@ export const drivers = {
     states: [...streamStates, 'failure'],
   },
   StreamNullable: { run: streamBatch, states: streamStates },
+  AsyncCursor: asyncCursor,
   SubscriptionOverlap: {
     run: readEvents,
     states: [
