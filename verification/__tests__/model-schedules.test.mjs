@@ -332,3 +332,18 @@ test('registration observes startup AST retention independently of recipe eligib
     );
   }
 });
+
+test('only a release after unsubscribe contributes a late observation', async () => {
+  const subscription = models.find(spec => spec.model.name === 'SubscriptionOverlap');
+  for (const input of subscription.examples) {
+    const trace = [];
+    await subscription.predicate(input, name => trace.push(name));
+    const { steps } = input.plan;
+    const close = steps.findIndex(step => step.cancel);
+    assert.equal(trace.filter(name => name === 'late').length, steps.length - close - 1);
+    assert.equal(
+      trace.filter(name => name === 'accepted').length,
+      steps.slice(0, close).filter(step => step.accept).length,
+    );
+  }
+});

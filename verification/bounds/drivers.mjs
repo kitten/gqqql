@@ -116,7 +116,8 @@ export async function readEvents({ api, schema }, { steps, expected }, delays, o
       }
       if (step.delivered === expected.length) continue;
       const ids = signals.map(entry => entry.id);
-      observe(stopped ? 'late' : 'accepted', { pulls, ids, closed });
+      if (stopped && !step.cancel) observe('late', { pulls, ids, closed });
+      else if (step.accept) observe('accepted', { pulls, ids, closed });
       assert.equal(pulls, Math.min(started.length + 1, inputs.length));
       assert.deepEqual(ids, started);
       if (stopped) assert.equal(closed, 1);

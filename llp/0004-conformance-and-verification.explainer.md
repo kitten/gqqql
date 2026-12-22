@@ -184,19 +184,35 @@ shrink toward shorter legal paths. Use the usual replay and trace commands, for 
 `pnpm bounds trace "model SubscriptionOverlap" 0`.
 
 - StreamRequired and StreamNullable run [StreamBatch](../packages/execution/tla/StreamBatch.tla)
-  with each value of `Required`. Start all keys before completing a loader
-  batch in order. Check every nullable result combination and every first
-  non-null failure against the model's emitted prefix and terminal path.
-  The projection omits staged children and independent per-item scheduling.
-- SubscriptionOverlap starts with two accepted events. Release their gates
-  one at a time and close before delivery or in a reader continuation.
-  Match each read to its payload or completion. Check close and pending
-  reads at the next host turn before releasing blocked work. Bound teardown
-  so a stuck iterator cannot mask the failure or prevent replay.
-- HttpBatch admits valid batches and lets workers fill available slots before
-  each release or disconnect. Check starts, active signals, settlement and
-  ordered output against the model. The separate batch properties cover
-  invalid envelopes and the first host turn.
+  with each value of `Required`. The [stream driver](../verification/bounds/stream-schedules.mjs)
+  starts all loader keys before returning an ordered vector. Separate field
+  gates explore independent releases, including a failure while earlier and
+  later items are blocked. Check live resolver signals, prefix data, patch
+  and completion error paths, and publication or pruning of the first
+  item's deferred child. Mixed loader and field schedules stay outside.
+- SubscriptionOverlap issues two reads. Gate source pulls separately from
+  event resolvers. Unsubscribe during a blocked pull, with events running
+  or in a reader continuation between buffered deliveries. Check the exact
+  cancelled event set, single close and settled reads before releasing late
+  work. Verify late pulls never start another event. Bound teardown so
+  cleanup cannot hide a failure or prevent replay.
+- HttpBatch admits valid batches. Let the first worker refill, disconnect
+  or finish before the host turn. After the yield, fill available slots
+  before each release or disconnect. Check member starts, settlement order,
+  active signals and ordered output. Separate batch properties cover
+  invalid envelopes.
+- [AsyncCursor](../verification/bounds/cursor-schedules.mjs) allows a drain
+  between gated pulls and one outstanding asynchronous child. Check direct
+  and child failures, pull rejection and natural exhaustion. A pruned
+  pull must let execution finish before the late item arrives. Count pulls,
+  child dispatches and iterator returns again after releasing it.
+- [Registration](../verification/bounds/registration-schedules.mjs) gates
+  digest verification after synchronous planning. Check readiness and
+  waiting decoded calls on a match and mismatch. Reject unknown IDs and
+  query text after publication. Compare the operation seen by the validation
+  rule with the served operation for disabled caching and for seeded
+  single- and multi-operation documents. Recipe use, eviction and schema
+  replacement remain outside this observation.
 
 Use the default `traversal: 'paths'` to enumerate complete acyclic schedules.
 For cyclic projections, set `traversal: 'pairs'` and provide a driver that
