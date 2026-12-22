@@ -169,69 +169,98 @@ runner's verdict.
 ### Inspecting a StreamBatch trace
 
 Follow [the stream item boundary](0010-incremental-delivery.guide.md#verification-and-completion)
-to [`LoaderNullEnforcesBoundary`](../packages/execution/tla/StreamBatch.tla),
-its [configuration](../packages/execution/tla/StreamBatch.cfg) and the
-[`nonNull` scenario](../packages/execution/tla/oracle.checks.mjs).
-Run `pnpm --filter ./verification run models StreamBatch` for the scenario
-and mutant counts. The runner discards the traces on success. Only the
-`nonNull` scenario sets `Required = TRUE`, so use it to check how a required
-item handles a null loader result.
-
-From the repository root, run the kit checker directly to retain the
-model, configuration and `output.txt` in each printed directory. This
-uses the [existing mutant](../packages/execution/tla/stream-batch.mutants.mjs)
-and adds a separate reachability probe without changing any actions.
+to [StreamBatch](../packages/execution/tla/StreamBatch.tla), its
+[configuration](../packages/execution/tla/StreamBatch.cfg) and the
+[two scenarios](../packages/execution/tla/oracle.checks.mjs).
+Run these commands from the repository root.
 
 ```sh
-node --input-type=module <<'JS'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { runChecker } from '@0no-co/graphql-tla/checker';
-import mutants from './packages/execution/tla/stream-batch.mutants.mjs';
-
-const base = 'packages/execution/tla/StreamBatch';
-const model = readFileSync(base + '.tla', 'utf8');
-const config = readFileSync(base + '.cfg', 'utf8');
-const scenario = 'CONSTANT Required = TRUE\n';
-mkdirSync('.scratch', { recursive: true });
-const root = mkdtempSync('.scratch/stream-batch-');
-async function check(label, source, settings) {
-  const cwd = root + '/' + label;
-  mkdirSync(cwd);
-  writeFileSync(cwd + '/StreamBatch.tla', source);
-  writeFileSync(cwd + '/StreamBatch.cfg', scenario + settings);
-  const { status, output } = await runChecker(['-workers', '1', 'StreamBatch.tla'], { cwd });
-  writeFileSync(cwd + '/output.txt', output);
-  console.log(cwd, status);
-}
-
-await check('clean', model, config);
-const probe = model.replace('====', 'NoNullAtTwo == ~loaderNullAt[2]\n====');
-await check('probe', probe, config + '\nINVARIANT NoNullAtTwo\n');
-const fault = mutants.find(m => m.property === 'LoaderNullEnforcesBoundary');
-const isolated = config.replace(/^(INVARIANT|PROPERTY) .+$/gm, '');
-await check('mutant', model.replace(fault.find, fault.replace),
-  isolated + '\nINVARIANT ' + fault.property + '\n');
-JS
+pnpm --filter ./verification run models:witness --keep
+pnpm --filter ./verification run models StreamBatch
+pnpm bounds -t 'model Stream'
 ```
 
-Inspect all three outputs. The two expected violations stop the search
-early. A nonzero status alone proves nothing.
+The [witness command](../verification/model-witness-cli.mjs) prints a
+directory under `.scratch/bounds/` with `evidence.json` and the module, configuration
+and `output.txt` for each search. Omit `--keep` to remove temporary files
+on exit. The [runner](../verification/model-witness.mjs) first checks all
+configured properties on a clean copy. The evidence identifies the scenario,
+[paired rule and property](0023-model-pairing.guide.md) for each probe. Each probe starts from the same
+source and scenario, adds one operator and checks it alone. Preserve
+`Spec`, including fairness. Require the checker to identify that copy,
+the exact probe violation and the expected trace. A disabled probe must
+pass a complete search with the same distinct state count as the clean
+run. The trace checks target the pinned kit checker's output.
 
-- **Clean.** Require successful completion, a nonempty search, an empty
-  queue and completed temporal checks.
-- **Probe.** Expect `NoNullAtTwo` to fail. Follow `StartLoader(2)` and
-  `FailNonNull(2, TRUE)` to `loaderNullAt[2] = TRUE` with
-  `itemState[2] = "nonNullFail"`. This witnesses the trigger.
-- **Mutant.** Expect `LoaderNullEnforcesBoundary` to fail. Find the index
-  where `loaderNullAt` is true but the item state is `"ok"`. The checker
-  may reach a different item first.
+- In `StreamBatch.tla-nonNull/LoaderNull`, find `StartLoader(2)` followed by
+  `FailNonNull(2,TRUE)`. The state violates `NoLoaderNull`. The second
+  loader returned null, its item is `"nonNullFail"` and the third is
+  `"cancelled"`. This witnesses the premise of `LoaderNullEnforcesBoundary`.
+- In `nullable`, `Required = FALSE` disables that same premise. Count this
+  as a control. Non-null failure, prefix protection after such a failure
+  and suffix cancellation cannot be triggered in this scenario.
+- In both `StagedPrefix` traces, only loader two returns null. Inspect
+  `ValidBatchEmission` at `FinishBatch`. The required batch emits one
+  item, reports failure at two and drops the first item's staged child.
+  The nullable batch emits all three positions and retains the child.
+  The model fixes the batch at three and only the first can stage a child.
 
+The separate model command checks the [mutants](../packages/execution/tla/stream-batch.mutants.mjs).
+To inspect the boundary mutant separately, copy the `nonNull` clean
+directory, apply its `find` and `replace` pair and retain only
+`LoaderNullEnforcesBoundary` among the configured properties. Run the
+kit checker there with one worker. Look for the index where the loader
+returned null and the item is `"ok"`. It may differ from the probe's
+index. Never use a mutant trace as a clean witness.
+
+#### Other witness obligations
+
+The [probe inventory](../verification/model-witness-cases.mjs) names the
+module filename, scenario, configured property kind and name. Each probe
+selects a particular trigger. Coverage is limited to these cases.
+
+- [HTTP batching](../packages/runtime/tla/HttpBatch.tla) chooses its limit
+  in `Init`. Witness `Bounded` at saturation for each of 1, 2 and 3 active
+  members. Reaching two or three requires the host turn. Larger limits
+  and batches are outside this model. The [controls](../verification/__tests__/model-witness.test.mjs)
+  separately disable loader two and hard-code the HTTP start guard to one.
+  In each copy the corresponding probe passes and supplies no witness.
+- For [Mutation](../verification/tla/Mutation.cfg) check
+  `effectsInDocumentOrder` on a transition. Forbid a new second effect
+  with the first already present. Inspect both sides of
+  `writeEffect("second",FALSE)` to see the set grow from one to two.
+- For [Subscription](../verification/tla/Subscription.cfg) check the
+  `returnRequested` premise of `sourceIsCleanedUp` on a fair behaviour.
+  The probe `[]<>~P` fails on a behaviour that eventually stays in `P`.
+  Require subscription creation, unsubscribe with cleanup still pending,
+  `returnSource`, `finishReturn` and terminal stuttering. No events arrived
+  and no nonstuttering `Next` remains enabled, so the repeated state
+  satisfies every weak fairness obligation. The control with `P` equal to
+  pending cleanup must pass. Remaining there forever would leave
+  `returnSource` continuously enabled. Removing just its weak fairness
+  assumption in a test copy admits that pending cycle. A finite prefix
+  cannot settle this question. These probes handle terminal stuttering only.
+
+#### Composition and API coverage
+
+[IncrementalStream](../packages/execution/tla/IncrementalStream.tla) and
+[IncrementalDefer](../packages/execution/tla/IncrementalDefer.tla) project
+the [same scheduler](../packages/execution/tla/IncrementalSchedule.tla)
+onto installed oracle variables. Check `Safety` and `Observations` on those
+histories, including publication, completion and cleanup where applicable.
+The scheduler owns the queue, wire and published data. The oracles observe
+them without independent writes. [BreadthConformance](../packages/execution/tla/BreadthConformance.tla)
+checks `Refines` against the response specification. The SDL bridges compare
+[publication and ordered fields](../packages/schema/tla/SdlBuildTypeSystem.tla)
+and [successive batch boundaries](../packages/schema/tla/SdlBuildExtensions.tla)
+with TypeSystem.
+
+No joint transition connects StreamBatch to the scheduler or LoaderScope.
 Compare the [two API projections](0004-conformance-and-verification.explainer.md#model-derived-schedules)
-with `pnpm bounds -t 'model Stream'`. For a batch of three with only the
-second loader result null, the required case emits the first item and
-terminates at the second. The nullable case emits all three positions.
-These observations check the visible prefix and termination. The model's
-separate suffix cancellation invariant covers internal item state.
+for loader results, visible prefix and termination. The handoff from a
+loader result to a published stream payload is exercised through the API.
+A matching payload alone cannot establish internal suffix cancellation,
+staged child disposal or progress of the combined protocols.
 
 ### Choosing scenarios
 
