@@ -6,6 +6,7 @@ import { admissionProperties } from './admission.mjs';
 import { batchProperties } from './batch.mjs';
 import { runnerDomains } from './domains.mjs';
 import { resolverProperties } from './resolver.mjs';
+import { subscriptionProperties } from './subscription.mjs';
 
 export const oracleSeeds = [20604, 60207];
 const { checks, property } = properties();
@@ -17,3 +18,4 @@ const suite = { api, schema, ...runnerDomains(schema), property };
 admissionProperties(suite);
 batchProperties(suite);
 resolverProperties(suite);
+subscriptionProperties(suite);

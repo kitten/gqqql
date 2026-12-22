@@ -287,7 +287,7 @@ membership such as the running subscription set to the model checker.
   release. Also test cancellation during final formatting.
 - [Resolver checks](../verification/bounds/resolver.mjs) observe registry
   lookups separately from returned data.
-- Overlapping subscription reads
+- [Overlapping subscription reads](../verification/bounds/subscription.mjs)
   vary the order of event completion. Check [serialized pulls](0009-execution.guide.md#subscription-source-failures),
   one per read, and ordered delivery to the corresponding reader.
 - Cancellation suspends work at each
