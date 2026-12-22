@@ -45,21 +45,35 @@ export function findings(results, seed, guide) {
 
 export function fuzz(
   seed = randomInt(2 ** 31),
-  { pattern = [], uniform = false, coverage = false, directory = reportDirectory('fuzz'), report } = {},
+  {
+    pattern = [],
+    uniform = false,
+    coverage = false,
+    feedback = false,
+    directory = reportDirectory('fuzz'),
+    report,
+  } = {},
 ) {
   const guide = join(directory, 'exploration.json');
   const args = coverage ? coverageArgs(join(directory, 'bounds')) : [];
-  console.log('Repeat with pnpm bounds fuzz --seed=' + seed + (uniform ? ' --uniform' : ''));
+  console.log(
+    'Repeat with pnpm bounds fuzz --seed=' +
+      seed +
+      (uniform ? ' --uniform' : '') +
+      (feedback ? ' --feedback' : ''),
+  );
   vitest(['run', '--project', 'bounds', ...pattern, ...args], {
     GQQQL_FUZZ_SEED: String(seed),
     GQQQL_FUZZ_REPLAY: '',
     GQQQL_MODEL_REPORT: report ?? '',
     GQQQL_EXPLORATION: guide,
     GQQQL_SAMPLING: uniform ? 'uniform' : 'guided',
+    GQQQL_V8_FEEDBACK: feedback ? '1' : '',
   });
   const { properties } = JSON.parse(readFileSync(guide, 'utf8'));
   if (!pattern.length && !properties.length) throw new Error('Missing exploration results');
   const totals = key => properties.reduce((n, row) => n + (row[key] ?? 0), 0);
+  const ranges = feedback ? ', ' + totals('ranges') + ' V8 ranges' : '';
   publish(
     properties.length +
       ' properties measured ' +
@@ -68,9 +82,11 @@ export function fuzz(
       totals('pairs') +
       ' input pairs, ' +
       totals('triples') +
-      ' triples and ' +
+      ' triples, ' +
       totals('traces') +
-      ' outcome sequences. Report in `' +
+      ' outcome sequences' +
+      ranges +
+      '. Report in `' +
       relative(root, guide) +
       '`.',
   );

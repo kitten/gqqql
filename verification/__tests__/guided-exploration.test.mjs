@@ -5,6 +5,7 @@ import { test } from 'vitest';
 import { candidates, explore, plannedIndices } from '../harness/explore.mjs';
 import { oracleCases } from '../harness/oracles.mjs';
 import { checkProperty, factors, histories } from '../harness/property.mjs';
+import { createV8Feedback } from '../harness/v8-feedback.mjs';
 
 test('guided exploration covers more combinations, pairs, triples and rare outcomes than uniform', async () => {
   const space = factors({
@@ -171,4 +172,65 @@ test('factors covers every discrete axis value in minimal mandatory examples', (
   assert.deepEqual(new Set(space.examples.map(e => e.c)), new Set([true, false]));
   assert.deepEqual(space.axes(space.examples[0]), space.examples[0]);
   assert.ok(fc.sample(space.arbitrary, { seed: 20604, numRuns: 10 }).length === 10);
+});
+
+test('coverage feedback records V8 range deltas and credits discovering axes', async () => {
+  const space = factors({
+    lane: ['boring0', 'boring1', 'boring2', 'hot'],
+    step: [0, 1, 2, 3],
+    flag: [false, true],
+  });
+  let total = 0;
+  const seen = new Set();
+  const feedback = {
+    reset() {
+      total = 0;
+      seen.clear();
+    },
+    delta() {
+      return { added: 0, total };
+    },
+  };
+  let lastKey;
+  const spec = {
+    name: 'feedback steering',
+    states: ['hit'],
+    ...space,
+    draws: 20,
+    predicate({ lane, step, flag }, observe) {
+      observe('hit', true);
+      lastKey = lane === 'hot' ? `${step}:${flag}` : 'common';
+    },
+  };
+  feedback.delta = () => {
+    const added = seen.has(lastKey) ? 0 : 4;
+    seen.add(lastKey);
+    total += added;
+    return { added, total };
+  };
+  const guided = await explore(spec, 20604, true, undefined, feedback);
+  assert.equal(guided.failure, undefined);
+  assert.ok(guided.report.ranges >= 16);
+
+  const live = await createV8Feedback({ include: url => url.includes('guided-exploration') });
+  try {
+    function branchA() {
+      return 'yes';
+    }
+    function branchB() {
+      return 'no';
+    }
+    await live.reset();
+    assert.equal(branchA(), 'yes');
+    const first = await live.delta();
+    assert.equal(branchA(), 'yes');
+    const repeat = await live.delta();
+    assert.equal(branchB(), 'no');
+    const second = await live.delta();
+    assert.ok(first.added > 0);
+    assert.equal(repeat.added, 0);
+    assert.ok(second.added > 0);
+  } finally {
+    await live.close();
+  }
 });

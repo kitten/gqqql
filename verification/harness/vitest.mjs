@@ -6,7 +6,7 @@ import { explore } from './explore.mjs';
 import { coverage } from './graphs.mjs';
 import { checkProperty } from './property.mjs';
 
-export function boundsTests(checks, { seed, replay, report, exploration, onFailure }) {
+export function boundsTests(checks, { seed, replay, report, exploration, feedback, onFailure }) {
   const reports = {};
   if (report) afterAll(() => writeFileSync(report, JSON.stringify(reports, null, 2) + '\n'));
 
@@ -25,7 +25,7 @@ export function boundsTests(checks, { seed, replay, report, exploration, onFailu
       const record = paths && (input => paths.push(input.plan.path));
       let failure;
       if (sampling) {
-        const result = await explore(spec, seed, exploration.guided, record);
+        const result = await explore(spec, seed, exploration.guided, record, feedback);
         if (result.report) exploration.properties.push(result.report);
         failure = result.failure;
       } else failure = await checkProperty(spec, seed, replay, record);

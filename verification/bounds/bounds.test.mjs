@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { afterAll, test } from 'vitest';
 import { parseSeed, readReplay } from '../harness/replay.mjs';
+import { createV8Feedback } from '../harness/v8-feedback.mjs';
 import { boundsTests } from '../harness/vitest.mjs';
 import { checks } from './cases.mjs';
 import { checkModelDomains } from './domains.mjs';
@@ -17,8 +18,21 @@ if (!replay && requested === 'random')
   process.stdout.write('Repeat with pnpm bounds --seed ' + seed + '\n');
 
 const file = process.env.GQQQL_EXPLORATION;
-const exploration = file && { seed, guided: process.env.GQQQL_SAMPLING !== 'uniform', properties: [] };
-if (exploration) afterAll(() => writeFileSync(file, JSON.stringify(exploration) + '\n'));
+const exploration = file && {
+  seed,
+  guided: process.env.GQQQL_SAMPLING !== 'uniform',
+  feedback: process.env.GQQQL_V8_FEEDBACK === '1',
+  properties: [],
+};
+const feedback =
+  exploration && exploration.guided && exploration.feedback
+    ? await createV8Feedback()
+    : undefined;
+if (exploration)
+  afterAll(async () => {
+    await feedback?.close();
+    writeFileSync(file, JSON.stringify(exploration) + '\n');
+  });
 
 test('generated TLA+ action parameters agree with TypeScript domains', checkModelDomains);
 
@@ -26,6 +40,7 @@ boundsTests(checks, {
   seed,
   replay,
   exploration,
+  feedback,
   report: process.env.GQQQL_MODEL_REPORT,
   onFailure(witness) {
     const { name } = witness;

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { checkDraw } from './property.mjs';
 
-export const candidates = 12;
+export const candidates = 24;
+const maxFrontier = 16;
 
 function isAxisValue(value) {
   return (
@@ -42,7 +43,7 @@ function interactions(axes) {
 }
 
 // NOTE(@kitten): Keep the clean run's draw indices independent of assertion outcomes in mutants.
-export async function explore(spec, seed, guided = true, onPass) {
+export async function explore(spec, seed, guided = true, onPass, feedback) {
   const { examples, draws, axes, outcome, arbitrary } = spec;
   const start = examples.length;
   const pool = fc.sample(arbitrary, { seed, examples, numRuns: start + draws * candidates });
@@ -51,8 +52,12 @@ export async function explore(spec, seed, guided = true, onPass) {
   const triples = new Map();
   const tuples = new Map();
   const traces = new Map();
+  const frontier = [];
   const selected = [];
   const mandatory = [];
+  let totalRanges = 0;
+
+  if (feedback) await feedback.reset();
 
   function rarity(outcomes) {
     let best = 0;
@@ -65,18 +70,37 @@ export async function explore(spec, seed, guided = true, onPass) {
     return (best + sum / outcomes.size) / 2;
   }
 
+  function neighborBonus(candidateSingles) {
+    if (!frontier.length || candidateSingles.length < 2) return 0;
+    let best = 0;
+    for (const seedSingles of frontier) {
+      if (seedSingles.length !== candidateSingles.length) continue;
+      let diff = 0;
+      for (let i = 0; i < seedSingles.length; i++) {
+        if (seedSingles[i] !== candidateSingles[i] && ++diff > 2) break;
+      }
+      if (diff === 1) return 0.35;
+      if (diff === 2 && best < 0.15) best = 0.15;
+    }
+    return best;
+  }
+
   function score(features) {
     let singleScore = 0;
     for (const key of features.singles) {
       const hit = singles.get(key);
-      singleScore += hit ? 0.5 / hit.count + rarity(hit.outcomes) : 4;
+      singleScore += hit
+        ? 0.5 / hit.count + rarity(hit.outcomes) + 0.25 * (hit.gain / hit.count)
+        : 4;
     }
     let total = singleScore / features.singles.length;
     if (features.pairs.length) {
       let pairScore = 0;
       for (const key of features.pairs) {
         const hit = pairs.get(key);
-        pairScore += hit ? 1 / hit.count + 1.5 * rarity(hit.outcomes) : 3;
+        pairScore += hit
+          ? 1 / hit.count + 1.5 * rarity(hit.outcomes) + 0.35 * (hit.gain / hit.count)
+          : 3;
       }
       total += pairScore / features.pairs.length;
     }
@@ -89,16 +113,18 @@ export async function explore(spec, seed, guided = true, onPass) {
       total += tripleScore / features.triples.length;
     }
     const repeats = tuples.get(features.tuple) ?? 0;
+    if (repeats === 0) total += neighborBonus(features.singles);
     return total / (1 + 2 * repeats);
   }
 
-  function recordHit(table, key, trace) {
+  function recordHit(table, key, trace, credit) {
     const entry = table.get(key);
     if (entry) {
       entry.count++;
+      entry.gain += credit;
       entry.outcomes.add(trace);
     } else {
-      table.set(key, { count: 1, outcomes: new Set([trace]) });
+      table.set(key, { count: 1, gain: credit, outcomes: new Set([trace]) });
     }
   }
 
@@ -136,10 +162,22 @@ export async function explore(spec, seed, guided = true, onPass) {
     const trace = outcome
       ? JSON.stringify([checkpoints, outcome(pool[index], events)])
       : JSON.stringify(checkpoints);
+    const isNewOutcome = !traces.has(trace);
     traces.set(trace, (traces.get(trace) ?? 0) + 1);
+    let newRanges = 0;
+    if (feedback) {
+      const delta = await feedback.delta();
+      newRanges = delta.added;
+      totalRanges = delta.total;
+    }
+    const credit = (isNewOutcome ? 1 : 0) + (newRanges > 0 ? Math.min(2, Math.log2(newRanges + 1)) : 0);
+    if (credit > 0 && !tuples.has(features.tuple)) {
+      frontier.push(features.singles);
+      if (frontier.length > maxFrontier) frontier.shift();
+    }
     tuples.set(features.tuple, (tuples.get(features.tuple) ?? 0) + 1);
-    for (const key of features.singles) recordHit(singles, key, trace);
-    for (const key of features.pairs) recordHit(pairs, key, trace);
+    for (const key of features.singles) recordHit(singles, key, trace, credit);
+    for (const key of features.pairs) recordHit(pairs, key, trace, credit);
     for (const key of features.triples) triples.set(key, (triples.get(key) ?? 0) + 1);
     if (slot >= start) selected.push({ path: String(index), input });
   }
@@ -151,6 +189,7 @@ export async function explore(spec, seed, guided = true, onPass) {
       pairs: pairs.size,
       triples: triples.size,
       traces: traces.size,
+      ...(feedback ? { ranges: totalRanges } : {}),
       selected,
     },
   };

@@ -10,6 +10,7 @@ const help = `Usage: pnpm bounds [command]
   models [--seed N]                 Check schedules, graph coverage and helpers
   fuzz [--seed N] [-t pattern]      Explore rare combinations and report outcomes
        [--uniform] [--coverage]     Compare ordinary draws or collect V8 coverage
+       [--feedback]                 Add in-process V8 branch-discovery feedback
   replay FILE                       Replay a saved counterexample
   list                              List property names
   oracles [--seed N | --guide FILE] [-t pattern]  Check fixed and selected histories
@@ -59,16 +60,27 @@ async function main(args) {
     case 'check':
     case 'fuzz':
     case 'oracles': {
-      const { seed: value, testNamePattern, guide, uniform, coverage } = options(args, {
+      const { seed: value, testNamePattern, guide, uniform, coverage, feedback } = options(args, {
         testNamePattern: filter,
         seed,
-        ...(command === 'fuzz' && { uniform: { type: 'boolean' }, coverage: { type: 'boolean' } }),
+        ...(command === 'fuzz' && {
+          uniform: { type: 'boolean' },
+          coverage: { type: 'boolean' },
+          feedback: { type: 'boolean' },
+        }),
         ...(command === 'oracles' && { guide: { type: 'string' } }),
       });
       const pattern = testNamePattern ? ['-t', testNamePattern] : [];
       if (command === 'fuzz') {
+        if (feedback && (uniform || coverage))
+          throw new Error('Use --feedback without --uniform or --coverage');
         const { fuzz } = await import('./discover.mjs');
-        return fuzz(value === undefined ? undefined : Number(value), { pattern, uniform, coverage });
+        return fuzz(value === undefined ? undefined : Number(value), {
+          pattern,
+          uniform,
+          coverage,
+          feedback,
+        });
       }
       if (command === 'oracles') {
         const plan = guideOptions(guide, value);

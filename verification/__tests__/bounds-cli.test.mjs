@@ -31,6 +31,8 @@ test('bounds help and invalid arguments never start Vitest', () => {
     ['coverage', '--sample'],
     ['coverage', '--seed=NaN'],
     ['fuzz', '--guide', 'missing.json'],
+    ['fuzz', '--feedback', '--uniform'],
+    ['fuzz', '--feedback', '--coverage'],
     ['oracles', '--guide', 'missing.json'],
   ]) {
     const result = cli(...args);

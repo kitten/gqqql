@@ -132,7 +132,7 @@ No build or global test tools are needed.
 | `pnpm bounds --help` | Show commands and options. |
 | `pnpm bounds list` | Find property names, seeds and input ranges. |
 | `pnpm bounds` | Run `check` with seed 182461952, as in `pnpm test` and `pnpm run verify`. |
-| `pnpm bounds fuzz` | Draw a fresh seed, run outcome-biased exploration and print the repeat command. Add `--uniform` to compare ordinary draws or `--coverage` for V8 totals. |
+| `pnpm bounds fuzz` | Draw a fresh seed, run outcome-biased exploration and print the repeat command. Add `--uniform` to compare ordinary draws, `--coverage` for V8 totals or `--feedback` for in-process V8 range discovery feedback. |
 | `pnpm bounds --seed 20604 -t batch` | Repeat matching tests. Use `--seed=-1` for a negative seed. |
 | `pnpm bounds replay FILE` | Recheck a saved failure without further shrinking. |
 
@@ -315,7 +315,10 @@ large multi-axis spaces whose product is too wide for `matrix`. When `axes` is
 present, [guided exploration](../verification/harness/explore.mjs) draws a
 candidate pool per slot, keeps one in four draws on the ordinary fast-check
 lane, and selects the remaining draws to cover unseen axis values, pairs,
-triples, distinct combinations and rare observed outcomes. Connect the
+triples, distinct combinations, rare observed outcomes and neighbors of
+discovery frontier inputs. Pass `--feedback` to `pnpm bounds fuzz` to include
+[in-process V8 range discovery](../verification/harness/v8-feedback.mjs) in
+candidate scoring. Connect the
 [observable rule](0021-property-based-fuzzing.guide.md#choose-a-property)
 to its property through a source `@ref` to the governing behaviour.
 Use a file reference for a shared contract and a reference by the
@@ -497,6 +500,9 @@ sibling failure containment and batch/loader contracts in
 incremental directives, field policies with fragment arguments, input coercion
 hosts, merge conflicts, shim entry points and runtime hook failures in
 [execution combinations](../verification/bounds/execution-combinations.mjs).
+Exercise deep breadth-first queue overflow, incremental scheduling/coalescing,
+multi-policy custom-scalar boundaries and transitive schema extensions in
+[deep combinations](../verification/bounds/deep-combinations.mjs).
 
 ### Compatibility boundaries
 
