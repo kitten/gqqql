@@ -1,0 +1,42 @@
+name: Bounds discovery
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bounds-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm bounds discover
+      - name: Save model coverage, mutation reports and counterexamples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: bounds-${{ github.run_attempt }}
+          path: |
+            .scratch/bounds/models-*/coverage.json
+            .scratch/bounds/gaps-*/groups.md
+            .scratch/bounds/gaps-*/**/summary.md
+            .scratch/bounds/gaps-*/**/results.json
+            .scratch/bounds/*.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

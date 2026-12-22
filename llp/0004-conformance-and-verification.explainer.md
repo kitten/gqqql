@@ -203,7 +203,7 @@ and their fault controls directly with `tla-ts`.
 
 ### Automated discovery
 
-Run `pnpm bounds discover` locally or use the discovery workflow.
+Run `pnpm bounds discover` locally or use the [discovery workflow](../.github/workflows/bounds.yml).
 It runs on pull requests, pushes to main and manual dispatch.
 Repeat a run on the same revision with `pnpm bounds discover --seed=12345`,
 substituting the seed from the log or Actions summary. Download the
@@ -336,7 +336,7 @@ The [runner projections](../verification/bounds/inputs.ts) and
 - Cross each [deadline listener](../verification/bounds/cancellation.mjs)
   with the optional host argument, signal and metadata in both context
   creation and resolver execution. Caller cancellation needs a live parent.
-  Keep a control that exposes
+  Keep a [control](../verification/gaps/controls/bounds.json) that exposes
   the deadline signal only without a parent.
 - Use both [decoded body](../verification/bounds/decoded.mjs) variants.
   Exercise all operation kinds, registration, own query keys, selection
@@ -422,7 +422,7 @@ run on temporary copies. Run `--list` and `--controls` separately.
 
 | Command | Selection |
 | --- | --- |
-| `pnpm bounds gaps --controls` | Calibration faults for cancellation, buffered delivery, resolver reads and pre-write admission. Each must trigger an assertion. |
+| `pnpm bounds gaps --controls` | [Calibration faults](../verification/gaps/controls/bounds.json) for cancellation, buffered delivery, resolver reads and pre-write admission. Each must trigger an assertion. |
 | `pnpm bounds gaps` | Delete calls across all declared files. |
 | `pnpm bounds gaps --source packages/runtime/src/batching.ts` | Restrict the survey to listed paths, separated by commas. |
 | `pnpm bounds gaps --sample 2` | Take a fixed sample of up to two mutations per file across all operators. |

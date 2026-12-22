@@ -293,7 +293,7 @@ version change or a changelog.
 The [CI workflow](../.github/workflows/ci.yml) installs with the frozen lockfile,
 generates the September 2026 fixture, then runs `verify` on main pushes and
 pull requests. It includes the strict oracle gate after the successful build.
-The bounds workflow runs [automated discovery](0004-conformance-and-verification.explainer.md#automated-discovery)
+The [bounds workflow](../.github/workflows/bounds.yml) runs [automated discovery](0004-conformance-and-verification.explainer.md#automated-discovery)
 independently of `verify` on the same events and on manual dispatch.
 Workflows reference each action by full commit SHA with its release tag as a
 trailing comment. Before updating a pin, check the canonical publisher's

@@ -1,0 +1,82 @@
+[
+  {
+    "id": "pending-context",
+    "source": "packages/runtime/src/runner.ts",
+    "find": "waitForSignal(value, AbortSignal.any([input.signal]))",
+    "replace": "waitForSignal(value, input.signal)",
+    "author": "gqqql verification",
+    "intent": "Wait for context on the signal exposed to caller listeners"
+  },
+  {
+    "id": "no-parent-deadline",
+    "source": "packages/runtime/src/runner.ts",
+    "find": "return (signal ??= AbortSignal.any([deadline.signal]));",
+    "replace": "return parent ? (signal ??= AbortSignal.any([deadline.signal])) : deadline.signal;",
+    "author": "gqqql verification",
+    "intent": "Expose the deadline listener to context cancellation when the caller supplies no signal"
+  },
+  {
+    "id": "pending-resolver",
+    "source": "packages/execution/src/engine.ts",
+    "find": "this.cancellation = AbortSignal.any([source]);",
+    "replace": "this.cancellation = source;",
+    "author": "gqqql verification",
+    "intent": "Install the resolver cancellation listener on an exposed signal"
+  },
+  {
+    "id": "registration",
+    "source": "packages/runtime/src/trusted-documents.ts",
+    "find": "const watcher = signal instanceof AbortSignal ? AbortSignal.any([signal]) : signal;",
+    "replace": "const watcher = signal;",
+    "author": "gqqql verification",
+    "intent": "Wait for document registration on an exposed signal"
+  },
+  {
+    "id": "subscription",
+    "source": "packages/execution/src/stream.ts",
+    "find": "const signal = parent && AbortSignal.any([parent]);",
+    "replace": "const signal = parent;",
+    "author": "gqqql verification",
+    "intent": "Allow another listener to suppress cancellation of a blocked subscription read"
+  },
+  {
+    "id": "incremental",
+    "source": "packages/execution/src/incremental.ts",
+    "find": "this.parent = AbortSignal.any([parent]);",
+    "replace": "this.parent = parent;",
+    "author": "gqqql verification",
+    "intent": "Allow another listener to suppress cancellation of incremental delivery"
+  },
+  {
+    "id": "fetch-sse",
+    "source": "packages/runtime/src/runner.ts",
+    "find": "const watcher = AbortSignal.any([signal]);",
+    "replace": "const watcher = signal;",
+    "author": "gqqql verification",
+    "intent": "Forward Fetch cancellation using the original request listener list"
+  },
+  {
+    "id": "resolver-refetch",
+    "source": "packages/execution/src/engine.ts",
+    "find": "    this.resolveRows(\n      field,\n      materializeBatch(batch),\n      args.value,",
+    "replace": "    if (!prefetched) return this.resolvePerObject(field, materializeBatch(batch), args.value, resolve);\n    this.resolveRows(\n      field,\n      materializeBatch(batch),\n      args.value,",
+    "author": "gqqql verification",
+    "intent": "Read the resolver registry again when a column falls back to row dispatch"
+  },
+  {
+    "id": "batch-limit-control",
+    "source": "packages/runtime/src/batching.ts",
+    "find": "size > batching.maxOperations",
+    "replace": "size >= batching.maxOperations",
+    "author": "gqqql verification",
+    "intent": "Reject a batch exactly at the maximum operation count"
+  },
+  {
+    "id": "buffered-unsubscribe",
+    "source": "packages/execution/src/stream.ts",
+    "find": "queueMicrotask(publish);",
+    "replace": "if (head.outcome && 'value' in head.outcome) publish(); else queueMicrotask(publish);",
+    "author": "gqqql verification",
+    "intent": "Publish a buffered result before the first reader can unsubscribe"
+  }
+]
