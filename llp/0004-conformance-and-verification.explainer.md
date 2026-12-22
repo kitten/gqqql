@@ -138,7 +138,7 @@ It owns property registration, replay, graph traversal, scheduling and the
 adapters. Keep model sources, legal actions, API observations, seeds and
 mutation ownership in the consuming suite. The harness is private tooling.
 
-Register a model and a driver under
+Register a [model](../verification/bounds/models.mjs) and a driver under
 the same name. Supply `load()` returning the checker inputs, `translate(path)`
 returning replayable driver data, and optionally `admit(value)`,
 `choices(node, previousEdge)` and `readState(state)`. The defaults admit
