@@ -12,21 +12,26 @@ asserts an effect of changing its behaviour. A source hit alone gives no such ev
 Read names below with the `@gqqql/` prefix. For a new export, identify its
 source under `gqqql-source`, group aliases of that source and check the
 observable contract before expanding ownership. Use `pnpm bounds gaps --list`
-to see the current mutation targets.
+to see the current mutation targets. Run `pnpm bounds coverage --seed 20604`
+for the [package and branch comparison](../../llp/0004-conformance-and-verification.explainer.md#branch-coverage).
+Use `packages.json` for missing files, then inspect `branches.tsv` to distinguish
+paths covered only by other suites from paths missed by both.
 
 | Entry | Observation or separate evidence |
 | --- | --- |
 | `ast` | [Syntax](syntax.mjs) checks the public node shapes. [Visitor](visitor.mjs) checks the two narrowing guards against positions in executable documents, including named fragments, fragment spreads and inline fragments. |
-| `builder` | [Builder](builder.mjs) checks callback identity, arity, alias metadata, argument presence and values during execution. Compare nested type expressions with authored SDL and reject copies at argument construction. [Loader tests](../../packages/builder/src/__tests__/runtime.loaders.test.ts) cover loadable objects. |
-| `builder/dev` | [Writer tests](../../packages/builder/src/__tests__/dev.test.ts) check one write, path, canonical SDL, completion identity and failures. File I/O belongs to the supplied writer. |
-| `errors` | [Error records](inventory-errors.mjs) count native columns independently, check location and coordinate precedence and recover the cause only on the original response. [Disclosure tests](../../packages/errors/src/__tests__/index.test.ts) check safe marking and wrappers. |
+| `builder` | [Builder](builder.mjs) checks callback identity, arity, alias metadata, argument presence and values during execution. Compare nested type expressions with authored SDL and reject copies at argument construction. [Composition](builder-types.mjs) checks loadable objects, subscriptions, OneOf constraints and merging repeated definitions. |
+| `builder/dev` | [Writer histories](builder-types.mjs) and [writer tests](../../packages/builder/src/__tests__/dev.test.ts) check one write, path, canonical SDL, completion identity and failures. File I/O belongs to the supplied writer. |
+| `errors` | [Error records](inventory-errors.mjs) count native columns independently, check location and coordinate precedence and recover the cause only on the original response. Compare marked and unmarked scalar failures during formatting. [Disclosure tests](../../packages/errors/src/__tests__/index.test.ts) check safe marking and wrappers. |
 | `visitor` | [Traversal and folding](visitor.mjs) compare ordered paths with a structural walk, filter each member's callbacks independently and check bottom-up edits, input preservation and identity of unchanged branches. [Unit tests](../../packages/visitor/src/__tests__/index.test.ts) cover stack depth and reentrancy. |
-| `query-parser`, `schema-parser`, `printer` | [Syntax records](syntax.mjs), [grammar examples](../spec-examples/README.md) and [printer tests](../../packages/printer/src/__tests__/index.test.ts) check separate grammar and rendering obligations. |
-| `schema`, `validation`, `values` | Use the [conformance checks](../../llp/0022-gqqql-verification.guide.md), [generated execution cases](../__tests__/generated-execution.test.mjs) and [coercion plan tests](../../packages/values/src/__tests__/index.test.ts). Direct plan reuse and enum bindings are candidates for cold and warm comparisons. |
-| `execution` | [Resolver observations](resolver.mjs), [cancellation](cancellation.mjs) and [execution models](../../packages/execution/tla/README.md) cover dispatch, lifetime and ordering. |
-| `runtime`, `runtime/runner`, `runtime/fetch`, `runtime/websocket` | [Admission](admission.mjs), [decoded operations](decoded.mjs) and [host resources](resources.mjs) cover requests and delivery. |
-| `runtime/node`, `runtime/response` | Keep [Node wire tests](../../packages/runtime/src/__tests__/node.http-wire.test.ts) and [response tests](../../packages/runtime/src/__tests__/response.test.ts) as direct evidence. A Fetch history alone cannot establish socket behaviour or all encoder branches. |
-| `graphql-js` and its runtime subpaths | [Compatibility](compatibility.mjs) and the [shim suites](../../packages/graphql-js/src/) cover language, error, execution, type, utilities and validation behaviour. Group `index`, `graphql`, `.js` aliases and re-exports with the implementation they expose. Keep version exports under packaging checks. The standalone `jsutils/isObjectLike` predicate is a candidate for a property over primitives, objects and functions. |
+| `query-parser`, `schema-parser`, `printer` | [Syntax records](syntax.mjs), [malformed inputs, recovery and printing](grammar.mjs), [grammar examples](../spec-examples/README.md) and [printer tests](../../packages/printer/src/__tests__/index.test.ts) check separate grammar and rendering obligations. |
+| `schema` | [Schema histories](schema.mjs) compare extensions with fresh builds. [Construction and views](schema-views.mjs) check configuration, introspection, inherited obligations, coordinates and rule subsets. |
+| `validation` | [Validation](validation.mjs), [rule composition](validation-shapes.mjs) and [operation limits](operation-limits.mjs) check fragment scope, error order, argument equality, response shapes and pre-write rejection. |
+| `values` | [Coercion](coercion.mjs) checks enum bindings, missing and null values, sparse argument lists and nested failures. Retry compiled plans after errors. |
+| `execution` | [Resolver metadata](resolver-views.mjs), [execution paths](execution-paths.mjs), [incremental delivery](incremental.mjs) and [cancellation](cancellation.mjs) cover dispatch, lifetime, ordering, cleanup and projections. |
+| `runtime`, `runtime/runner`, `runtime/fetch`, `runtime/websocket` | [Admission](admission.mjs), [decoded operations](decoded.mjs), [trusted documents and policy checks](runtime-paths.mjs) and [host resources](resources.mjs) cover requests and delivery. |
+| `runtime/node`, `runtime/response` | [Controlled Node uploads and disconnects](node.mjs) and [negotiation and encoding](response.mjs) exercise the public adapters. Keep separate [Node wire tests](../../packages/runtime/src/__tests__/node.http-wire.test.ts) for real sockets. |
+| `graphql-js` and its runtime subpaths | [Language and errors](shim-language.mjs) include `isObjectLike`, source spans and traversal. [Schemas](shim-schema.mjs), [validation](shim-validation.mjs), [values](shim-values.mjs), [coercion](shim-coercion.mjs) and [execution](shim-execution.mjs) complement the [compatibility checks](compatibility.mjs). Group aliases and re-exports by implementation. Keep version exports under packaging checks. |
 
 ## Typed APIs
 

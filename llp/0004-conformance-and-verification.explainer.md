@@ -443,7 +443,8 @@ so retain independent grammar examples. The [language properties](../verificatio
 check directive records, literal spelling and decoded strings before printing.
 For [queries](0006-query-parser.guide.md#design-notes) and
 [SDL](0007-schema.guide.md#sdl-parsing), check syntax offsets, scalar columns,
-the first excess opener and recovery on a subsequent parse.
+the first excess opener and recovery on a subsequent parse. [Grammar checks](../verification/bounds/grammar.mjs)
+also vary keyword ceilings, definition order, block strings and extensions.
 
 Review the [public entry points](../verification/bounds/README.md) when adding
 mutation ownership. Keep erased contracts in type tests and exercise runtime
@@ -451,12 +452,34 @@ witnesses through supported imports.
 
 - [Builder](../verification/bounds/builder.mjs) checks [resolver routing](0019-code-first-builder.guide.md#fields-scalar-shorthand-overloads-and-policies),
   argument presence and values, nested type SDL and rejection of copied expressions.
+  [Composition](../verification/bounds/builder-types.mjs) checks repeated definitions,
+  input constraints, loader calls, subscription dispatch and writer completion.
 - [Visitor](../verification/bounds/visitor.mjs) checks native guards by position,
   [independent callback control](0006-query-parser.guide.md#design-notes) by path
   and phase, and bottom-up edits with structural sharing.
 - [Error records](../verification/bounds/inventory-errors.mjs) check native
   [locations and cause identity](0003-package-architecture.explainer.md#error-records)
-  across formatting, copying and serialization.
+  across formatting, copying and serialization. Vary safe marking on scalar failures.
+
+### Native execution and inputs
+
+Check [schema construction and introspection](../verification/bounds/schema-views.mjs)
+against declared types, wrappers, ancestor relationships and root requirements.
+For [coercion](../verification/bounds/coercion.mjs), compare enum mappings and
+argument defaults with independently derived values. Cross sparse, reordered
+and wide bindings. Reuse plans after errors and check exact nested input paths.
+
+Compare [validation schedules](../verification/bounds/validation-shapes.mjs)
+with and without an observing rule. Check diagnostic order, first supplied
+values, unordered object fields and ordered lists. Exercise [cost ceilings](../verification/bounds/operation-limits.mjs)
+across abstract alternatives and fragment bindings. Reject nested violations
+before any mutation write.
+
+Retain [resolver metadata](../verification/bounds/resolver-views.mjs) across
+loader waves and changing mappings. Check [execution paths](../verification/bounds/execution-paths.mjs)
+for alias identity, serial cutoff, list expiry and warm admission with
+changing directives. Follow [incremental results](../verification/bounds/incremental.mjs)
+by pending ID and list index through nested delivery, deadlines and shared limits.
 
 ### Compatibility boundaries
 
@@ -485,6 +508,13 @@ around the literal retention limit. Check [resolver routing](0011-graphql-js-shi
 past a meta-field on alternating concrete types, including removal of a
 field resolver in favour of the request fallback.
 
+Check [source locations and lexical compaction](../verification/bounds/shim-language.mjs)
+on caller-supplied and parsed records. Compare [validation callbacks](../verification/bounds/shim-validation.mjs),
+[programmatic and rebuilt schemas](../verification/bounds/shim-schema.mjs),
+[typed literals](../verification/bounds/shim-values.mjs) and [coercion failures](../verification/bounds/shim-coercion.mjs)
+with independent expectations. Retain [resolver information](../verification/bounds/shim-execution.mjs)
+across requests and observe cleanup during subscription and incremental delivery.
+
 ### Host resources
 
 The [resource properties](../verification/bounds/resources.mjs) use fake
@@ -502,6 +532,14 @@ native Bun server.
 
 ### Runtime transport boundaries
 
+- [Runner settings](../verification/bounds/runtime-paths.mjs) cover trusted
+  document registration and reuse, coordinate overrides, WebSocket admission
+  and formatted HTTP failures.
+- [Node histories](../verification/bounds/node.mjs) drive uploads, blocked
+  writes and disconnects with controlled events. Check listener removal
+  and cancellation before releasing pending work. Retain real socket tests.
+- [Response helpers](../verification/bounds/response.mjs) check media range
+  precedence, status, queued bytes and source cleanup across framing modes.
 - [Fetch requests](../verification/bounds/runtime-fetch.mjs) count pulls
   and cancellations on split UTF-8 uploads with absent, short, exact and
   oversized declarations. Check [byte limits](0018-runner-security.guide.md#adapter)
