@@ -261,12 +261,12 @@ Register each property once in the [shared suite](../verification/bounds/cases.m
 with a unique `name`, required `states`, fast-check `arbitrary`, mandatory
 `examples`, `predicate` and optional `draws` (default 64). Use
 `observe(checkpoint, value)` for public effects. Reserve `assertions` for the
-adapter. Assert values, counts and
+[adapter](../verification/gaps/bounds.test.mjs). Assert values, counts and
 order in the predicate. Propagate unexpected exceptions. The [runner](../verification/harness/property.mjs)
 only accepts shrinks that fail at the same last observed checkpoint and
 keeps crashes distinct from assertion failures. Use distinct checkpoint
 names for effects that must shrink separately.
-Parity tests check input
+[Parity tests](../verification/__tests__/bounds-history.test.mjs) check input
 identity, order and duplicates.
 
 [Derive domains](../verification/bounds/domains.mjs) from selected runner and
@@ -402,7 +402,7 @@ Keep expected data independent of all three execution paths.
 
 `pnpm bounds coverage` [compares](../verification/bounds/coverage.mjs) the
 bounds project with the other Vitest projects. It excludes the Oracles suite
-and adapter tests that
+and [adapter tests](../verification/__tests__/bounds-history.test.mjs) that
 exercise the same cases. Add `--examples` after [generating the fixtures](../verification/spec-examples/README.md).
 Use `pnpm run test:coverage` for ordinary coverage alone.
 
@@ -417,7 +417,7 @@ missing inputs. For `other`, generalize an existing test. For `bounds` or
 ### Mutation gaps
 
 `pnpm bounds gaps --list` lists the production files declared in the
-adapter's `owns` array. Mutations
+[adapter's](../verification/gaps/bounds.test.mjs) `owns` array. Mutations
 run on temporary copies. Run `--list` and `--controls` separately.
 
 | Command | Selection |

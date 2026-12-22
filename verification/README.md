@@ -133,7 +133,7 @@ Use `traversal: 'pairs'` for cycles. A driver must accept every generated
 prefix and release pending work. The [suite entry point](bounds/bounds.test.mjs)
 shows how to save failures and request a coverage report. For a separate
 Oracles suite, reuse the registered checks and keep source ownership and
-law declarations in the Oracles test.
+law declarations in the [Oracles test](gaps/bounds.test.mjs).
 
 ## Inspect individual bounds inputs
 

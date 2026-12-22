@@ -1,0 +1,62 @@
+// @ref LLP 0004#mutation-gaps
+import { oracleProperty } from '@tanstack/oracles';
+import { checks, oracleSeeds } from '../bounds/cases.mjs';
+import { oracleCases } from '../harness/oracles.mjs';
+import { parseSeed } from '../harness/replay.mjs';
+
+const selected =
+  process.env.GQQQL_BOUNDS_SELECTION && JSON.parse(process.env.GQQQL_BOUNDS_SELECTION);
+const cases = oracleCases(checks, {
+  seeds: oracleSeeds,
+  extraSeed: process.env.GQQQL_ORACLE_SEED ? parseSeed(process.env.GQQQL_ORACLE_SEED) : undefined,
+  selected,
+  trace: process.env.GQQQL_BOUNDS_TRACE === '1',
+});
+
+// NOTE(@kitten): Keep literal ownership on the call site for oracle-gaps' static analysis.
+for (const spec of cases) {
+  oracleProperty({
+    id: spec.id,
+    law: {
+      statement: spec.name,
+      authority: 'LLP 0004, generated bounds',
+      limits: 'The generated examples and seeded draws for this property.',
+    },
+    owns: [
+      'packages/execution/src/deadline.ts',
+      'packages/execution/src/engine.ts',
+      'packages/execution/src/incremental.ts',
+      'packages/execution/src/stream.ts',
+      'packages/graphql-js/src/error.ts',
+      'packages/graphql-js/src/execution.ts',
+      'packages/graphql-js/src/language/conversion.ts',
+      'packages/graphql-js/src/schema/index.ts',
+      'packages/graphql-js/src/validation-incremental.ts',
+      'packages/graphql-js/src/validation.ts',
+      'packages/printer/src/index.ts',
+      'packages/query-parser/src/lexer.ts',
+      'packages/query-parser/src/parser.ts',
+      'packages/runtime/src/batching.ts',
+      'packages/runtime/src/fetch.ts',
+      'packages/runtime/src/format.ts',
+      'packages/runtime/src/parameters.ts',
+      'packages/runtime/src/request.ts',
+      'packages/runtime/src/runner.ts',
+      'packages/runtime/src/security.ts',
+      'packages/runtime/src/stream.ts',
+      'packages/runtime/src/trusted-documents.ts',
+      'packages/runtime/src/websocket.ts',
+      'packages/schema/src/build.ts',
+      'packages/schema-parser/src/index.ts',
+      'packages/validation/src/admission.ts',
+      'packages/values/src/input.ts',
+      'packages/values/src/scalars.ts',
+    ],
+    histories: spec.histories,
+    label: spec.label,
+    model: spec.model,
+    reached: spec.reached,
+    driver: spec.driver,
+    check: spec.check,
+  });
+}

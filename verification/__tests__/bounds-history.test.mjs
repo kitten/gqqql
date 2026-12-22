@@ -1,0 +1,194 @@
+// @ref LLP 0004#mutation-gaps
+import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
+import { Kind } from '@gqqql/ast';
+import fc from 'fast-check';
+import { test } from 'vitest';
+import { checks, oracleSeeds } from '../bounds/cases.mjs';
+import { oracleCases } from '../harness/oracles.mjs';
+import { checkHistory, checkProperty, histories } from '../harness/property.mjs';
+
+test('oracle histories match every example and draw of the ordinary property run', async () => {
+  for (const spec of checks) {
+    assert.ok(spec.states?.length, spec.name);
+    for (const seed of oracleSeeds) {
+      const actual = [];
+      const predicate = input => {
+        actual.push({ seed, path: String(actual.length), input: fc.stringify(input) });
+      };
+      assert.equal(await checkProperty({ ...spec, predicate }, seed), undefined);
+      assert.deepEqual(histories(spec, seed), actual, spec.name);
+    }
+  }
+});
+
+test('a history reports the traced input while the ordinary run shrinks and replays', async () => {
+  const spec = {
+    name: 'shrink',
+    arbitrary: fc.integer({ min: 0, max: 10000 }),
+    examples: [0],
+    draws: 8,
+    predicate(n, observe) {
+      observe('start', n);
+      assert.ok(n < 5);
+    },
+  };
+  const seed = 20604;
+  const { witness } = await checkProperty(spec, seed);
+  assert.equal(witness.input, '5');
+  assert.match(witness.path, /^\d+:/);
+  const index = Number(witness.path.split(':')[0]);
+  const history = histories(spec, seed)[index];
+  const trace = [];
+  const failure = await checkHistory(spec, history, (...args) => trace.push(args));
+  assert.deepEqual(trace, [['start', Number(history.input)]]);
+  assert.notEqual(history.input, witness.input);
+  assert.deepEqual(failure.witness, { name: spec.name, ...history });
+  assert.deepEqual((await checkProperty(spec, seed, witness)).witness, witness);
+  await assert.rejects(
+    checkHistory(spec, { ...history, input: 'wrong' }, () => {}),
+    /Replay input changed/,
+  );
+});
+
+test('a blocked context records the listener between suspension and settlement', async () => {
+  const spec = checks.find(check => check.name === 'context caller settled');
+  const history = histories(spec, 20604).find(h => h.input.includes('stopImmediatePropagation'));
+  const trace = [];
+  const failure = await checkHistory(spec, history, (...args) => trace.push(args));
+  assert.equal(failure, undefined);
+  assert.deepEqual(trace, [
+    ['pending', 'context'],
+    ['stopImmediatePropagation', 'abort'],
+    ['after abort', { settled: true }],
+  ]);
+});
+
+test('shrinking keeps a crash distinct from an assertion failure', async () => {
+  for (const crash of [true, false]) {
+    const spec = {
+      name: 'failure class',
+      arbitrary: fc.integer({ min: 0, max: 8 }),
+      examples: [8],
+      draws: 0,
+      predicate(n) {
+        if ((n === 8) === crash) throw new TypeError('crash');
+        assert.fail('assertion');
+      },
+    };
+    const failure = await checkProperty(spec, 20604);
+    assert.equal(failure.error instanceof TypeError, crash);
+    assert.equal(failure.witness.input, '8');
+  }
+});
+
+test('shrinking stays at the original failing checkpoint', async () => {
+  const spec = {
+    name: 'two checkpoints',
+    arbitrary: fc.integer({ min: 0, max: 8 }),
+    examples: [8],
+    draws: 0,
+    predicate(n, observe) {
+      observe('delivery', n);
+      assert.ok(n < 5);
+      observe('cleanup', n);
+      assert.fail('unrelated failure');
+    },
+  };
+  const { witness } = await checkProperty(spec, 20604);
+  assert.equal(witness.input, '5');
+  assert.deepEqual((await checkProperty(spec, 20604, witness)).witness, witness);
+});
+
+test('every deadline listener runs with both omitted and supplied host inputs', () => {
+  for (const phase of ['context', 'resolver']) {
+    const spec = checks.find(check => check.name === phase + ' deadline settled');
+    const listeners = Object.groupBy(spec.examples, row => row.sample.action);
+    assert.ok(listeners.stopImmediatePropagation);
+    for (const rows of Object.values(listeners)) {
+      const hosts = rows.map(row => row.args);
+      assert.ok(hosts.some(args => !args.length));
+      assert.ok(hosts.some(args => args.length === 1 && args[0] === undefined));
+      for (const signal of [{}, { signal: undefined }, { signal: { fixture: 'AbortSignal' } }]) {
+        for (const metadata of [{}, { metadata: undefined }, { metadata: 'probe' }]) {
+          assert.ok(hosts.some(([host]) => isDeepStrictEqual(host, { ...signal, ...metadata })));
+        }
+      }
+    }
+  }
+});
+
+test('Fetch options distinguish an omitted parameter from an explicit undefined', () => {
+  const spec = checks.find(check => check.name === 'Fetch binding options');
+  for (const batch of [false, true]) {
+    const rows = spec.examples.filter(row => row.sample === batch);
+    assert.ok(rows.some(({ args }) => args.length === 0));
+    assert.ok(rows.some(({ args }) => args.length === 1 && args[0] === undefined));
+    assert.ok(rows.some(({ args }) => args[0]?.http?.maxBodyBytes === 1));
+  }
+});
+
+test('mandatory syntax examples exercise every public kind without random draws', async () => {
+  const spec = checks.find(check => check.name === 'native syntax records');
+  const reached = new Set();
+  for (const input of spec.examples) {
+    await spec.predicate(input, name => reached.add(name));
+  }
+  const expected = new Set([...Object.keys(Kind), 'round trip']);
+  assert.deepEqual(new Set(spec.states), expected);
+  assert.deepEqual(reached, expected);
+});
+
+test('discovery adds only new histories and preserves the original replay indices', async () => {
+  const spec = {
+    name: 'additional inputs',
+    arbitrary: fc.integer({ min: 0, max: 64 }),
+    examples: [0, 1],
+    draws: 16,
+    predicate() {},
+  };
+  const enumerate = extraSeed =>
+    oracleCases([spec], { seeds: oracleSeeds, extraSeed })[0].histories.enumerated;
+  const fixed = enumerate();
+  const all = oracleSeeds.flatMap(seed => histories(spec, seed));
+  assert.ok(fixed.length < all.length);
+  assert.deepEqual(
+    fixed,
+    all.filter((row, i) => all.findIndex(h => h.input === row.input) === i),
+  );
+  assert.deepEqual(enumerate(oracleSeeds[0]), fixed);
+  for (const seed of [0, -118]) {
+    const combined = enumerate(seed);
+    assert.deepEqual(combined.slice(0, fixed.length), fixed);
+    const added = combined.slice(fixed.length);
+    assert.ok(added.length);
+    const known = new Set(fixed.map(history => history.input));
+    const draws = histories(spec, seed);
+    for (const history of added) {
+      assert.deepEqual(history, draws[Number(history.path)]);
+      assert.equal(known.has(history.input), false);
+      known.add(history.input);
+      assert.equal(await checkHistory(spec, history), undefined);
+    }
+    assert.ok(draws.every(history => known.has(history.input)));
+  }
+});
+
+test('matching display strings alone do not discard distinct histories', () => {
+  const regular = { value: 1 };
+  class Record {
+    value = 1;
+  }
+  const instance = new Record();
+  const spec = {
+    examples: [regular, instance, regular],
+    arbitrary: fc.constant(regular),
+    draws: 0,
+  };
+  assert.equal(fc.stringify(regular), fc.stringify(instance));
+  const [entry] = oracleCases([spec], { seeds: oracleSeeds });
+  assert.deepEqual(
+    entry.histories.enumerated.map(row => row.path),
+    ['0', '1'],
+  );
+});
