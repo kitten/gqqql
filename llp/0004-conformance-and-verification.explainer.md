@@ -338,7 +338,7 @@ The [runner projections](../verification/bounds/inputs.ts) and
   creation and resolver execution. Caller cancellation needs a live parent.
   Keep a control that exposes
   the deadline signal only without a parent.
-- Use both decoded body variants.
+- Use both [decoded body](../verification/bounds/decoded.mjs) variants.
   Exercise all operation kinds, registration, own query keys, selection
   and variable coercion. Check [operation notifications](0016-runner.guide.md#operation-observation)
   before resolver calls, including on Fetch batches. A rejected selection

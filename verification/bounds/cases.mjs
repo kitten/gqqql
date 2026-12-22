@@ -1,10 +1,12 @@
 // @ref LLP 0004#generated-bounds
 import { createGraphQL } from '@gqqql/runtime';
+import { checkInputUsage } from '../harness/inputs.mjs';
 import { properties } from '../harness/property.mjs';
 import { limitSchema } from '../helpers/runner-limits';
 import { admissionProperties } from './admission.mjs';
 import { batchProperties } from './batch.mjs';
 import { cancellationProperties } from './cancellation.mjs';
+import { decodedProperties } from './decoded.mjs';
 import { runnerDomains } from './domains.mjs';
 import { resolverProperties } from './resolver.mjs';
 import { subscriptionProperties } from './subscription.mjs';
@@ -21,3 +23,5 @@ batchProperties(suite);
 resolverProperties(suite);
 subscriptionProperties(suite);
 cancellationProperties(suite);
+decodedProperties(suite);
+checkInputUsage(suite.inputs, checks);

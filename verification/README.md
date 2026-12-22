@@ -84,7 +84,7 @@ Start with the [type projections](bounds/inputs.ts) and the
 [runner domains](bounds/domains.mjs). Pass a type or parameter symbol from
 the checked program to `typeInputs`. Supply representative values for
 unbounded fields and factories for live objects. Register the result in
-the suite's `inputs` map. In a property, set `inputs`
+the suite's `inputs` map. In a [property](bounds/decoded.mjs), set `inputs`
 to that domain and use `predicate(sample, observe, invoke, args)`.
 `sample` is the extra fast-check fixture. `args` describes the generated
 arguments for replay, while `invoke(target, ...prefix)` passes fresh values
