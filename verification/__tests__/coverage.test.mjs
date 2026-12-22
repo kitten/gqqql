@@ -1,7 +1,7 @@
 // @ref LLP 0004#branch-coverage
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { compareBranches, ownership } from '../bounds/coverage.mjs';
+import { compareBranches, ownership, packageCoverage } from '../bounds/coverage.mjs';
 
 function report(hits, line = 7) {
   return {
@@ -41,4 +41,22 @@ test('ownership includes uninstrumented files and rejects targets missing from c
   assert.equal(files.get('used.ts').owned, true);
   assert.equal(files.get('other.ts').owned, false);
   assert.throws(() => ownership(['used.ts'], ['gone.ts']), /Missing owned files.*gone.ts/);
+});
+
+test('package coverage distinguishes imports, calls, constants and type-only modules', () => {
+  const prefix = new URL('../../packages/fixture/src/', import.meta.url).pathname;
+  const files = ['calls', 'constants', 'import', 'types'].map(name => prefix + name + '.ts');
+  const report = {
+    [files[0]]: { s: { 0: 2 }, f: { 0: 2, 1: 0 }, b: { 0: [2, 0] } },
+    [files[1]]: { s: { 0: 1 }, f: {}, b: {} },
+    [files[2]]: { s: { 0: 1 }, f: { 0: 0 }, b: {} },
+    [files[3]]: { s: {}, f: {}, b: {} },
+  };
+  assert.deepEqual(packageCoverage(report, files), {
+    packages: [
+      { name: 'fixture', files: [2, 3], functions: [1, 3], statements: [3, 3], branches: [1, 2] },
+    ],
+    missing: ['packages/fixture/src/import.ts'],
+  });
+  assert.throws(() => packageCoverage(report, [...files, 'new.ts']), /Incomplete production/);
 });

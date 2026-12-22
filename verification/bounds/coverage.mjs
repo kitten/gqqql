@@ -1,7 +1,7 @@
 // @ref LLP 0004#branch-coverage
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { globSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { sources } from '../gaps/select.mjs';
 import { parseSeed } from '../harness/replay.mjs';
@@ -38,18 +38,77 @@ export function compareBranches(bounds, other) {
   return rows;
 }
 
+export function productionFiles() {
+  return globSync('packages/*/src/**/*.ts', { cwd: root })
+    .filter(path => !path.endsWith('.d.ts') && !path.includes('/__tests__/'))
+    .map(path => join(root, path))
+    .sort();
+}
+
+export function packageCoverage(report, files = productionFiles()) {
+  assert.deepEqual(Object.keys(report).sort(), files, 'Incomplete production file inventory');
+  const packages = new Map();
+  const missing = [];
+  for (const path of files) {
+    const file = relative(root, path);
+    const name = file.split('/')[1];
+    const { s, f, b } = report[path];
+    const functions = Object.values(f);
+    const statements = Object.values(s);
+    const branches = Object.values(b).flat();
+    if (!statements.length && !functions.length && !branches.length) continue;
+    if (!packages.has(name)) {
+      packages.set(name, {
+        name,
+        files: [0, 0],
+        functions: [0, 0],
+        statements: [0, 0],
+        branches: [0, 0],
+      });
+    }
+    const totals = packages.get(name);
+    // NOTE(@kitten): Loading module constants cannot prove a function was called.
+    const reached = (functions.length ? functions : statements).some(hits => hits > 0);
+    if (!reached) missing.push(file);
+    for (const [key, hits] of Object.entries({
+      files: [Number(reached)],
+      functions,
+      statements,
+      branches,
+    })) {
+      totals[key][0] += hits.filter(n => n > 0).length;
+      totals[key][1] += hits.length;
+    }
+  }
+  assert.ok(packages.size, 'No executable sources');
+  return { packages: [...packages.values()], missing };
+}
+
+export function coverageArgs(directory) {
+  return ['--coverage', '--coverage.reporter=json', '--coverage.reportsDirectory=' + directory];
+}
+
+export function reportPackages(directory, report) {
+  const result = packageCoverage(report);
+  writeFileSync(join(directory, 'packages.json'), JSON.stringify(result, null, 2) + '\n');
+  const lines = [
+    '### Generated test coverage',
+    '',
+    '| Package | Files reached | Functions | Statements | Branch outcomes |',
+    '| --- | ---: | ---: | ---: | ---: |',
+  ];
+  for (const { name, files, functions, statements, branches } of result.packages) {
+    const counts = [files, functions, statements, branches].map(pair => pair.join('/'));
+    lines.push('| ' + [name, ...counts].join(' | ') + ' |');
+  }
+  if (result.missing.length)
+    lines.push('', 'Unreached files', '', ...result.missing.map(file => '- `' + file + '`'));
+  return lines.join('\n');
+}
+
 function measure(out, name, args, env) {
   const directory = join(out, name);
-  vitest(
-    [
-      'run',
-      '--coverage',
-      '--coverage.reporter=json',
-      '--coverage.reportsDirectory=' + directory,
-      ...args,
-    ],
-    env,
-  );
+  vitest(['run', ...coverageArgs(directory), ...args], env);
   return JSON.parse(readFileSync(join(directory, 'coverage-final.json'), 'utf8'));
 }
 
@@ -63,14 +122,21 @@ export function ownership(files, targets) {
   return rows;
 }
 
-export function runCoverage(examples, requested = process.env.GQQQL_FUZZ_SEED ?? String(defaultSeed)) {
+export function runCoverage(
+  examples,
+  requested = process.env.GQQQL_FUZZ_SEED ?? String(defaultSeed),
+) {
   if (process.env.GQQQL_FUZZ_REPLAY)
     throw new Error('Unset GQQQL_FUZZ_REPLAY to cover the entire bounds suite');
   const out = reportDirectory('coverage');
   const seed = requested === 'random' ? randomInt(2 ** 31) : parseSeed(requested);
   console.log('Bounds coverage seed ' + seed);
-  writeFileSync(join(out, 'run.json'), JSON.stringify({ seed, examples: Boolean(examples) }) + '\n');
+  writeFileSync(
+    join(out, 'run.json'),
+    JSON.stringify({ seed, examples: Boolean(examples) }) + '\n',
+  );
   const bounds = measure(out, 'bounds', ['--project', 'bounds'], { GQQQL_FUZZ_SEED: String(seed) });
+  console.log(reportPackages(out, bounds));
   const other = measure(
     out,
     'other',
@@ -79,7 +145,12 @@ export function runCoverage(examples, requested = process.env.GQQQL_FUZZ_SEED ??
   );
   const rows = compareBranches(bounds, other);
   const details = ['group\tfile\tline\tcolumn\ttype\tslot'];
-  const counts = ownership(Object.keys(bounds).sort().map(path => relative(root, path)), sources);
+  const counts = ownership(
+    Object.keys(bounds)
+      .sort()
+      .map(path => relative(root, path)),
+    sources,
+  );
   for (const { group, file, line, column, type, slot } of rows) {
     counts.get(file)[group]++;
     details.push([group, file, line, column, type, slot].join('\t'));

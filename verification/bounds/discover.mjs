@@ -6,6 +6,7 @@ import { assertionKill, describe, surveyNote } from '../gaps/report.mjs';
 import { survey } from '../gaps/run.mjs';
 import { discoveryIds } from '../gaps/select.mjs';
 import { checkCoverage } from '../harness/graphs.mjs';
+import { coverageArgs, reportPackages } from './coverage.mjs';
 import { models } from './models.mjs';
 import { defaultSeed, oracleConfig, reportDirectory, vitest } from './workspace.mjs';
 
@@ -43,12 +44,18 @@ export function findings(results, seed) {
 }
 
 export async function runModels(seed = defaultSeed, { all = false } = {}) {
-  const report = join(reportDirectory('models'), 'coverage.json');
-  vitest(['run', '--project', 'bounds', ...(all ? [] : ['-t', 'model '])], {
+  const directory = reportDirectory('models');
+  const report = join(directory, 'coverage.json');
+  const args = all ? coverageArgs(join(directory, 'bounds')) : ['-t', 'model '];
+  vitest(['run', '--project', 'bounds', ...args], {
     GQQQL_FUZZ_SEED: String(seed),
     GQQQL_FUZZ_REPLAY: '',
     GQQQL_MODEL_REPORT: report,
   });
+  if (all) {
+    const v8 = JSON.parse(readFileSync(join(directory, 'bounds/coverage-final.json'), 'utf8'));
+    publish(reportPackages(directory, v8));
+  }
   const results = JSON.parse(readFileSync(report, 'utf8'));
   const lines = ['### Model paths exercised by passing API tests', ''];
   for (const name of Object.keys(models)) {

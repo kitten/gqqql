@@ -543,6 +543,15 @@ and [adapter tests](../verification/__tests__/bounds-history.test.mjs) that
 exercise the same cases. Add `--examples` after [generating the fixtures](../verification/spec-examples/README.md).
 Use `pnpm run test:coverage` for ordinary coverage alone.
 
+Both `coverage` and the first Vitest pass in `discover` report generated
+test coverage by package and write `packages.json` alongside their other
+reports. Counts are pairs of reached and total items. Check the V8 inventory
+against the production source tree. Count a file with functions as reached
+only after a function runs. For constants alone require a statement hit.
+Files without executable code remain in the inventory and have no runtime
+denominator. Review missing files and partial branches separately. A call
+can still lack an assertion about its effects.
+
 Both suites share [V8 coverage settings](../vitest.config.ts) for all package
 sources, including unimported files. Exclude tests and declarations. Keep
 coverage off during mutation runs. Reject mismatched files, branch maps or

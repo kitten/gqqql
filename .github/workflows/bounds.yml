@@ -34,6 +34,7 @@ jobs:
           name: bounds-${{ github.run_attempt }}
           path: |
             .scratch/bounds/models-*/coverage.json
+            .scratch/bounds/models-*/packages.json
             .scratch/bounds/gaps-*/groups.md
             .scratch/bounds/gaps-*/**/summary.md
             .scratch/bounds/gaps-*/**/results.json
