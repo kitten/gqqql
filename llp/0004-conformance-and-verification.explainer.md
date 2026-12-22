@@ -285,7 +285,7 @@ membership such as the running subscription set to the model checker.
   accessors. Check admission before writes, worker limits and result order.
   On formatter failure inspect sibling signals and queued writes before
   release. Also test cancellation during final formatting.
-- Resolver checks observe registry
+- [Resolver checks](../verification/bounds/resolver.mjs) observe registry
   lookups separately from returned data.
 - Overlapping subscription reads
   vary the order of event completion. Check [serialized pulls](0009-execution.guide.md#subscription-source-failures),
