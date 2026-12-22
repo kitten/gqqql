@@ -1,0 +1,37 @@
+// @ref LLP 0004#branch-coverage
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import { compareBranches } from '../bounds/coverage.mjs';
+
+function report(hits, line = 7) {
+  return {
+    [import.meta.filename]: {
+      branchMap: {
+        0: { type: 'if', loc: { start: { line, column: 3 } }, locations: [{}, {}] },
+        1: { type: 'if', loc: { start: { line, column: 9 } }, locations: [{}, {}] },
+      },
+      b: { 0: hits.slice(0, 2), 1: hits.slice(2) },
+    },
+  };
+}
+
+test('coverage distinguishes outcomes of separate decisions on one line', () => {
+  const rows = compareBranches(report([0, 2, 0, 7]), report([0, 0, 3, 1]));
+  assert.deepEqual(
+    rows.map(r => [r.line, r.column, r.slot, r.group]),
+    [
+      [7, 4, 0, 'neither'],
+      [7, 4, 1, 'bounds'],
+      [7, 10, 0, 'other'],
+      [7, 10, 1, 'both'],
+    ],
+  );
+});
+
+test('reject incomplete coverage and incompatible source maps', () => {
+  const source = report([1, 0, 0, 0]);
+  assert.throws(() => compareBranches({}, {}), /No production files/);
+  assert.throws(() => compareBranches(source, {}), /file sets differ/);
+  assert.throws(() => compareBranches(source, report([1, 0, 0, 0], 8)), /Branch maps differ/);
+  assert.throws(() => compareBranches(source, report([1, 0, 0])));
+});

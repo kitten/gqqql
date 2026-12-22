@@ -1,6 +1,11 @@
 import { readdirSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 
+export const coverage = {
+  include: ['packages/*/src/**/*.ts'],
+  exclude: ['**/__tests__/**', '**/*.d.ts'],
+};
+
 function unitProjects() {
   const packages = readdirSync(new URL('./packages/', import.meta.url), { withFileTypes: true });
   const projects = packages.filter(entry => entry.isDirectory()).map(({ name }) => {
@@ -16,6 +21,7 @@ function unitProjects() {
   });
   return [
     ...projects,
+    { extends: true as const, test: { name: 'bounds', include: ['verification/bounds/*.test.mjs'] } },
     { extends: true as const, test: { name: 'bench', include: ['bench/differential/__tests__/*.test.ts'] } },
     { extends: true as const, test: { name: 'verification', include: ['verification/__tests__/*.test.mjs'] } },
     ...(process.env.GQQQL_SPEC_EXAMPLES === '1' ? [
@@ -30,5 +36,5 @@ export default defineConfig(({ mode }) => ({
   },
   test: mode === 'benchmark'
     ? { benchmark: { include: ['bench/*.bench.ts'] }, fileParallelism: false }
-    : { projects: unitProjects() },
+    : { projects: unitProjects(), coverage },
 }));

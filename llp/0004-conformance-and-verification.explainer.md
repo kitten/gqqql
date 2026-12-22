@@ -134,7 +134,7 @@ Run `pnpm bounds models` or `pnpm bounds models --seed 20604`.
 Keep the [shared harness](../verification/harness/) independent of package
 imports, repository layout, environment variables and suite selection.
 It owns property registration, replay, graph traversal, scheduling and the
-Vitest and Oracles
+[Vitest](../verification/harness/vitest.mjs) and Oracles
 adapters. Keep model sources, legal actions, API observations, seeds and
 mutation ownership in the consuming suite. The harness is private tooling.
 
@@ -400,7 +400,7 @@ Keep expected data independent of all three execution paths.
 
 ### Branch coverage
 
-`pnpm bounds coverage` compares the
+`pnpm bounds coverage` [compares](../verification/bounds/coverage.mjs) the
 bounds project with the other Vitest projects. It excludes the Oracles suite
 and adapter tests that
 exercise the same cases. Add `--examples` after [generating the fixtures](../verification/spec-examples/README.md).

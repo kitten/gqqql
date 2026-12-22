@@ -345,7 +345,7 @@ libraries in [verification/helpers](../verification/helpers/).
 The following suites use their own layout:
 
 - [Differential tests](../bench/differential/__tests__/) compare implementations using the bench workspace's reference dependencies. Run them as correctness tests in the `bench` project.
-- Generated bounds run in the `bounds` project. Use [the verification guide](../verification/README.md#run-generated-bounds) for focused runs.
+- [Generated bounds](../verification/bounds/) run in the `bounds` project. Use [the verification guide](../verification/README.md#run-generated-bounds) for focused runs.
 - [Verification tests](../verification/__tests__/) cover adapters, repository scripts and cross-package boundaries, so group them by check.
 - [Published examples](../verification/spec-examples/) keep the section filenames required by the coverage inventory. Run them only through the gated `spec-examples` project.
 
