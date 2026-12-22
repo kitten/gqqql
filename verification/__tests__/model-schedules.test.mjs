@@ -6,7 +6,7 @@ import { createGraphQL } from '@gqqql/runtime';
 import { runCursor } from '../bounds/cursor-schedules.mjs';
 import { checks } from '../bounds/cases.mjs';
 import { checkProjection, coverage } from '../harness/graphs.mjs';
-import { readEvents } from '../bounds/drivers.mjs';
+import { drivers, readEvents } from '../bounds/drivers.mjs';
 import { checkProperty } from '../harness/property.mjs';
 
 const models = checks.filter(spec => spec.model);
@@ -32,6 +32,7 @@ test('mandatory paths and seeded walks follow the checked graph from an initial 
   assert.deepEqual(models.map(spec => spec.model.name).sort(), [
     'AsyncCursor',
     'HttpBatch',
+    'Registration',
     'StreamNullable',
     'StreamRequired',
     'SubscriptionOverlap',
@@ -304,4 +305,30 @@ test('dispatching a pruned item fails at the late pull and replays', async () =>
   const repeated = await checkProperty(spec, 20604, witness);
   assert.deepEqual(repeated.witness, witness);
   assert.match(repeated.error.message, /Unexpected cursor child dispatch/);
+});
+
+test('registration observes startup AST retention independently of recipe eligibility', async () => {
+  const registration = models.find(spec => spec.model.name === 'Registration');
+  const { plans } = registration.model;
+  for (const seeded of [false, true]) {
+    const selected = plans.filter(p => p.seeded === seeded);
+    assert.ok(selected.some(p => p.digest === 'mismatch' && !p.served));
+    assert.ok(selected.some(p => p.served && p.servedCached === seeded));
+    assert.deepEqual(
+      new Set(selected.filter(p => p.published && !p.served).map(p => p.kind)),
+      new Set(['unknown', 'queryText']),
+    );
+  }
+  const native = createGraphQL();
+  const schema = native.schemaFromSDL('type Query { one: Int two: Int }');
+  const api = {
+    createRunner: options => native.createRunner({ ...options, parseCache: false }),
+  };
+  for (const prepared of [false, true]) {
+    const plan = plans.find(p => p.servedCached && p.prepared === prepared);
+    await assert.rejects(
+      drivers.Registration.run({ api, schema }, plan, [], () => {}),
+      /Unexpected registration AST reuse/,
+    );
+  }
 });

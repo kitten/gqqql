@@ -21,6 +21,13 @@ export const models = {
     minPaths: 12,
     minEdges: 34,
   },
+  Registration: {
+    load: () => specification('runtime', 'Registration', 'registration.ts'),
+    choices: registrationChoices,
+    translate: registrationPlan,
+    minPaths: 12,
+    minEdges: 26,
+  },
   HttpBatch: {
     load: () => specification('runtime', 'HttpBatch'),
     admit: value => !value.bad,
@@ -224,4 +231,27 @@ function cursorPlan(path) {
   const end = path.at(-1).to.value;
   assert.ok(end.completed && !end.pullInFlight);
   return { steps, listAlive: end.listAlive };
+}
+
+function registrationChoices({ value, out }) {
+  if (value.attempted) return [];
+  if (value.stage !== 'planned')
+    return out.filter(edge =>
+      ['parseSource', 'validateDocument', 'planOperations'].includes(edge.action),
+    );
+  if (value.digest === 'pending')
+    return out.filter(
+      edge => edge.action.startsWith('seedCache(') || edge.action.startsWith('verifyDigest('),
+    );
+  if (value.digest === 'mismatch')
+    return out.filter(edge => edge.action === 'request("registered")');
+  return out.filter(edge =>
+    value.published ? edge.action.startsWith('request(') : edge.action === 'publish',
+  );
+}
+
+function registrationPlan(path) {
+  const { seeded, prepared, digest, published, servedKind, served, servedCached } =
+    path.at(-1).to.value;
+  return { seeded, prepared, digest, published, kind: servedKind, served, servedCached };
 }

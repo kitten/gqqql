@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import { asyncCursor } from './cursor-schedules.mjs';
+import { registration } from './registration-schedules.mjs';
 import { beforeNextTurn } from './schedule-helpers.mjs';
 import { streamBatch, streamStates } from './stream-schedules.mjs';
 import { deferredPromise } from '../helpers/deferred';
@@ -13,6 +14,7 @@ export const drivers = {
   },
   StreamNullable: { run: streamBatch, states: streamStates },
   AsyncCursor: asyncCursor,
+  Registration: registration,
   SubscriptionOverlap: {
     run: readEvents,
     states: [
