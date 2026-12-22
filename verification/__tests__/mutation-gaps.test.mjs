@@ -79,6 +79,7 @@ test('summarize replayable gaps separately from successful controls and work lim
     { ...row('h()', 'survived', 'c.ts'), class: 'branch-never-taken' },
     row('i()', 'unreached', 'd.ts'),
   ]);
+  assert.match(text, /--individual/);
   assert.match(text, /assertion .*pnpm bounds gaps --only a.ts:M1/);
   const replay = findings([row('f()')], -118);
   assert.match(replay, /pnpm bounds gaps --only a.ts:M1 --seed=-118/);
@@ -215,6 +216,9 @@ test('grouped reports trace the failing member rather than the first member', ()
   ];
   const report = summarize({ run: { inputs: 'test' }, results });
   assert.match(report, /1 of 1 detected by bounds assertions/);
+  assert.match(report, /groups of inputs/);
+  assert.match(summarize({ run: { inputs: 'test' }, results }, 'individual'), /one test per input/);
+  assert.match(summarize({ run: { inputs: 'test' }, results }, 'calibration'), /recorded witness/);
   assert.match(report, /pnpm bounds trace bounds-read 13 --seed=-7/);
   assert.doesNotMatch(report, /--seed=20604/);
   results[0].laws = ['assertions: missing witness'];

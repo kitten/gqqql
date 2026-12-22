@@ -35,7 +35,7 @@ export function gapOptions(args) {
   const seed = values.seed === undefined ? undefined : parseSeed(values.seed);
   if (list && Object.keys(values).length !== 1) throw new Error('Use --list on its own');
   if (controls && (source !== undefined || sample !== undefined || only !== undefined))
-    throw new Error('Use --controls on its own or with --seed');
+    throw new Error('Use --controls with only --seed or --individual options');
   if (sample !== undefined && only !== undefined)
     throw new Error('Choose either --sample or --only');
   if (sample !== undefined && (!/^[1-9]\d*$/.test(sample) || !Number.isSafeInteger(Number(sample))))
@@ -101,12 +101,17 @@ export async function survey({ list, controls, files = sources, sample, ids, see
       batch.map(id => (controls ? faults.get(id).source : id.split(':')[0])),
     );
     const report = runBatch(dir, batch, [...selected], { controls, seed, mode });
-    if (batches.length === 1) return publish(out, report, seed);
+    if (batches.length === 1) return publish(out, report, seed, mode);
     links.push('- [' + part + '](' + part + '/summary.md) ' + describe(report));
     results.push(...report.results);
   }
   writeFileSync(join(out, 'summary.md'), '# Mutation batches\n\n' + links.join('\n') + '\n');
-  return publish(out, { results, run: { inputs: batches.length + ' checked batches' } }, seed);
+  return publish(
+    out,
+    { results, run: { inputs: batches.length + ' checked batches' } },
+    seed,
+    mode,
+  );
 }
 
 function runBatch(out, ids, files, { controls, seed, mode }) {
@@ -152,13 +157,13 @@ function runBatch(out, ids, files, { controls, seed, mode }) {
   return report;
 }
 
-function publish(out, report, seed) {
+function publish(out, report, seed, mode) {
   const path = join(out, 'groups.md');
   const note =
     seed === undefined
       ? ''
       : '\nAdditional property seed `' + seed + '`. Replay with `--seed=' + seed + '`.\n';
-  writeFileSync(path, summarize(report) + note);
+  writeFileSync(path, summarize(report, mode) + note);
   console.log(describe(report));
   console.log('Full report in ' + path);
   return report;

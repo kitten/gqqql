@@ -95,12 +95,21 @@ export function describe({ results }) {
   return summary + ' ' + assertions + ' of ' + killed + ' detected by bounds assertions.';
 }
 
-export function summarize(report) {
+export function surveyNote(mode) {
+  if (mode === 'calibration') return 'Calibration checked the recorded witness for each control.';
+  if (mode === 'individual')
+    return 'Individual audit with one test per input. Repeat with `--individual`.';
+  return 'Reach and work limits apply to groups of inputs. Add `--individual` to audit a mutation one input at a time.';
+}
+
+export function summarize(report, mode) {
   const rows = groups(report.results);
   const lines = [
     '# Bounds mutation report',
     '',
     report.run.inputs,
+    '',
+    surveyNote(mode),
     '',
     describe(report),
     '',

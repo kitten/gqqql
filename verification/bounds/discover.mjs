@@ -2,7 +2,7 @@
 import { randomInt } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertionKill, describe } from '../gaps/report.mjs';
+import { assertionKill, describe, surveyNote } from '../gaps/report.mjs';
 import { survey } from '../gaps/run.mjs';
 import { discoveryIds } from '../gaps/select.mjs';
 import { checkCoverage } from '../harness/graphs.mjs';
@@ -20,6 +20,8 @@ export function findings(results, seed) {
     '### Sampled mutations',
     '',
     describe({ results }),
+    '',
+    surveyNote('grouped'),
     '',
     'Unreached sites were skipped by the selected Oracles histories. Check survivors for missing assertions.',
     '',
