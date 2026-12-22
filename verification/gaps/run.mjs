@@ -65,7 +65,7 @@ export function mutationBatches(ids) {
     throw new Error('No matching mutations. Try --sample 6 to include other operators.');
   // NOTE(@kitten): Bound the instrumented histories and mutation reports held by each process.
   const batches = [];
-  const size = 28;
+  const size = 15;
   for (let i = 0; i < ids.length; i += size) batches.push(ids.slice(i, i + size));
   return batches;
 }

@@ -572,7 +572,9 @@ each replay command. The seed for choosing mutations in discovery is
 independent of the tool's fixed shuffle for `--sample`.
 
 Select the complete set of mutation IDs before splitting a survey into
-batches of at most 28. This preserves the sampled IDs across batch boundaries.
+batches of at most 15. This preserves the sampled IDs across batch boundaries.
+With an extra discovery seed the full suite can reach 18,000 histories.
+Larger batches exhausted a 4 GiB Node heap during calibration.
 Run each batch in a fresh process with at most two concurrent contexts to
 release retained evidence. Check each baseline and selection before combining
 results. The full call survey can take many batches. Use `--source` or

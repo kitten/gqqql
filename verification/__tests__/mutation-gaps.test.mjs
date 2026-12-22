@@ -39,7 +39,7 @@ test('bounded surveys preserve every selected mutation and the fixed per-source 
   const batches = mutationBatches(ids);
   assert.deepEqual(
     batches.map(batch => batch.length),
-    [28, 4],
+    [15, 15, 2],
   );
   assert.deepEqual(batches.flat(), ids);
   assert.deepEqual(mutationBatches(batches[0]), [batches[0]]);
