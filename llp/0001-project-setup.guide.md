@@ -3,7 +3,7 @@
 **Type:** Guide\
 **Status:** Active\
 **Systems:** Repository, Tooling, Packaging\
-**Related:** LLP 0000, LLP 0002, LLP 0003, LLP 0004, LLP 0005, LLP 0012, LLP 0013
+**Related:** LLP 0000, LLP 0002, LLP 0003, LLP 0004, LLP 0005, LLP 0012, LLP 0013, LLP 0022
 
 ## Intent and status
 
@@ -150,7 +150,7 @@ The [verification workspace](../verification/package.json) owns `conformance`
 `builder:built` (root/dev ESM/CJS, NodeNext and parser boundaries),
 `pack:audit` (local tarball metadata/contents; no installation or publication),
 `models` (optionally filtered TLA+ checks) and `spec-examples` (the generated
-published fixture). [LLP 0012](0012-tla-verification.guide.md) defines their
+published fixture). [LLP 0022](0022-gqqql-verification.guide.md) defines their
 verification contracts.
 
 ## Package template
@@ -293,6 +293,8 @@ version change or a changelog.
 The [CI workflow](../.github/workflows/ci.yml) installs with the frozen lockfile,
 generates the September 2026 fixture, then runs `verify` on main pushes and
 pull requests. It includes the strict oracle gate after the successful build.
+The bounds workflow runs [automated discovery](0004-conformance-and-verification.explainer.md#automated-discovery)
+independently of `verify` on the same events and on manual dispatch.
 Workflows reference each action by full commit SHA with its release tag as a
 trailing comment. Before updating a pin, check the canonical publisher's
 release and resolve its tag in that repository:
@@ -343,6 +345,7 @@ libraries in [verification/helpers](../verification/helpers/).
 The following suites use their own layout:
 
 - [Differential tests](../bench/differential/__tests__/) compare implementations using the bench workspace's reference dependencies. Run them as correctness tests in the `bench` project.
+- Generated bounds run in the `bounds` project. Use [the verification guide](../verification/README.md#run-generated-bounds) for focused runs.
 - [Verification tests](../verification/__tests__/) cover adapters, repository scripts and cross-package boundaries, so group them by check.
 - [Published examples](../verification/spec-examples/) keep the section filenames required by the coverage inventory. Run them only through the gated `spec-examples` project.
 
@@ -374,7 +377,7 @@ September 2026 fixture using
 `verify` is a convenient superset of these ordinary checks, including published
 examples, not a new fixture requirement for every local documentation edit.
 Conditional model, trusted-registry and performance gates still apply. The
-adapter's claimed profile is defined in LLP 0012.
+adapter's claimed profile is defined in LLP 0022.
 
 ## Milestone pushes
 

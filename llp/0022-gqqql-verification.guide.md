@@ -172,7 +172,7 @@ gqqql's scheduling policies.
 
 `pnpm bounds models` and `pnpm bounds discover` run two
 program checks after the
-API schedules.
+[API schedules](0004-conformance-and-verification.explainer.md#model-derived-schedules).
 They take declarations from the runtime source with the TypeScript parser.
 Keep function bodies intact and export only the model actions and invariants.
 Each control changes one site in memory or in a temporary service directory.

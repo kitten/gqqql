@@ -3,7 +3,7 @@
 **Type:** Explainer\
 **Status:** Active\
 **Systems:** Verification, TLA, Tests\
-**Related:** LLP 0000, LLP 0001, LLP 0003, LLP 0012
+**Related:** LLP 0000, LLP 0001, LLP 0003, LLP 0012, LLP 0021, LLP 0022
 
 ## Sources of truth
 
@@ -53,6 +53,9 @@ specific to gqqql's algorithms:
 
 ## Spec layout and rules
 
+Use the [TLA+ method](0012-tla-verification.guide.md) with the
+[gqqql model runner](0022-gqqql-verification.guide.md#model-runner).
+
 Specs live beside the code: `packages/<name>/tla/<name>.ts` (tla-ts input),
 the generated `<Name>.tla` and `.cfg` committed next to it, hand-written
 modules without the generated header, `<name>.mutants.mjs` beside each spec,
@@ -95,6 +98,371 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
   cover schema and executable round trips, coordinates, invalid extensions
   and selections, and independent expected data and null propagation in
   batch and per-object modes. Test names include the deterministic seed.
+
+### Generated bounds
+
+Apply [property-based fuzzing](0021-property-based-fuzzing.guide.md) to the
+public contracts below. The `bounds` Vitest project runs fast-check properties
+against public APIs. [TanStack Oracles](#tanstack-oracles) checks which states
+they reach and [which mutations they detect](#mutation-gaps).
+[graphql-tla](0022-gqqql-verification.guide.md) checks GraphQL conformance.
+
+Use a current patch of [Node 22 or 24](../.github/workflows/ci.yml) and
+the [pinned pnpm version](../package.json). At the repository root run
+`pnpm install --frozen-lockfile` for Vitest, V8 coverage and the
+[private verification tools](../verification/package.json). Run all
+bounds commands there against source.
+No build or global test tools are needed.
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm bounds --help` | Show commands and options. |
+| `pnpm bounds list` | Find property names, seeds and input ranges. |
+| `pnpm bounds` | Run `check` with seed 182461952, as in `pnpm test` and `pnpm run verify`. |
+| `pnpm bounds fuzz` | Draw a fresh seed and print the repeat command. |
+| `pnpm bounds --seed 20604 -t batch` | Repeat matching tests. Use `--seed=-1` for a negative seed. |
+| `pnpm bounds replay FILE` | Recheck a saved failure without further shrinking. |
+
+`-t` filters Vitest test names in `check`, `fuzz` and `oracles`. On failure,
+`check` and `fuzz` print a replay command and save the name, signed 32-bit seed,
+shrink path and minimized input in `.scratch/bounds/`. Replay fails
+if the path produces a different input.
+
+### Model-derived schedules
+
+Run `pnpm bounds models` or `pnpm bounds models --seed 20604`.
+Keep the shared harness independent of package
+imports, repository layout, environment variables and suite selection.
+It owns property registration, replay, graph traversal, scheduling and the
+Vitest and Oracles
+adapters. Keep model sources, legal actions, API observations, seeds and
+mutation ownership in the consuming suite. The harness is private tooling.
+
+Register a model and a driver under
+the same name. Supply `load()` returning the checker inputs, `translate(path)`
+returning replayable driver data, and optionally `admit(value)`,
+`choices(node, previousEdge)` and `readState(state)`. The defaults admit
+all initial states, follow all outgoing edges and use `state.getRecord()`.
+The driver declares its checkpoint `states` and implements
+`run(suite, plan, delays, observe)`. Register both maps through
+scheduleProperties.
+
+The graph reader checks the committed
+TLA+ modules with one worker and derives runnable paths at suite collection.
+The drivers replay every projected
+path as a mandatory fast-check example. Seeded draws sample those same
+paths and vary extra host turns before releases. The arbitrary maps between
+plans and indices ordered by path length, so even mandatory examples can
+shrink toward shorter legal paths. Use the usual replay and trace commands, for example
+`pnpm bounds trace "model SubscriptionOverlap" 0`.
+
+- StreamRequired and StreamNullable run [StreamBatch](../packages/execution/tla/StreamBatch.tla)
+  with each value of `Required`. Start all keys before completing a loader
+  batch in order. Check every nullable result combination and every first
+  non-null failure against the model's emitted prefix and terminal path.
+  The projection omits staged children and independent per-item scheduling.
+- SubscriptionOverlap starts with two accepted events. Release their gates
+  one at a time and close before delivery or in a reader continuation.
+  Match each read to its payload or completion. Check close and pending
+  reads at the next host turn before releasing blocked work. Bound teardown
+  so a stuck iterator cannot mask the failure or prevent replay.
+- HttpBatch admits valid batches and lets workers fill available slots before
+  each release or disconnect. Check starts, active signals, settlement and
+  ordered output against the model. The separate batch properties cover
+  invalid envelopes and the first host turn.
+
+Use the default `traversal: 'paths'` to enumerate complete acyclic schedules.
+For cyclic projections, set `traversal: 'pairs'` and provide a driver that
+can stop and drain after any prefix. Breadth-first search finds a shortest
+path to each edge, then appends each legal successor. An initial edge with
+no successor runs alone. This can expose effects visible only on reuse,
+such as a leaked slot.
+Longer histories can still hide faults. Per model, `maxSteps` (default
+100,000) caps both the number of initial edges plus eligible pairs and
+the sum of mandatory path lengths. Exceeding either fails collection.
+The checker itself still needs a bounded model.
+
+Both `models` and `discover` write `.scratch/bounds/models-*/coverage.json`.
+From admitted initial states, first record each reachable edge and its
+legal successors independently of path generation. Keep `choices` pure
+and dependent only on the node and incoming edge. Check every projected
+path against this graph, require all eligible edges and adjacent pairs,
+and match paths one-to-one with plans. Discovery checks every mandatory
+example ran. Inspect `missing` and `missingPairs` with their endpoint
+states. Counts describe passing API schedules and cannot prove each
+internal transition occurred. Review `minPaths`, `minEdges` and named
+scenarios when changing projection rules. Counts alone cannot detect
+one rule replacing another.
+
+Edges outside the projection, including stuttering, remain visible.
+A model supplies legal transitions and expected state. Its driver supplies
+the public calls, synchronization points and checks for observable effects.
+
+Both commands also [check two runtime helpers](0022-gqqql-verification.guide.md#checking-runtime-helpers)
+and their fault controls directly with `tla-ts`.
+
+### Automated discovery
+
+Run `pnpm bounds discover` locally or use the discovery workflow.
+It runs on pull requests, pushes to main and manual dispatch.
+Repeat a run on the same revision with `pnpm bounds discover --seed=12345`,
+substituting the seed from the log or Actions summary. Download the
+`bounds-<attempt>` workflow artifact within seven days to inspect model
+coverage or replay a saved counterexample with `pnpm bounds replay FILE`.
+The workflow saves available model coverage, mutation reports and
+counterexamples on success and failure.
+
+1. Run all bounds properties with a fresh seed, report model path coverage
+   and check the runtime helpers.
+   Repeat just the properties with `pnpm bounds --seed=12345` or the model
+   checks with `pnpm bounds models --seed=12345`.
+2. Check the fixed [Oracles histories](#tanstack-oracles) and new inputs
+   from this seed for checkpoint reach and determinism. Run the mutation
+   survey on those same histories. Stop on a failed baseline.
+3. Run the [calibration controls](#mutation-gaps) and select
+   one mutation per owned file across all operators. Use the fresh seed even
+   on unchanged files. The pinned tool's `--sample` uses a fixed shuffle.
+
+The command fails on property, harness
+or calibration failures. Sampled outcomes are advisory. Use the summary's
+`pnpm bounds gaps --only` commands to investigate them. Extend a shared
+property when a public effect goes unchecked, then rerun the mutation and
+the original seed. New seeds explore existing generators and assertions.
+New contracts and observations require new cases.
+
+### TanStack Oracles
+
+`pnpm bounds oracles` runs a separate Vitest suite
+on demand. Run one test (history) per distinct input for each property
+across mandatory examples and draws from seeds 20604 and 60207. With
+`--seed N`, include draws from N. Collapse repeats only when their replay
+labels match and their values compare deeply equal. Keep the first seed
+and original input index. A trace can still select any occurrence.
+Oracles samples histories for determinism and counts how many reach each
+checkpoint. Missing required checkpoints and undeclared checkpoints fail
+the suite.
+
+```sh
+pnpm bounds oracles --seed 12345 -t bounds-context-caller-settled
+pnpm bounds trace "context caller settled" 3
+pnpm bounds trace bounds-context-caller-settled 3 --seed 60207
+```
+
+Filter by property ID (`bounds-` plus the name with spaces replaced by hyphens)
+to include aggregate checks. For one trace, pass the name or ID and zero-based
+index, counting mandatory examples first. **Trace defaults to seed 20604.**
+Use `--seed` to match the original run. A trace and its verdict always refer
+to the selected input. Run `pnpm bounds --seed 20604 -t 'property name'`
+with the matching seed and property to shrink the first failing input.
+
+#### Extending the properties
+
+Register each property once in the shared suite
+with a unique `name`, required `states`, fast-check `arbitrary`, mandatory
+`examples`, `predicate` and optional `draws` (default 64). Use
+`observe(checkpoint, value)` for public effects. Reserve `assertions` for the
+adapter. Assert values, counts and
+order in the predicate. Propagate unexpected exceptions. The runner
+only accepts shrinks that fail at the same last observed checkpoint and
+keeps crashes distinct from assertion failures. Use distinct checkpoint
+names for effects that must shrink separately.
+Parity tests check input
+identity, order and duplicates.
+
+Derive domains from selected runner and
+Fetch types. Reject unclassified numeric settings, introspection modes,
+resolver registries and zero-argument abort event methods. Check generated
+TLA+ action parameters against TypeScript literal domains. Leave dynamic
+membership such as the running subscription set to the model checker.
+
+- Admission takes minima and infinity
+  rules from [security](0018-runner-security.guide.md) and [batching](0016-runner.guide.md#http-batching).
+  Check malformed containers and unknown keys for each options group.
+  Never infer acceptance from `number` or the constructor. Vary limits
+  and ignored characters on cold and warm runners.
+- Batching enumerates the HTTP batch model's
+  initial choices. Vary completion order, envelope size, holes and throwing
+  accessors. Check admission before writes, worker limits and result order.
+  On formatter failure inspect sibling signals and queued writes before
+  release. Also test cancellation during final formatting.
+- Resolver checks observe registry
+  lookups separately from returned data.
+- Overlapping subscription reads
+  vary the order of event completion. Check [serialized pulls](0009-execution.guide.md#subscription-source-failures),
+  one per read, and ordered delivery to the corresponding reader.
+- Cancellation suspends work at each
+  API boundary. Record each reviewed listener action as it runs on the caller,
+  request or context signal. Check settlement before release. Test field
+  cancellation, writes and iterator closure separately so each failure shrinks
+  independently.
+
+### TypeScript inputs
+
+The input compiler takes a strict
+TypeScript program and a type or parameter symbol. Pass the symbol for
+an optional argument. Reading just its non-nullable type loses omission
+and nullability. Keep an omitted argument or field distinct from an own
+`undefined` value. Use declared write types for exact optional properties.
+Follow nested records, booleans, literal values and each union arm.
+Only count choices for fields in the selected record. Different draws for
+an absent field represent the same input.
+
+For open or opaque types supply finite representatives with
+`samples(path, typeName)`. Use `fresh(label, create)` for live values
+such as signals. Use stable labels. Reject samples with identical
+trace representations at the same choice point.
+Unresolved types and unhandled domains fail collection. Representatives
+bound the input space. TypeScript cannot determine which runtime effects
+are correct.
+
+The planner enumerates up to
+64 combinations per input by default. Above that threshold it covers every
+choice and compatible pair. The default budget of 50,000 choices plus
+pairs fails closed. Seeded draws vary all fields beyond the mandatory
+rows. Pair coverage does not guarantee longer interactions.
+
+Set `inputs` on a property and pass the public function directly to
+`invoke(target, ...prefix)` in its predicate. The harness appends the
+generated argument list. Each mandatory fixture runs against every
+planned row. Check registered domains with `checkInputUsage`, verify
+the executed examples against the required choices and reject predicates
+that skip invocation. The driver still owns which API to call and the
+assertions about observable effects. Keep harness regressions
+independent of the product.
+
+The runner projections and
+fixture definitions select four domains.
+
+- Cross each deadline listener
+  with the optional host argument, signal and metadata in both context
+  creation and resolver execution. Caller cancellation needs a live parent.
+  Keep a control that exposes
+  the deadline signal only without a parent.
+- Use both decoded body variants.
+  Exercise all operation kinds, registration, own query keys, selection
+  and variable coercion. Check [operation notifications](0016-runner.guide.md#operation-observation)
+  before resolver calls, including on Fetch batches. A rejected selection
+  has no notification. An invalid variable fails after notification.
+- Exercise nested batching and security options, including the default
+  [masking policy](0018-runner-security.guide.md). Retain the separate
+  numeric boundary tests for out-of-domain and extreme values.
+- Bind Fetch with optional HTTP settings and cross each generated case
+  with single and batched POST requests, GET and HEAD. Exercise
+  [batch opt-in](0016-runner.guide.md#http-batching), body rejection,
+  encoded target byte boundaries, preflight headers and HEAD body removal.
+
+### TypeScript outputs
+
+The syntax property checks the
+[fixed records](0003-package-architecture.explainer.md#ast-shape) returned
+by the executable, schema and coordinate parsers. Derive tags and fields
+from the public [Node union](../packages/ast/src/index.ts). Require a
+fixture for every kind, including newly added ones. Check own fields,
+nullability and array shape before printing and reparsing. Vary names and
+ignored characters. A round trip can preserve an incorrect interpretation,
+so retain independent grammar examples.
+
+### Compatibility boundaries
+
+The compatibility properties exercise
+[shim error ownership](0011-graphql-js-shim.guide.md#shapes-at-the-boundary-decided)
+through construction, location, execution and serialization. Vary what was
+thrown independently of explicit extensions and original errors. Compare
+[profile imports](0017-feature-profiles.guide.md) on owned and structural
+schemas in both orders. For shared subscription fragments, observe reads
+during incremental validation and check each operation's diagnostics
+before and after the error cap.
+
+### Host resources
+
+The resource properties use fake
+timers and controller counts to check the [numeric deadline](0018-runner-security.guide.md#execution-and-delivery)
+during suspension and after success or rejection. Keep allocation evidence
+separate from functional timeout and cancellation checks.
+Cross [WebSocket](0016-runner.guide.md#websocket-adapter) failure phases
+with synchronous and promised sends. Check terminal delivery and ID reuse
+even when extensions cannot be encoded. Exercise the Fetch framing branch
+in an isolated Vitest module load with a simulated Bun global. Vary
+framing evidence, throwing host accessors and actual byte lengths.
+This checks the adapter's decisions under Node. It does not exercise a
+native Bun server.
+
+### Generated projections
+
+The projection generator builds
+a schema, selection and expected result together. Vary the scalar or enum,
+list wrapping, fragment form, row count, resolver timing and values.
+Replay each scenario through native execution, the decoded runner and
+the GraphQL.js shim. Check argument coercion, resolver calls and returned
+data against the generated expectations. Run cold, skipped, invalid and
+warm requests in sequence to expose incorrect reuse across inputs.
+Keep expected data independent of all three execution paths.
+
+### Branch coverage
+
+`pnpm bounds coverage` compares the
+bounds project with the other Vitest projects. It excludes the Oracles suite
+and adapter tests that
+exercise the same cases. Add `--examples` after [generating the fixtures](../verification/spec-examples/README.md).
+Use `pnpm run test:coverage` for ordinary coverage alone.
+
+Both suites share [V8 coverage settings](../vitest.config.ts) for all package
+sources, including unimported files. Exclude tests and declarations. Keep
+coverage off during mutation runs. Reject mismatched files, branch maps or
+outcome counts. In `.scratch/bounds/coverage-*/`, start with `files.json`,
+then inspect individual outcomes in `branches.tsv`. For `neither`, look for
+missing inputs. For `other`, generalize an existing test. For `bounds` or
+`both`, check whether the assertions detect a relevant mutation.
+
+### Mutation gaps
+
+`pnpm bounds gaps --list` lists the production files declared in the
+adapter's `owns` array. Mutations
+run on temporary copies. Run `--list` and `--controls` separately.
+
+| Command | Selection |
+| --- | --- |
+| `pnpm bounds gaps --controls` | Calibration faults for cancellation, buffered delivery, resolver reads and pre-write admission. Each must trigger an assertion. |
+| `pnpm bounds gaps` | Delete calls across all declared files. |
+| `pnpm bounds gaps --source packages/runtime/src/batching.ts` | Restrict the survey to listed paths, separated by commas. |
+| `pnpm bounds gaps --sample 2` | Take a fixed sample of up to two mutations per file across all operators. |
+| `pnpm bounds gaps --only ID,...` | Replay full mutation IDs from a report on unchanged sources. |
+
+Use `--seed N` with a survey or controls to include the same additional
+inputs as `pnpm bounds oracles --seed N`. Discovery prints the seed on
+each replay command. The seed for choosing mutations in discovery is
+independent of the tool's fixed shuffle for `--sample`.
+
+Select the complete set of mutation IDs before splitting a survey into
+batches of at most 28. This preserves the sampled IDs across batch boundaries.
+Run each batch in a fresh process with at most two concurrent contexts to
+release retained evidence. Check each baseline and selection before combining
+results. The full call survey can take many batches. Use `--source` or
+`--only` for a quick iteration.
+
+Combine `--source` with either `--sample` or `--only`. The pinned CLI lacks an
+operator filter, so recheck the internal instrumenter and sampler
+on upgrades. The report checks reject
+provisional or failing baselines, skipped, excluded or unstable tests,
+type diagnostics and empty or incomplete selections.
+
+In `.scratch/bounds/gaps-*/`, `groups.md` groups missed calls by name and ranks
+them by affected files, then sites. Check whether calls with the same name
+share a receiver. See `summary.md` or `results.json` for verdicts and `runner.log`
+for failures. For multiple batches, `summary.md` links to the individual
+reports under `part-*/` and `groups.md` ranks gaps across the entire selection.
+
+- **Unreached** means none of the selected Oracles histories executed the site.
+  The discovery seed varies the property inputs and the mutation sample.
+  To check the same histories independently, run
+  `GQQQL_ORACLE_SEED=12345 pnpm exec vitest run --config verification/gaps/vitest.config.mjs --coverage`
+  with the reported seed. Omit the variable for the fixed inputs alone.
+  Inspect the branch or statement before extending the input domain.
+- For **survivors**, check for a public effect. Some changes are equivalent.
+- Investigate **crashes, timeouts and work limits** separately from assertion failures.
+
+After extending a property, replay the mutation and run `pnpm bounds` against
+unchanged production code. Coverage and mutation scores are advisory.
 
 ### Seeded differential corpus
 
@@ -156,7 +524,7 @@ The table maps the maintained gates to the spec sections they exercise. SHOULD-l
 LLP records why not. One such record exists: errors outside the parser have
 no `locations` for ordinary execution errors (LLP 0000), which affects graphql-tla's execution checks
 `errorLocationsPresent` and `errorLocationsAccurate` (both SHOULDs). The gate
-keeps `--strict` and waives only `errorLocationsPresent` (LLP 0012).
+keeps `--strict` and waives only `errorLocationsPresent` (LLP 0022).
 It accepts an untested accuracy check while there are no applicable
 locations. A reported accuracy failure fails the gate. Spec
 examples are compared without `locations` on non-parser errors.

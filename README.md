@@ -165,3 +165,12 @@ models.
 pnpm test
 pnpm --filter ./verification run conformance:built
 ```
+
+The [generated bounds tests](llp/0004-conformance-and-verification.explainer.md#generated-bounds)
+run with a fixed seed in `pnpm test`. Run `pnpm bounds` to check just those
+properties, `pnpm bounds fuzz` to try a fresh seed or `pnpm bounds --help`
+to see all commands. A failure prints a replay command for its minimized input.
+
+The [verification guide](verification/README.md#run-generated-bounds) covers
+tracing one input, comparing branch coverage and checking which mutations
+the properties detect.

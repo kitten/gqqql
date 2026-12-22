@@ -15,6 +15,10 @@ is in [LLP 0022](0022-gqqql-verification.guide.md); commands are in
 [verification/README.md](../verification/README.md). Oracle comparisons with
 GraphQL.js are not independently authored specification expectations.
 
+[TanStack Oracles](0004-conformance-and-verification.explainer.md#tanstack-oracles)
+checks checkpoint reach and test sensitivity to mutations in the
+[generated bounds suite](../verification/README.md#run-generated-bounds).
+
 ## Document identifiers
 
 [LLP 0015](0015-trusted-documents.guide.md) defines the implemented registry:
