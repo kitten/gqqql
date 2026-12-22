@@ -112,6 +112,9 @@ Never commit credentials, tokens or machine-local paths.
 - pnpm only. Never npm or npx. One-off tools run with `pnpm dlx`; installed
   binaries with `pnpm exec`. Pin pnpm with `packageManager` in the root
   `package.json`.
+- The [workspace](../pnpm-workspace.yaml) exempts the pinned verification
+  dependency `@tanstack/oracles@0.0.8` from pnpm's release-age check so
+  frozen installs can use it immediately. Remove the exception on upgrade.
 - Never set `nodeLinker` or `node-linker=hoisted`. Keep pnpm's default isolated
   linker; every package declares what it imports.
 - Vitest for unit tests, type tests (`expectTypeOf`, `*.test-d.ts`) and
