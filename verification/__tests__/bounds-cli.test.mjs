@@ -30,6 +30,8 @@ test('bounds help and invalid arguments never start Vitest', () => {
     ['--seed', 'NaN'],
     ['coverage', '--sample'],
     ['coverage', '--seed=NaN'],
+    ['fuzz', '--guide', 'missing.json'],
+    ['oracles', '--guide', 'missing.json'],
   ]) {
     const result = cli(...args);
     assert.equal(result.status, 1);

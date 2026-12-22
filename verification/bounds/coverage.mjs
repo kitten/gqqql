@@ -125,17 +125,22 @@ export function ownership(files, targets) {
 export function runCoverage(
   examples,
   requested = process.env.GQQQL_FUZZ_SEED ?? String(defaultSeed),
+  uniform = false,
 ) {
   if (process.env.GQQQL_FUZZ_REPLAY)
     throw new Error('Unset GQQQL_FUZZ_REPLAY to cover the entire bounds suite');
   const out = reportDirectory('coverage');
   const seed = requested === 'random' ? randomInt(2 ** 31) : parseSeed(requested);
-  console.log('Bounds coverage seed ' + seed);
+  console.log('Bounds coverage seed ' + seed + (uniform ? ' (uniform)' : ' (guided)'));
   writeFileSync(
     join(out, 'run.json'),
-    JSON.stringify({ seed, examples: Boolean(examples) }) + '\n',
+    JSON.stringify({ seed, examples: Boolean(examples), uniform: Boolean(uniform) }) + '\n',
   );
-  const bounds = measure(out, 'bounds', ['--project', 'bounds'], { GQQQL_FUZZ_SEED: String(seed) });
+  const bounds = measure(out, 'bounds', ['--project', 'bounds'], {
+    GQQQL_FUZZ_SEED: String(seed),
+    GQQQL_EXPLORATION: join(out, 'exploration.json'),
+    GQQQL_SAMPLING: uniform ? 'uniform' : 'guided',
+  });
   console.log(reportPackages(out, bounds));
   const other = measure(
     out,

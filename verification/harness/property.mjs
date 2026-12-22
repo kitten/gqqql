@@ -13,6 +13,20 @@ export function matrix(domains) {
   return { arbitrary: fc.record(fields), examples };
 }
 
+export function factors(domains) {
+  const entries = Object.entries(domains);
+  const count = Math.max(...entries.map(([, values]) => values.length));
+  return {
+    examples: Array.from({ length: count }, (_, i) =>
+      Object.fromEntries(entries.map(([key, values]) => [key, values[i % values.length]])),
+    ),
+    arbitrary: fc.record(
+      Object.fromEntries(entries.map(([key, values]) => [key, fc.constantFrom(...values)])),
+    ),
+    axes: input => input,
+  };
+}
+
 function withInputs(spec) {
   const { inputs, predicate, arbitrary = fc.constant(null), examples = [null] } = spec;
   assert.ok(examples.length, spec.name + ' requires a mandatory fixture');
@@ -60,12 +74,19 @@ export function properties() {
   return { checks, property };
 }
 
-export function histories({ arbitrary, examples, draws, verifyInputs }, seed, seen) {
+export function histories({ arbitrary, examples, draws, verifyInputs }, seed, seen, selection) {
   verifyInputs?.(examples);
-  const inputs = fc.sample(arbitrary, { seed, examples, numRuns: examples.length + draws });
+  if (selection && !selection.length) return [];
+  const numRuns = selection
+    ? Math.max(...selection.map(row => row.index)) + 1
+    : examples.length + draws;
+  const inputs = fc.sample(arbitrary, { seed, examples, numRuns });
   const rows = [];
-  for (const [index, value] of inputs.entries()) {
+  for (let i = 0; i < (selection ?? inputs).length; i++) {
+    const index = selection ? selection[i].index : i;
+    const value = inputs[index];
     const input = fc.stringify(value);
+    if (selection) assert.equal(input, selection[i].input, 'Exploration input changed');
     if (seen) {
       // NOTE(@kitten): Different values can share a printable label. Keep their original paths.
       const matches = seen.get(input) ?? [];
@@ -92,16 +113,25 @@ export async function checkProperty(spec, seed, replay, onPass) {
   return failure;
 }
 
+export function checkDraw(spec, seed, index, input, observe, onPass) {
+  return run(spec, { seed, draw: { index, input }, observe, onPass });
+}
+
 export function checkHistory(spec, history, observe) {
   return run(spec, { seed: history.seed, selection: history, observe });
 }
 
 async function run(
   { name, arbitrary, examples, predicate, draws },
-  { seed, selection, observe, onPass },
+  { seed, selection, draw, observe, onPass },
 ) {
   let original;
+  let first = true;
   const check = async input => {
+    if (draw && first) {
+      assert.equal(fc.stringify(input), draw.input, 'Draw input changed');
+      first = false;
+    }
     let checkpoint;
     const record = (name, value) => {
       checkpoint = name;
@@ -127,6 +157,8 @@ async function run(
     assert.equal(inputs.length, 1, 'Replay path has no input');
     assert.equal(fc.stringify(inputs[0]), selection.input, 'Replay input changed');
     options = { seed, examples: [inputs], numRuns: 1, maxSkipsPerRun: 0, endOnFailure: true };
+  } else if (draw) {
+    options = { seed, examples: examples.map(x => [x]), path: String(draw.index), numRuns: 1, maxSkipsPerRun: 0 };
   } else {
     options = { seed, examples: examples.map(x => [x]), numRuns: examples.length + draws };
   }

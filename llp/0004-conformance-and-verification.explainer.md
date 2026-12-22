@@ -132,7 +132,7 @@ No build or global test tools are needed.
 | `pnpm bounds --help` | Show commands and options. |
 | `pnpm bounds list` | Find property names, seeds and input ranges. |
 | `pnpm bounds` | Run `check` with seed 182461952, as in `pnpm test` and `pnpm run verify`. |
-| `pnpm bounds fuzz` | Draw a fresh seed and print the repeat command. |
+| `pnpm bounds fuzz` | Draw a fresh seed, run outcome-biased exploration and print the repeat command. Add `--uniform` to compare ordinary draws or `--coverage` for V8 totals. |
 | `pnpm bounds --seed 20604 -t batch` | Repeat matching tests. Use `--seed=-1` for a negative seed. |
 | `pnpm bounds replay FILE` | Recheck a saved failure without further shrinking. |
 
@@ -259,13 +259,14 @@ counterexamples on success and failure. Limit discovery to 25 minutes
 inside a 30-minute job so setup and artifact upload have their own time
 budget. Cancellation of the whole job can still prevent upload.
 
-1. Run all bounds properties with a fresh seed, report model path coverage
-   and check the runtime helpers.
-   Repeat just the properties with `pnpm bounds --seed=12345` or the model
+1. Run all bounds properties with a fresh seed using [guided exploration](../verification/harness/explore.mjs),
+   report model path coverage and check the runtime helpers. Save the selected
+   draw indices in `.scratch/bounds/models-*/exploration.json`.
+   Repeat just the properties with `pnpm bounds fuzz --seed=12345` or the model
    checks with `pnpm bounds models --seed=12345`.
-2. Check the fixed [Oracles histories](#tanstack-oracles) and new inputs
-   from this seed for checkpoint reach and determinism. Run the mutation
-   survey on those same histories. Stop on a failed baseline.
+2. Check the fixed [Oracles histories](#tanstack-oracles) and the guided inputs
+   from that exploration plan for checkpoint reach and determinism. Run the
+   mutation survey on those same histories via `--guide FILE`. Stop on a failed baseline.
 3. Run the [calibration controls](#mutation-gaps) and [select](../verification/gaps/select.mjs)
    one mutation per owned file across all operators. Use the fresh seed even
    on unchanged files. The pinned tool's `--sample` uses a fixed shuffle.
@@ -308,7 +309,13 @@ with the matching seed and property to shrink the first failing input.
 
 Register each property once in the [shared suite](../verification/bounds/cases.mjs)
 with a unique `name`, required `states`, fast-check `arbitrary`, mandatory
-`examples`, `predicate` and optional `draws` (default 64). Connect the
+`examples`, `predicate` and optional `draws` (default 64), `axes` and `outcome`.
+Use `factors` in [the property helper](../verification/harness/property.mjs) for
+large multi-axis spaces whose product is too wide for `matrix`. When `axes` is
+present, [guided exploration](../verification/harness/explore.mjs) draws a
+candidate pool per slot, keeps one in four draws on the ordinary fast-check
+lane, and selects the remaining draws to cover unseen axis values, pairs,
+triples, distinct combinations and rare observed outcomes. Connect the
 [observable rule](0021-property-based-fuzzing.guide.md#choose-a-property)
 to its property through a source `@ref` to the governing behaviour.
 Use a file reference for a shared contract and a reference by the
@@ -484,6 +491,12 @@ and fresh equivalents for configured key normalization. Check [execution paths](
 for alias identity, serial cutoff, list expiry and warm admission with
 changing directives. Follow [incremental results](../verification/bounds/incremental.mjs)
 by pending ID and list index through nested delivery, deadlines and shared limits.
+Cross execution routes, host sources, resolver bindings, abstract resolution,
+sibling failure containment and batch/loader contracts in
+[host combinations](../verification/bounds/host-combinations.mjs), and cross
+incremental directives, field policies with fragment arguments, input coercion
+hosts, merge conflicts, shim entry points and runtime hook failures in
+[execution combinations](../verification/bounds/execution-combinations.mjs).
 
 ### Compatibility boundaries
 
@@ -580,7 +593,8 @@ Keep expected data independent of all three execution paths.
 ### Branch coverage
 
 `pnpm bounds coverage` [compares](../verification/bounds/coverage.mjs) the
-bounds project with the other Vitest projects. It excludes the Oracles suite
+guided bounds project with the other Vitest projects. Pass `--uniform` to compare
+ordinary uniform draws. It excludes the Oracles suite
 and [adapter tests](../verification/__tests__/bounds-history.test.mjs) that
 exercise the same cases. Add `--examples` after [generating the fixtures](../verification/spec-examples/README.md).
 Use `pnpm run test:coverage` for ordinary coverage alone.

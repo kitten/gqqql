@@ -1,23 +1,24 @@
 // @ref LLP 0004#generated-bounds
 import { parseArgs } from 'node:util';
 import { parseSeed } from '../harness/replay.mjs';
-import { oracleConfig, vitest } from './workspace.mjs';
+import { guideOptions, oracleConfig, vitest } from './workspace.mjs';
 
 const help = `Usage: pnpm bounds [command]
 
   check [--seed N] [-t pattern]     Run the bounds suite (default)
   discover [--seed N]               Fuzz inputs, check Oracles and sample mutations
   models [--seed N]                 Check schedules, graph coverage and helpers
-  fuzz [-t pattern]                 Draw and print a fresh seed
+  fuzz [--seed N] [-t pattern]      Explore rare combinations and report outcomes
+       [--uniform] [--coverage]     Compare ordinary draws or collect V8 coverage
   replay FILE                       Replay a saved counterexample
   list                              List property names
-  oracles [--seed N] [-t pattern]   Check fixed histories plus new inputs from N
+  oracles [--seed N | --guide FILE] [-t pattern]  Check fixed and selected histories
   trace PROPERTY INDEX [--seed N]   Show one input and its checkpoints
-  coverage [--examples] [--seed N]  Compare bounds with other Vitest suites
+  coverage [--examples] [--seed N] [--uniform]  Compare bounds with other Vitest suites
   gaps --list                       List sources for mutation analysis
   gaps --controls                   Verify the recorded calibration witnesses
   gaps [--source FILE,...]          Survey call deletions in selected sources
-       [--seed N]                  Include new property inputs from seed N
+       [--seed N | --guide FILE]   Include seeded draws or a saved exploration
        [--individual]              Audit mutations with one test per input
        [--sample N | --only ID,...] Sample all operators or replay mutations
 
@@ -58,20 +59,28 @@ async function main(args) {
     case 'check':
     case 'fuzz':
     case 'oracles': {
-      const { seed: value, testNamePattern } = options(args, {
+      const { seed: value, testNamePattern, guide, uniform, coverage } = options(args, {
         testNamePattern: filter,
-        ...(command !== 'fuzz' && { seed }),
+        seed,
+        ...(command === 'fuzz' && { uniform: { type: 'boolean' }, coverage: { type: 'boolean' } }),
+        ...(command === 'oracles' && { guide: { type: 'string' } }),
       });
       const pattern = testNamePattern ? ['-t', testNamePattern] : [];
-      if (command === 'oracles')
+      if (command === 'fuzz') {
+        const { fuzz } = await import('./discover.mjs');
+        return fuzz(value === undefined ? undefined : Number(value), { pattern, uniform, coverage });
+      }
+      if (command === 'oracles') {
+        const plan = guideOptions(guide, value);
         return vitest(['run', '--config', oracleConfig, ...pattern], {
-          GQQQL_ORACLE_SEED: value ?? '',
+          GQQQL_ORACLE_SEED: String(plan.seed ?? ''),
+          GQQQL_BOUNDS_GUIDE: plan.guide ?? '',
           GQQQL_MUTATION_MODE: '',
         });
-      const requested = command === 'fuzz' ? 'random' : value;
+      }
       return vitest(
         ['run', '--project', 'bounds', ...pattern],
-        requested ? { GQQQL_FUZZ_SEED: requested, GQQQL_FUZZ_REPLAY: '' } : {},
+        value ? { GQQQL_FUZZ_SEED: value, GQQQL_FUZZ_REPLAY: '' } : {},
       );
     }
     case 'replay': {
@@ -93,9 +102,13 @@ async function main(args) {
       });
     }
     case 'coverage': {
-      const { examples, seed: value } = options(args, { examples: { type: 'boolean' }, seed });
+      const {
+        examples,
+        seed: value,
+        uniform,
+      } = options(args, { examples: { type: 'boolean' }, uniform: { type: 'boolean' }, seed });
       const { runCoverage } = await import('./coverage.mjs');
-      return runCoverage(examples, value);
+      return runCoverage(examples, value, uniform);
     }
     case 'gaps': {
       const { runGaps } = await import('../gaps/run.mjs');

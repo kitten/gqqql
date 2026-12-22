@@ -1,11 +1,12 @@
 // @ref LLP 0004#mutation-gaps
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'vitest';
 import { checkReport, groups, summarize } from '../gaps/report.mjs';
 import { findings } from '../bounds/discover.mjs';
-import { root } from '../bounds/workspace.mjs';
+import { guideOptions, root } from '../bounds/workspace.mjs';
 import { gapOptions, mutationBatches } from '../gaps/run.mjs';
 import { callIds, discoveryIds, sampleIds, sources } from '../gaps/select.mjs';
 
@@ -83,6 +84,11 @@ test('summarize replayable gaps separately from successful controls and work lim
   assert.match(text, /assertion .*pnpm bounds gaps --only a.ts:M1/);
   const replay = findings([row('f()')], -118);
   assert.match(replay, /pnpm bounds gaps --only a.ts:M1 --seed=-118/);
+  const guided = findings([row('f()')], -118, join(root, '.scratch/bounds/fuzz/exploration.json'));
+  assert.match(
+    guided,
+    /pnpm bounds gaps --only a.ts:M1 --guide \.scratch\/bounds\/fuzz\/exploration\.json/,
+  );
   assert.match(text, /other kill .*b.ts:M1/);
   assert.match(text, /branch-never-taken .*c.ts:M1/);
   assert.match(text, /unreached .*d.ts:M1/);
@@ -223,4 +229,19 @@ test('grouped reports trace the failing member rather than the first member', ()
   assert.doesNotMatch(report, /--seed=20604/);
   results[0].laws = ['assertions: missing witness'];
   assert.match(summarize({ run: { inputs: 'test' }, results }), /0 of 1 detected/);
+});
+
+test('guide options validate exploration reports and seed agreement', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bounds-guide-'));
+  try {
+    const file = join(dir, 'exploration.json');
+    writeFileSync(file, JSON.stringify({ seed: 20604, guided: true, properties: [{ name: 'p' }] }));
+    assert.deepEqual(guideOptions(file), { guide: file, seed: 20604 });
+    assert.deepEqual(guideOptions(file, '20604'), { guide: file, seed: 20604 });
+    assert.throws(() => guideOptions(file, '60207'), /seed mismatch/);
+    writeFileSync(file, JSON.stringify({ seed: 20604, properties: [] }));
+    assert.throws(() => guideOptions(file), /Invalid exploration report/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

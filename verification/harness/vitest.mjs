@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { afterAll, test } from 'vitest';
+import { explore } from './explore.mjs';
 import { coverage } from './graphs.mjs';
 import { checkProperty } from './property.mjs';
 
-export function boundsTests(checks, { seed, replay, report, onFailure }) {
+export function boundsTests(checks, { seed, replay, report, exploration, onFailure }) {
   const reports = {};
   if (report) afterAll(() => writeFileSync(report, JSON.stringify(reports, null, 2) + '\n'));
 
@@ -16,15 +17,18 @@ export function boundsTests(checks, { seed, replay, report, onFailure }) {
     const { name } = spec;
     if (replay && replay.name !== name) continue;
     const last = spec.examples.length + spec.draws - 1;
-    test(name + ' seed ' + seed + ' (inputs 0–' + last + ')', async () => {
+    const sampling = !replay && exploration && spec.axes;
+    const range = sampling ? last + 1 + ' inputs' : 'inputs 0–' + last;
+    test(name + ' seed ' + seed + ' (' + range + ')', async () => {
       replayed = true;
       const paths = report && spec.model ? [] : undefined;
-      const failure = await checkProperty(
-        spec,
-        seed,
-        replay,
-        paths && (input => paths.push(input.plan.path)),
-      );
+      const record = paths && (input => paths.push(input.plan.path));
+      let failure;
+      if (sampling) {
+        const result = await explore(spec, seed, exploration.guided, record);
+        if (result.report) exploration.properties.push(result.report);
+        failure = result.failure;
+      } else failure = await checkProperty(spec, seed, replay, record);
       if (!failure && paths) {
         assert.equal(paths.length, last + 1);
         assert.deepEqual(

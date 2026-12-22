@@ -74,7 +74,10 @@ and inspect the reported states, transitions and consecutive transition pairs.
 The JSON report lists `missingPairs` with both actions and endpoint IDs.
 
 For just the properties, use `pnpm bounds` for the fixed seed or `pnpm bounds fuzz`
-for a fresh one. On failure, copy the printed `pnpm bounds replay` command to check a fix.
+for outcome-biased exploration with a fresh seed (add `--uniform` to compare ordinary
+draws or `--coverage` for V8 coverage, and pass the saved `exploration.json` to
+`pnpm bounds oracles --guide FILE` or `pnpm bounds gaps --guide FILE`). On failure,
+copy the printed `pnpm bounds replay` command to check a fix.
 See `pnpm bounds --help` and [LLP 0004](../llp/0004-conformance-and-verification.explainer.md#generated-bounds)
 for the full command list, seed selection and property definitions.
 

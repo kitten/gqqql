@@ -1,4 +1,5 @@
 // @ref LLP 0004#mutation-gaps
+import { readFileSync } from 'node:fs';
 import { oracleProperty } from '@tanstack/oracles';
 import { calibrationCases, calibrationChecks } from './calibration.mjs';
 import { checks, oracleSeeds } from '../bounds/cases.mjs';
@@ -11,6 +12,7 @@ const mode = process.env.GQQQL_MUTATION_MODE;
 const selectedChecks = mode === 'calibration' ? calibrationChecks(checks) : checks;
 const cases = oracleCases(selectedChecks, {
   seeds: oracleSeeds,
+  exploration: process.env.GQQQL_BOUNDS_GUIDE ? JSON.parse(readFileSync(process.env.GQQQL_BOUNDS_GUIDE,'utf8')) : undefined,
   groupSize: mode === 'grouped' ? 16 : 1,
   extraSeed: process.env.GQQQL_ORACLE_SEED ? parseSeed(process.env.GQQQL_ORACLE_SEED) : undefined,
   selected,

@@ -63,7 +63,11 @@ assertion on the critical effect.
    them. Set a work budget and fail visibly on overflow.
 5. Use fast-check to vary the remaining combinations. Generate valid inputs
    by construction. For invalid inputs, isolate the intended violation so an
-   earlier rejection cannot satisfy the property.
+   earlier rejection cannot satisfy the property. When discrete axes combine
+   into a large product, bias candidate selection toward unseen axis values,
+   pairs, triples, distinct combinations and rare observed outcomes while
+   reserving a fixed lane for unbiased draws. Record the chosen draw indices
+   so replay, shrinking and mutation analysis reuse the exact inputs.
 
 ## Exercise the real boundary
 

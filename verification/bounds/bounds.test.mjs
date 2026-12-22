@@ -2,7 +2,7 @@
 import { randomInt } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { test } from 'vitest';
+import { afterAll, test } from 'vitest';
 import { parseSeed, readReplay } from '../harness/replay.mjs';
 import { boundsTests } from '../harness/vitest.mjs';
 import { checks } from './cases.mjs';
@@ -16,11 +16,16 @@ const seed = replay?.seed ?? (requested === 'random' ? randomInt(2 ** 31) : pars
 if (!replay && requested === 'random')
   process.stdout.write('Repeat with pnpm bounds --seed ' + seed + '\n');
 
+const file = process.env.GQQQL_EXPLORATION;
+const exploration = file && { seed, guided: process.env.GQQQL_SAMPLING !== 'uniform', properties: [] };
+if (exploration) afterAll(() => writeFileSync(file, JSON.stringify(exploration) + '\n'));
+
 test('generated TLA+ action parameters agree with TypeScript domains', checkModelDomains);
 
 boundsTests(checks, {
   seed,
   replay,
+  exploration,
   report: process.env.GQQQL_MODEL_REPORT,
   onFailure(witness) {
     const { name } = witness;
