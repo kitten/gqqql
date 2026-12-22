@@ -344,7 +344,6 @@ export function coercionProperties({ api, property }) {
       };
       for (const [name, input, output] of inputs) {
         const accepted = accept[name];
-        const expected = name === 'ID' && accepted && !string ? String(BigInt(raw)) : raw;
         const results = [input.coerceInput(raw), output.coerce(raw)];
         if (
           !Object.is(raw, -0) &&
@@ -359,7 +358,13 @@ export function coercionProperties({ api, property }) {
         );
         for (const result of results) {
           assert.equal(result.ok, accepted, name);
-          if (accepted) assert.equal(result.value, expected);
+          if (!accepted) continue;
+          if (name === 'ID' && typeof raw === 'number' && !Number.isSafeInteger(raw)) {
+            // NOTE(@kitten): Several decimal integers can round to the same JS number.
+            assert.match(result.value, /^-?[1-9][0-9]*$/);
+            assert.equal(Number(result.value), raw);
+            assert.equal(result.value, results[0].value);
+          } else assert.equal(result.value, name === 'ID' ? String(raw) : raw);
         }
       }
     },
