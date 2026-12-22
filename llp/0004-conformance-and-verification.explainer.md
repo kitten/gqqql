@@ -414,7 +414,11 @@ from the public [Node union](../packages/ast/src/index.ts). Require a
 fixture for every kind, including newly added ones. Check own fields,
 nullability and array shape before printing and reparsing. Vary names and
 ignored characters. A round trip can preserve an incorrect interpretation,
-so retain independent grammar examples.
+so retain independent grammar examples. The [language properties](../verification/bounds/language.mjs)
+check directive records, literal spelling and decoded strings before printing.
+For [queries](0006-query-parser.guide.md#design-notes) and
+[SDL](0007-schema.guide.md#sdl-parsing), check syntax offsets, scalar columns,
+the first excess opener and recovery on a subsequent parse.
 
 Review the [public entry points](../verification/bounds/README.md) when adding
 mutation ownership. Keep erased contracts in type tests and exercise runtime

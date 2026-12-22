@@ -254,5 +254,37 @@
     "replace": "if (!field) break;",
     "author": "gqqql verification",
     "intent": "Stop routing sibling selections at the first meta-field"
+  },
+  {
+    "id": "syntax-column",
+    "source": "packages/errors/src/index.ts",
+    "find": "if (source.codePointAt(index)! > 0xffff) index++;",
+    "replace": "if (source.charCodeAt(index) > 0xffff) index++;",
+    "author": "gqqql verification",
+    "intent": "Count surrogate pairs twice in syntax columns"
+  },
+  {
+    "id": "sdl-arguments",
+    "source": "packages/schema-parser/src/index.ts",
+    "find": "arguments: readArguments()",
+    "replace": "arguments: readArguments().slice(1)",
+    "author": "gqqql verification",
+    "intent": "Drop the first argument on each SDL directive"
+  },
+  {
+    "id": "directive-print",
+    "source": "packages/printer/src/index.ts",
+    "find": "return '@' + node.name + parens(node.arguments, indent, renderArgument);",
+    "replace": "return '@' + node.name;",
+    "author": "gqqql verification",
+    "intent": "Print directives without arguments"
+  },
+  {
+    "id": "query-nesting",
+    "source": "packages/query-parser/src/lexer.ts",
+    "find": "(nesting += change) > nestingLimit",
+    "replace": "(nesting += change) > nestingLimit + 1",
+    "author": "gqqql verification",
+    "intent": "Admit an extra level of syntax nesting"
   }
 ]
