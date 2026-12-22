@@ -410,7 +410,7 @@ assertions about observable effects. Keep [harness regressions](../verification/
 independent of the product.
 
 The [runner projections](../verification/bounds/inputs.ts) and
-[fixture definitions](../verification/bounds/domains.mjs) select four domains.
+[domain definitions](../verification/bounds/domains.mjs) select four domains.
 
 - Cross each [deadline listener](../verification/bounds/cancellation.mjs)
   with the optional host argument, signal and metadata in both context
@@ -599,6 +599,15 @@ Mutation reach, work limits and survivor classifications apply to the group.
 A mutation reaching one member may run its neighbours. Use `--individual`
 on a survey to audit those effects with one test per input and batches of
 at most 15 mutations. Larger individual batches exhausted a 4 GiB Node heap.
+
+[Prepare survey inputs](../verification/bounds/prepare.mjs) once per command
+from the current TypeScript declarations and checked model projections.
+Workers share only the input descriptions and runnable plans through a
+temporary file. Preserve omitted fields, explicit `undefined` and shared
+fixture references. [Bind live fixtures](../verification/bounds/fixtures.mjs)
+inside each worker. Keep schema creation, syntax tag checks, seeded draws
+and all predicates on the instrumented code path. Discard the file when the
+survey ends. Never reuse evidence across instrumented source sets.
 
 Run each batch in a fresh process with at most two concurrent contexts to
 release retained evidence. Check each baseline and selection before combining

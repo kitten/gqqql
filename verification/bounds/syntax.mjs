@@ -1,9 +1,9 @@
 // @ref LLP 0004#typescript-outputs
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
+import { Kind } from '@gqqql/ast';
 import { print } from '@gqqql/printer';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
-import { nodeShapes } from './domains.mjs';
 
 const fixtures = [
   ['query', '{ item }'],
@@ -27,8 +27,14 @@ const fixtures = [
 ];
 
 // @ref LLP 0003#ast-shape
-export function syntaxProperties({ api, property }) {
-  const shapes = nodeShapes();
+export function syntaxProperties({ api, property, shapes: fieldsByKind }) {
+  const names = new Map(Object.entries(Kind).map(([name, kind]) => [kind, name]));
+  const shapes = new Map();
+  for (const [kind, fields] of fieldsByKind) {
+    assert.ok(names.has(kind), 'Unknown syntax tag ' + kind);
+    shapes.set(kind, { name: names.get(kind), fields });
+  }
+  assert.equal(shapes.size, names.size, 'Missing node variants');
   const parse = { query: api.parse, schema: api.parseSchema, coordinate: parseSchemaCoordinate };
   property({
     name: 'native syntax records',

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { createFetchHandler } from '@gqqql/runtime/fetch';
 import { matrix } from '../harness/property.mjs';
-import { queryText, target } from './domains.mjs';
+import { queryText, target } from './fixtures.mjs';
 
 const endpoint = 'https://example.invalid';
 const defaultHeader = 'GraphQL-Require-Preflight';

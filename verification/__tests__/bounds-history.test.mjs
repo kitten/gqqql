@@ -1,10 +1,17 @@
 // @ref LLP 0004#mutation-gaps
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { deserialize } from 'node:v8';
 import { isDeepStrictEqual } from 'node:util';
 import { Kind } from '@gqqql/ast';
 import fc from 'fast-check';
 import { test } from 'vitest';
 import { checks, oracleSeeds } from '../bounds/cases.mjs';
+import { prepareBounds } from '../bounds/domains.mjs';
+import { bindBounds } from '../bounds/fixtures.mjs';
+import { surveyInputs, withSurveyInputs } from '../bounds/prepare.mjs';
 import { calibrationCases, checkCalibration, controls } from '../gaps/calibration.mjs';
 import { oracleCases } from '../harness/oracles.mjs';
 import { checkHistory, checkProperty, histories } from '../harness/property.mjs';
@@ -280,4 +287,54 @@ test('a passing shrink-path replay never evaluates a sibling or a changed input'
     /Replay path has no input/,
   );
   assert.deepEqual(seen, [[false, true]]);
+});
+
+test('survey inputs preserve generated examples and plans and bind fresh worker fixtures', async () => {
+  const original = await prepareBounds();
+  const restored = deserialize(surveyInputs(original));
+  const schema = {};
+  const live = bindBounds(restored, schema);
+  const source = bindBounds(original, {});
+  assert.deepEqual(live.shapes, source.shapes);
+  assert.deepEqual(live.batch, source.batch);
+  for (const [name, domain] of Object.entries(live.inputs)) {
+    assert.deepEqual(domain.examples, source.inputs[name].examples);
+    domain.verify(domain.examples);
+    for (const seed of oracleSeeds) {
+      const draws = arbitrary => fc.sample(arbitrary, { seed, numRuns: 64 });
+      assert.deepEqual(draws(domain.arbitrary), draws(source.inputs[name].arbitrary));
+    }
+  }
+  for (const [name, model] of Object.entries(source.schedules)) {
+    assert.deepEqual(live.schedules[name], { name, plans: model.plans });
+    assert.ok(model.edges.length);
+  }
+  const { host, policy } = live.inputs;
+  const signalled = host.examples.find(([options]) => options?.signal);
+  const [a] = host.arguments(signalled);
+  const [b] = host.arguments(signalled);
+  assert.ok(a.signal instanceof AbortSignal);
+  assert.notEqual(a.signal, b.signal);
+  const configured = policy.examples.find(([options]) => options?.plainResolvers);
+  const [first] = policy.arguments(configured);
+  const [second] = policy.arguments(configured);
+  assert.equal(first.schema, schema);
+  assert.notEqual(first.plainResolvers, second.plainResolvers);
+  assert.throws(first.plainResolvers['Query.one'], /resolver detail/);
+});
+
+test('a failed survey cannot leave prepared input data for another run', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bounds-inputs-'));
+  try {
+    await assert.rejects(
+      withSurveyInputs(dir, path => {
+        assert.ok(existsSync(path));
+        throw new Error('failed survey');
+      }),
+      /failed survey/,
+    );
+    assert.deepEqual(readdirSync(dir), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

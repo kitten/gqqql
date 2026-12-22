@@ -2,14 +2,13 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Kind } from '@gqqql/ast';
-import ts from 'typescript';
-import { fresh, typeInputs } from '../harness/inputs.mjs';
 import { parseModule } from 'tla-ts';
+import ts from 'typescript';
+import { inputAxes } from '../harness/inputs.mjs';
+import { prepareSchedules } from '../harness/schedules.mjs';
+import { queryText, selection, target } from './fixtures.mjs';
+import { models as projections } from './models.mjs';
 
-const selection = ' Q($skip: Boolean! = false) { one @skip(if: $skip) }';
-export const queryText = 'query' + selection;
-export const target = '/graphql?query=' + encodeURIComponent('{one}');
 const targetBytes = Buffer.byteLength(target);
 const packages = join(import.meta.dirname, '../../packages');
 const inputs = join(import.meta.dirname, 'inputs.ts');
@@ -84,12 +83,11 @@ function classify(name, actual, expected) {
   );
 }
 
-export function nodeShapes() {
-  const names = new Map(Object.entries(Kind).map(([name, kind]) => [kind, name]));
+function nodeShapes() {
   const shapes = new Map();
   for (const node of declared(join(packages, 'ast/src/index.ts'), 'Node').types) {
     const kind = field(node, 'kind');
-    assert.ok(kind.isNumberLiteral() && names.has(kind.value), checker.typeToString(node));
+    assert.ok(kind.isNumberLiteral(), checker.typeToString(node));
     assert.ok(!shapes.has(kind.value), 'Duplicate syntax tag ' + kind.value);
     const fields = node.getProperties().map(p => {
       assert.ok(!(p.flags & ts.SymbolFlags.Optional), 'Optional node field ' + p.name);
@@ -100,9 +98,8 @@ export function nodeShapes() {
         list: checker.isArrayType(checker.getNonNullableType(value)),
       };
     });
-    shapes.set(kind.value, { name: names.get(kind.value), fields });
+    shapes.set(kind.value, fields);
   }
-  assert.equal(shapes.size, names.size, 'Missing node variants');
   return shapes;
 }
 
@@ -110,7 +107,7 @@ const options = declared(runner, 'RunnerOptions');
 const security = field(options, 'security');
 const introspection = field(security, 'introspection');
 
-export function runnerDomains(schema) {
+function runnerDomains() {
   const groups = {
     batching: field(options, 'batching'),
     deadlines: field(security, 'deadlines'),
@@ -183,54 +180,53 @@ export function runnerDomains(schema) {
     modes,
     registries: registries.map(p => p.name),
     methods,
-    inputs: runnerInputs(schema),
   };
 }
 
-function runnerInputs(schema) {
-  const host = typeInputs(program, declared(inputs, 'Invocation').getProperty('1'), {
-    samples(path, name) {
-      if (path === '$.signal' && name === 'AbortSignal')
-        return [fresh('AbortSignal', () => new AbortController().signal)];
-    },
+export async function prepareBounds() {
+  const fixtures = {
+    signal: { fixture: 'AbortSignal' },
+    schema: { fixture: 'schema' },
+    resolver: { fixture: 'throwing resolver' },
+  };
+  return {
+    fixtures,
+    axes: runnerInputs(fixtures),
+    runner: runnerDomains(),
+    shapes: nodeShapes(),
+    batch: batchDomains(),
+    schedules: await prepareSchedules(projections),
+  };
+}
+
+function runnerInputs(fixtures) {
+  const host = inputAxes(program, declared(inputs, 'Invocation').getProperty('1'), (path, name) => {
+    if (path === '$.signal' && name === 'AbortSignal') return [fixtures.signal];
   });
-  const body = typeInputs(program, declared(runner, 'OperationBody'), {
-    samples(path, name) {
-      if (name === 'string') {
-        if (path === '$.query')
-          return [queryText, 'mutation' + selection, 'subscription' + selection];
-        if (path === '$.documentId') return ['registered'];
-        if (path === '$.operationName') return ['Q', 'Other'];
-      }
-      if (name === 'Readonly<Record<string, unknown>>') {
-        if (path === '$.variables') return [{ skip: true }, { skip: 'false' }];
-        if (path === '$.extensions') return [{ test: true }];
-      }
-    },
+  const body = inputAxes(program, declared(runner, 'OperationBody'), (path, name) => {
+    if (name === 'string') {
+      if (path === '$.query')
+        return [queryText, 'mutation' + selection, 'subscription' + selection];
+      if (path === '$.documentId') return ['registered'];
+      if (path === '$.operationName') return ['Q', 'Other'];
+    }
+    if (name === 'Readonly<Record<string, unknown>>') {
+      if (path === '$.variables') return [{ skip: true }, { skip: 'false' }];
+      if (path === '$.extensions') return [{ test: true }];
+    }
   });
   const bind = exportsOf(fetch).find(s => s.name === 'createFetchHandler');
-  const http = typeInputs(program, type(bind).getCallSignatures()[0].parameters[1], {
-    samples(path, name) {
-      if (name === 'number' && path === '$.http.maxBodyBytes') return [1, 4096];
-      if (name === 'number' && path === '$.http.maxRequestTargetBytes')
-        return [targetBytes - 1, targetBytes, targetBytes + 1];
-      if (name === 'string' && path === '$.http.preflightHeader') return ['X-Preflight'];
-    },
+  const http = inputAxes(program, type(bind).getCallSignatures()[0].parameters[1], (path, name) => {
+    if (name === 'number' && path === '$.http.maxBodyBytes') return [1, 4096];
+    if (name === 'number' && path === '$.http.maxRequestTargetBytes')
+      return [targetBytes - 1, targetBytes, targetBytes + 1];
+    if (name === 'string' && path === '$.http.preflightHeader') return ['X-Preflight'];
   });
-  const policy = typeInputs(program, declared(inputs, 'PolicyOptions'), {
-    samples(path, name) {
-      if (path === '$.schema') return [fresh('schema', () => schema)];
-      if (path === '$.plainResolvers')
-        return [
-          fresh('throwing resolver', () => ({
-            'Query.one'() {
-              throw new Error('resolver detail');
-            },
-          })),
-        ];
-      if (name === 'number') return [path.startsWith('$.security.deadlines.') ? 0 : 100];
-      if (path.endsWith('.coordinateOverrides')) return [{}];
-    },
+  const policy = inputAxes(program, declared(inputs, 'PolicyOptions'), (path, name) => {
+    if (path === '$.schema') return [fixtures.schema];
+    if (path === '$.plainResolvers') return [fixtures.resolver];
+    if (name === 'number') return [path.startsWith('$.security.deadlines.') ? 0 : 100];
+    if (path.endsWith('.coordinateOverrides')) return [{}];
   });
   return { host, body, policy, http };
 }

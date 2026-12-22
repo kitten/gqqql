@@ -1,7 +1,6 @@
 // @ref LLP 0004#model-derived-schedules
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { checkProjection, loadModel } from './graphs.mjs';
 
 function walk(plans) {
   const ordered = plans.toSorted((a, b) => a.path.length - b.path.length);
@@ -12,14 +11,27 @@ function walk(plans) {
 }
 
 export async function scheduleProperties(suite, models, drivers) {
+  registerSchedules(suite, await prepareSchedules(models), drivers);
+}
+
+export async function prepareSchedules(models) {
+  const { checkProjection, loadModel } = await import('./graphs.mjs');
+  const projections = {};
+  for (const [name, definition] of Object.entries(models)) {
+    const model = await loadModel(name, definition);
+    checkProjection(model);
+    projections[name] = model;
+  }
+  return projections;
+}
+
+export function registerSchedules(suite, models, drivers) {
   assert.deepEqual(
     Object.keys(drivers).sort(),
     Object.keys(models).sort(),
     'Model and driver names',
   );
-  for (const name of Object.keys(models)) {
-    const model = await loadModel(name, models[name]);
-    checkProjection(model);
+  for (const [name, model] of Object.entries(models)) {
     const { run, states } = drivers[name];
     suite.property({
       name: 'model ' + name,

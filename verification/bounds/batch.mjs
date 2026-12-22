@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { setImmediate as turn } from 'node:timers/promises';
-import { batchDomains } from './domains.mjs';
 import { matrix } from '../harness/property.mjs';
 import { deferredPromise } from '../helpers/deferred';
 
@@ -13,8 +12,8 @@ function rejectionOf(work) {
   );
 }
 
-export function batchProperties({ api, schema, property }) {
-  const { inputs, members } = batchDomains();
+export function batchProperties({ api, schema, property, batch }) {
+  const { inputs, members } = batch;
   const batches = matrix(inputs);
   for (const observation of ['starts', 'concurrency', 'outcome']) {
     property({

@@ -4,6 +4,7 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { oracleConfig, pnpm, reportDirectory, root } from '../bounds/workspace.mjs';
+import { withSurveyInputs } from '../bounds/prepare.mjs';
 import { parseSeed } from '../harness/replay.mjs';
 import { checkCalibration, controls as faults } from './calibration.mjs';
 import { callIds, sampleIds, sources } from './select.mjs';
@@ -91,6 +92,11 @@ export async function survey({ list, controls, files = sources, sample, ids, see
       : 'grouped';
   const batches = mutationBatches(ids, individual);
   const out = reportDirectory('gaps');
+  return withSurveyInputs(out, data => runBatches(out, batches, { controls, seed, mode, data }));
+}
+
+function runBatches(out, batches, options) {
+  const { controls, seed, mode } = options;
   const links = [];
   const results = [];
   for (const [index, batch] of batches.entries()) {
@@ -100,7 +106,7 @@ export async function survey({ list, controls, files = sources, sample, ids, see
     const selected = new Set(
       batch.map(id => (controls ? faults.get(id).source : id.split(':')[0])),
     );
-    const report = runBatch(dir, batch, [...selected], { controls, seed, mode });
+    const report = runBatch(dir, batch, [...selected], options);
     if (batches.length === 1) return publish(out, report, seed, mode);
     links.push('- [' + part + '](' + part + '/summary.md) ' + describe(report));
     results.push(...report.results);
@@ -114,7 +120,7 @@ export async function survey({ list, controls, files = sources, sample, ids, see
   );
 }
 
-function runBatch(out, ids, files, { controls, seed, mode }) {
+function runBatch(out, ids, files, { controls, seed, mode, data }) {
   const args = [
     '--no-store',
     '--package',
@@ -143,7 +149,11 @@ function runBatch(out, ids, files, { controls, seed, mode }) {
   try {
     pnpm(['--filter', './verification', 'exec', 'oracle-gaps', ...args, '--out', out], {
       log: fd,
-      env: { GQQQL_ORACLE_SEED: String(seed ?? ''), GQQQL_MUTATION_MODE: mode },
+      env: {
+        GQQQL_ORACLE_SEED: String(seed ?? ''),
+        GQQQL_MUTATION_MODE: mode,
+        GQQQL_BOUNDS_DATA: data,
+      },
     });
   } catch (cause) {
     console.error(readFileSync(log, 'utf8').slice(-4000));

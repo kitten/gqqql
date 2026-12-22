@@ -1,7 +1,7 @@
 // @ref LLP 0004#typescript-inputs
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import fc from 'fast-check';
-import ts from 'typescript';
 import { combinations } from './combinations.mjs';
 
 const omitted = Symbol();
@@ -16,6 +16,12 @@ export function fresh(label, create) {
 }
 
 export function typeInputs(program, root, { samples, ...limits } = {}) {
+  return inputDomain(inputAxes(program, root, samples), limits);
+}
+
+export function inputAxes(program, root, samples) {
+  // NOTE(@kitten): A worker binding prepared axes needs no TypeScript compiler.
+  const ts = createRequire(import.meta.url)('typescript');
   const options = program.getCompilerOptions();
   assert.ok(
     options.strictNullChecks ?? options.strict,
@@ -34,7 +40,7 @@ export function typeInputs(program, root, { samples, ...limits } = {}) {
       axis.options.push(option);
       return option;
     }
-    if (optional) add(omitted);
+    if (optional) add().omitted = true;
     for (const part of type.isUnion() ? type.types : [type]) {
       if (part.flags & ts.TypeFlags.Never) continue;
       if (part.flags & ts.TypeFlags.Undefined) add(undefined);
@@ -93,14 +99,21 @@ export function typeInputs(program, root, { samples, ...limits } = {}) {
       Boolean(parameter || symbol.flags & ts.SymbolFlags.Optional),
     );
   }
-  const first = root.getProperties ? compile(root, '$') : property(root, '$');
+  if (root.getProperties) compile(root, '$');
+  else property(root, '$');
+  return axes;
+}
+
+export function inputDomain(axes, limits = {}, providers = factories) {
+  const first = axes[0];
   const { vectors, verify, ...stats } = combinations(axes, limits);
   function render(indices, live) {
     function read(axis) {
       const choice = axis.options[indices[axis.index]];
       if (!choice.fields) {
-        const create = factories.get(choice.value);
-        if (!live || choice.value === omitted) return choice.value;
+        if (choice.omitted) return omitted;
+        if (!live) return choice.value;
+        const create = providers.get(choice.value);
         if (!create) return structuredClone(choice.value);
         const value = create();
         assert.ok(value != null, 'Nullish fixture at ' + axis.path);
