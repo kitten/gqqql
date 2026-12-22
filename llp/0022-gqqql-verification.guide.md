@@ -22,7 +22,7 @@ pins the compiler that produces the committed TLA+ modules. These models use
 `@terminating` and structural sequence equality. The newer JavaScript compiler
 changes both semantics and module layout. Keep artifact generation reproducible
 until the translated models pass their existing checks and isolated mutants.
-Both the model runner and the schedule reader check generated artifacts
+Both the model runner and the schedule reader [check generated artifacts](../verification/model-artifacts.mjs)
 against the source before using them.
 The conformance kit retains its own checker and `TLA_CHECKER` override.
 
