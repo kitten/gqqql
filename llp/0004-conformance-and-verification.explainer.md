@@ -253,7 +253,9 @@ substituting the seed from the log or Actions summary. Download the
 `bounds-<attempt>` workflow artifact within seven days to inspect model
 coverage or replay a saved counterexample with `pnpm bounds replay FILE`.
 The workflow saves available model coverage, mutation reports and
-counterexamples on success and failure.
+counterexamples on success and failure. Limit discovery to 25 minutes
+inside a 30-minute job so setup and artifact upload have their own time
+budget. Cancellation of the whole job can still prevent upload.
 
 1. Run all bounds properties with a fresh seed, report model path coverage
    and check the runtime helpers.
