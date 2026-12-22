@@ -177,6 +177,60 @@ export function coercionProperties({ api, property }) {
     },
   });
 
+  property({
+    name: 'argument presence and order',
+    states: ['reverse', 'sparse', 'prefix', 'required', 'default'],
+    examples: [1, 5, 6, 8, 9, 31, 32, 33].map(n => [n, 3]),
+    arbitrary: fc.tuple(fc.integer({ min: 1, max: 42 }), fc.nat(100)),
+    draws: 12,
+    predicate([n, seed], observe) {
+      const positions = Array.from({ length: n }, (_, i) => i);
+      const signature = positions.map(
+        i =>
+          'a' +
+          i +
+          ': Int' +
+          (i === 0 ? '!' : i % 3 === 1 ? ' = null' : i % 3 === 2 ? ' = ' + i : ''),
+      );
+      const graph = api.schemaFromSDL('type Query { test(' + signature.join(' ') + '): Int }');
+      const defs = rootType(graph, 'query').fieldMap.get('test').arguments;
+      const vars = Object.fromEntries(positions.map(i => ['v' + i, seed - i]));
+      const shapes = {
+        reverse: positions.toReversed(),
+        sparse: positions.filter(i => i === 0 || i % 2 === 1),
+        prefix: positions.slice(0, Math.ceil(n / 2)),
+      };
+      for (const [shape, indices] of Object.entries(shapes)) {
+        const args = indices.map(i => 'a' + i + ': $v' + i).join(' ');
+        const node = parse('{test(' + args + ')}').definitions[0].selectionSet.selections[0];
+        const plan = compileArgumentCoercion(graph, defs, node.arguments);
+        const expected = {};
+        for (const i of positions) {
+          if (indices.includes(i)) expected['a' + i] = seed - i;
+          else if (i % 3) expected['a' + i] = i % 3 === 1 ? null : i;
+        }
+        const actual = value(plan.coerce(vars));
+        observe(shape, Object.keys(actual));
+        assert.deepEqual({ ...actual }, expected);
+        for (const invalid of [Object.create(vars), { v0: null }]) {
+          observe('required', shape);
+          rejected(plan.coerce(invalid), ['a0']);
+        }
+        const defaults = value(plan.coerce({ v0: seed }));
+        observe('default', Object.keys(defaults));
+        assert.deepEqual(
+          { ...defaults },
+          Object.fromEntries(
+            positions
+              .filter(i => !i || i % 3)
+              .map(i => ['a' + i, !i ? seed : i % 3 === 1 ? null : i]),
+          ),
+        );
+        assert.deepEqual({ ...value(plan.coerce(vars)) }, expected);
+      }
+    },
+  });
+
   const operation = parse(
     'query Q($n: Int, $c: Color = RED) {paint(colors: [BLUE, $c], n: $n, data:{points: [[{n:$n}]]})}',
   ).definitions[0];
