@@ -1,6 +1,8 @@
 // @ref LLP 0007#introspection-and-coordinates
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
+import { createBuilder, Kind } from '@gqqql/builder';
+import { createGraphQL } from '@gqqql/runtime';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
 import { print } from '@gqqql/printer';
 import {
@@ -334,6 +336,233 @@ export function schemaViewProperties({ api, property }) {
       assert.deepEqual(validateSchema(graph, [...schemaValidationRules].reverse()), all);
       observe('complete', all.length);
       assert.equal(validateSchema(graph), all);
+    },
+  });
+
+  // @ref LLP 0017#profile-boundaries
+  property({
+    name: 'schema construction bound imports',
+    states: ['disabled', 'bound', 'mapped'],
+    ...matrix({
+      origin: ['config', 'introspection'],
+      marked: [false, true],
+      incrementalDelivery: [true, false],
+    }),
+    draws: 0,
+    async predicate({ origin, marked, incrementalDelivery }, observe) {
+      const declaration =
+        'enum Shade { BLUE RED } input Pick ' +
+        (marked ? '@oneOf' : '') +
+        ' { blue: Int red: Int } type Query { echo(shade: Shade = BLUE): Shade }';
+      const doc = api.parseSchema(declaration);
+      const data =
+        origin === 'introspection'
+          ? materializeIntrospection(api.schemaFromSDL(doc), { oneOf: true })
+          : undefined;
+      const build = runtime =>
+        origin === 'config'
+          ? runtime.schemaFromConfig({ types: doc.definitions, roots: { query: 'Query' } })
+          : runtime.schemaFromIntrospection(data);
+      const off = createGraphQL({ features: { oneOf: false, incrementalDelivery } });
+      if (origin === 'introspection') {
+        // NOTE(@kitten): An exported definition alone requires the feature, even on an unmarked input.
+        assert.throws(() => build(off), /@oneOf.*disabled/);
+        data.__schema.directives = data.__schema.directives.filter(d => d.name !== 'oneOf');
+      }
+      if (marked) assert.throws(() => build(off), /@oneOf.*disabled/);
+      else assert.deepEqual(off.validateSchema(build(off)), []);
+      observe('disabled', marked);
+      const runtime = createGraphQL({ features: { oneOf: true, incrementalDelivery } });
+      const graph = build(runtime);
+      assert.equal(graph.types.get('Pick').isOneOf, marked);
+      assert.equal(graph.directives.has('stream'), incrementalDelivery);
+      assert.deepEqual(runtime.validateSchema(graph), []);
+      assert.throws(() => off.validateSchema(graph), /different feature profile/);
+      const document = runtime.parse('{ a: echo b: echo(shade: RED) }');
+      const foreign = { ...graph };
+      const imported = runtime.plan(foreign, document).schema;
+      observe('bound', imported.roots.query);
+      assert.notEqual(imported, foreign);
+      assert.notEqual(imported, runtime.plan(foreign, document).schema);
+      assert.equal(imported.roots.query, 'Query');
+      const values = new Map([['BLUE', 'internal']]);
+      const enumValues = runtime.compileEnumValues(imported, new Map([['Shade', values]]));
+      values.clear();
+      const seen = [];
+      const result = await runtime.execute({
+        schema: imported,
+        document,
+        enumValues,
+        plainResolvers: {
+          'Query.echo': (_, { shade }) => {
+            seen.push(shade);
+            return shade;
+          },
+        },
+      });
+      observe('mapped', seen);
+      assert.deepEqual(seen, ['internal', 'RED']);
+      assert.deepEqual({ ...result.data }, { a: 'BLUE', b: 'RED' });
+    },
+  });
+
+  // @ref LLP 0019#builder-composition-and-native-bundle
+  property({
+    name: 'schema construction declared ancestors',
+    states: ['complete', 'missing', 'cycle'],
+    examples: [
+      { width: 3, reverse: false },
+      { width: 6, reverse: true },
+    ],
+    arbitrary: fc.record({ width: fc.integer({ min: 3, max: 9 }), reverse: fc.boolean() }),
+    draws: 8,
+    predicate({ width, reverse }, observe) {
+      const t = createBuilder();
+      const query = t.object(t.objectRef()('Query'), { fields: f => ({ ready: f.boolean() }) });
+      const refs = Array.from({ length: width }, (_, i) => t.interfaceRef()('I' + i));
+      const fields = f => ({ value: f.int() });
+      const define = (ref, interfaces) =>
+        t.interface(ref, { interfaces, fields, resolveType: () => 'Item' });
+      const chain = refs.map((ref, i) => define(ref, refs.slice(0, i)));
+      const extra = t.interfaceRef()('Other');
+      const other = define(extra, []);
+      const build = interfaces => {
+        const item = t.object(t.objectRef()('Item'), { interfaces, fields });
+        return t.schema({ query, types: [item, ...chain, other] }).schema;
+      };
+      const graph = build(reverse ? [...refs].reverse() : refs);
+      observe('complete', width);
+      for (let i = 0; i < width; i++)
+        assert.deepEqual(names(possibleTypes(graph, 'I' + i)), ['Item']);
+      const missing = reverse ? width - 2 : 0;
+      observe('missing', missing);
+      const partial = refs.filter((_, i) => i !== missing);
+      const reason = new RegExp('Item must also implement I' + missing + '\\.');
+      assert.throws(() => build(partial), reason);
+      assert.throws(() => build([...partial, extra]), reason);
+      const cycle = refs.map((ref, i) => define(ref, [refs[(i + 1) % width]]));
+      observe('cycle', width);
+      assert.throws(
+        () => t.schema({ query, types: cycle }),
+        /Interface inheritance contains a cycle/,
+      );
+    },
+  });
+
+  property({
+    name: 'schema construction root and member requirements',
+    states: ['distinct', 'populated'],
+    ...matrix({ kind: ['object', 'interface', 'input', 'union'] }),
+    draws: 0,
+    predicate({ kind }, observe) {
+      const t = createBuilder();
+      const query = t.object(t.objectRef()('Query'), { fields: f => ({ ready: f.boolean() }) });
+      observe('distinct', kind);
+      assert.throws(
+        () => t.schema({ query, mutation: query, types: [] }),
+        /root operation types must be different/,
+      );
+      const ref = t[kind + 'Ref']()('Empty');
+      const empty = t[kind](ref, kind === 'union' ? { types: [] } : { fields: () => ({}) });
+      observe('populated', kind);
+      assert.throws(
+        () => t.schema({ query, types: [empty] }),
+        kind === 'union'
+          ? /Empty must define at least one union member/
+          : /Empty must define at least one field/,
+      );
+    },
+  });
+
+  const mismatches = {
+    missing: /Item\.value must implement Node\.value/,
+    result: /must return an interface subtype/,
+    argument: /must preserve its interface argument type/,
+    required: /must be optional/,
+    deprecated: /must preserve interface deprecation/,
+  };
+  property({
+    name: 'schema construction interface obligations',
+    states: ['rejected', 'subtype'],
+    ...matrix({ fault: Object.keys(mismatches), required: [true, false] }),
+    draws: 0,
+    predicate({ fault, required }, observe) {
+      const t = createBuilder();
+      const query = t.object(t.objectRef()('Query'), { fields: f => ({ ready: f.boolean() }) });
+      const Node = t.interfaceRef()('Node');
+      const arg = t.arg({ type: t.int, nonNull: required });
+      const node = t.interface(Node, {
+        fields: f => ({ value: f.int({ args: { n: arg } }) }),
+        resolveType: () => 'Item',
+      });
+      const build = change => {
+        const item = t.object(t.objectRef()('Item'), {
+          interfaces: [Node],
+          fields: f =>
+            change === 'missing'
+              ? { other: f.int() }
+              : {
+                  value: f.field({
+                    type: change === 'result' ? t.string : t.int,
+                    nonNull: true,
+                    args: {
+                      n: change === 'argument' ? t.arg({ type: t.string }) : arg,
+                      extra: t.arg({ type: t.int, nonNull: change === 'required' }),
+                    },
+                    deprecationReason: change === 'deprecated' ? 'removed' : undefined,
+                  }),
+                },
+        });
+        return t.schema({ query, types: [node, item] }).schema;
+      };
+      observe('rejected', fault);
+      assert.throws(() => build(fault), mismatches[fault]);
+      const graph = build(null);
+      const result = print(getField(graph, graph.types.get('Item'), 'value').type);
+      observe('subtype', result);
+      assert.equal(result, 'Int!');
+    },
+  });
+
+  property({
+    name: 'schema construction recursive inputs',
+    states: ['finite', 'invalid', 'coordinate'],
+    ...matrix({ location: ['argument', 'field'], bad: ['1.5', '2147483648'] }),
+    draws: 0,
+    predicate({ location, bad }, observe) {
+      const t = createBuilder();
+      const Loop = t.inputRef()('Loop');
+      const build = (mode, value) => {
+        const number = { type: t.int, defaultLiteral: { kind: Kind.Int, value } };
+        const input = t.input(Loop, {
+          fields: f => ({
+            next: f.field({
+              type: mode === 'required' ? t.nonNull(Loop) : Loop,
+              ...(mode === 'default' && { defaultLiteral: { kind: Kind.Object, fields: [] } }),
+            }),
+            ...(location === 'field' && { n: f.field(number) }),
+          }),
+        });
+        const query = t.object(t.objectRef()('Query'), {
+          fields: f => ({
+            value: f.int({ args: location === 'argument' ? { n: t.arg(number) } : {} }),
+          }),
+        });
+        return t.schema({ query, types: [input] }).schema;
+      };
+      const valid = build('nullable', '1');
+      observe('finite', valid.types.has('Loop'));
+      assert.deepEqual(validateSchema(valid), []);
+      observe('invalid', location);
+      assert.throws(() => build('required', '1'), /Loop has no finite input value/);
+      assert.throws(() => build('default', '1'), /defaults contain a cycle at Loop\.next/);
+      observe('coordinate', bad);
+      assert.throws(
+        () => build('nullable', bad),
+        location === 'field'
+          ? /Loop\.n: incompatible defaultLiteral/
+          : /Query\.value\(n:\): incompatible defaultLiteral/,
+      );
     },
   });
 }
