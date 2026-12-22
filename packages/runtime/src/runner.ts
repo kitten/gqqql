@@ -373,7 +373,7 @@ export function createRunner<Context = unknown, M = undefined>(
   async function cancellableContext(input: Parameters<ContextFactory<Context, M>>[0]) {
     // @ref LLP 0018#execution-and-delivery
     const value = input.batchIndex === undefined ? context!(input) : adoptContext(input);
-    return pending(value) ? await waitForSignal(value, input.signal) : value;
+    return pending(value) ? await waitForSignal(value, AbortSignal.any([input.signal])) : value;
   }
 
   interface Host {

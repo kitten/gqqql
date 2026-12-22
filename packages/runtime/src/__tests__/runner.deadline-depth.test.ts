@@ -98,9 +98,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test.each(['context', 'execution'])(
-  'observes cancellation during %s even when a caller stops propagation',
-  async phase => {
+test.each([
+  ['context', 100],
+  ['execution', 100],
+  ['context', Infinity],
+  ['execution', Infinity],
+] as const)(
+  'observes cancellation during %s even when a caller stops propagation (queryMs=%s)',
+  async (phase, queryMs) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const parent = new AbortController();
     parent.signal.addEventListener('abort', event => event.stopImmediatePropagation());
@@ -111,16 +116,56 @@ test.each(['context', 'execution'])(
     };
     const runner = createRunner({
       schema: opsSchema,
-      security: { deadlines: { queryMs: 100 } },
+      security: { deadlines: { queryMs } },
       createContext: phase === 'context' ? stall : () => 1,
       plainResolvers: { 'Query.fast': stall },
     });
     const result = runner.run({ query: '{fast}' }, { signal: parent.signal });
     await started.promise;
+    const settled = result.then(
+      outcome => outcome.result.errors?.[0]?.message,
+      error => error,
+    );
     parent.abort('closed');
-    if (phase === 'context') await expect(result).rejects.toBe('closed');
-    else expect((await result).result.errors?.[0]?.message).toBe('Execution was aborted.');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await Promise.race([settled, 'pending'])).toBe(
+      phase === 'context' ? 'closed' : 'Execution was aborted.',
+    );
     expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+test.each([100, Infinity])(
+  'stops serial writes on synchronous abort despite stopped propagation (mutationMs=%s)',
+  async mutationMs => {
+    for (const context of ['absent', 'unread', 'read']) {
+      const parent = new AbortController();
+      parent.signal.addEventListener('abort', event => event.stopImmediatePropagation());
+      const second = vi.fn(() => 'written-second');
+      const runner = createRunner({
+        schema: mutationSchema,
+        security: { deadlines: { mutationMs } },
+        createContext:
+          context === 'absent'
+            ? undefined
+            : input => {
+                if (context === 'read') input.signal.throwIfAborted();
+              },
+        plainResolvers: {
+          'Mutation.first': () => {
+            parent.abort('closed');
+            return 'written-first';
+          },
+          'Mutation.second': second,
+        },
+      });
+      const { result } = await runner.run(
+        { query: 'mutation { first second }' },
+        { signal: parent.signal },
+      );
+      expect(second, context).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+    }
   },
 );
 

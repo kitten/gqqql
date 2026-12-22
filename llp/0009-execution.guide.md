@@ -744,7 +744,11 @@ The runner maps that failure to its transport representation (LLP 0016).
 ### Discarded resolver values
 
 Observe cancellation from the first synchronous resolver, including serial
-mutations. After a callback aborts execution, discard its result before invoking
+mutations. A caller can stop abort event propagation on its own signal.
+Listen on a private dependent signal or take over the timed context watcher
+before dispatch. Keep the watcher local to the operation and never expose
+it to an application callback. After a callback aborts execution, discard
+its result before invoking
 result coercion or registering pending work. On event timeout, release any
 overlapping source pull while delivering the timeout in order.
 

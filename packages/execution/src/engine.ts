@@ -1134,7 +1134,7 @@ export class Engine<Context> {
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
     private deadline: DeadlineOptions[typeof operationDeadline],
-    private readonly cancellation: AbortSource | undefined = options.signal,
+    private cancellation: AbortSource | undefined = options.signal,
     private readonly asyncLists = false,
     private readonly delivery?: IncrementalDelivery<Context>,
     private readonly basePath?: ResponsePath,
@@ -1186,7 +1186,7 @@ export class Engine<Context> {
     plain?: PlainFieldResolver<unknown, Arguments, Context>,
   ): PromiseOrValue<ExecutionResult> {
     const target = { position: this.rootPosition, source: undefined, data: this.result.data! };
-    if (this.cancellation) onAbort(this.cancellation, (this.abortListener = this.abort.bind(this)));
+    if (this.cancellation) this.watchCancellation(this.cancellation);
     this.checkDepthDeadline();
     if (this.cancellation && !plain && isFieldFailure(value) && !this.deadlineMisses) {
       this.fail(this.fieldPosition(field, target), field, failureCause(value));
@@ -1306,8 +1306,23 @@ export class Engine<Context> {
     return this.drain();
   }
 
+  // @ref LLP 0009#discarded-resolver-values
+  private watchCancellation(source: AbortSource): void {
+    const abort = this.abort.bind(this);
+    const deadline = this.deadline;
+    if (
+      !this.delivery &&
+      typeof deadline === 'object' &&
+      deadline.observeExecution(source, abort)
+    ) {
+      return;
+    }
+    if (source instanceof AbortSignal) this.cancellation = AbortSignal.any([source]);
+    onAbort(this.cancellation, (this.abortListener = abort));
+  }
+
   private start(root?: Target): PromiseOrValue<ExecutionResult> {
-    if (this.cancellation) onAbort(this.cancellation, (this.abortListener = this.abort.bind(this)));
+    if (this.cancellation) this.watchCancellation(this.cancellation);
     return this.finishStart(root);
   }
 
@@ -1325,14 +1340,7 @@ export class Engine<Context> {
       if (typeof deadline === 'number') {
         this.deadline = deadline = new ExecutionDeadline(this.options.signal, deadline);
       }
-      if (
-        !this.delivery &&
-        deadline &&
-        this.abortListener &&
-        deadline.observeExecution(this.abortListener)
-      ) {
-        return;
-      }
+      if (this.cancellation && !this.abortListener) return;
       if (deadline?.signal.aborted) this.abort();
       else if (deadline) {
         deadline.signal.addEventListener('abort', (this.abortListener ??= this.abort.bind(this)), {

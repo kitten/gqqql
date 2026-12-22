@@ -1,6 +1,7 @@
 // @ref LLP 0018#execution-and-delivery
 import type { ResponseError } from '@gqqql/errors';
 import type { PromiseOrValue, ResponsePath } from './resolvers';
+import type { AbortSource } from './stream';
 import { pending } from './resolver-values';
 
 export const deadlineError: ResponseError = {
@@ -118,8 +119,8 @@ export class ExecutionDeadline {
   }
 
   // @ref LLP 0018#execution-and-delivery
-  observeExecution(abort: () => void): boolean {
-    if (!this.guard) return false;
+  observeExecution(source: AbortSource, abort: () => void): boolean {
+    if (!this.guard || source !== this.parent) return false;
     if (this.guard.aborted || this.composed?.aborted) abort();
     else this.notify = abort;
     return true;
@@ -162,10 +163,9 @@ export class ExecutionDeadline {
   ): Promise<T> {
     const expired = remaining <= 0;
     const guard =
-      inlineParent && this.parent && !this.composed && !expired
-        ? inlineParent === 'private'
-          ? this.parent
-          : AbortSignal.any([this.parent])
+      inlineParent && this.parent && !expired
+        ? (this.composed ??
+          (inlineParent === 'private' ? this.parent : AbortSignal.any([this.parent])))
         : undefined;
     const signal = guard ?? this.signal;
     if (expired) this.expire();

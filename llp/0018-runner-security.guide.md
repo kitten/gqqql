@@ -553,13 +553,13 @@ listener that stops abort propagation cannot strand context creation,
 execution or delivery. Preserve the first abort reason even when the
 factory retains the input and reads the signal after completion.
 
-For inline execution with a parent signal, if the factory has not read
-its signal when it returns, watch a private dependent of the parent
-through context settlement and pending execution. Materialize the
-deadline signal on first read or timeout. A caller can stop propagation
-on its own signal. A batch worker already owns a private dependent signal
-when no callback can receive it directly. Keep the direct execution
-cancellation listener too, so synchronous cancellation still interrupts dispatch.
+For inline execution with a parent signal, transfer the context watcher
+to the executor before the first resolver. Watch the private deadline
+signal if the factory read its signal, otherwise watch a private dependent
+of the parent and materialize the deadline signal on first read or timeout.
+A batch worker already owns a private dependent signal when no callback
+can receive it directly. Even without a deadline, observe a pending context
+through a private dependent so stopped propagation cannot strand the wait.
 Detach the watcher and clear its callback when the operation ends.
 Preserve the original expiry when a transport or executor takes ownership
 of it. Arm the timeout signal (`setTimeout` plus the composed `AbortSignal`)
