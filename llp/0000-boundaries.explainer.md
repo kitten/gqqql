@@ -76,7 +76,7 @@ limited in scope:
 - Verify [packages](0001-project-setup.guide.md#package-template),
   [oracle coverage](0004-conformance-and-verification.explainer.md#reuse-what-graphql-tla-covers),
   [parity](0013-benchmark-harness.guide.md#shim-performance-parity-gate)
-  and [documentation](0002-using-llp-in-gqqql.guide.md#documentation-authority).
+  and [documentation](0002-using-llp.guide.md#documentation-authority).
 
 ## Sources of correctness
 

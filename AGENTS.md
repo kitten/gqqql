@@ -8,7 +8,7 @@ the same change. [The LLP map](packages/README.md) routes package work.
   consultation boundary.
 - [Project setup](llp/0001-project-setup.guide.md): pnpm/toolchain, packaging,
   required checks, privacy and separately authorized upstream/release actions.
-- [Documentation workflow](llp/0002-using-llp-in-gqqql.guide.md): canonical rule
+- [Documentation workflow](llp/0002-using-llp.guide.md): canonical rule
   ownership, source comments, references and the complete `check` command.
 - [Package architecture](llp/0003-package-architecture.explainer.md): layers,
   public API, native AST/error shapes and shim-only compatibility shapes.

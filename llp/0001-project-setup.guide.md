@@ -7,8 +7,52 @@
 
 ## Intent and status
 
-The root setup combines the [LLP documentation structure](0002-using-llp-in-gqqql.guide.md)
+The root setup combines the [LLP documentation structure](0002-using-llp.guide.md)
 with a pnpm monorepo.
+
+## Documentation workflow
+
+Apply [the LLP method](0002-using-llp.guide.md) to package work. Read the
+governing LLP first and update durable intent with the change. Reserve new
+numbers for independently useful cross-package decisions. Use the
+[architecture map](../packages/README.md) to find the owner and
+[contributor entry point](../AGENTS.md) for the required reading.
+
+Comparison and status requests authorize findings only. Edit, commit and
+push when requested. Before handoff, apply accepted patches and remove
+obsolete support material, temporary tools and scratch checkouts. Give
+delegated investigation groups independent worktrees, coordinate shared
+dependencies and serialize final measurements (LLP 0013).
+
+Keep external URLs in the reference index and machine-local paths out of
+repository documentation. Resolve `Spec §N.N` through the
+[section index](references.md#graphql-section-index) and `HTTP §N.N` through
+the [HTTP index](references.md#http-section-index). Generate published
+examples locally under LLP 0004.
+
+### Documentation checks
+
+Retain public TSDoc in bundled declarations. Elsewhere in production,
+tests and scripts use sparse `// @ref` references, required tool annotations
+or `NOTE(@kitten):` for non-obvious local intent. Keep rationale, policy and
+exceptions in their governing LLP. A leading reference can introduce
+contiguous plain `//` lines describing differences from the specification.
+A blank line or contributor instruction ends that block. Model sources may
+state assumptions. Use block comments in tla-ts inputs because JSDoc tags
+break the parser.
+
+Keep formatter and lint suppressions out of source. Run `pnpm run fix`,
+review wrapping and paragraph breaks, then run `pnpm run check`. For a
+focused check run `pnpm exec node scripts/check-llp-refs.mjs`. The checker
+indexes active numbered files directly under `llp/`. It checks source
+references, documentation and comment boundaries, singular directory
+naming and common rule or exception markers outside governing text.
+Skip temporary `.oracle-gaps-<pid>/` directories at the root because the
+mutation runner writes third-party code there.
+
+Keep measurements in handoffs or temporary reports. Document workloads,
+settings, budgets and reproduction steps. The checker flags explicit rates
+and relative results in Markdown. Review other prose and tables manually.
 
 ## Decisions
 

@@ -18,4 +18,4 @@ These design notes (LLPs) explain how [gqqql](../README.md) works and how to che
 | Interpreting the specification | [0000 Boundaries](../llp/0000-boundaries.explainer.md), [normative sources](../llp/references.md) |
 | Checking correctness | [0004 Conformance](../llp/0004-conformance-and-verification.explainer.md), [0012 TLA+ verification](../llp/0012-tla-verification.guide.md) |
 | Measuring performance | [0005 Performance and benchmarks](../llp/0005-performance-and-benchmarks.explainer.md), [0013 Benchmark harness](../llp/0013-benchmark-harness.guide.md) |
-| Working in this repository | [0001 Project setup](../llp/0001-project-setup.guide.md), [0002 Using LLP](../llp/0002-using-llp-in-gqqql.guide.md) |
+| Working in this repository | [0001 Project setup](../llp/0001-project-setup.guide.md), [0002 Using LLP](../llp/0002-using-llp.guide.md) |
