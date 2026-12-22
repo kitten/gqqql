@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, sym
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { assertMutantConfig, assertPass } from './model-evidence.mjs';
 
 const args = process.argv.slice(2);
 if (args.length > 1 || args.some(arg => !arg || arg.startsWith('-'))) {
@@ -17,6 +18,7 @@ const violation = /Error: (?:Invariant (\w+) is violated|Action property (line [
 const propertySection = /^(INVARIANTS?|PROPERT(?:Y|IES))$/;
 const configSection = /^(?:INIT|NEXT|SPECIFICATION|CONSTANTS?|STATE_CONSTRAINTS?|CONSTRAINTS?|ACTION_CONSTRAINTS?|SYMMETRY|VIEW|CHECK_DEADLOCK|ALIAS|POSTCONDITION|PERIODIC|REWARD)$/;
 const filter = args[0]?.toLowerCase();
+if (filter) console.log(`Partial model check (filter: ${args[0]})`);
 const selected = name => !filter || name.toLowerCase().includes(filter);
 
 function readConfig(text) {
@@ -51,9 +53,9 @@ async function checkDirectory(directory) {
 
   for (const file of files.filter(file => file.endsWith('.ts') && !file.endsWith('.d.ts'))) {
     const path = join(directory, file);
-    const model = compileSource(path, readFileSync(path, 'utf8'));
-    generatedBySource.set(file, model.module);
-    models.set(model.module, { ...model, source: file });
+    const model = { ...compileSource(path, readFileSync(path, 'utf8')), source: file };
+    generatedBySource.set(file, model);
+    models.set(model.module, model);
   }
   for (const file of files.filter(file => file.endsWith('.tla'))) {
     const config = join(directory, file.replace(/\.tla$/, '.cfg'));
@@ -78,9 +80,10 @@ async function checkDirectory(directory) {
     const { default: definitions } = await import(pathToFileURL(join(directory, file)).href);
     for (const mutant of definitions) {
       const target = mutant.file ?? file.replace(/\.mutants\.mjs$/, '.ts');
-      const module = mutant.module ?? generatedBySource.get(target) ?? target;
+      const sourceModel = generatedBySource.get(target);
+      const module = mutant.module ?? sourceModel?.module ?? target;
       if (!models.has(module)) throw new Error(`${file}: no configured model for ${module}`);
-      mutants.push({ ...mutant, target, module });
+      mutants.push({ ...mutant, target, module, sourceModel });
     }
   }
 
@@ -98,10 +101,8 @@ async function checkDirectory(directory) {
   return checked;
 }
 
-function assertPass(result, label) {
-  if (result.status !== 0 || !result.output.includes('No error has been found')) {
-    throw new Error(`${label} failed model checking\n${result.output}`);
-  }
+function propertyNames(properties, names = [...properties.keys()]) {
+  return names.filter(name => properties.get(name) === 'PROPERTY');
 }
 
 async function checkModel(directory, model, options = {}, mutants) {
@@ -126,9 +127,13 @@ async function checkModel(directory, model, options = {}, mutants) {
       return runChecker(['-workers', '1', '-config', cfg, model.module], { cwd: scratch, stack: options.stack });
     }
 
+    async function check(scenario, enabled, label) {
+      assertPass(await run(scenario, enabled), label, model.module, propertyNames(properties, enabled));
+    }
+
     const names = [...properties.keys()];
     for (const [name, scenario] of scenarios) {
-      assertPass(await run(scenario, names), `${model.module} (${name})`);
+      await check(scenario, names, `${model.module} (${name})`);
     }
     const caught = new Set();
     for (const mutant of mutants) {
@@ -146,6 +151,7 @@ async function checkModel(directory, model, options = {}, mutants) {
       if (!original.includes(mutant.find)) throw new Error(`${mutant.name}: mutation target text is missing`);
       const changed = original.replace(mutant.find, mutant.replace);
       const generated = target.endsWith('.ts') ? compileSource(target, changed) : undefined;
+      if (generated) assertMutantConfig(mutant.sourceModel, generated, mutant.name);
       const changedFile = generated ? join(scratch, generated.module) : target;
       const originalModel = readFileSync(changedFile, 'utf8');
       writeFileSync(changedFile, generated?.tla ?? changed);
@@ -156,7 +162,7 @@ async function checkModel(directory, model, options = {}, mutants) {
       if (!result.status || !match || (violated && violated !== mutant.property && !importedAction)) {
         throw new Error(`${mutant.name}: ${mutant.property} did not catch the mutant\n${result.output}`);
       }
-      assertPass(await run(scenario[1], names.filter(name => name !== mutant.property)), `${mutant.name} without ${mutant.property}`);
+      await check(scenario[1], names.filter(name => name !== mutant.property), `${mutant.name} without ${mutant.property}`);
       writeFileSync(changedFile, originalModel);
       caught.add(mutant.property);
     }
@@ -180,10 +186,12 @@ for (const name of ['Mutation', 'Subscription']) {
   const module = `${name}.tla`;
   try {
     symlinkSync(fileURLToPath(new URL(module, oracle)), join(scratch, module));
-    cpSync(new URL(`./tla/${name}.cfg`, import.meta.url), join(scratch, `${name}.cfg`));
+    const config = readFileSync(new URL(`./tla/${name}.cfg`, import.meta.url), 'utf8');
+    writeFileSync(join(scratch, `${name}.cfg`), config);
+    const { properties } = readConfig(config);
     const result = await runChecker(['-workers', '1', module], { cwd: scratch });
-    assertPass(result, `Pinned ${name}`);
-    console.log(`Pinned ${name}: ${result.output.match(/[\d,]+ distinct states found/)?.[0] ?? 'passed'}.`);
+    const states = assertPass(result, `Pinned ${name}`, module, propertyNames(properties));
+    console.log(`Pinned ${name}: ${states} distinct states found.`);
     checked++;
   } finally {
     rmSync(scratch, { recursive: true, force: true });

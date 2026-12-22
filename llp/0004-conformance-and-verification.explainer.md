@@ -65,11 +65,19 @@ and the installed scenario configs in `verification/tla/`.
   change that leaves the modelled behaviour untouched, such as a pure
   refactor, needs no spec change.
 - Generated `.tla`/`.cfg` files are committed and never hand-edited.
-- Every invariant and temporal property is caught by at least one mutant,
-  checked with only that property enabled (graphql-tla's rule).
+- Configure every local invariant and temporal property, including those
+  in bridges that import oracle modules. Each must catch at least one
+  mutant when checked alone. Only direct checks of the [installed Mutation
+  and Subscription modules](0022-gqqql-verification.guide.md#installed-models)
+  are exempt from local mutants.
 - A mutant is a plausible bug, not a negation of the property.
 - Each spec header lists the source files it models and the spec sections it
-  states, so a reader can trace code to model to spec.
+  states. In a hand-written model, a comment such as
+  `\* @ref LLP 0009#executor` lets the reference checker verify the link.
+  For generated models keep the mapping in the editable TypeScript source.
+
+Use the package model notes and [review procedure](0022-gqqql-verification.guide.md#reviewing-model-evidence)
+to distinguish modelled effects from those covered only by tests or prose.
 
 The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 `TLA_CHECKER` mechanism. Apalache is not used.
@@ -78,8 +86,9 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 
 - Every change: graphql-tla's vectors for every claimed area
   (`pnpm --filter ./verification run conformance`), and the specs of changed packages.
-- Full model checks of all specs with mutants run on a schedule or when
-  requested. Run `pnpm --filter ./verification run models` without a filter.
+- For a full model check run `pnpm --filter ./verification run models`
+  without a filter. [Automated discovery](#automated-discovery) checks
+  selected schedules and runtime helpers in a separate job.
 
 ## Tests that are not model checking
 

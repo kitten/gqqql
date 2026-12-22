@@ -91,7 +91,8 @@ include both passes through each fixture.
 Run `pnpm --filter ./verification run models` with an optional model-name
 filter. Reject unknown flags and extra arguments before compiling. Check
 package scenarios under `packages/*/tla/` and the two installed scenario
-modules configured under `verification/tla/`. Reject an empty selection.
+modules configured under `verification/tla/`. The runner labels filtered
+runs as partial and rejects an empty selection.
 
 Check breadth refinement against the pinned fixture configurations.
 Use the checker’s `huge` Node worker stack for the breadth bridge or select a
@@ -103,10 +104,119 @@ Model bounds and coverage belong to the [execution](../packages/execution/tla/RE
 [LLP 0018](0018-runner-security.guide.md#model-coverage) maps security models.
 [LLP 0015](0015-trusted-documents.guide.md) covers registration. Discover models from the package tree.
 
-The spec runner discovers package models and checks committed generated
-artifacts against tla-ts output before model checking. Each mutant runs with
-only its named property enabled in a temporary copy of its model directory.
-A second run with the remaining properties enabled confirms they pass.
+The [spec runner](../verification/specs.mjs) compares generated artifacts
+with compiler output and checks each selected scenario. For each configured
+local property it requires a mutant in a named or unambiguous scenario.
+It runs the mutant in a temporary copy with only that property enabled,
+then requires the remaining properties to pass on the same mutant.
+Recompiling a TypeScript mutant must preserve the original source's module
+name and generated configuration, even when a bridge checks that source.
+
+The [evidence checks](../verification/model-evidence.mjs) require a successful
+exit, a success message and final totals with at least one distinct state
+and an empty queue. For temporal checks the checker must report completion
+after starting the check over the complete state space. It can check action
+properties during exploration. Only `Incremental.PreservesPublishedData`
+and the installed Mutation module's `effectsInDocumentOrder` and
+`nothingBeginsAfterDataNulled` currently use this exception. Revisit the
+list if their definitions change. An alternate checker must provide the
+same evidence.
+
+The isolated mutant run requires a nonzero exit and a violation diagnostic.
+The runner accepts an unnamed temporal violation when checking a single
+property and recognizes an imported `GraphQLResponse` action for `Refines`.
+It uses the original configuration to select properties for both runs.
+
+### Reviewing model evidence
+
+Use [the evidence grades](0012-tla-verification.guide.md#grade-the-evidence)
+when describing a result. The following checks require review beyond the
+runner's verdict.
+
+- Trace a changed rule to the model definition, configured property and
+  scenario. Follow the model's source references back to the rule. Check
+  that the [premise holds](0012-tla-verification.guide.md#pair-rules-and-properties)
+  in that clean scenario under its fairness assumptions.
+- Compare local invariants and temporal properties with the configuration.
+  The runner cannot flag a property omitted from both the configuration
+  and the mutant list. Include local bridges in this review.
+- Compare the scenario inventory, bounds and assumptions with the claim.
+  Verify that the intended model and properties were loaded.
+- For hand-written models check that mutations preserve the declared
+  property names and kinds. For every mutant inspect the counterexample
+  for the intended failure, especially when the diagnostic omits the
+  property name. The runner matches diagnostic text without validating
+  the trace.
+- For a claim spanning models, identify the refinement or joint check.
+  Keep effects observed only by the adapter or an API test within the
+  scope of that observation.
+
+### Inspecting a StreamBatch trace
+
+Follow [the stream item boundary](0010-incremental-delivery.guide.md#verification-and-completion)
+to [`LoaderNullEnforcesBoundary`](../packages/execution/tla/StreamBatch.tla),
+its [configuration](../packages/execution/tla/StreamBatch.cfg) and the
+[`nonNull` scenario](../packages/execution/tla/oracle.checks.mjs).
+Run `pnpm --filter ./verification run models StreamBatch` for the scenario
+and mutant counts. The runner discards the traces on success. Only the
+`nonNull` scenario sets `Required = TRUE`, so use it to check how a required
+item handles a null loader result.
+
+From the repository root, run the kit checker directly to retain the
+model, configuration and `output.txt` in each printed directory. This
+uses the [existing mutant](../packages/execution/tla/stream-batch.mutants.mjs)
+and adds a separate reachability probe without changing any actions.
+
+```sh
+node --input-type=module <<'JS'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { runChecker } from '@0no-co/graphql-tla/checker';
+import mutants from './packages/execution/tla/stream-batch.mutants.mjs';
+
+const base = 'packages/execution/tla/StreamBatch';
+const model = readFileSync(base + '.tla', 'utf8');
+const config = readFileSync(base + '.cfg', 'utf8');
+const scenario = 'CONSTANT Required = TRUE\n';
+mkdirSync('.scratch', { recursive: true });
+const root = mkdtempSync('.scratch/stream-batch-');
+async function check(label, source, settings) {
+  const cwd = root + '/' + label;
+  mkdirSync(cwd);
+  writeFileSync(cwd + '/StreamBatch.tla', source);
+  writeFileSync(cwd + '/StreamBatch.cfg', scenario + settings);
+  const { status, output } = await runChecker(['-workers', '1', 'StreamBatch.tla'], { cwd });
+  writeFileSync(cwd + '/output.txt', output);
+  console.log(cwd, status);
+}
+
+await check('clean', model, config);
+const probe = model.replace('====', 'NoNullAtTwo == ~loaderNullAt[2]\n====');
+await check('probe', probe, config + '\nINVARIANT NoNullAtTwo\n');
+const fault = mutants.find(m => m.property === 'LoaderNullEnforcesBoundary');
+const isolated = config.replace(/^(INVARIANT|PROPERTY) .+$/gm, '');
+await check('mutant', model.replace(fault.find, fault.replace),
+  isolated + '\nINVARIANT ' + fault.property + '\n');
+JS
+```
+
+Inspect all three outputs. The two expected violations stop the search
+early. A nonzero status alone proves nothing.
+
+- **Clean.** Require successful completion, a nonempty search, an empty
+  queue and completed temporal checks.
+- **Probe.** Expect `NoNullAtTwo` to fail. Follow `StartLoader(2)` and
+  `FailNonNull(2, TRUE)` to `loaderNullAt[2] = TRUE` with
+  `itemState[2] = "nonNullFail"`. This witnesses the trigger.
+- **Mutant.** Expect `LoaderNullEnforcesBoundary` to fail. Find the index
+  where `loaderNullAt` is true but the item state is `"ok"`. The checker
+  may reach a different item first.
+
+Compare the [two API projections](0004-conformance-and-verification.explainer.md#model-derived-schedules)
+with `pnpm bounds -t 'model Stream'`. For a batch of three with only the
+second loader result null, the required case emits the first item and
+terminates at the second. The nullable case emits all three positions.
+These observations check the visible prefix and termination. The model's
+separate suffix cancellation invariant covers internal item state.
 
 ### Choosing scenarios
 
@@ -155,10 +265,8 @@ separately. Keep the fixture bounds in the schema model guide.
 ### Installed models
 
 The full spec gate stages installed oracle modules beside the breadth,
-incremental and SDL bridge models. It runs all declared scenarios, checks
-each local mutant against its named property in the scenario that exposes
-it, then checks the remaining properties in that scenario. The pinned kit
-has no incremental protocol. The separate Defer and Stream projections
+incremental and SDL bridge models. The pinned kit has no incremental
+protocol. The separate Defer and Stream projections
 exercise the upstream operators through safety and temporal conjunctions
 (LLP 0010). Include the direct comparisons in the shared model gate.
 

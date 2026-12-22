@@ -367,8 +367,10 @@ After a frozen-lockfile install, run `check`, `test`, `build` and
 `pnpm --filter ./verification run conformance:built` for every claimed area.
 Use the build-first `conformance` task when its dependencies are not already
 built. Run `pnpm --filter ./verification run models` when a spec or the code
-it models changes; pure refactors that leave modeled behavior untouched need
-no model change (LLP 0004). Full model checks run on a schedule or on request.
+it models changes, or on request. Pure refactors that preserve the modelled
+behaviour need no model change (LLP 0004). The [bounds workflow](../.github/workflows/bounds.yml)
+exercises selected projections separately.
+
 For conformance-sensitive code/fixture changes and milestones, generate the
 September 2026 fixture using
 [the published-example recipe](../verification/spec-examples/README.md) and run
