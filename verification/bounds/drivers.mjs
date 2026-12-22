@@ -13,7 +13,18 @@ export const drivers = {
   StreamNullable: { run: streamBatch, states: ['pending', 'loaded', 'prefix', 'complete'] },
   SubscriptionOverlap: {
     run: readEvents,
-    states: ['pulls', 'buffered', 'unsubscribe', 'closed', 'delivered'],
+    states: [
+      'pulls',
+      'open',
+      'drained',
+      'accepted',
+      'buffered',
+      'unsubscribe',
+      'closed',
+      'cancelled',
+      'delivered',
+      'late',
+    ],
   },
   HttpBatch: { run: runBatch, states: ['release', 'disconnected', 'completed'] },
 };
@@ -26,59 +37,101 @@ async function beforeNextTurn(work, message) {
 }
 
 // @ref LLP 0009#subscription-source-failures
-export async function readEvents({ api, schema }, { order, expected }, delays, observe) {
-  const gates = [deferredPromise(), deferredPromise()];
+export async function readEvents({ api, schema }, { steps, expected }, delays, observe) {
+  const inputs = [deferredPromise(), deferredPromise()];
+  const events = [deferredPromise(), deferredPromise()];
+  const signals = [];
   let pulls = 0;
   let closed = 0;
   const source = {
     [Symbol.asyncIterator]() {
       return this;
     },
-    async next() {
-      return { done: false, value: { one: gates[pulls++].promise } };
+    next() {
+      return inputs[pulls++].promise;
     },
     async return() {
       closed++;
       return { done: true };
     },
   };
-  const stream = await api.subscribe({
-    schema,
-    document: api.parse('subscription{one}'),
-    subscribeResolvers: { 'Subscription.one': () => source },
-  });
-  const results = [];
-  const reads = gates.map((_, i) =>
-    stream.next().then(item => {
-      results.push(item.done ? { read: i, done: true } : { read: i, value: item.value?.data?.one });
-      if (i + 1 === expected.length) return stream.return();
+  const stream = await beforeNextTurn(
+    api.subscribe({
+      schema,
+      document: api.parse('subscription{one}'),
+      subscribeResolvers: { 'Subscription.one': () => source },
+      resolvers: {
+        'Subscription.one': (id, _args, _context, { signal }) => {
+          signals.push({ id, signal });
+          return events[id - 1].promise;
+        },
+      },
     }),
+    'Subscription setup stalled',
   );
-  const work = Promise.allSettled(reads);
+  const results = [];
+  const delivered = expected.map((value, read) => ({ read, value }));
   let complete = false;
   try {
+    const reads = inputs.map(async (_, i) => {
+      const item = await stream.next();
+      results.push(item.done ? { read: i, done: true } : { read: i, value: item.value?.data?.one });
+      // NOTE(@kitten): Only the reader continuation can stop between buffered deliveries.
+      if (i + 1 === expected.length) return stream.return();
+    });
+    const work = Promise.allSettled(reads);
     await turn();
     observe('pulls', pulls);
-    assert.equal(pulls, gates.length);
+    assert.equal(pulls, 1);
     assert.deepEqual(results, []);
-    for (const [i, id] of order.entries()) {
+    const started = [];
+    let stopped = false;
+    let count = 0;
+    for (const [i, step] of steps.entries()) {
       if (delays[i]) await turn();
-      gates[id - 1].resolve(id * 10);
-      await turn();
-      if (!i && id === 2) {
-        observe('buffered', [...results]);
-        assert.deepEqual(results, []);
+      if (!stopped && !(step.cancel && expected.length)) {
+        observe('open', { closed, aborted: signals.map(entry => entry.signal.aborted) });
+        assert.equal(closed, 0);
+        assert.ok(signals.every(entry => !entry.signal.aborted));
       }
+      if (step.cancel) {
+        observe('unsubscribe', results.slice());
+        if (!expected.length) await beforeNextTurn(stream.return(), 'Unsubscribe still pending');
+        const outcomes = await beforeNextTurn(work, 'Reads still pending after unsubscribe');
+        for (const outcome of outcomes) if (outcome.status === 'rejected') throw outcome.reason;
+        stopped = true;
+        observe('closed', closed);
+        assert.equal(closed, 1);
+        const cancelled = signals.filter(entry => entry.signal.aborted).map(entry => entry.id);
+        observe('cancelled', cancelled);
+        assert.deepEqual(cancelled, step.cancel);
+        for (let read = expected.length; read < reads.length; read++)
+          delivered.push({ read, done: true });
+      } else {
+        if (step.accept) {
+          inputs[step.accept - 1].resolve({ done: false, value: step.accept });
+          if (!stopped) started.push(step.accept);
+        } else events[step.release - 1].resolve(step.release * 10);
+        await turn();
+      }
+      if (step.delivered === expected.length) continue;
+      const ids = signals.map(entry => entry.id);
+      observe(stopped ? 'late' : 'accepted', { pulls, ids, closed });
+      assert.equal(pulls, Math.min(started.length + 1, inputs.length));
+      assert.deepEqual(ids, started);
+      if (stopped) assert.equal(closed, 1);
+      if (step.delivered) count = step.delivered;
+      observe(!stopped && step.release === 2 && !count ? 'buffered' : 'delivered', results.slice());
+      assert.deepEqual(results, stopped ? delivered : delivered.slice(0, count));
     }
-    observe('unsubscribe', expected.length);
-    if (!expected.length) await beforeNextTurn(stream.return(), 'Unsubscribe still pending');
-    const outcomes = await beforeNextTurn(work, 'Reads still pending after unsubscribe');
-    for (const outcome of outcomes) if (outcome.status === 'rejected') throw outcome.reason;
-    observe('closed', closed);
-    assert.equal(closed, 1);
+    assert.equal(stopped, true);
+    observe('drained', results.slice());
+    assert.equal((await beforeNextTurn(stream.next(), 'Closed read stalled')).done, true);
+    assert.equal(pulls, Math.min(started.length + 1, inputs.length));
     complete = true;
   } finally {
-    for (const [i, gate] of gates.entries()) gate.resolve((i + 1) * 10);
+    for (const gate of inputs) gate.resolve({ done: true });
+    for (const [i, gate] of events.entries()) gate.resolve((i + 1) * 10);
     if (!complete) {
       // NOTE(@kitten): Preserve the original failure if cleanup also stalls.
       const cleanup = Promise.resolve().then(() => stream.return());
@@ -87,13 +140,6 @@ export async function readEvents({ api, schema }, { order, expected }, delays, o
     await turn();
   }
   assert.equal(closed, 1);
-  observe('delivered', results);
-  assert.deepEqual(
-    results,
-    gates.map((_, i) =>
-      i < expected.length ? { read: i, value: expected[i] } : { read: i, done: true },
-    ),
-  );
 }
 
 // @ref LLP 0016#http-batching

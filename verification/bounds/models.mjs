@@ -11,8 +11,8 @@ export const models = {
     load: () => specification('execution', 'SubscriptionOverlap', 'subscription-overlap.ts'),
     choices: subscriptionChoices,
     translate: subscriptionPlan,
-    minPaths: 6,
-    minEdges: 16,
+    minPaths: 12,
+    minEdges: 34,
   },
   HttpBatch: {
     load: () => specification('runtime', 'HttpBatch'),
@@ -47,27 +47,38 @@ function removed(before, after) {
 }
 
 function subscriptionChoices({ value, out }, previous) {
-  if (!value.open) return [];
-  if (value.accepted < 2) {
-    const action = value.pulling ? 'accept(' + (value.accepted + 1) + ')' : 'pull';
-    return out.filter(edge => edge.action === action);
-  }
+  // NOTE(@kitten): Two concurrent reads keep a pull outstanding until both events start.
+  if (value.open && !value.pulling && value.accepted < 2)
+    return out.filter(edge => edge.action === 'pull');
   const emit = out.find(edge => edge.action.startsWith('emit('));
-  const stop = out.find(edge => edge.action === 'unsubscribe');
-  // NOTE(@kitten): Only a reader continuation can close between buffered deliveries.
-  const close = previous.action.startsWith('emit(') || (!emit && !value.emitted.range.length);
-  const progress = emit ? [emit] : out.filter(edge => edge.action === 'Next');
-  return close ? [stop, ...progress] : progress;
+  if (value.open && emit && !previous.action.startsWith('emit(')) return [emit];
+  return out.filter(edge => {
+    if (edge.action === 'unsubscribe')
+      return !value.emitted.range.length || previous.action.startsWith('emit(');
+    if (edge === emit) return value.open;
+    if (edge.action.startsWith('accept(')) return true;
+    // NOTE(@kitten): Next also labels terminal stuttering. Drain only real completions.
+    return (
+      edge.action === 'Next' &&
+      edge.to.value.running.elements.length < value.running.elements.length
+    );
+  });
 }
 
 function subscriptionPlan(path) {
-  const last = path.at(-1);
-  assert.equal(last.action, 'unsubscribe');
-  const order = path
-    .filter(edge => edge.action === 'Next')
-    .map(({ from, to }) => removed(from.value.running, to.value.running));
-  const expected = last.to.value.emitted.range.map(row => row.range[row.domain.indexOf('payload')]);
-  return { order, expected };
+  const close = path.find(edge => edge.action === 'unsubscribe').to.value;
+  const expected = close.emitted.range.map(row => row.range[row.domain.indexOf('payload')]);
+  const steps = [];
+  for (const { action, from, to } of path) {
+    if (action.startsWith('accept(')) steps.push({ accept: from.value.accepted + 1 });
+    if (action === 'Next') steps.push({ release: removed(from.value.running, to.value.running) });
+    if (action === 'unsubscribe') steps.push({ cancel: to.value.cancelled.elements });
+    if (action.startsWith('emit(')) steps.at(-1).delivered = to.value.emitted.range.length;
+  }
+  const end = path.at(-1).to.value;
+  assert.equal(end.pulling, false);
+  assert.deepEqual(end.running.elements, []);
+  return { steps, expected };
 }
 
 function batchChoices({ value, out }) {

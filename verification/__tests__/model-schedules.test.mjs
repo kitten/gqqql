@@ -47,7 +47,15 @@ test('model projections retain close between deliveries and disconnect after rel
   const plans = name => models.find(spec => spec.model.name === name).model.plans;
   const reads = plans('SubscriptionOverlap');
   assert.ok(reads.length >= 6);
-  assert.ok(reads.some(p => p.order.join() === '2,1' && p.expected.join() === '10'));
+  assert.ok(
+    reads.some(
+      p =>
+        p.steps
+          .filter(s => s.release)
+          .map(s => s.release)
+          .join() === '2,1' && p.expected.join() === '10',
+    ),
+  );
   const batches = plans('HttpBatch');
   assert.ok(batches.filter(p => p.stoppedAt && p.steps.length).length >= 17);
   assert.ok(batches.some(p => p.expected && p.steps[0].released === 3));
@@ -87,15 +95,19 @@ test('dropping the serial completion leaves its graph edges eligible and unvisit
 
 test('a stalled close yields a replayable failure even if teardown throws', async () => {
   const model = models.find(spec => spec.model.name === 'SubscriptionOverlap');
-  const example = model.examples.find(input => !input.plan.order.length);
+  const example = model.examples.find(input => input.plan.steps[0].cancel);
   const api = {
     parse: text => text,
     subscribe({ subscribeResolvers }) {
       const source = subscribeResolvers['Subscription.one']();
       let calls = 0;
+      let pulling = false;
       return {
         async next() {
-          await source.next();
+          if (!pulling) {
+            pulling = true;
+            await source.next();
+          }
           return new Promise(() => {});
         },
         return() {
@@ -137,4 +149,32 @@ test('stream plans retain every loader null position and nullable combination', 
   const nullable = plans('StreamNullable');
   assert.equal(new Set(nullable.map(p => p.nulls.join())).size, 8);
   assert.ok(nullable.every(p => p.emittedPrefix === 3 && p.terminalErrorAt === 0));
+});
+
+test('closing with an event and a pull blocked drains either one first', () => {
+  const { model } = models.find(spec => spec.model.name === 'SubscriptionOverlap');
+  const blocked = model.plans.filter(p => p.steps[1]?.cancel?.includes(1));
+  assert.deepEqual(
+    new Set(blocked.map(p => p.steps.slice(2))),
+    new Set([
+      [{ accept: 2 }, { release: 1 }],
+      [{ release: 1 }, { accept: 2 }],
+    ]),
+  );
+  const plans = model.plans.filter(p => !blocked.includes(p));
+  const projected = plans.map(plan => plan.path);
+  const reduced = { ...model, plans, projected, minPaths: 1, minEdges: 1 };
+  assert.throws(() => checkProjection(reduced), /missing transitions/);
+  const partial = coverage(reduced, projected);
+  const full = coverage(model, model.projected);
+  assert.deepEqual(
+    partial.missing.filter(edge => edge.reason === 'outside driver'),
+    full.missing,
+  );
+  const gaps = partial.missing.filter(edge => edge.reason === 'unvisited');
+  assert.ok(gaps.some(edge => edge.action === 'unsubscribe'));
+  assert.ok(gaps.some(edge => edge.action === 'accept(2)'));
+  assert.ok(
+    partial.missingPairs.some(([a, b]) => a.action === 'unsubscribe' && b.action === 'Next'),
+  );
 });
