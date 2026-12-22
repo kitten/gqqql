@@ -8,6 +8,7 @@ const selected =
   process.env.GQQQL_BOUNDS_SELECTION && JSON.parse(process.env.GQQQL_BOUNDS_SELECTION);
 const cases = oracleCases(checks, {
   seeds: oracleSeeds,
+  groupSize: process.env.GQQQL_MUTATION_GROUPS === '1' ? 16 : 1,
   extraSeed: process.env.GQQQL_ORACLE_SEED ? parseSeed(process.env.GQQQL_ORACLE_SEED) : undefined,
   selected,
   trace: process.env.GQQQL_BOUNDS_TRACE === '1',

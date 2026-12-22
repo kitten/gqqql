@@ -36,7 +36,8 @@ test('bounded surveys preserve every selected mutation and the fixed per-source 
   assert.equal(new Set(ids).size, 32);
   assert.deepEqual(await sampleIds(files, 2), [...ids.slice(0, 2), ...ids.slice(16, 18)]);
   for (const file of files) assert.equal(ids.filter(id => id.startsWith(file + ':')).length, 16);
-  const batches = mutationBatches(ids);
+  assert.deepEqual(mutationBatches(ids), [ids]);
+  const batches = mutationBatches(ids, true);
   assert.deepEqual(
     batches.map(batch => batch.length),
     [15, 15, 2],
@@ -164,6 +165,7 @@ test('validate mutation scope before creating a report or starting Vitest', () =
   assert.deepEqual(gapOptions(['--only', id]).ids, [id]);
   assert.deepEqual(gapOptions(['--source', source, '--sample', '2']).files, [source]);
   assert.ok(gapOptions(['--list']).list);
+  assert.ok(gapOptions(['--individual', '--only', id]).individual);
   assert.equal(gapOptions(['--only', id, '--seed=-118']).seed, -118);
   assert.equal(gapOptions(['--controls', '--seed', '0']).seed, 0);
   for (const args of [
@@ -185,12 +187,36 @@ test('group calls by receiver and preserve the exact assertion history for inspe
   const results = [
     row('reader?.next!()'),
     row('other.next()'),
-    { ...row('reader?.next()', 'killed'), laws: ['assertions'], by: ['bounds-read > seed -7 input 31'] },
-    { ...row('other.next()', 'killed'), laws: ['bounded work'], by: ['bounds-read > seed 99 input 0'] },
+    {
+      ...row('reader?.next()', 'killed'),
+      laws: ['assertions'],
+      by: ['bounds-read > seed -7 input 31'],
+    },
+    {
+      ...row('other.next()', 'killed'),
+      laws: ['bounded work'],
+      by: ['bounds-read > seed 99 input 0'],
+    },
   ];
   const report = summarize({ run: { inputs: 'test' }, results });
   assert.match(report, /reader\?\.next\(\)/);
   assert.match(report, /other\.next\(\)/);
   assert.match(report, /pnpm bounds trace bounds-read 31 --seed=-7/);
   assert.doesNotMatch(report, /--seed=99/);
+});
+
+test('grouped reports trace the failing member rather than the first member', () => {
+  const results = [
+    {
+      ...row('reader()', 'killed'),
+      by: ['bounds-read > group from seed 20604 input 0'],
+      laws: ['assertions: bounds-read > seed -7 input 13'],
+    },
+  ];
+  const report = summarize({ run: { inputs: 'test' }, results });
+  assert.match(report, /1 of 1 detected by bounds assertions/);
+  assert.match(report, /pnpm bounds trace bounds-read 13 --seed=-7/);
+  assert.doesNotMatch(report, /--seed=20604/);
+  results[0].laws = ['assertions: missing witness'];
+  assert.match(summarize({ run: { inputs: 'test' }, results }), /0 of 1 detected/);
 });

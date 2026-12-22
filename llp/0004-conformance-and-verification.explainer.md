@@ -574,9 +574,17 @@ each replay command. The seed for choosing mutations in discovery is
 independent of the tool's fixed shuffle for `--sample`.
 
 Select the complete set of mutation IDs before splitting a survey into
-batches of at most 15. This preserves the sampled IDs across batch boundaries.
-With an extra discovery seed the full suite can reach 18,000 histories.
-Larger batches exhausted a 4 GiB Node heap during calibration.
+batches of at most 45. This preserves the sampled IDs across batch boundaries.
+A survey groups up to 16 consecutive inputs of the same property in one
+Vitest test. Each input still runs its own predicate and records its own
+checkpoints, seed and index. Stop the group on its first failure. The
+standalone Oracles suite and individual traces retain one test per input.
+
+Mutation reach, work limits and survivor classifications apply to the group.
+A mutation reaching one member may run its neighbours. Use `--individual`
+on a survey to audit those effects with one test per input and batches of
+at most 15 mutations. Larger individual batches exhausted a 4 GiB Node heap.
+
 Run each batch in a fresh process with at most two concurrent contexts to
 release retained evidence. Check each baseline and selection before combining
 results. The full call survey can take many batches. Use `--source` or
@@ -589,8 +597,10 @@ provisional or failing baselines, skipped, excluded or unstable tests,
 type diagnostics and empty or incomplete selections.
 
 The [adapter](../verification/harness/oracles.mjs) reports predicate
-assertions under one law named `assertions`. Calibration requires that law
-to detect each control. Inspect the witness and checkpoint to confirm
+assertions at the `assertions` checkpoint. For grouped tests the law name
+includes the failing property, seed and input index. The Vitest test name
+identifies only the start of the group. Use the failing input for replay.
+Calibration requires an assertion for each control. Inspect the witness and checkpoint to confirm
 which assertion failed before crediting a specific rule.
 
 In `.scratch/bounds/gaps-*/`, `groups.md` groups missed calls by callee

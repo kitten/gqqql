@@ -192,3 +192,40 @@ test('matching display strings alone do not discard distinct histories', () => {
     ['0', '1'],
   );
 });
+
+test('mutation groups preserve history order and identify the first failing input', async () => {
+  const seen = [];
+  const spec = {
+    id: 'bounds-group',
+    name: 'group',
+    examples: [1, 2, 3, 4],
+    arbitrary: fc.constant(1),
+    draws: 1,
+    predicate(value, observe) {
+      seen.push(value);
+      observe('read', value);
+      assert.notEqual(value, 2);
+    },
+  };
+  const options = { seeds: oracleSeeds, extraSeed: -118, groupSize: 3 };
+  const [grouped] = oracleCases([spec], options);
+  const [single] = oracleCases([spec], { ...options, groupSize: 1 });
+  const groups = grouped.histories.enumerated;
+  assert.deepEqual(groups.flat(), single.histories.enumerated);
+  assert.deepEqual(
+    groups.map(group => group.length),
+    [3, 1],
+  );
+  assert.match(grouped.label(groups[0]), /^group from /);
+  const trace = [];
+  await grouped.driver(groups[0], (checkpoint, value) => trace.push({ checkpoint, value }));
+  assert.deepEqual(seen, [1, 2]);
+  assert.deepEqual(trace[2].value, { seed: oracleSeeds[0], path: '1', value: 2 });
+  assert.deepEqual(grouped.reached(groups[0], trace), ['read', 'read']);
+  const verdict = grouped.check(groups[0], trace, true);
+  assert.equal(verdict.checkpoint, 'assertions');
+  assert.equal(verdict.law, 'assertions: bounds-group > seed 20604 input 1');
+  const [selected] = oracleCases([spec], { ...options, selected: { name: spec.name, index: 1 } });
+  assert.deepEqual(selected.histories.enumerated, [groups[0][1]]);
+  assert.throws(() => oracleCases([spec], { ...options, groupSize: 0 }), /group size/);
+});

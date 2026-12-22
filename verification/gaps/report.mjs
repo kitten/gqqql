@@ -2,8 +2,14 @@
 import assert from 'node:assert/strict';
 import ts from 'typescript';
 
+const groupedAssertion = /^assertions: (bounds-[\w.-]+) > seed (-?\d+) input (\d+)$/;
+const singleAssertion = /^(bounds-[\w.-]+) > seed (-?\d+) input (\d+)$/;
+
 export function assertionKill(row) {
-  return row.outcome === 'killed' && row.laws?.includes('assertions');
+  return (
+    row.outcome === 'killed' &&
+    row.laws?.some(law => law === 'assertions' || groupedAssertion.test(law))
+  );
 }
 
 export function checkReport(report, ids, required = []) {
@@ -145,11 +151,15 @@ export function summarize(report) {
   }
   const traces = [];
   for (const row of report.results.filter(assertionKill)) {
-    for (const route of row.by ?? []) {
-      const match = /^(bounds-[\w.-]+) > seed (-?\d+) input (\d+)$/.exec(route);
+    const single = row.laws.includes('assertions');
+    const pattern = single ? singleAssertion : groupedAssertion;
+    for (const route of single ? (row.by ?? []) : row.laws) {
+      const match = pattern.exec(route);
       if (!match) continue;
       const [, id, seed, index] = match;
-      traces.push('- `' + row.id + '` — `pnpm bounds trace ' + id + ' ' + index + ' --seed=' + seed + '`');
+      traces.push(
+        '- `' + row.id + '` — `pnpm bounds trace ' + id + ' ' + index + ' --seed=' + seed + '`',
+      );
     }
   }
   if (traces.length)

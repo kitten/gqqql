@@ -22,6 +22,7 @@ export function gapOptions(args) {
     args,
     options: {
       list: { type: 'boolean' },
+      individual: { type: 'boolean' },
       controls: { type: 'boolean' },
       source: { type: 'string' },
       sample: { type: 'string' },
@@ -51,7 +52,7 @@ export function gapOptions(args) {
         'Expected a mutation ID from the selected sources, such as ' + files[0] + ':M1',
       );
   }
-  return { list, controls, seed, files: source === undefined ? undefined : files, sample, ids };
+  return { list, controls, seed, individual: values.individual, files: source === undefined ? undefined : files, sample, ids };
 }
 
 export function runGaps(argv) {
@@ -60,17 +61,17 @@ export function runGaps(argv) {
 
 const controlsDirectory = join(import.meta.dirname, 'controls');
 
-export function mutationBatches(ids) {
+export function mutationBatches(ids, individual = false) {
   if (!ids.length)
     throw new Error('No matching mutations. Try --sample 6 to include other operators.');
   // NOTE(@kitten): Bound the instrumented histories and mutation reports held by each process.
   const batches = [];
-  const size = 15;
+  const size = individual ? 15 : 45;
   for (let i = 0; i < ids.length; i += size) batches.push(ids.slice(i, i + size));
   return batches;
 }
 
-export async function survey({ list, controls, files = sources, sample, ids, seed }) {
+export async function survey({ list, controls, files = sources, sample, ids, seed, individual }) {
   if (list) return console.log(sources.join('\n'));
   const targets = new Map();
   if (controls) {
@@ -84,7 +85,7 @@ export async function survey({ list, controls, files = sources, sample, ids, see
   } else {
     ids ??= sample ? await sampleIds(files, Number(sample)) : await callIds(files);
   }
-  const batches = mutationBatches(ids);
+  const batches = mutationBatches(ids, individual);
   const out = reportDirectory('gaps');
   const links = [];
   const results = [];
@@ -93,7 +94,7 @@ export async function survey({ list, controls, files = sources, sample, ids, see
     const dir = batches.length === 1 ? out : join(out, part);
     if (dir !== out) mkdirSync(dir);
     const selected = new Set(batch.map(id => targets.get(id) ?? id.split(':')[0]));
-    const report = runBatch(dir, batch, [...selected], controls, seed);
+    const report = runBatch(dir, batch, [...selected], controls, seed, individual);
     if (batches.length === 1) return publish(out, report, seed);
     links.push('- [' + part + '](' + part + '/summary.md) ' + describe(report));
     results.push(...report.results);
@@ -102,7 +103,7 @@ export async function survey({ list, controls, files = sources, sample, ids, see
   return publish(out, { results, run: { inputs: batches.length + ' checked batches' } }, seed);
 }
 
-function runBatch(out, ids, files, controls, seed) {
+function runBatch(out, ids, files, controls, seed, individual) {
   const args = [
     '--no-store',
     '--package',
@@ -131,7 +132,7 @@ function runBatch(out, ids, files, controls, seed) {
   try {
     pnpm(['--filter', './verification', 'exec', 'oracle-gaps', ...args, '--out', out], {
       log: fd,
-      env: { GQQQL_ORACLE_SEED: String(seed ?? '') },
+      env: { GQQQL_ORACLE_SEED: String(seed ?? ''), GQQQL_MUTATION_GROUPS: individual ? '0' : '1' },
     });
   } catch (cause) {
     console.error(readFileSync(log, 'utf8').slice(-4000));

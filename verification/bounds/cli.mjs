@@ -18,6 +18,7 @@ const help = `Usage: pnpm bounds [command]
   gaps --controls                   Check the calibration faults
   gaps [--source FILE,...]          Survey call deletions in selected sources
        [--seed N]                  Include new property inputs from seed N
+       [--individual]              Audit mutations with one test per input
        [--sample N | --only ID,...] Sample all operators or replay mutations
 
 Examples
