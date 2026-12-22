@@ -95,17 +95,18 @@ class TrustedRegistry {
     if (signal?.aborted) throw signal.reason;
     const waiters = this.waiters;
     if (!signal || !waiters) return this.ready;
+    const watcher = signal instanceof AbortSignal ? AbortSignal.any([signal]) : signal;
     return new Promise<void>((resolve, reject) => {
       const cancel = () => {
         waiters.delete(resume);
         reject(signal.reason);
       };
       const resume = () => {
-        signal.removeEventListener('abort', cancel);
+        watcher.removeEventListener('abort', cancel);
         resolve(this.ready);
       };
       waiters.add(resume);
-      signal.addEventListener('abort', cancel, { once: true });
+      watcher.addEventListener('abort', cancel, { once: true });
     });
   }
 }

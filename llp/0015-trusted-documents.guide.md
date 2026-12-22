@@ -58,7 +58,8 @@ can await verification and inspect failures. It resolves immediately when
 there are no digests. Stop awaiting it on requests after successful verification. A failed check blocks the registry for its lifetime.
 
 While verification is pending, register cancellable waits separately from
-the shared digest promise. Remove the waiter on decoded cancellation,
+the shared digest promise. Watch caller signals through a private dependent
+so other listeners cannot block cancellation. Remove the waiter on decoded cancellation,
 HTTP disconnect, WebSocket completion or socket closure. Keep verification
 running for startup and other requests. Release all remaining listeners
 on success or failure. A cancelled operation cannot start execution later.

@@ -294,10 +294,13 @@ test.each(['single', 'batch'])(
       });
       const controller = new AbortController();
       const reason = new Error('caller stopped');
+      controller.signal.addEventListener('abort', event => event.stopImmediatePropagation());
       const body = shape === 'batch' ? [{ documentId }] : { documentId };
       const result = runner.run(body, { signal: controller.signal });
       controller.abort(reason);
-      await expect(result).rejects.toBe(reason);
+      const cancelled = result.catch(error => error);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(await Promise.race([cancelled, 'pending'])).toBe(reason);
       await expect(runner.run(body, { signal: controller.signal })).rejects.toBe(reason);
       const failure = new Error('registry failed');
       digest.reject(failure);
@@ -312,6 +315,7 @@ test.each(['single', 'batch'])(
 test('a cancelled Fetch request stops waiting while another request finishes registration', async () => {
   const digest = deferredPromise<ArrayBuffer>();
   const spy = vi.spyOn(crypto.subtle, 'digest').mockReturnValueOnce(digest.promise);
+  const dependent = vi.spyOn(AbortSignal, 'any');
   const documentId = 'sha256:' + '0'.repeat(64);
   const createContext = vi.fn();
   try {
@@ -323,13 +327,16 @@ test('a cancelled Fetch request stops waiting while another request finishes reg
     });
     const fetch = createFetchHandler(runner);
     const survivorSignal = new AbortController().signal;
-    const removed = vi.spyOn(survivorSignal, 'removeEventListener');
     const survivor = runner.run({ documentId }, { signal: survivorSignal });
+    const watcher = dependent.mock.results.at(-1)!.value as AbortSignal;
+    const removed = vi.spyOn(watcher, 'removeEventListener');
     const controller = new AbortController();
     const request = new Request(post({ documentId }), { signal: controller.signal });
-    const listener = vi.spyOn(request.signal, 'addEventListener');
+    request.signal.addEventListener('abort', event => event.stopImmediatePropagation());
     const response = fetch(request);
-    await vi.waitFor(() => expect(listener).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(dependent.mock.calls.some(([sources]) => sources[0] === request.signal)).toBe(true),
+    );
     controller.abort(new BatchRequestError('member', 'private'));
     const failure = await response;
     expect(failure.status).toBe(500);
@@ -341,6 +348,7 @@ test('a cancelled Fetch request stops waiting while another request finishes reg
     expect(removed).toHaveBeenCalledWith('abort', expect.any(Function));
     expect(createContext).toHaveBeenCalledOnce();
   } finally {
+    dependent.mockRestore();
     spy.mockRestore();
   }
 });
