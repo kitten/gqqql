@@ -280,7 +280,7 @@ membership such as the running subscription set to the model checker.
   Check malformed containers and unknown keys for each options group.
   Never infer acceptance from `number` or the constructor. Vary [limits](../verification/helpers/runner-limits.ts)
   and ignored characters on cold and warm runners.
-- Batching enumerates the HTTP batch model's
+- [Batching](../verification/bounds/batch.mjs) enumerates the HTTP batch model's
   initial choices. Vary completion order, envelope size, holes and throwing
   accessors. Check admission before writes, worker limits and result order.
   On formatter failure inspect sibling signals and queued writes before
