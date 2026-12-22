@@ -424,6 +424,22 @@ schemas in both orders. For shared subscription fragments, observe reads
 during incremental validation and check each operation's diagnostics
 before and after the error cap.
 
+The [schema properties](../verification/bounds/schema.mjs) compare
+[chained extensions](0007-schema.guide.md#extension-validation) with a full build.
+Check interface obligations, repaired and persistent errors, and the identity
+of each object in the implementation and possible-type indexes. Recheck the
+parent and a sibling. When an [import enables incremental delivery](0017-feature-profiles.guide.md#profile-boundaries),
+check the ordered applications on each newly available directive and retain
+unrelated errors. A structural copy carries only visible declarations.
+
+The [shim properties](../verification/bounds/shim.mjs) check required AST
+lists in both directions and follow SDL errors through source lookup,
+formatting and host replacement of locations. Change scalar hooks and add
+a [validation rule](0011-graphql-js-shim.guide.md#dispatch-for-specified-validation-rules)
+around the literal retention limit. Check [resolver routing](0011-graphql-js-shim.guide.md#resolver-routing-by-coordinate)
+past a meta-field on alternating concrete types, including removal of a
+field resolver in favour of the request fallback.
+
 ### Host resources
 
 The [resource properties](../verification/bounds/resources.mjs) use fake
@@ -498,7 +514,7 @@ run on temporary copies. Run `--list` and `--controls` separately.
 
 | Command | Selection |
 | --- | --- |
-| `pnpm bounds gaps --controls` | [Calibration faults](../verification/gaps/controls/bounds.json) for cancellation, buffered delivery, resolver reads, pre-write admission, builder contracts, AST traversal and error records. Each must trigger an assertion. |
+| `pnpm bounds gaps --controls` | Run every [calibration fault](../verification/gaps/controls/bounds.json). Each must trigger an assertion. |
 | `pnpm bounds gaps` | Delete calls across all declared files. |
 | `pnpm bounds gaps --source packages/runtime/src/batching.ts` | Restrict the survey to listed paths, separated by commas. |
 | `pnpm bounds gaps --sample 2` | Take a fixed sample of up to two mutations per file across all operators. |

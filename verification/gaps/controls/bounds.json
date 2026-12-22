@@ -198,5 +198,61 @@
     "replace": "if (sent) terminal('complete');",
     "author": "gqqql verification",
     "intent": "Complete a WebSocket operation before its pending next send settles"
+  },
+  {
+    "id": "schema-extension-interfaces",
+    "source": "packages/schema/src/build.ts",
+    "find": "appendNew(result.interfaces, node.interfaces, interfaces);",
+    "replace": "if (!fields) appendNew(result.interfaces, node.interfaces, interfaces);",
+    "author": "gqqql verification",
+    "intent": "Skip interface membership when extending an indexed object"
+  },
+  {
+    "id": "schema-profile-targets",
+    "source": "packages/schema/src/build.ts",
+    "find": "const group = facts?.groups?.get(key);",
+    "replace": "const group = facts?.groups?.get(definition.name);",
+    "author": "gqqql verification",
+    "intent": "Look for pending directive extensions in the type namespace"
+  },
+  {
+    "id": "shim-required-lists",
+    "source": "packages/graphql-js/src/language/conversion.ts",
+    "find": "case 'locations':\n      return false;",
+    "replace": "case 'locations':\n      return true;",
+    "author": "gqqql verification",
+    "intent": "Omit empty required lists from converted documents"
+  },
+  {
+    "id": "shim-schema-syntax",
+    "source": "packages/graphql-js/src/schema/index.ts",
+    "find": "rethrowSyntaxError(error, input);",
+    "replace": "throw error;",
+    "author": "gqqql verification",
+    "intent": "Let native SDL syntax failures escape schema construction"
+  },
+  {
+    "id": "shim-error-source",
+    "source": "packages/graphql-js/src/error.ts",
+    "find": "source: { value: source, configurable: true, writable: true },",
+    "replace": "source: { value: undefined, configurable: true, writable: true },",
+    "author": "gqqql verification",
+    "intent": "Drop the source of a located error"
+  },
+  {
+    "id": "shim-literal-replay",
+    "source": "packages/graphql-js/src/validation.ts",
+    "find": "native.length === 1 && native[0] === valueChecks",
+    "replace": "native.length >= 1 && native[0] === valueChecks",
+    "author": "gqqql verification",
+    "intent": "Replay scalar literals even when a second rule needs traversal"
+  },
+  {
+    "id": "shim-meta-routing",
+    "source": "packages/graphql-js/src/execution.ts",
+    "find": "if (!field) continue;",
+    "replace": "if (!field) break;",
+    "author": "gqqql verification",
+    "intent": "Stop routing sibling selections at the first meta-field"
   }
 ]
