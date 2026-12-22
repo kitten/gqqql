@@ -12,7 +12,8 @@ The adopting repository chooses its owners, paths, commands and review rules.
 ## Set up a repository
 
 1. Create a single `llp/` directory. Put active documents directly inside it.
-   Keep source attribution and dated upstream revisions in `llp/references.md`.
+   Name the index that holds source attribution and dated upstream revisions.
+   Use `llp/references.md` if the local checker permits unnumbered files.
 2. Give contributors one entry point that explains when to read and update
    an LLP. Link from a subsystem index to the owner of each contract.
 3. Start with the project's boundaries and setup. Add a separate document
