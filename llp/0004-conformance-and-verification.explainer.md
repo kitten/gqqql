@@ -364,7 +364,7 @@ so retain independent grammar examples.
 
 ### Compatibility boundaries
 
-The compatibility properties exercise
+The [compatibility properties](../verification/bounds/compatibility.mjs) exercise
 [shim error ownership](0011-graphql-js-shim.guide.md#shapes-at-the-boundary-decided)
 through construction, location, execution and serialization. Vary what was
 thrown independently of explicit extensions and original errors. Compare
