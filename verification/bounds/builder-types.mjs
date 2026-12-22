@@ -8,11 +8,11 @@ import { parse } from '@gqqql/query-parser';
 import { parseSchema } from '@gqqql/schema-parser';
 import { matrix } from '../harness/property.mjs';
 
-export function extraBuilderProperties({ property }) {
+export function builderTypeProperties({ property }) {
   // @ref LLP 0019#development-sdl-saving
   const completions = ['sync', 'promise', 'thenable', 'throw', 'reject'];
   property({
-    name: 'host extra builder writer',
+    name: 'builder writer',
     states: ['schema', 'return', 'failure', 'writes'],
     examples: completions.map((mode, i) => ({ mode, path: 'schema.graphql', i })),
     arbitrary: fc.record({
@@ -100,7 +100,7 @@ export function extraBuilderProperties({ property }) {
   const kinds = ['direct', 'promised', 'rows'];
   const document = parse('{ users { id label friend { id } } labels }');
   property({
-    name: 'host extra builder loadable recall',
+    name: 'builder loadable recall',
     states: ['registration', 'dispatch', 'completion'],
     examples: matrix({ mode: kinds, explicit: [true, false] }).examples.map(row => ({
       ...row,
@@ -164,7 +164,7 @@ export function extraBuilderProperties({ property }) {
 
   // @ref LLP 0019#subscription-fields-without-continuation-calls
   property({
-    name: 'host extra builder abstract subscriptions',
+    name: 'builder abstract subscriptions',
     states: ['routing', 'delivered', 'closed'],
     examples: matrix({ explicit: [true, false], count: [1, 3] }).examples,
     arbitrary: fc.record({ explicit: fc.boolean(), count: fc.integer({ min: 1, max: 6 }) }),
@@ -223,7 +223,7 @@ export function extraBuilderProperties({ property }) {
     'profile',
   ];
   property({
-    name: 'host extra builder declaration composition',
+    name: 'builder declaration composition',
     states: ['rejected', 'original', 'merged', 'mutation'],
     examples: matrix({ conflict: conflicts, recalled: [true, false] }).examples.map(row => ({
       ...row,
@@ -307,7 +307,7 @@ export function extraBuilderProperties({ property }) {
     ],
   };
   property({
-    name: 'host extra builder malformed types',
+    name: 'builder malformed types',
     states: ['input', 'output'],
     ...matrix({ invalidType: Object.keys(invalid), depth: [0, 1, 2, 5] }),
     predicate({ invalidType, depth }, observe) {
@@ -342,7 +342,7 @@ export function extraBuilderProperties({ property }) {
     [[{ name: 'A', description: 42 }], /Expected a string/],
   ];
   property({
-    name: 'host extra builder enum ownership',
+    name: 'builder enum ownership',
     states: ['invalid', 'identity'],
     examples: invalidEnums.map((_, index) => ({ index, suffix: 0 })),
     arbitrary: fc.record({ index: fc.nat(invalidEnums.length - 1), suffix: fc.nat(99) }),

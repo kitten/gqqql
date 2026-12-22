@@ -1,6 +1,6 @@
 // @ref LLP 0008#field-merge-scope-visitation
-import { deliveryProperties } from './operations-extra-delivery.mjs';
-import { viewProperties } from './operations-extra-views.mjs';
+import { deliveryProperties } from './incremental.mjs';
+import { viewProperties } from './resolver-views.mjs';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { print } from '@gqqql/printer';
@@ -9,7 +9,7 @@ import { createGraphQL } from '@gqqql/runtime';
 import { specifiedRules, validate } from '@gqqql/validation';
 import { matrix } from '../harness/property.mjs';
 
-export function operationsExtraProperties(suite) {
+export function operationLimitProperties(suite) {
   literalProperties(suite);
   referenceProperties(suite);
   mergeProperties(suite);
@@ -34,7 +34,7 @@ function literalProperties({ api, property }) {
     return text.slice(0, 1024).replace(/[\uD800-\uDBFF]$/, '') + '... (truncated)';
   }
   property({
-    name: 'operations extra scalar diagnostic',
+    name: 'operation scalar diagnostic',
     states: ['literal', 'default', 'hook', 'message'],
     examples: forms.flatMap((_, i) =>
       [0, 1021, 1022, 1023, 1024].map(n => [i, n, n % 2 === 0, i % 2 === 0, '😀']),
@@ -85,7 +85,7 @@ function literalProperties({ api, property }) {
 function referenceProperties({ api, property }) {
   const schema = api.schemaFromSDL('type Query { read(x:Int, y:[Int]): Int }');
   property({
-    name: 'operations extra reference closure',
+    name: 'operation reference closure',
     states: ['uncapped', 'capped'],
     examples: [
       [[0, 1], 2, 1],
@@ -147,7 +147,7 @@ function mergeProperties({ property }) {
     forward: [false, true],
   });
   property({
-    name: 'operations extra merged bindings',
+    name: 'operation merged bindings',
     states: ['standard', 'configured', 'conflict', 'compatible'],
     examples: cases.examples.map(row => [row, 1]),
     arbitrary: fc.tuple(cases.arbitrary, fc.integer({ min: -1000, max: 1000 })),
@@ -204,7 +204,7 @@ function policyProperties({ api, property }) {
   );
   const sizes = [undefined, null, 0, 1, 3, 4];
   property({
-    name: 'operations extra abstract cost',
+    name: 'operation abstract cost',
     states: ['below', 'at', 'started', 'preflight'],
     examples: sizes.flatMap(n => [false, true].map(show => [n, show, n ?? 1, 'B'])),
     arbitrary: fc.tuple(
@@ -286,7 +286,7 @@ function policyProperties({ api, property }) {
   );
   const routes = matrix({ ids: [0, 3, 4], n: [-1, 0, 7], cost: [true, false] });
   property({
-    name: 'operations extra nested admission',
+    name: 'operation nested admission',
     states: ['rejected', 'prewrite', 'arguments', 'completed'],
     examples: routes.examples,
     arbitrary: fc.record({
@@ -353,7 +353,7 @@ function policyProperties({ api, property }) {
     fragment F($size:Int!,$show:Boolean!) on Query { ...G(page:$size,visible:$show) }
     fragment G($page:Int!,$visible:Boolean!) on Query { list(n:$page) { id @include(if:$visible) } }`;
   property({
-    name: 'operations extra fragment cost',
+    name: 'operation fragment cost',
     states: ['below', 'accepted', 'binding'],
     examples: [
       [1, true],
@@ -411,7 +411,7 @@ function shapeProperties({ api, property }) {
     nested: [false, true],
   });
   property({
-    name: 'operations extra response shapes',
+    name: 'operation response shapes',
     states: ['shape', 'alias', 'valid'],
     examples: shapes.examples.map(row => [row, 0]),
     arbitrary: fc.tuple(shapes.arbitrary, fc.nat(3)),

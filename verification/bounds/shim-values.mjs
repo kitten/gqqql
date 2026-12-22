@@ -15,7 +15,7 @@ const scalars = [
 
 export function shimValueProperties({ property }) {
   property({
-    name: 'shim extra typed literals',
+    name: 'shim typed literals',
     states: ['kind', 'list', 'required', 'variable'],
     ...matrix({ scalar: Object.keys(scalars), depth: [1, 2, 9, 40] }),
     draws: 0,
@@ -63,7 +63,7 @@ export function shimValueProperties({ property }) {
   });
 
   property({
-    name: 'shim extra scalar variables',
+    name: 'shim scalar variables',
     states: ['literal', 'ordinary', 'substituted'],
     examples: [false, true, -3.5, null, [[0, 1], []], { a: ['x', true, null] }],
     arbitrary: fc.array(
@@ -100,7 +100,7 @@ export function shimValueProperties({ property }) {
   });
 
   property({
-    name: 'shim extra variable projections',
+    name: 'shim variable projections',
     states: ['signature', 'arguments', 'directive', 'invalid'],
     ...matrix({
       supplied: [true, false],

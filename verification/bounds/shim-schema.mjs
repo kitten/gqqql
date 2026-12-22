@@ -49,7 +49,7 @@ function programmatic(n, reverse) {
 
 export function shimSchemaProperties({ property }) {
   property({
-    name: 'shim extra programmatic graph',
+    name: 'shim programmatic graph',
     states: ['identity', 'sorted', 'execution'],
     examples: [
       { n: -1, reverse: false },
@@ -92,7 +92,7 @@ export function shimSchemaProperties({ property }) {
   });
 
   property({
-    name: 'shim extra client introspection',
+    name: 'shim client introspection',
     states: ['materialized', 'query', 'client', 'defaults'],
     ...matrix({ descriptions: [true, false], deprecated: [true, false], extended: [true, false] }),
     draws: 0,

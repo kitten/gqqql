@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import * as g from '@gqqql/graphql-js';
 import { isObjectLike } from '@gqqql/graphql-js/jsutils/isObjectLike';
-import { shimSchemaProperties } from './shim-extra-schema.mjs';
-import { shimValueProperties } from './shim-extra-values.mjs';
-import { shimExecutionProperties } from './shim-extra-execution.mjs';
-import { shimValidationProperties } from './shim-extra-validation.mjs';
+import { shimSchemaProperties } from './shim-schema.mjs';
+import { shimValueProperties } from './shim-values.mjs';
+import { shimExecutionProperties } from './shim-execution.mjs';
+import { shimValidationProperties } from './shim-validation.mjs';
 import { matrix } from '../harness/property.mjs';
 
 const separators = [' ', ',\t', '\n', '\r', '\r\n', ' # 🌍\r\n', '\ufeff'];
@@ -26,14 +26,14 @@ function tokens(source) {
   return result;
 }
 
-export function shimExtraProperties(suite) {
+export function shimLanguageProperties(suite) {
   const { property } = suite;
   shimExecutionProperties(suite);
   shimValidationProperties(suite);
   shimSchemaProperties(suite);
   shimValueProperties(suite);
   property({
-    name: 'shim extra compact tokens',
+    name: 'shim compact tokens',
     states: ['lexed', 'compact', 'parsed', 'limit'],
     examples: separators.map((gap, i) => ({ gap, text: texts[i % texts.length], n: i })),
     arbitrary: fc.record({
@@ -84,7 +84,7 @@ export function shimExtraProperties(suite) {
   });
 
   property({
-    name: 'shim extra fragment dependencies',
+    name: 'shim fragment dependencies',
     states: ['original', 'combined', 'lookup', 'dependencies'],
     ...matrix({
       root: ['A', '__proto__', 'constructor'],
@@ -127,7 +127,7 @@ export function shimExtraProperties(suite) {
   });
 
   property({
-    name: 'shim extra definition predicates',
+    name: 'shim definition predicates',
     states: ['categories', 'object', 'edits'],
     examples: [0, 1, 3],
     arbitrary: fc.nat(8),

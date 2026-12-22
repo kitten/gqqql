@@ -21,7 +21,7 @@ export function deliveryProperties({ property }) {
     enabled: [true, false],
   });
   property({
-    name: 'operations extra incremental validation',
+    name: 'operation incremental validation',
     states: ['root', 'nested', 'duplicate'],
     examples: rules.examples,
     arbitrary: rules.arbitrary,
@@ -85,7 +85,7 @@ export function deliveryProperties({ property }) {
     async: [false, true],
   });
   property({
-    name: 'operations extra nested deliveries',
+    name: 'operation nested deliveries',
     states: ['initial', 'items', 'deferred', 'completed', 'assembled'],
     examples: routes.examples.map(row => [row, 3]),
     arbitrary: fc.tuple(routes.arbitrary, fc.integer({ min: 1, max: 8 })),

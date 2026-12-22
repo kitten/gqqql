@@ -7,7 +7,7 @@ import { byNextTurn, closeQuietly, pending } from './execution-turn.mjs';
 
 export function shimExecutionProperties({ property }) {
   property({
-    name: 'shim extra retained resolver info',
+    name: 'shim retained resolver info',
     states: ['selected', 'results', 'retained'],
     ...matrix({
       count: [1, 4],
@@ -81,7 +81,7 @@ export function shimExecutionProperties({ property }) {
 
   // @ref LLP 0011#execution-limits
   property({
-    name: 'shim extra request stages',
+    name: 'shim request stages',
     states: ['parse', 'schema', 'validate', 'variables', 'budget', 'valid', 'calls'],
     ...matrix({
       stage: ['parse', 'schema', 'validate', 'variables', 'budget', 'valid'],
@@ -126,7 +126,7 @@ export function shimExecutionProperties({ property }) {
 
   // @ref LLP 0011#subscription-boundary
   property({
-    name: 'shim extra subscription lifecycle',
+    name: 'shim subscription lifecycle',
     states: ['events', 'return', 'throw', 'exhaust', 'cleanup'],
     ...matrix({ finish: ['return', 'throw', 'exhaust'], count: [1, 3], rejected: [true, false] }),
     draws: 0,
@@ -181,7 +181,7 @@ export function shimExecutionProperties({ property }) {
   });
 
   property({
-    name: 'shim extra incremental reuse',
+    name: 'shim incremental reuse',
     states: ['ordinary', 'initial', 'patch', 'complete'],
     ...matrix({ stream: [true, false], failed: [true, false] }),
     draws: 0,

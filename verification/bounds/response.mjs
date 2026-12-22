@@ -42,7 +42,7 @@ const choices = [
 
 export function responseProperties({ property }) {
   property({
-    name: 'host extra media range precedence',
+    name: 'media range precedence',
     states: ['offers', 'weighted', 'ties'],
     examples: choices.map((pair, i) => ({ pair, q: i, r: i, reverse: false })),
     arbitrary: fc.record({
@@ -69,7 +69,7 @@ export function responseProperties({ property }) {
   });
 
   property({
-    name: 'host extra response status',
+    name: 'response status',
     states: ['status', 'wire'],
     ...matrix({ data: ['missing', 'null', 'object'], errors: [0, 1, 2], request: [400, 422] }),
     predicate({ data, errors, request }, observe) {
@@ -86,7 +86,7 @@ export function responseProperties({ property }) {
 
   const formats = ['multipart', 'incremental', 'subscription'];
   property({
-    name: 'host extra queued frame bytes',
+    name: 'queued frame bytes',
     states: ['queued', 'cancel', 'closed'],
     examples: matrix({ format: formats, count: [0, 1, 4], cancel: [true, false] }).examples.map(
       row => ({ ...row, truncated: row.count === 1, text: 'é⛵\n', boundary: 'part-1' }),
@@ -159,7 +159,7 @@ export function responseProperties({ property }) {
   });
 
   property({
-    name: 'host extra multipart boundary rejection',
+    name: 'multipart boundary rejection',
     states: ['rejected', 'cleanup'],
     ...matrix({ boundary: ['', 'x'.repeat(71), 'a ', 'a\r\nb', '😀', ';'] }),
     async predicate({ boundary }, observe) {
@@ -194,7 +194,7 @@ export function responseProperties({ property }) {
   });
 
   property({
-    name: 'host extra queued source failures',
+    name: 'queued source failures',
     states: ['source', 'closed', 'remaining'],
     ...matrix({
       format: ['multipart', 'incremental'],

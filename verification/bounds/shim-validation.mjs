@@ -6,7 +6,7 @@ import { matrix } from '../harness/property.mjs';
 
 export function shimValidationProperties({ property }) {
   property({
-    name: 'shim extra validation context',
+    name: 'shim validation context',
     states: ['references', 'variables', 'fields', 'arguments', 'outcome'],
     ...matrix({ detached: [true, false], report: [true, false], repeat: [true, false] }),
     draws: 0,
@@ -82,7 +82,7 @@ export function shimValidationProperties({ property }) {
 
   // @ref LLP 0011#scope-decided
   property({
-    name: 'shim extra parser modes',
+    name: 'shim parser modes',
     states: ['type', 'coordinate', 'constant', 'custom', 'error'],
     examples: [0, 1, 4, 9],
     draws: 16,
@@ -133,7 +133,7 @@ export function shimValidationProperties({ property }) {
 
   // @ref LLP 0011#shapes-at-the-boundary-decided
   property({
-    name: 'shim extra schema extensions',
+    name: 'shim schema extensions',
     states: ['schema', 'extended', 'config', 'invalid'],
     ...matrix({ detached: [true, false], tag: [true, false], defaults: [true, false] }),
     draws: 0,

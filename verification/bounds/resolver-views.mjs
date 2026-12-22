@@ -15,7 +15,7 @@ export function viewProperties({ api, property }) {
   `);
   const forms = matrix({ alias: [true, false], show: [false, true], promised: [false, true] });
   property({
-    name: 'operations extra resolver views',
+    name: 'operation resolver views',
     states: ['dispatch', 'concrete', 'union', 'previous'],
     examples: forms.examples.map(row => [row, [true, false]]),
     arbitrary: fc.tuple(forms.arbitrary, fc.array(fc.boolean(), { minLength: 1, maxLength: 6 })),
@@ -103,7 +103,7 @@ export function viewProperties({ api, property }) {
   const keys = ['value', '__typename', 'id', 'ok', 'number', 'amount', 'states'];
   const modes = ['plain', 'promise', 'method', 'invalid'];
   property({
-    name: 'operations extra projected mappings',
+    name: 'operation projected mappings',
     states: ['cold', 'warm', 'rows', 'paths', 'order'],
     examples: [1, 7, 8, 9, 19, 20, 21, 25].flatMap((n, i) => modes.map(mode => [n, i, mode, 3])),
     arbitrary: fc.tuple(
@@ -178,7 +178,7 @@ export function viewProperties({ api, property }) {
   const nodes = api.schemaFromSDL('type Query { nodes:[Node] } type Node { n:Int next:Node }');
   const routes = matrix({ cache: [false, true], promised: [false, true] });
   property({
-    name: 'operations extra loader waves',
+    name: 'operation loader waves',
     states: ['keys', 'data', 'lifetime'],
     examples: routes.examples.map(route => [route, [2, 1, 2, 3]]),
     arbitrary: fc.tuple(routes.arbitrary, fc.array(fc.nat(4), { minLength: 1, maxLength: 10 })),

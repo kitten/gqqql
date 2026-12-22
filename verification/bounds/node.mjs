@@ -4,8 +4,8 @@ import { EventEmitter } from 'node:events';
 import { setImmediate as turn } from 'node:timers/promises';
 import fc from 'fast-check';
 import { createNodeHandler } from '@gqqql/runtime/node';
-import { extraBuilderProperties } from './host-extra-builder.mjs';
-import { responseProperties } from './host-extra-response.mjs';
+import { builderTypeProperties } from './builder-types.mjs';
+import { responseProperties } from './response.mjs';
 import { matrix } from '../harness/property.mjs';
 
 const query = '/graphql?query=%7Bone%7D';
@@ -75,14 +75,14 @@ function response() {
   });
 }
 
-export function hostExtraProperties({ api, schema, property }) {
-  extraBuilderProperties({ property });
+export function nodeProperties({ api, schema, property }) {
+  builderTypeProperties({ property });
   responseProperties({ property });
   // @ref LLP 0018#adapter
   const frames = ['fixed', 'duplicate', 'truncated', 'chunked', 'unproven', 'h2'];
   const uploads = ['single', 'split', 'invalid', 'over', 'declared', 'empty', 'bom'];
   property({
-    name: 'host extra node upload limits',
+    name: 'node upload limits',
     states: ['headers', 'chunks', 'admission', 'cleanup'],
     examples: matrix({ frame: frames, mode: uploads, paused: [true, false] }).examples.map(row => ({
       ...row,
@@ -174,7 +174,7 @@ export function hostExtraProperties({ api, schema, property }) {
     'bad:xyz',
   ];
   property({
-    name: 'host extra node target and discarded body',
+    name: 'node target and discarded body',
     states: ['handler', 'wire', 'discarded'],
     examples: targets.flatMap((target, i) =>
       [1, 2].map(version => ({
@@ -231,7 +231,7 @@ export function hostExtraProperties({ api, schema, property }) {
   });
 
   property({
-    name: 'host extra node subscription backpressure',
+    name: 'node subscription backpressure',
     states: ['pending', 'released', 'closed'],
     ...matrix({
       version: [1, 2],
@@ -320,7 +320,7 @@ export function hostExtraProperties({ api, schema, property }) {
 
   // @ref LLP 0016#decisions
   property({
-    name: 'host extra node incomplete upload',
+    name: 'node incomplete upload',
     states: ['body', 'detached'],
     ...matrix({ failure: ['close', 'error'], version: [1, 2], prefix: [0, 1, 5] }),
     async predicate({ failure, version, prefix }, observe) {
@@ -350,7 +350,7 @@ export function hostExtraProperties({ api, schema, property }) {
   });
 
   property({
-    name: 'host extra node pending disconnect',
+    name: 'node pending disconnect',
     states: ['pending', 'settled', 'abort'],
     ...matrix({ version: [1, 2], phase: ['context', 'resolver'], batched: [true, false] }),
     async predicate({ version, phase, batched }, observe) {
