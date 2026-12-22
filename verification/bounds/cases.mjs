@@ -10,6 +10,7 @@ import { decodedProperties } from './decoded.mjs';
 import { runnerDomains } from './domains.mjs';
 import { resolverProperties } from './resolver.mjs';
 import { subscriptionProperties } from './subscription.mjs';
+import { syntaxProperties } from './syntax.mjs';
 
 export const oracleSeeds = [20604, 60207];
 const { checks, property } = properties();
@@ -18,6 +19,7 @@ export { checks };
 const api = createGraphQL();
 const schema = api.schemaFromSDL(limitSchema);
 const suite = { api, schema, ...runnerDomains(schema), property };
+syntaxProperties(suite);
 admissionProperties(suite);
 batchProperties(suite);
 resolverProperties(suite);

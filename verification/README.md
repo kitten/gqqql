@@ -107,7 +107,7 @@ for mandatory coverage and work limits.
 Run `pnpm bounds -t 'native syntax records'` to check parser outputs and
 print round trips. Use `pnpm bounds oracles -t bounds-native-syntax-records`
 to see which input histories reached each public node kind. Add fixtures
-to the syntax property when extending the AST.
+to the [syntax property](bounds/syntax.mjs) when extending the AST.
 [LLP 0004](../llp/0004-conformance-and-verification.explainer.md#typescript-outputs)
 describes what the shape checks cover.
 

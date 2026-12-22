@@ -353,7 +353,7 @@ The [runner projections](../verification/bounds/inputs.ts) and
 
 ### TypeScript outputs
 
-The syntax property checks the
+The [syntax property](../verification/bounds/syntax.mjs) checks the
 [fixed records](0003-package-architecture.explainer.md#ast-shape) returned
 by the executable, schema and coordinate parsers. Derive tags and fields
 from the public [Node union](../packages/ast/src/index.ts). Require a
