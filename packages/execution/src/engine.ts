@@ -1339,6 +1339,10 @@ export class Engine<Context> {
       let deadline = this.deadline;
       if (typeof deadline === 'number') {
         this.deadline = deadline = new ExecutionDeadline(this.options.signal, deadline);
+        if (!this.delivery) {
+          deadline.watchTimeout(this.abortListener ?? this.abort.bind(this));
+          return;
+        }
       }
       if (this.cancellation && !this.abortListener) return;
       if (deadline?.signal.aborted) this.abort();

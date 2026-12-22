@@ -565,7 +565,11 @@ Preserve the original expiry when a transport or executor takes ownership
 of it. Arm the timeout signal (`setTimeout` plus the composed `AbortSignal`)
 lazily only when asynchronous work suspends or requests a watched deadline
 signal; synchronous requests without context preparation allocate no deadline
-`AbortController` or timer. Check the same absolute monotonic clock whenever pending work
+`AbortController` or timer. For ordinary execution that suspends with
+only a numeric expiry, notify the engine from the timer directly. Keep
+the independent cancellation watcher and defer the deadline signal until
+expiry. Shared delivery stages continue to observe the delivery's signal.
+Check the same absolute monotonic clock whenever pending work
 fulfills or rejects so a continuation cannot beat an expired timer.
 
 With a finite deadline, enforce the per-depth deadline model by checking the

@@ -452,6 +452,23 @@ describe('condition 3: policy walk scope checks', () => {
 });
 
 describe('async timeout signal and ExecutionDeadline', () => {
+  it('clears a numeric deadline after successful suspension without creating its signal', async () => {
+    vi.useFakeTimers();
+    const schema = buildTestSchema('type Query { slow: Int }');
+    const readSignal = vi.spyOn(ExecutionDeadline.prototype, 'signal', 'get');
+    const execution = execute({
+      schema,
+      document: parse('{ slow }'),
+      signal: new AbortController().signal,
+      resolvers: { 'Query.slow': async () => 1 },
+      ...{ [operationDeadline]: performance.now() + 50 },
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    expect(await execution).toEqual({ data: { slow: 1 } });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(readSignal).not.toHaveBeenCalled();
+  });
+
   it('arms a lazy setTimeout on pending work and aborts field.signal with deadlineExceeded', async () => {
     vi.useFakeTimers();
     const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');

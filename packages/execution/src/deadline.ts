@@ -74,7 +74,7 @@ export class ExecutionDeadline {
 
   expire(): void {
     this.tripped = true;
-    if (this.guard && !this.composed) void this.signal;
+    if ((this.guard || this.notify) && !this.composed) void this.signal;
     this.controller?.abort(deadlineExceeded);
     if (this.notify) this.wake();
   }
@@ -94,6 +94,12 @@ export class ExecutionDeadline {
     return signal;
   }
 
+  // @ref LLP 0018#execution-and-delivery
+  watchTimeout(abort: () => void): void {
+    this.notify = abort;
+    if (this.end !== Infinity) this.arm(this.end - performance.now());
+  }
+
   private arm(remaining: number): void {
     if (remaining <= 0) {
       this.timer = undefined;
@@ -109,8 +115,9 @@ export class ExecutionDeadline {
   stop(): void {
     if (this.listener) {
       this.guard!.removeEventListener('abort', this.listener);
-      this.listener = this.notify = undefined;
+      this.listener = undefined;
     }
+    this.notify = undefined;
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
       this.timer = undefined;
