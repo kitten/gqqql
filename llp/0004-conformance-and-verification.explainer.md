@@ -132,7 +132,7 @@ No build or global test tools are needed.
 | `pnpm bounds --help` | Show commands and options. |
 | `pnpm bounds list` | Find property names, seeds and input ranges. |
 | `pnpm bounds` | Run `check` with seed 182461952, as in `pnpm test` and `pnpm run verify`. |
-| `pnpm bounds fuzz` | Draw a fresh seed, run outcome-biased exploration and print the repeat command. Add `--uniform` to compare ordinary draws, `--coverage` for V8 totals or `--feedback` for in-process V8 range discovery feedback. |
+| `pnpm bounds fuzz` | Draw a fresh seed, run outcome-biased exploration and print the repeat command. Add `--uniform` to compare ordinary draws, `--coverage` for V8 totals or `--feedback` for in-process V8 range discovery feedback (combining `--feedback --coverage` replays the saved plan in a second coverage pass). |
 | `pnpm bounds --seed 20604 -t batch` | Repeat matching tests. Use `--seed=-1` for a negative seed. |
 | `pnpm bounds replay FILE` | Recheck a saved failure without further shrinking. |
 
@@ -259,10 +259,13 @@ counterexamples on success and failure. Limit discovery to 25 minutes
 inside a 30-minute job so setup and artifact upload have their own time
 budget. Cancellation of the whole job can still prevent upload.
 
-1. Run all bounds properties with a fresh seed using [guided exploration](../verification/harness/explore.mjs),
+1. Run all bounds properties with a fresh seed using [guided exploration](../verification/harness/explore.mjs)
+   and [mutational greybox search](../verification/harness/greybox.mjs) with
+   [in-process V8 range feedback](../verification/harness/v8-feedback.mjs),
    report model path coverage and check the runtime helpers. Save the selected
-   draw indices in `.scratch/bounds/models-*/exploration.json`.
-   Repeat just the properties with `pnpm bounds fuzz --seed=12345` or the model
+   draws and evolved genomes in `.scratch/bounds/models-*/exploration.json`,
+   then replay that plan in a separate V8 coverage pass to write `packages.json`.
+   Repeat just the properties with `pnpm bounds fuzz --seed=12345 --feedback` or the model
    checks with `pnpm bounds models --seed=12345`.
 2. Check the fixed [Oracles histories](#tanstack-oracles) and the guided inputs
    from that exploration plan for checkpoint reach and determinism. Run the
@@ -318,7 +321,12 @@ lane, and selects the remaining draws to cover unseen axis values, pairs,
 triples, distinct combinations, rare observed outcomes and neighbors of
 discovery frontier inputs. Pass `--feedback` to `pnpm bounds fuzz` to include
 [in-process V8 range discovery](../verification/harness/v8-feedback.mjs) in
-candidate scoring. Connect the
+candidate scoring; combine `--feedback --coverage` to replay the saved plan
+under Vitest V8 coverage without overlapping inspector sessions. For open-ended
+AST and schema inputs, attach a `greybox` mutator and shrinker to run
+[evolutionary mutational search](../verification/harness/greybox.mjs) over live
+documents and schemas, saving replayed genomes in `exploration.json` and
+minimized `greybox:<slot>` witnesses on failure. Connect the
 [observable rule](0021-property-based-fuzzing.guide.md#choose-a-property)
 to its property through a source `@ref` to the governing behaviour.
 Use a file reference for a shared contract and a reference by the
@@ -503,6 +511,9 @@ hosts, merge conflicts, shim entry points and runtime hook failures in
 Exercise deep breadth-first queue overflow, incremental scheduling/coalescing,
 multi-policy custom-scalar boundaries and transitive schema extensions in
 [deep combinations](../verification/bounds/deep-combinations.mjs).
+Mutate live GraphQL execution ASTs, validation and field-policy documents, and
+schema-plus-extension SDL directly under V8 coverage feedback in
+[greybox GraphQL suites](../verification/bounds/greybox-graphql.mjs).
 
 ### Compatibility boundaries
 
@@ -600,7 +611,8 @@ Keep expected data independent of all three execution paths.
 
 `pnpm bounds coverage` [compares](../verification/bounds/coverage.mjs) the
 guided bounds project with the other Vitest projects. Pass `--uniform` to compare
-ordinary uniform draws. It excludes the Oracles suite
+ordinary uniform draws or `--feedback` to explore with V8 range feedback first
+and replay the resulting plan under V8 coverage. It excludes the Oracles suite
 and [adapter tests](../verification/__tests__/bounds-history.test.mjs) that
 exercise the same cases. Add `--examples` after [generating the fixtures](../verification/spec-examples/README.md).
 Use `pnpm run test:coverage` for ordinary coverage alone.

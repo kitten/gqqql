@@ -66,8 +66,13 @@ assertion on the critical effect.
    earlier rejection cannot satisfy the property. When discrete axes combine
    into a large product, bias candidate selection toward unseen axis values,
    pairs, triples, distinct combinations and rare observed outcomes while
-   reserving a fixed lane for unbiased draws. Record the chosen draw indices
-   so replay, shrinking and mutation analysis reuse the exact inputs.
+   reserving a fixed lane for unbiased draws. For recursive or open-ended
+   grammars such as ASTs and schemas, mutate live corpus inputs with a
+   deterministic power schedule steered by new outcomes or runtime coverage
+   deltas, keeping a fixed reserve lane of fresh draws and shrinking failures
+   while preserving failure class and checkpoint. Record the chosen draw
+   indices or mutated inputs so replay, coverage reporting and mutation
+   analysis reuse the exact inputs without conflicting inspector sessions.
 
 ## Exercise the real boundary
 
