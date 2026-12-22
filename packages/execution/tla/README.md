@@ -28,6 +28,7 @@ property has to catch the fault and the other properties have to pass.
 | [Incremental](#incremental-delivery) | Which patches can follow a failed parent? |
 | [IncrementalLifecycle](#incremental-lifecycle-and-batch-boundaries) | How do concurrent invalidation, pruned stream reads, lookahead errors, flush windows, timeouts and `maxFieldErrors` interact? |
 | [StreamBatch](#incremental-lifecycle-and-batch-boundaries) | When a non-null batched stream item fails, which prefix survives and which suffix cancels? |
+| [FieldPolicyGrouping](#cost-grouping) | Does grouped field-policy cost evaluation match naive per-type traversal across derived groups, narrowed return types and the derived-group cap? |
 
 ## Scheduling fields
 
@@ -231,3 +232,13 @@ resolves to `null`. The model checks that a non-null batch treats an
 their signals, immediately aborts and cancels all suffix items without waiting
 for them to resolve before finishing the batch, and discards staged nested work
 when a non-null item failure terminates the batch.
+
+## Cost grouping
+
+[FieldPolicyGrouping](FieldPolicyGrouping.tla) checks grouped abstract
+field-policy cost evaluation against per-type summation over three concrete
+types (`T1`, `T2`, `T3`) with variable child signatures, parent multiplier
+propagation, narrowed return targets and derived-group cap overflow. It checks
+that shared parent sizes propagate through derived child groups, narrowed
+return slices keep their concrete targets, cap overflow evaluates per type and
+unmerged type slices match per-type summation.

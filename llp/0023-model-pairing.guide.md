@@ -253,6 +253,14 @@ recorded child timeouts and unrelated pending errors.
 
 - `DeliveryDeadline.tla INVARIANT listAdmissionOwnsExpiry listExpiryCutsOffQueuedDescendants listExpiryKeepsRecordedChildTimeout listExpiryKeepsCapturedPending`
 
+### Field policy grouping
+
+[Slice grouping](0018-runner-security.guide.md#before-execution) scales
+equivalent implementers by parent page size when returning abstract child
+groups and falls back soundly when `DERIVED_GROUP_CAP` is reached.
+
+- `FieldPolicyGrouping.tla INVARIANT ParentSizePropagates NarrowedSliceAgrees CapFallbackSound UnmergedSliceAgrees`
+
 ### Batch dispatch
 
 [HTTP batching](0016-runner.guide.md#http-batching) checks all envelopes
