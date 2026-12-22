@@ -178,3 +178,52 @@ test('closing with an event and a pull blocked drains either one first', () => {
     partial.missingPairs.some(([a, b]) => a.action === 'unsubscribe' && b.action === 'Next'),
   );
 });
+
+test('the first batch worker may refill, disconnect or finish before yielding', () => {
+  const { model } = models.find(spec => spec.model.name === 'HttpBatch');
+  for (const limit of [2, 3]) {
+    const plans = model.plans.filter(p => p.limit === limit);
+    const early = plans.filter(p => !p.yielded);
+    assert.ok(early.some(p => p.early === p.size && p.expected));
+    assert.deepEqual(
+      early
+        .filter(p => p.stoppedAt)
+        .map(p => p.early)
+        .sort(),
+      [0, 1, 2],
+    );
+    assert.ok(plans.some(p => p.early === 1 && p.yielded && p.steps[1]?.released === 3));
+  }
+});
+
+test('shrinking a mandatory batch failure preserves the failing API observation', async () => {
+  const batch = models.find(spec => spec.model.name === 'HttpBatch');
+  const longest = batch.examples.find(({ plan }) => plan.expected && plan.yielded);
+  const seen = new Set();
+  const spec = {
+    ...batch,
+    examples: [longest],
+    draws: 0,
+    async predicate(input, observe) {
+      await batch.predicate(input, (name, value) => {
+        observe(name, value);
+        if (name === 'release' || name === 'disconnect') {
+          seen.add(name);
+          assert.fail('fault at ' + name);
+        }
+      });
+    },
+  };
+  const { witness, error } = await checkProperty(spec, 20604);
+  assert.deepEqual(seen, new Set(['release', 'disconnect']));
+  assert.match(error.message, /fault at release/);
+  assert.match(witness.path, /^0:/);
+  const { plan } = JSON.parse(witness.input);
+  assert.ok(plan.path.length < longest.plan.path.length);
+  assert.ok(
+    batch.model.plans.some(p => p.path.join() === plan.path.join() && p.steps.length > p.early),
+  );
+  const replay = await checkProperty(spec, 20604, witness);
+  assert.deepEqual(replay.witness, witness);
+  assert.match(replay.error.message, /fault at release/);
+});

@@ -19,8 +19,8 @@ export const models = {
     admit: value => !value.bad,
     choices: batchChoices,
     translate: batchPlan,
-    minPaths: 31,
-    minEdges: 99,
+    minPaths: 49,
+    minEdges: 129,
   },
 };
 
@@ -82,10 +82,10 @@ function subscriptionPlan(path) {
 }
 
 function batchChoices({ value, out }) {
-  const fill = out.find(edge => ['Check', 'HostTurn', 'Start'].includes(edge.action));
+  const fill = out.find(edge => ['Check', 'Start'].includes(edge.action));
   if (fill) return [fill];
   if (!value.active.elements.length) return [];
-  const next = out.filter(edge => edge.action.startsWith('Settle'));
+  const next = out.filter(edge => edge.action === 'HostTurn' || edge.action.startsWith('Settle'));
   if (!value.mayDisconnect) return next;
   const stop = out.find(edge => edge.action === 'Disconnect');
   const last = value.next > value.slots.range.length && value.active.elements.length === 1;
@@ -101,7 +101,16 @@ function batchPlan(path) {
       starts: from.value.next - 1,
       released: removed(from.value.active, to.value.active),
     }));
-  const common = { limit: final.limit, size: final.slots.range.length, steps };
+  const early = path.filter(
+    edge => edge.action.startsWith('Settle') && final.limit > 1 && !edge.from.value.yielded,
+  ).length;
+  const common = {
+    limit: final.limit,
+    size: final.slots.range.length,
+    steps,
+    early,
+    yielded: final.yielded,
+  };
   if (!final.mayDisconnect) {
     assert.equal(final.active.elements.length, 0);
     return { ...common, expected: final.slots.range };

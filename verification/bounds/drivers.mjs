@@ -26,7 +26,10 @@ export const drivers = {
       'late',
     ],
   },
-  HttpBatch: { run: runBatch, states: ['release', 'disconnected', 'completed'] },
+  HttpBatch: {
+    run: runBatch,
+    states: ['first worker', 'release', 'disconnect', 'disconnected', 'completed'],
+  },
 };
 
 async function beforeNextTurn(work, message) {
@@ -148,6 +151,7 @@ async function runBatch({ api, schema }, plan, delays, observe) {
   const controller = new AbortController();
   const starts = [];
   const signals = [];
+  const settled = [];
   const runner = api.createRunner({
     schema,
     batching: { maxOperations: plan.size, maxConcurrency: plan.limit },
@@ -157,12 +161,16 @@ async function runBatch({ api, schema }, plan, delays, observe) {
         starts.push(batchIndex + 1);
         signals[batchIndex] = signal;
         await gates[batchIndex].promise;
+        settled.push({ starts: starts.length, released: batchIndex + 1 });
         return batchIndex + 1;
       },
     },
   });
   let outcome;
   const body = gates.map(() => ({ query: 'mutation{one}' }));
+  // NOTE(@kitten): Queue this observation before the runner schedules its own yield.
+  const firstTurn = turn();
+  for (const { released } of plan.steps.slice(0, plan.early)) gates[released - 1].resolve();
   const work = runner.run(body, { signal: controller.signal }).then(
     rows => {
       outcome = { rows };
@@ -172,17 +180,30 @@ async function runBatch({ api, schema }, plan, delays, observe) {
     },
   );
   try {
-    await turn();
-    await turn();
-    for (const [i, { starts: count, released }] of plan.steps.entries()) {
+    await firstTurn;
+    observe('first worker', {
+      starts: starts.slice(),
+      settled: settled.slice(),
+      finished: !!outcome,
+    });
+    assert.deepEqual(settled, plan.steps.slice(0, plan.early));
+    assert.equal(starts.length, Math.min(plan.early + 1, plan.size));
+    assert.equal(!!outcome, plan.early === plan.size);
+    if (plan.yielded) await turn();
+    for (const [i, { starts: count, released }] of plan.steps.slice(plan.early).entries()) {
       if (delays[i]) await turn();
       observe('release', { starts: [...starts], released });
       assert.equal(outcome, undefined);
       assert.equal(starts.length, count);
+      assert.equal(signals[released - 1]?.aborted, false);
       gates[released - 1].resolve();
       await turn();
     }
+    assert.deepEqual(settled, plan.steps);
     if (plan.stoppedAt) {
+      const active = starts.filter(n => !settled.some(step => step.released === n));
+      observe('disconnect', { starts: starts.slice(), active });
+      assert.deepEqual(active, plan.active);
       assert.equal(outcome, undefined);
       assert.equal(starts.length, plan.stoppedAt - 1);
       for (const n of plan.active) assert.equal(signals[n - 1]?.aborted, false);
