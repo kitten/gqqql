@@ -5,6 +5,7 @@ import { Kind } from '@gqqql/ast';
 import fc from 'fast-check';
 import { test } from 'vitest';
 import { checks, oracleSeeds } from '../bounds/cases.mjs';
+import { calibrationCases, checkCalibration, controls } from '../gaps/calibration.mjs';
 import { oracleCases } from '../harness/oracles.mjs';
 import { checkHistory, checkProperty, histories } from '../harness/property.mjs';
 
@@ -228,4 +229,24 @@ test('mutation groups preserve history order and identify the first failing inpu
   const [selected] = oracleCases([spec], { ...options, selected: { name: spec.name, index: 1 } });
   assert.deepEqual(selected.histories.enumerated, [groups[0][1]]);
   assert.throws(() => oracleCases([spec], { ...options, groupSize: 0 }), /group size/);
+});
+
+test('calibration requires the recorded assertion on a current, individual input', () => {
+  const all = oracleCases(checks, { seeds: oracleSeeds });
+  const cases = calibrationCases(all);
+  const routes = cases.flatMap(spec =>
+    spec.histories.enumerated.map(input => spec.id + ' > ' + spec.label(input)),
+  );
+  assert.deepEqual(routes.sort(), [...new Set([...controls.values()].map(c => c.witness))].sort());
+  assert.throws(() => calibrationCases([]), /Missing calibration histories/);
+  const [id, { witness }] = controls.entries().next().value;
+  checkCalibration([{ id, by: [witness], laws: ['assertions'] }]);
+  assert.throws(
+    () => checkCalibration([{ id, by: ['unrelated'], laws: ['assertions'] }]),
+    /must fail/,
+  );
+  assert.throws(
+    () => checkCalibration([{ id, by: [witness], laws: ['bounded work'] }]),
+    /must fail/,
+  );
 });

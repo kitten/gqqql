@@ -83,8 +83,11 @@ export async function discover(seed = randomInt(2 ** 31)) {
     );
     throw error;
   }
-  vitest(['run', '--config', oracleConfig], { GQQQL_ORACLE_SEED: String(seed) });
-  await survey({ controls: true, seed });
+  vitest(['run', '--config', oracleConfig], {
+    GQQQL_ORACLE_SEED: String(seed),
+    GQQQL_MUTATION_MODE: '',
+  });
+  await survey({ controls: true });
   publish('The seeded properties, Oracles histories and calibration controls passed.');
   const report = await survey({ ids: await discoveryIds(seed), seed });
   publish(findings(report.results, seed));

@@ -15,7 +15,7 @@ const help = `Usage: pnpm bounds [command]
   trace PROPERTY INDEX [--seed N]   Show one input and its checkpoints
   coverage [--examples] [--seed N]  Compare bounds with other Vitest suites
   gaps --list                       List sources for mutation analysis
-  gaps --controls                   Check the calibration faults
+  gaps --controls                   Verify the recorded calibration witnesses
   gaps [--source FILE,...]          Survey call deletions in selected sources
        [--seed N]                  Include new property inputs from seed N
        [--individual]              Audit mutations with one test per input
@@ -66,6 +66,7 @@ async function main(args) {
       if (command === 'oracles')
         return vitest(['run', '--config', oracleConfig, ...pattern], {
           GQQQL_ORACLE_SEED: value ?? '',
+          GQQQL_MUTATION_MODE: '',
         });
       const requested = command === 'fuzz' ? 'random' : value;
       return vitest(
@@ -87,6 +88,7 @@ async function main(args) {
       if (!/^\d+$/.test(index) || !Number.isSafeInteger(Number(index)))
         throw new Error('Expected a zero-based input index');
       return vitest(['run', '--config', oracleConfig, '-t', 'input [0-9]+$'], {
+        GQQQL_MUTATION_MODE: '',
         GQQQL_BOUNDS_SELECTION: JSON.stringify({ name, index: Number(index), seed: value }),
       });
     }

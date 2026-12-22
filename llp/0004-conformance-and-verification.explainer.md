@@ -562,11 +562,24 @@ a second, persistent database in the system temporary directory.
 
 | Command | Selection |
 | --- | --- |
-| `pnpm bounds gaps --controls` | Run every [calibration fault](../verification/gaps/controls/bounds.json). Each must trigger an assertion. |
+| `pnpm bounds gaps --controls` | Run every [calibration fault](../verification/gaps/controls/bounds.json). Require each to trigger an assertion on its recorded input. |
 | `pnpm bounds gaps` | Delete calls across all declared files. |
 | `pnpm bounds gaps --source packages/runtime/src/batching.ts` | Restrict the survey to listed paths, separated by commas. |
 | `pnpm bounds gaps --sample 2` | Take a fixed sample of up to two mutations per file across all operators. |
 | `pnpm bounds gaps --only ID,...` | Replay full mutation IDs from a report on unchanged sources. |
+
+Discovery and `--controls` calibrate with the distinct witnesses recorded in
+the control file. A witness is a property ID, seed and original input index.
+An unrelated assertion on another input cannot satisfy the control. Each
+witness must remain in the ordinary Oracles input set. This focused run measures
+declared states. The separate full Oracles run enforces required state reach.
+
+To add or refresh a control, run `pnpm bounds gaps --controls --individual`
+against the full inputs. Inspect the failing trace, confirm the intended
+assertion after the trigger and copy the matching `by` entry from
+`results.json` into `witness`. Rerun `pnpm bounds gaps --controls`.
+Adding `--seed N` to controls also selects the full suite and accepts
+any assertion that detects the fault. Keep the focused check in discovery.
 
 Use `--seed N` with a survey or controls to include the same additional
 inputs as `pnpm bounds oracles --seed N`. Discovery prints the seed on

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { oracleConfig, pnpm, reportDirectory, root } from '../bounds/workspace.mjs';
 import { parseSeed } from '../harness/replay.mjs';
+import { checkCalibration, controls as faults } from './calibration.mjs';
 import { callIds, sampleIds, sources } from './select.mjs';
 import { checkReport, describe, summarize } from './report.mjs';
 
@@ -52,7 +53,15 @@ export function gapOptions(args) {
         'Expected a mutation ID from the selected sources, such as ' + files[0] + ':M1',
       );
   }
-  return { list, controls, seed, individual: values.individual, files: source === undefined ? undefined : files, sample, ids };
+  return {
+    list,
+    controls,
+    seed,
+    individual: values.individual,
+    files: source === undefined ? undefined : files,
+    sample,
+    ids,
+  };
 }
 
 export function runGaps(argv) {
@@ -73,18 +82,13 @@ export function mutationBatches(ids, individual = false) {
 
 export async function survey({ list, controls, files = sources, sample, ids, seed, individual }) {
   if (list) return console.log(sources.join('\n'));
-  const targets = new Map();
-  if (controls) {
-    for (const fault of read(join(controlsDirectory, 'bounds.json'))) {
-      const id = 'authored:' + fault.id;
-      if (targets.has(id)) throw new Error('Duplicate calibration fault ' + id);
-      targets.set(id, fault.source);
-    }
-    if (!targets.size) throw new Error('No calibration faults');
-    ids = [...targets.keys()];
-  } else {
-    ids ??= sample ? await sampleIds(files, Number(sample)) : await callIds(files);
-  }
+  if (controls) ids = [...faults.keys()];
+  else ids ??= sample ? await sampleIds(files, Number(sample)) : await callIds(files);
+  const mode = individual
+    ? 'individual'
+    : controls && seed === undefined
+      ? 'calibration'
+      : 'grouped';
   const batches = mutationBatches(ids, individual);
   const out = reportDirectory('gaps');
   const links = [];
@@ -93,8 +97,10 @@ export async function survey({ list, controls, files = sources, sample, ids, see
     const part = 'part-' + (index + 1);
     const dir = batches.length === 1 ? out : join(out, part);
     if (dir !== out) mkdirSync(dir);
-    const selected = new Set(batch.map(id => targets.get(id) ?? id.split(':')[0]));
-    const report = runBatch(dir, batch, [...selected], controls, seed, individual);
+    const selected = new Set(
+      batch.map(id => (controls ? faults.get(id).source : id.split(':')[0])),
+    );
+    const report = runBatch(dir, batch, [...selected], { controls, seed, mode });
     if (batches.length === 1) return publish(out, report, seed);
     links.push('- [' + part + '](' + part + '/summary.md) ' + describe(report));
     results.push(...report.results);
@@ -103,7 +109,7 @@ export async function survey({ list, controls, files = sources, sample, ids, see
   return publish(out, { results, run: { inputs: batches.length + ' checked batches' } }, seed);
 }
 
-function runBatch(out, ids, files, controls, seed, individual) {
+function runBatch(out, ids, files, { controls, seed, mode }) {
   const args = [
     '--no-store',
     '--package',
@@ -132,7 +138,7 @@ function runBatch(out, ids, files, controls, seed, individual) {
   try {
     pnpm(['--filter', './verification', 'exec', 'oracle-gaps', ...args, '--out', out], {
       log: fd,
-      env: { GQQQL_ORACLE_SEED: String(seed ?? ''), GQQQL_MUTATION_GROUPS: individual ? '0' : '1' },
+      env: { GQQQL_ORACLE_SEED: String(seed ?? ''), GQQQL_MUTATION_MODE: mode },
     });
   } catch (cause) {
     console.error(readFileSync(log, 'utf8').slice(-4000));
@@ -142,6 +148,7 @@ function runBatch(out, ids, files, controls, seed, individual) {
   }
   const report = read(join(out, 'results.json'));
   checkReport(report, ids, controls ? ids : []);
+  if (mode === 'calibration') checkCalibration(report.results);
   return report;
 }
 

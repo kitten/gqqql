@@ -1,21 +1,23 @@
 // @ref LLP 0004#mutation-gaps
 import { oracleProperty } from '@tanstack/oracles';
+import { calibrationCases } from './calibration.mjs';
 import { checks, oracleSeeds } from '../bounds/cases.mjs';
 import { oracleCases } from '../harness/oracles.mjs';
 import { parseSeed } from '../harness/replay.mjs';
 
 const selected =
   process.env.GQQQL_BOUNDS_SELECTION && JSON.parse(process.env.GQQQL_BOUNDS_SELECTION);
+const mode = process.env.GQQQL_MUTATION_MODE;
 const cases = oracleCases(checks, {
   seeds: oracleSeeds,
-  groupSize: process.env.GQQQL_MUTATION_GROUPS === '1' ? 16 : 1,
+  groupSize: mode === 'grouped' ? 16 : 1,
   extraSeed: process.env.GQQQL_ORACLE_SEED ? parseSeed(process.env.GQQQL_ORACLE_SEED) : undefined,
   selected,
   trace: process.env.GQQQL_BOUNDS_TRACE === '1',
 });
 
 // NOTE(@kitten): Keep literal ownership on the call site for oracle-gaps' static analysis.
-for (const spec of cases) {
+for (const spec of mode === 'calibration' ? calibrationCases(cases) : cases) {
   oracleProperty({
     id: spec.id,
     law: {
