@@ -389,7 +389,7 @@ native Bun server.
 
 ### Generated projections
 
-The projection generator builds
+The [projection generator](../verification/bounds/projections.mjs) builds
 a schema, selection and expected result together. Vary the scalar or enum,
 list wrapping, fragment form, row count, resolver timing and values.
 Replay each scenario through native execution, the decoded runner and
