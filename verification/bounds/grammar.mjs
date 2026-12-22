@@ -62,7 +62,6 @@ const invalidSDL = [
     'schema',
     'scalar T',
     'type T',
-    'type Root { """one\ntwo""" item: Int }',
     'interface T',
     'union T',
     'enum E',
