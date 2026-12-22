@@ -1,5 +1,6 @@
 // @ref LLP 0004#branch-coverage
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 import { compareBranches, ownership, packageCoverage } from '../bounds/coverage.mjs';
 
@@ -44,7 +45,7 @@ test('ownership includes uninstrumented files and rejects targets missing from c
 });
 
 test('package coverage distinguishes imports, calls, constants and type-only modules', () => {
-  const prefix = new URL('../../packages/fixture/src/', import.meta.url).pathname;
+  const prefix = fileURLToPath(new URL('../../packages/fixture/src/', import.meta.url));
   const files = ['calls', 'constants', 'import', 'types'].map(name => prefix + name + '.ts');
   const report = {
     [files[0]]: { s: { 0: 2 }, f: { 0: 2, 1: 0 }, b: { 0: [2, 0] } },

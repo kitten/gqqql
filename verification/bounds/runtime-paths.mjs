@@ -228,7 +228,7 @@ export function runtimePathProperties({ api, schema, property }) {
         },
       });
       override.maxSelfReferences = 0;
-      // Only repetitions after the first Item.child count toward its ceiling.
+      // NOTE(@kitten): Only repetitions after the first Item.child count toward its ceiling.
       for (const depth of [count, count + 1]) {
         const query =
           '{ child { ' + 'child { '.repeat(depth + 1) + 'value' + ' }'.repeat(depth + 3);
