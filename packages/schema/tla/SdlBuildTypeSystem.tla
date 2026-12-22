@@ -1,6 +1,9 @@
 ---- MODULE SdlBuildTypeSystem ----
 EXTENDS SdlBuild
 
+\* @ref LLP 0007#schema-model
+\* Spec §3.1, §3.3 and §3.4.1. Field order and roots in packages/schema/src/build.ts.
+
 LOCAL Oracle == INSTANCE TypeSystem
 
 AsOracleField(f) ==

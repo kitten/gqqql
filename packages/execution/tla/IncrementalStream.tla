@@ -1,6 +1,8 @@
 ---- MODULE IncrementalStream ----
 EXTENDS IncrementalSchedule
 
+\* @ref LLP 0010#execution-and-validation-decisions
+\* RFC #1110. Streamed list items in packages/execution/src/incremental.ts.
 \* Project the prefix, batched append patches and combined completed notices for one source.
 InitialSent == Len(wire) > 0
 HasNext == IF InitialSent THEN wire[Len(wire)].hasNext ELSE FALSE

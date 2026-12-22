@@ -1,6 +1,8 @@
 ---- MODULE IncrementalDefer ----
 EXTENDS IncrementalSchedule
 
+\* @ref LLP 0010#execution-and-validation-decisions
+\* RFC #1110. Deferred payloads in packages/execution/src/incremental.ts.
 \* Project the stages, coalesced payloads, and inlined fragments onto the pinned Defer observer.
 InitialSent == Len(wire) > 0
 HasNext == IF InitialSent THEN wire[Len(wire)].hasNext ELSE FALSE

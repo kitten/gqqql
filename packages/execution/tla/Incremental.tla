@@ -1,6 +1,9 @@
 ---- MODULE Incremental ----
 EXTENDS IncrementalSchedule
 
+\* @ref LLP 0010#execution-and-validation-decisions
+\* RFC #1110. Demand, publication and cancellation in packages/execution/src/incremental.ts.
+
 OnlyDemandStartsWork == active = {} \/ demand \/ started
 LiveParents ==
   \A i \in DOMAIN wire : \A u \in wire[i].pending :

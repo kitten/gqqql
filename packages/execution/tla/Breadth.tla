@@ -1,6 +1,8 @@
 ---- MODULE Breadth ----
 EXTENDS BreadthSchedule
 
+\* @ref LLP 0009#executor
+\* Spec §6.3.3–§6.4.4. Ready waves and field batches in packages/execution/src/engine.ts.
 \* Small queue driver. BreadthConformance supplies actual GraphQL jobs.
 VARIABLE done
 Vars == <<ScheduleVars, done>>
