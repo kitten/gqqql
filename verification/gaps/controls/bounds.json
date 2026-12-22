@@ -403,5 +403,149 @@
     "author": "gqqql verification",
     "intent": "Skip subscription to non-native thenable resolver results",
     "witness": "bounds-execution-mixed-rows > seed 20604 input 0"
+  },
+  {
+    "id": "literal-prefix-last-unit",
+    "source": "packages/printer/src/internal.ts",
+    "find": "text += part.slice(0, limit - text.length);",
+    "replace": "text += part.slice(0, limit - text.length - 1);",
+    "author": "gqqql verification",
+    "intent": "Lose overflow detection when quoting the first rejected scalar literal",
+    "witness": "bounds-operation-scalar-diagnostic > seed 20604 input 1"
+  },
+  {
+    "id": "incremental-duplicate-label",
+    "source": "packages/validation/src/incremental.ts",
+    "find": "if (labels?.has(label.value)) {",
+    "replace": "if (false) {",
+    "author": "gqqql verification",
+    "intent": "Accept duplicate incremental labels on a field and a nested selection",
+    "witness": "bounds-operation-incremental-validation > seed 20604 input 0"
+  },
+  {
+    "id": "resolver-views-order",
+    "source": "packages/execution/src/selection.ts",
+    "find": "return (this.#names ??= Array.from(this.#fields().keys()));",
+    "replace": "return (this.#names ??= Array.from(this.#fields().keys()).reverse());",
+    "author": "gqqql verification",
+    "intent": "Expose resolver selection names in reverse order",
+    "witness": "bounds-operation-resolver-views > seed 20604 input 0"
+  },
+  {
+    "id": "node-target-code-units",
+    "source": "packages/runtime/src/node.ts",
+    "find": "if (target.charCodeAt(i) > 127) return Buffer.byteLength(target);",
+    "replace": "if (target.charCodeAt(i) > 127) return target.length;",
+    "author": "gqqql verification",
+    "intent": "Charge a non-ASCII Node request target in code units instead of UTF-8 bytes",
+    "witness": "bounds-node-target-and-discarded-body > seed 20604 input 20"
+  },
+  {
+    "id": "builder-writer-path",
+    "source": "packages/builder/src/dev.ts",
+    "find": "return options.write(options.path, printSDL(bundle));",
+    "replace": "return options.write('', printSDL(bundle));",
+    "author": "gqqql verification",
+    "intent": "Drop the output path supplied to saveSDL",
+    "witness": "bounds-builder-writer > seed 20604 input 0"
+  },
+  {
+    "id": "inherited-data-status",
+    "source": "packages/runtime/src/response.ts",
+    "find": "if (!Object.hasOwn(result, 'data')) return requestErrorStatus;",
+    "replace": "if (!('data' in result)) return requestErrorStatus;",
+    "author": "gqqql verification",
+    "intent": "Treat inherited data as successful execution",
+    "witness": "bounds-response-status > seed 20604 input 0"
+  },
+  {
+    "id": "shim-null-object",
+    "source": "packages/graphql-js/src/compat/isObjectLike.ts",
+    "find": "typeof value === 'object' && value !== null",
+    "replace": "typeof value === 'object'",
+    "author": "gqqql verification",
+    "intent": "Treat null as an object in the deep import",
+    "witness": "bounds-shim-definition-predicates > seed 20604 input 0"
+  },
+  {
+    "id": "shim-nested-spread",
+    "source": "packages/graphql-js/src/language/spreads.ts",
+    "find": "visitFragmentSpreads(selection.selectionSet, accept);",
+    "replace": "void selection.selectionSet;",
+    "author": "gqqql verification",
+    "intent": "Ignore nested fragment spreads on caller-constructed documents",
+    "witness": "bounds-shim-fragment-dependencies > seed 20604 input 0"
+  },
+  {
+    "id": "shim-list-order",
+    "source": "packages/graphql-js/src/language/lists.ts",
+    "find": "parent.output.push(result)",
+    "replace": "parent.output.unshift(result)",
+    "author": "gqqql verification",
+    "intent": "Reverse the resulting items in the list fold",
+    "witness": "bounds-shim-programmatic-graph > seed 20604 input 0"
+  },
+  {
+    "id": "shim-missing-default",
+    "source": "packages/graphql-js/src/value.ts",
+    "find": "if (argument.defaultValue !== undefined) args[argument.name] = argument.defaultValue;",
+    "replace": "if (argument.defaultValue !== undefined) args[argument.name] = null;",
+    "author": "gqqql verification",
+    "intent": "Treat an omitted variable as an explicit null for an argument with a default",
+    "witness": "bounds-shim-variable-projections > seed 20604 input 2"
+  },
+  {
+    "id": "shim-sort-enum",
+    "source": "packages/graphql-js/src/schema/utilities.ts",
+    "find": "const values = ordered(node.values, byName);",
+    "replace": "const values = node.values;",
+    "author": "gqqql verification",
+    "intent": "Leave enum members unsorted during lexicographic sorting",
+    "witness": "bounds-shim-programmatic-graph > seed 20604 input 0"
+  },
+  {
+    "id": "shim-missing-variable",
+    "source": "packages/graphql-js/src/schema/untyped.ts",
+    "find": "return replaced === undefined ? [] : [{ ...field, value: replaced }];",
+    "replace": "return [{ ...field, value: replaced ?? nullValue }];",
+    "author": "gqqql verification",
+    "intent": "Replace an absent variable in an object field by explicit null",
+    "witness": "bounds-shim-scalar-variables > seed 20604 input 0"
+  },
+  {
+    "id": "enum-internal-lookup",
+    "source": "packages/values/src/index.ts",
+    "find": "const output = mapping?.output ?? type.valueMap;",
+    "replace": "const output = type.valueMap;",
+    "author": "gqqql verification",
+    "intent": "Index results by external names even when two enum values swap",
+    "witness": "bounds-enum-snapshot-direction > seed 20604 input 1"
+  },
+  {
+    "id": "introspection-repeatable",
+    "source": "packages/schema/src/from-introspection.ts",
+    "find": "repeatable: node.isRepeatable ?? false,",
+    "replace": "repeatable: false,",
+    "author": "gqqql verification",
+    "intent": "Lose repeatable directive metadata when importing introspection results",
+    "witness": "bounds-schema-introspection-metadata > seed 20604 input 1"
+  },
+  {
+    "id": "unknown-input-path",
+    "source": "packages/values/src/input.ts",
+    "find": "return variables === undefined ? issue : atInput(issue, key);",
+    "replace": "return atInput(issue, key);",
+    "author": "gqqql verification",
+    "intent": "Report an unknown runtime key as a declared input field",
+    "witness": "bounds-nested-coercion-failure-paths > seed 20604 input 8"
+  },
+  {
+    "id": "scalar-disclosure",
+    "source": "packages/errors/src/internal.ts",
+    "find": "if (safe) safeErrors.set(record, safe);",
+    "replace": "void safe;",
+    "author": "gqqql verification",
+    "intent": "Discard the explicit disclosure decision when wrapping a scalar error",
+    "witness": "bounds-scalar-failure-disclosure > seed 20604 input 0"
   }
 ]
