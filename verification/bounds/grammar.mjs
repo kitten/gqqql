@@ -62,6 +62,7 @@ const invalidSDL = [
     'schema',
     'scalar T',
     'type T',
+    'type Root { """one\ntwo""" item: Int }',
     'interface T',
     'union T',
     'enum E',
@@ -88,7 +89,50 @@ const errors = [
   ...invalidSDL.map(text => ['schema', text]),
 ];
 
-export function grammarProperties({ property }) {
+export function grammarProperties({ api, property }) {
+  // @ref LLP 0018#validation
+  const tiny = api.schemaFromSDL('type Q { x: Int } schema { query: Q }');
+  property({
+    name: 'grammar keyword and opener ceilings',
+    states: ['keyword', 'nesting', 'ordinary'],
+    examples: [0, 1, 4],
+    arbitrary: fc.nat(8),
+    draws: 8,
+    async predicate(count, observe) {
+      const prefix = '# padding\n'.repeat(count);
+      for (const [keyword, query] of [
+        ['fragment', '{...F} fragment F on Q {x}'],
+        ['on', '{... on Q {x}}'],
+      ]) {
+        for (const delta of [-1, 0]) {
+          const runner = api.createRunner({
+            schema: tiny,
+            security: { limits: { maxNameCodeUnits: keyword.length + delta } },
+          });
+          const { phase, result } = await runner.run({ query: prefix + query });
+          observe('keyword', phase);
+          if (delta < 0) {
+            assert.equal(phase, 'parse');
+            assert.match(result.errors[0].message, /maxNameCodeUnits/);
+          } else assert.equal(phase, 'execution');
+        }
+      }
+      const runner = api.createRunner({
+        schema: tiny,
+        security: { limits: { maxSyntaxNesting: 1 } },
+      });
+      for (const opener of ['[', '(', '{']) {
+        const { phase, result } = await runner.run({ query: prefix + '{ ' + opener });
+        observe('nesting', phase);
+        assert.equal(phase, 'parse');
+        assert.match(result.errors[0].message, /maxSyntaxNesting/);
+      }
+      const { phase } = await runner.run({ query: prefix + '{ x }' });
+      observe('ordinary', phase);
+      assert.equal(phase, 'execution');
+    },
+  });
+
   property({
     name: 'grammar rejection and recovery',
     states: ['query', 'schema', 'constant', 'recovered'],
@@ -292,6 +336,7 @@ export function grammarProperties({ property }) {
     ...matrix({
       entry: [
         'type T',
+        'type Root { """one\ntwo""" item: Int }',
         'interface T',
         'enum E',
         'input In',
@@ -322,6 +367,7 @@ export function grammarProperties({ property }) {
     'union V = | A | B',
     'extend union U = A | B',
     'type T',
+    'type Root { """one\ntwo""" item: Int }',
     'type T implements & A & B { "doc" field(x: [Int!] = [1]): Int }',
     'extend type T implements C',
     'extend interface I @tag',

@@ -9,6 +9,107 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { matrix } from '../harness/property.mjs';
 
 export function builderTypeProperties({ property }) {
+  // @ref LLP 0019#inputs-and-defaults
+  const inputs = matrix({
+    oneOf: [false, true],
+    nonNull: [false, true],
+    hasDefault: [false, true],
+    deprecated: [false, true],
+  });
+  property({
+    name: 'builder input constraints',
+    states: ['required', 'choice', 'constructed', 'argument'],
+    examples: inputs.examples.map(row => [row, 0]),
+    arbitrary: fc.tuple(inputs.arbitrary, fc.integer({ min: -100, max: 100 })),
+    draws: 16,
+    predicate([{ oneOf, nonNull, hasDefault, deprecated }, n], observe) {
+      const t = createBuilder();
+      const options = {
+        nonNull,
+        ...(hasDefault && { default: n }),
+        ...(deprecated && { deprecationReason: 'old' }),
+      };
+      const Input = t.inputRef()('Input');
+      const input = () => t.input(Input, { oneOf, fields: f => ({ x: f.int(options) }) });
+      const field = () =>
+        t.object(t.objectRef()('Query'), {
+          fields: f => ({ x: f.int({ args: { x: t.arg({ type: t.int, ...options }) } }) }),
+        });
+      if (deprecated && nonNull && !hasDefault) {
+        observe('required', true);
+        assert.throws(input, /Input.x: required inputs cannot be deprecated/);
+        assert.throws(field, /Argument x: required inputs cannot be deprecated/);
+        return;
+      }
+      const query = field();
+      observe('argument', nonNull);
+      if (oneOf && (nonNull || hasDefault)) {
+        observe('choice', nonNull);
+        assert.throws(input, /OneOf fields must be nullable without defaults/);
+        return;
+      }
+      const rendered = parseSchema(printSDL(t.schema({ query, types: [input()] })));
+      const [object, arg] = ['Input', 'Query'].map(
+        name => rendered.definitions.find(d => d.name === name).fields[0],
+      );
+      observe('constructed', object.name);
+      assert.deepEqual(object, arg.arguments[0]);
+      assert.equal(object.defaultValue?.value, hasDefault ? String(n) : undefined);
+      assert.equal(object.directives.length, Number(deprecated));
+    },
+  });
+
+  // @ref LLP 0019#definitions-and-root-roles
+  property({
+    name: 'builder repeated fragments',
+    states: ['merged', 'routed', 'duplicate', 'copy'],
+    examples: [2, 3, 5],
+    arbitrary: fc.integer({ min: 2, max: 8 }),
+    draws: 6,
+    async predicate(count, observe) {
+      const t = createBuilder();
+      const Query = t.objectRef()('Query');
+      const fields = Array.from({ length: count }, (_, i) => 'n' + i);
+      const defs = fields.map((name, i) =>
+        t.object(Query, { fields: f => ({ [name]: f.int({ resolve: () => i }) }) }),
+      );
+      const args = { query: defs[0], types: defs.slice(1) };
+      const bundle = t.schema(args);
+      const result = await execute({ ...bundle, document: parse('{ ' + fields.join(' ') + ' }') });
+      observe('merged', Object.keys(result.data));
+      assert.deepEqual(Object.keys(result.data), fields);
+      observe('routed', Object.values(result.data));
+      assert.deepEqual(
+        Object.values(result.data),
+        fields.map((_, i) => i),
+      );
+      const Input = t.inputRef()('Input');
+      const parts = fields.map(name => t.input(Input, { fields: f => ({ [name]: f.int() }) }));
+      observe('duplicate', parts.length);
+      assert.throws(
+        () => t.schema({ ...args, types: [...args.types, ...parts] }),
+        /Duplicate input definition/,
+      );
+      const name = fields[count - 1];
+      observe('copy', name);
+      assert.throws(
+        () => t.input(Input, { fields: f => ({ [name]: { ...f.int() } }) }),
+        /original input field/,
+      );
+      assert.throws(
+        () => t.object(Query, { fields: f => ({ [name]: { ...f.int() } }) }),
+        /original output field/,
+      );
+      assert.throws(
+        () =>
+          t.object(Query, {
+            fields: f => ({ x: f.int({ args: { [name]: { ...t.arg({ type: t.int }) } } }) }),
+          }),
+        /original input field/,
+      );
+    },
+  });
+
   // @ref LLP 0019#development-sdl-saving
   const completions = ['sync', 'promise', 'thenable', 'throw', 'reject'];
   property({
