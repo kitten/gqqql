@@ -473,9 +473,11 @@ assertions under one law named `assertions`. Calibration requires that law
 to detect each control. Inspect the witness and checkpoint to confirm
 which assertion failed before crediting a specific rule.
 
-In `.scratch/bounds/gaps-*/`, `groups.md` groups missed calls by name and ranks
-them by affected files, then sites. Check whether calls with the same name
-share a receiver. See `summary.md` or `results.json` for verdicts and `runner.log`
+In `.scratch/bounds/gaps-*/`, `groups.md` groups missed calls by callee
+expression and ranks them by affected files, then sites. A matching receiver
+expression can denote different objects. Use the listed `pnpm bounds trace`
+commands to inspect the unmodified history for an assertion failure. Confirm
+the trigger and effect in that history, then rerun the mutation separately. See `summary.md` or `results.json` for verdicts and `runner.log`
 for failures. For multiple batches, `summary.md` links to the individual
 reports under `part-*/` and `groups.md` ranks gaps across the entire selection.
 

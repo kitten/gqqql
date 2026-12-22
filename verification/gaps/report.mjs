@@ -31,15 +31,15 @@ export function checkReport(report, ids, required = []) {
   assert.equal(missed.length, 0, 'Controls without assertion failures: ' + missed.join(', '));
 }
 
-function callName(text) {
+function callTarget(text) {
   const file = ts.createSourceFile('call.ts', text, ts.ScriptTarget.Latest);
   const expression = file.statements[0]?.expression;
   if (!expression || !ts.isCallExpression(expression)) return;
   let target = expression.expression;
   while (ts.isParenthesizedExpression(target) || ts.isNonNullExpression(target))
     target = target.expression;
-  if (ts.isPropertyAccessExpression(target)) return target.name.text;
-  if (ts.isIdentifier(target)) return target.text;
+  if (ts.isPropertyAccessExpression(target) || ts.isIdentifier(target))
+    return target.getText(file).replace(/\s+/g, ' ');
 }
 
 function missed(row) {
@@ -49,7 +49,7 @@ function missed(row) {
 export function groups(results) {
   const byName = new Map();
   for (const row of results) {
-    const callee = row.operator === 'delete-call' && callName(row.original);
+    const callee = row.operator === 'delete-call' && callTarget(row.original);
     const name = callee ? callee + '()' : row.operator + ' in ' + row.source + '#' + row.function;
     if (!byName.has(name)) byName.set(name, []);
     byName.get(name).push(row);
@@ -98,7 +98,7 @@ export function summarize(report) {
     '',
     describe(report),
     '',
-    'Ranked by files with missed mutations, then by misses. Call names can include unrelated receivers.',
+    'Ranked by files with missed mutations, then by misses. Receivers are grouped by expression, not by runtime identity.',
     '',
   ];
   for (const [label, mixed] of [
@@ -143,5 +143,23 @@ export function summarize(report) {
       );
     lines.push('');
   }
+  const traces = [];
+  for (const row of report.results.filter(assertionKill)) {
+    for (const route of row.by ?? []) {
+      const match = /^(bounds-[\w.-]+) > seed (-?\d+) input (\d+)$/.exec(route);
+      if (!match) continue;
+      const [, id, seed, index] = match;
+      traces.push('- `' + row.id + '` — `pnpm bounds trace ' + id + ' ' + index + ' --seed=' + seed + '`');
+    }
+  }
+  if (traces.length)
+    lines.push(
+      '## Histories reporting assertion failures',
+      '',
+      'These commands show the original inputs on the current source. Rerun the mutation separately to reproduce its verdict.',
+      '',
+      ...traces,
+      '',
+    );
   return lines.join('\n');
 }

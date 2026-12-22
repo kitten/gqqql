@@ -86,16 +86,16 @@ test('summarize replayable gaps separately from successful controls and work lim
 
 test('rank missed calls across files, retaining caught siblings and separating crashes', () => {
   const results = [
-    row('a?.read!();'),
+    row('read!();'),
     row('read()', 'unreached', 'b.ts'),
-    { ...row('this.read()', 'killed'), laws: ['assertions'] },
-    { ...row('(x.read)()', 'killed', 'c.ts'), laws: ['bounded work'] },
+    { ...row('read()', 'killed'), laws: ['assertions'] },
+    { ...row('(read)()', 'killed', 'c.ts'), laws: ['bounded work'] },
     row('read()', 'crashed', 'd.ts'),
     row('read()', 'timeout', 'e.ts'),
     row('read()', 'setup-error', 'f.ts'),
     row('a.stop()'),
     row('b.stop()'),
-    row('c.stop()'),
+    row('b.stop()'),
     row('table[key]()'),
     row('this.#call()'),
     row('finish()', 'killed'),
@@ -111,10 +111,10 @@ test('rank missed calls across files, retaining caught siblings and separating c
     assertions: 1,
     other: 3,
   });
-  assert.equal(second.name, 'stop()');
+  assert.equal(second.name, 'b.stop()');
   assert.deepEqual(
     rest.map(r => r.name),
-    ['#call()', 'delete-call in a.ts#f'],
+    ['a.stop()', 'delete-call in a.ts#f', 'this.#call()'],
   );
   const text = summarize({ run: { inputs: 'test' }, results });
   assert.match(
@@ -177,4 +177,18 @@ test('validate mutation scope before creating a report or starting Vitest', () =
     ['--source', 'packages/runtime/src/runner.ts', '--only', id],
   ])
     assert.throws(() => gapOptions(args));
+});
+
+test('group calls by receiver and preserve the exact assertion history for inspection', () => {
+  const results = [
+    row('reader?.next!()'),
+    row('other.next()'),
+    { ...row('reader?.next()', 'killed'), laws: ['assertions'], by: ['bounds-read > seed -7 input 31'] },
+    { ...row('other.next()', 'killed'), laws: ['bounded work'], by: ['bounds-read > seed 99 input 0'] },
+  ];
+  const report = summarize({ run: { inputs: 'test' }, results });
+  assert.match(report, /reader\?\.next\(\)/);
+  assert.match(report, /other\.next\(\)/);
+  assert.match(report, /pnpm bounds trace bounds-read 31 --seed=-7/);
+  assert.doesNotMatch(report, /--seed=99/);
 });
