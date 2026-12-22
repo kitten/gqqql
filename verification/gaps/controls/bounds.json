@@ -78,5 +78,69 @@
     "replace": "if (head.outcome && 'value' in head.outcome) publish(); else queueMicrotask(publish);",
     "author": "gqqql verification",
     "intent": "Publish a buffered result before the first reader can unsubscribe"
+  },
+  {
+    "id": "builder-arity",
+    "source": "packages/builder/src/runtime.ts",
+    "find": "output.resolve.length < 4",
+    "replace": "output.resolve.length <= 4",
+    "author": "gqqql verification",
+    "intent": "Route a four-parameter resolver through the plain registry"
+  },
+  {
+    "id": "builder-zero-default",
+    "source": "packages/builder/src/runtime.ts",
+    "find": "const value = options.default;",
+    "replace": "const value = options.default === 0 ? undefined : options.default;",
+    "author": "gqqql verification",
+    "intent": "Discard a zero argument default"
+  },
+  {
+    "id": "builder-copied-expression",
+    "source": "packages/builder/src/runtime.ts",
+    "find": "current[ownerTag] !== current ||",
+    "replace": "current[ownerTag] === undefined ||",
+    "author": "gqqql verification",
+    "intent": "Trust copied builder type expressions"
+  },
+  {
+    "id": "visitor-resume",
+    "source": "packages/visitor/src/index.ts",
+    "find": "previous.next.index < skipped.index",
+    "replace": "previous.next.index > skipped.index",
+    "author": "gqqql verification",
+    "intent": "Restore skipped visitors out of callback order"
+  },
+  {
+    "id": "visitor-fold-root",
+    "source": "packages/visitor/src/index.ts",
+    "find": "return replacement ?? result;",
+    "replace": "return replacement ?? root;",
+    "author": "gqqql verification",
+    "intent": "Discard descendant edits when the root folder returns undefined"
+  },
+  {
+    "id": "ast-inline-selection",
+    "source": "packages/ast/src/index.ts",
+    "find": "node.kind === Kind.InlineFragment",
+    "replace": "false",
+    "author": "gqqql verification",
+    "intent": "Omit inline fragments from the native selection guard"
+  },
+  {
+    "id": "error-cause",
+    "source": "packages/errors/src/index.ts",
+    "find": "causes.set(response, error.cause)",
+    "replace": "causes.set(error, error.cause)",
+    "author": "gqqql verification",
+    "intent": "Associate the cause with the input record instead of the response"
+  },
+  {
+    "id": "error-column",
+    "source": "packages/errors/src/index.ts",
+    "find": "source.codePointAt(index)! > 0xffff",
+    "replace": "source.charCodeAt(index) > 0xffff",
+    "author": "gqqql verification",
+    "intent": "Count UTF-16 units in the native syntax column"
   }
 ]

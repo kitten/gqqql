@@ -23,6 +23,10 @@ for (const spec of cases) {
       limits: 'The generated examples and seeded draws for this property.',
     },
     owns: [
+      'packages/ast/src/index.ts',
+      'packages/builder/src/print.ts',
+      'packages/builder/src/runtime.ts',
+      'packages/errors/src/index.ts',
       'packages/execution/src/deadline.ts',
       'packages/execution/src/engine.ts',
       'packages/execution/src/incremental.ts',
@@ -51,6 +55,7 @@ for (const spec of cases) {
       'packages/validation/src/admission.ts',
       'packages/values/src/input.ts',
       'packages/values/src/scalars.ts',
+      'packages/visitor/src/index.ts',
     ],
     histories: spec.histories,
     label: spec.label,

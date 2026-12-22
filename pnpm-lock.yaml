@@ -577,6 +577,9 @@ importers:
       '@gqqql/validation':
         specifier: workspace:*
         version: link:../packages/validation
+      '@gqqql/visitor':
+        specifier: workspace:*
+        version: link:../packages/visitor
       '@tanstack/oracles':
         specifier: 0.0.8
         version: 0.0.8(fast-check@4.11.1)(vitest@4.1.12)

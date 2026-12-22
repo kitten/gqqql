@@ -27,6 +27,7 @@
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
     "@gqqql/validation": "workspace:*",
+    "@gqqql/visitor": "workspace:*",
     "@tanstack/oracles": "0.0.8",
     "fast-check": "4.11.1",
     "tla-ts": "0.0.24",

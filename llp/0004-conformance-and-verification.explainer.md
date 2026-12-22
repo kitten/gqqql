@@ -400,6 +400,19 @@ nullability and array shape before printing and reparsing. Vary names and
 ignored characters. A round trip can preserve an incorrect interpretation,
 so retain independent grammar examples.
 
+Review the [public entry points](../verification/bounds/README.md) when adding
+mutation ownership. Keep erased contracts in type tests and exercise runtime
+witnesses through supported imports.
+
+- [Builder](../verification/bounds/builder.mjs) checks [resolver routing](0019-code-first-builder.guide.md#fields-scalar-shorthand-overloads-and-policies),
+  argument presence and values, nested type SDL and rejection of copied expressions.
+- [Visitor](../verification/bounds/visitor.mjs) checks native guards by position,
+  [independent callback control](0006-query-parser.guide.md#design-notes) by path
+  and phase, and bottom-up edits with structural sharing.
+- [Error records](../verification/bounds/inventory-errors.mjs) check native
+  [locations and cause identity](0003-package-architecture.explainer.md#error-records)
+  across formatting, copying and serialization.
+
 ### Compatibility boundaries
 
 The [compatibility properties](../verification/bounds/compatibility.mjs) exercise
@@ -462,7 +475,7 @@ run on temporary copies. Run `--list` and `--controls` separately.
 
 | Command | Selection |
 | --- | --- |
-| `pnpm bounds gaps --controls` | [Calibration faults](../verification/gaps/controls/bounds.json) for cancellation, buffered delivery, resolver reads and pre-write admission. Each must trigger an assertion. |
+| `pnpm bounds gaps --controls` | [Calibration faults](../verification/gaps/controls/bounds.json) for cancellation, buffered delivery, resolver reads, pre-write admission, builder contracts, AST traversal and error records. Each must trigger an assertion. |
 | `pnpm bounds gaps` | Delete calls across all declared files. |
 | `pnpm bounds gaps --source packages/runtime/src/batching.ts` | Restrict the survey to listed paths, separated by commas. |
 | `pnpm bounds gaps --sample 2` | Take a fixed sample of up to two mutations per file across all operators. |
