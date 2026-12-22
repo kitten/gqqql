@@ -178,5 +178,10 @@ pnpm bounds gaps --source packages/runtime/src/batching.ts --sample 2
 Open `groups.md` for the overall ranking and `summary.md` for details.
 Large surveys link to individual batches. Copy a mutation ID into
 `pnpm bounds gaps --only ID` to repeat it. For discovery reports, include
-the printed `--seed=N` to replay the same inputs. See [mutation gaps](../llp/0004-conformance-and-verification.explainer.md#mutation-gaps)
+the printed `--seed=N` to replay the same inputs. The survey groups inputs
+to reduce worker memory. Use the trace command in `groups.md` for the exact
+assertion failure. Add `--individual` to audit reach, timeouts and work
+limits one input per test. Calibration checks the recorded witnesses by
+default. Run `pnpm bounds gaps --controls --individual` to exercise the
+full fixed suite against those faults. See [mutation gaps](../llp/0004-conformance-and-verification.explainer.md#mutation-gaps)
 for the full survey and how to interpret the results.

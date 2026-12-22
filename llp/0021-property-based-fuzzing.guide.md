@@ -125,10 +125,13 @@ failure if cleanup also fails.
 ## Replay and shrink
 
 Record the property name, seed, fast-check path and printable input.
-Keep the revision and dependency pins with the report. Replay with the
-original generator and examples, the saved `seed` and `path`, and
-`endOnFailure: true`. Reject a changed input. Recheck the minimized case
-against the original contract.
+Keep the revision and dependency pins with the report. Use `fc.sample`
+with the original arbitrary, examples, saved `seed`, `path` and `numRuns: 1`.
+Require exactly one input and check its identity before running the predicate.
+For a single-argument property, pass it to `fc.check` as `examples: [[input]]`
+with one run, no skips, `endOnFailure: true` and no path. Supplying a shrink
+path directly to `fc.check` can run sibling candidates after the selected
+input passes. Test the invocation count on both failing and passing replays.
 
 Preserve the failing checkpoint and distinguish an assertion from a crash
 when shrinking. Give independent observations separate checkpoints.
