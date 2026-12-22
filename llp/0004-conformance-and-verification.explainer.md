@@ -298,7 +298,7 @@ membership such as the running subscription set to the model checker.
 
 ### TypeScript inputs
 
-The input compiler takes a strict
+The [input compiler](../verification/harness/inputs.mjs) takes a strict
 TypeScript program and a type or parameter symbol. Pass the symbol for
 an optional argument. Reading just its non-nullable type loses omission
 and nullability. Keep an omitted argument or field distinct from an own
@@ -315,7 +315,7 @@ Unresolved types and unhandled domains fail collection. Representatives
 bound the input space. TypeScript cannot determine which runtime effects
 are correct.
 
-The planner enumerates up to
+The [planner](../verification/harness/combinations.mjs) enumerates up to
 64 combinations per input by default. Above that threshold it covers every
 choice and compatible pair. The default budget of 50,000 choices plus
 pairs fails closed. Seeded draws vary all fields beyond the mandatory
@@ -327,7 +327,7 @@ generated argument list. Each mandatory fixture runs against every
 planned row. Check registered domains with `checkInputUsage`, verify
 the executed examples against the required choices and reject predicates
 that skip invocation. The driver still owns which API to call and the
-assertions about observable effects. Keep harness regressions
+assertions about observable effects. Keep [harness regressions](../verification/__tests__/typescript-inputs.test.mjs)
 independent of the product.
 
 The runner projections and
