@@ -443,7 +443,7 @@ test('the LLP gate checks directory spelling, references and explicit rejected-t
     const method = readFileSync(join(root, 'llp/0002-using-llp.guide.md'), 'utf8');
     const example = /```md\n([\s\S]*?)```/.exec(method)[1];
     const closing = join(docs, '0042-closing.guide.md');
-    writeFileSync(closing, example);
+    writeFileSync(closing, example.replace('NNNN', '0042'));
     writeFileSync(join(scratch, 'close.ts'), '// @' + 'ref LLP 0042#closing\n');
     const consumer = join(scratch, 'packages/example/README.md');
     mkdirSync(join(scratch, 'packages/example'), { recursive: true });
@@ -472,7 +472,7 @@ test('the LLP gate checks directory spelling, references and explicit rejected-t
       '[Entry](<../AGENTS.md#entry-point> "Title with #fragment")',
     ].join('\n'));
     expect(verify().status).toBe(0);
-    writeFileSync(closing, example.replace('## Closing', '## Shutdown') + `[Source](${published}close.ts)\n`);
+    writeFileSync(closing, example.replace('NNNN', '0042').replace('## Closing', '## Shutdown') + `[Source](${published}close.ts)\n`);
     writeFileSync(consumer, readFileSync(consumer, 'utf8').replace('close.ts', 'removed.ts')
       + `\n[Directory](${published}llp/)\n`);
     writeFileSync(guide, [

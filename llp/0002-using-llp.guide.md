@@ -20,7 +20,8 @@ The adopting repository chooses its owners, paths, commands and review rules.
    Extend an existing owner for a narrower change.
 4. Choose an unused four-digit number. Keep it for the life of the decision
    and retire it with the document. When importing a guide, resolve number
-   collisions once and update its references.
+   collisions once and update its references. A private contributor handbook
+   can keep reusable methods unnumbered outside the published index.
 
 Use `NNNN-slug.explainer.md` for what a system promises and why. Start with
 who acts, under which conditions and what an observer can see. Use
@@ -28,7 +29,7 @@ who acts, under which conditions and what an observer can see. Use
 and the expected result beside it. Keep headings stable.
 
 ```md
-# LLP 0042: Closing a resource
+# LLP NNNN: Closing a resource
 
 **Type:** Guide\
 **Status:** Active\
@@ -62,7 +63,9 @@ stronger requirements in their local owner. Check references from source,
 generated indexes and published examples as well as Markdown links.
 Keep local anchor aliases and source attribution checks in the adopting
 repository. Compare the evidence a reader can retrieve before and after
-the move, including from any installed package.
+the move, including from any installed package. If examples supply citations
+to a generated index, compare the returned citations for every affected
+claim. A link can still resolve after its evidence has disappeared.
 
 ## Connect claims to evidence
 
@@ -99,7 +102,9 @@ Retain exceptions and limits beside the claims they qualify.
 ## References
 
 Cite a non-obvious invariant near its implementation with a sparse reference
-such as `@ref LLP 0042#closing`. Move the reference when ownership moves.
+such as `@ref LLP NNNN#closing`. Substitute the owning number and anchor.
+A checker may read literal references inside examples. Move the reference
+when ownership moves.
 Keep numbered documents self-contained or link to repository artifacts.
 Route external material through the reference index. Attribute summaries,
 date snapshots and mark claims that still need verification.
