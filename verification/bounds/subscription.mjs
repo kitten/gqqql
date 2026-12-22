@@ -159,6 +159,10 @@ export function subscriptionProperties({ api, schema, property }) {
     name: 'subscription active cleanup',
     states: ['started', 'cancelled', 'reads', 'released'],
     arbitrary: fc.tuple(fc.integer({ min: 1, max: 8 }), fc.boolean()),
+    axes: ([count, abort]) => ({
+      count: count === 1 ? '1' : count <= 3 ? 'small' : 'wide',
+      abort,
+    }),
     examples: [
       [1, false],
       [2, true],

@@ -23,6 +23,13 @@ export function runtimeProperties(suite) {
     name: 'runtime operation observation',
     states: ['cold', 'warm', 'host failure', 'success'],
     arbitrary: fc.tuple(selections.arbitrary, fc.integer({ min: 1, max: 4 })),
+    axes: ([{ transport, batch, trusted, failure }, width]) => ({
+      transport,
+      batch,
+      trusted,
+      failure,
+      width,
+    }),
     examples: selections.examples.map(row => [row, 2]),
     async predicate([{ transport, batch, trusted, failure }, width], observe) {
       const query = 'query Read { two } mutation Write { one }';
@@ -189,6 +196,10 @@ export function runtimeProperties(suite) {
     name: 'runtime WebSocket publication',
     states: ['selection', 'input', 'observer', 'resolver', 'cancel', 'backpressure', 'reuse'],
     arbitrary: fc.tuple(publications.arbitrary, fc.string({ minLength: 1, maxLength: 8 })),
+    axes: ([row, id]) => ({
+      ...row,
+      special: /["\\\s]/.test(id),
+    }),
     examples: [' ', 'id"\\'].flatMap(id => publications.examples.map(row => [row, id])),
     async predicate([{ mode, phases }, id], observe) {
       const metadata = {};

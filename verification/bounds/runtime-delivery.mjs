@@ -25,6 +25,10 @@ export function deliveryProperties({ api, schema, property }) {
       mode: fc.constantFrom(...modes),
       width: fc.integer({ min: 2, max: 18 }),
     }),
+    axes: ({ mode, width }) => ({
+      mode,
+      band: width <= 4 ? 'small' : width <= 10 ? 'mid' : 'wide',
+    }),
     examples: matrix({ mode: modes, width: [2, 16] }).examples,
     async predicate({ mode, width }, observe) {
       const causes = Array.from({ length: width }, (_, i) =>
@@ -95,6 +99,11 @@ export function deliveryProperties({ api, schema, property }) {
     name: 'runtime streamed error placement',
     states: ['initial', 'formatter', 'patch', 'completion'],
     arbitrary: fc.tuple(formats.arbitrary, fc.nat(6)),
+    axes: ([{ required, mode }, start]) => ({
+      required,
+      mode,
+      start: start === 0 ? '0' : start <= 2 ? 'small' : 'late',
+    }),
     examples: formats.examples.flatMap(row => [
       [row, 0],
       [row, 1],
@@ -187,6 +196,7 @@ export function deliveryProperties({ api, schema, property }) {
     name: 'runtime Fetch stream ownership',
     states: ['delivery', 'blocked', 'closed', 'late'],
     arbitrary: fc.tuple(ownership.arbitrary, fc.integer({ min: 1, max: 4 })),
+    axes: ([{ owner, cleanup }, count]) => ({ owner, cleanup, count }),
     examples: ownership.examples.map(row => [row, 1]),
     async predicate([{ owner, cleanup }, count], observe) {
       const controller = new AbortController();

@@ -23,6 +23,12 @@ export function schemaProperties({ api, property }) {
     states: ['parent', 'implementation', 'child', 'sibling'],
     examples: edits.examples.map(edit => ({ edit, count: 1 })),
     arbitrary: fc.record({ edit: edits.arbitrary, count: fc.integer({ min: 1, max: 8 }) }),
+    axes: ({ edit: { warm, imported, field }, count }) => ({
+      warm,
+      imported,
+      field,
+      count: count === 1 ? '1' : count <= 3 ? 'small' : 'wide',
+    }),
     predicate({ edit: { warm, imported, field }, count }, observe) {
       const names = Array.from({ length: count }, (_, i) => 'x' + i);
       const fields = names.map(name => name + ': Int');

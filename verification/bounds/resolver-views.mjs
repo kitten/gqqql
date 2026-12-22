@@ -19,6 +19,13 @@ export function viewProperties({ api, property }) {
     states: ['dispatch', 'concrete', 'union', 'previous'],
     examples: forms.examples.map(row => [row, [true, false]]),
     arbitrary: fc.tuple(forms.arbitrary, fc.array(fc.boolean(), { minLength: 1, maxLength: 6 })),
+    axes: ([{ alias, show, promised }, types]) => ({
+      alias,
+      show,
+      promised,
+      mix: types.every(Boolean) ? 'allA' : types.some(Boolean) ? 'mixed' : 'allB',
+      len: types.length === 1 ? '1' : types.length <= 3 ? 'small' : 'wide',
+    }),
     draws: 16,
     async predicate([{ alias, show, promised }, types], observe) {
       const second = alias ? 'other' : 'pair';
@@ -112,6 +119,12 @@ export function viewProperties({ api, property }) {
       fc.constantFrom(...modes),
       fc.integer({ min: 1, max: 5 }),
     ),
+    axes: ([width, offset, mode, count]) => ({
+      band: width <= 7 ? 'narrow' : width <= 20 ? 'mid' : 'wide',
+      offset,
+      mode,
+      count: count === 1 ? '1' : count <= 3 ? 'small' : 'multi',
+    }),
     draws: 20,
     async predicate([width, offset, mode, count], observe) {
       const names = Array.from({ length: width }, (_, i) => keys[(offset + i) % keys.length]);
@@ -182,6 +195,12 @@ export function viewProperties({ api, property }) {
     states: ['keys', 'data', 'lifetime'],
     examples: routes.examples.map(route => [route, [2, 1, 2, 3]]),
     arbitrary: fc.tuple(routes.arbitrary, fc.array(fc.nat(4), { minLength: 1, maxLength: 10 })),
+    axes: ([{ mode, promised }, ids]) => ({
+      mode,
+      promised,
+      dups: new Set(ids).size < ids.length,
+      len: ids.length === 1 ? '1' : ids.length <= 4 ? 'small' : 'wide',
+    }),
     draws: 24,
     async predicate([{ mode, promised }, ids], observe) {
       const seen = [];

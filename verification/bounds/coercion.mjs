@@ -140,6 +140,11 @@ export function coercionProperties({ api, property }) {
       n: fc.integer(),
       index: fc.nat(6),
     }),
+    axes: ({ point, wrapped, index }) => ({
+      point,
+      wrapped,
+      pos: index === 0 ? 'start' : index <= 2 ? 'mid' : 'end',
+    }),
     predicate({ n, index, point, wrapped }, observe) {
       const plan = compile('Tree');
       const item = { n };
