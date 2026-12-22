@@ -47,7 +47,16 @@ export function boundsTests(
           paths.slice(0, spec.examples.length),
           spec.model.plans.map(p => p.path),
         );
-        reports[spec.model.name] = coverage(spec.model, paths);
+        const summary = coverage(spec.model, paths);
+        reports[spec.model.name] =
+          summary.totalEdges > 5000
+            ? {
+                ...summary,
+                missing: summary.missing.filter(e => e.reason === 'unvisited'),
+                outsideDriverEdges: summary.missing.filter(e => e.reason !== 'unvisited').length,
+                nodes: undefined,
+              }
+            : summary;
       }
       if (!failure) return;
       const { witness, error } = failure;

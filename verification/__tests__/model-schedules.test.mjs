@@ -31,7 +31,10 @@ test('the projection rejects gaps, disconnected paths and duplicates', () => {
 test('mandatory paths and seeded walks follow the checked graph from an initial state', () => {
   assert.deepEqual(models.map(spec => spec.model.name).sort(), [
     'AsyncCursor',
+    'BatchSignals',
+    'DeliveryDeadline',
     'HttpBatch',
+    'IncrementalLifecycle',
     'Registration',
     'StreamNullable',
     'StreamRequired',

@@ -215,6 +215,19 @@ shrink toward shorter legal paths. Use the usual replay and trace commands, for 
   rule with the served operation for disabled caching and for seeded
   single- and multi-operation documents. Recipe use, eviction and schema
   replacement remain outside this observation.
+- [BatchSignals](../verification/bounds/batch-signal-schedules.mjs) runs
+  `BatchSignals.tla` over three rows across two nullable parents with mixed
+  synchronous outcomes, pending row settlements, parent cancellations and
+  disconnects, checking per-row and shared batch signal aborts.
+- [DeliveryDeadline](../verification/bounds/deadline-schedules.mjs) runs
+  `DeliveryDeadline.tla` across incremental and subscription deliveries,
+  checking input timeouts, list-admission expiry with fast arrays, generic
+  iterables and loaders, non-null bubbling and disconnects.
+- [IncrementalLifecycle](../verification/bounds/incremental-lifecycle-schedules.mjs)
+  runs `IncrementalLifecycle.tla` over sibling `@defer` and `@stream` units in
+  both announcement orders, checking synchronous defer invalidation, flush
+  window timers, early `return()`, deadline expiry and `maxFieldErrors`
+  termination.
 
 Use the default `traversal: 'paths'` to enumerate complete acyclic schedules.
 For cyclic projections, set `traversal: 'pairs'` and provide a driver that

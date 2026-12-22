@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import { asyncCursor } from './cursor-schedules.mjs';
+import { batchSignals } from './batch-signal-schedules.mjs';
+import { deliveryDeadline } from './deadline-schedules.mjs';
+import { incrementalLifecycle } from './incremental-lifecycle-schedules.mjs';
 import { registration } from './registration-schedules.mjs';
 import { beforeNextTurn } from './schedule-helpers.mjs';
 import { streamBatch, streamStates } from './stream-schedules.mjs';
@@ -34,6 +37,9 @@ export const drivers = {
     run: runBatch,
     states: ['first worker', 'release', 'disconnect', 'disconnected', 'completed'],
   },
+  BatchSignals: batchSignals,
+  DeliveryDeadline: deliveryDeadline,
+  IncrementalLifecycle: incrementalLifecycle,
 };
 
 // @ref LLP 0009#subscription-source-failures
