@@ -577,6 +577,9 @@ importers:
       '@gqqql/validation':
         specifier: workspace:*
         version: link:../packages/validation
+      '@gqqql/values':
+        specifier: workspace:*
+        version: link:../packages/values
       '@gqqql/visitor':
         specifier: workspace:*
         version: link:../packages/visitor

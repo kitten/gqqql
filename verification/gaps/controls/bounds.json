@@ -334,5 +334,29 @@
     "replace": "value",
     "author": "gqqql verification",
     "intent": "Ignore the configured page size ceiling"
+  },
+  {
+    "id": "batch-signal-scope",
+    "source": "packages/execution/src/engine.ts",
+    "find": "shared.positions = pendingPositions;",
+    "replace": "shared.positions = positions;",
+    "author": "gqqql verification",
+    "intent": "Count synchronous rows as live subscribers after the batch returns pending entries"
+  },
+  {
+    "id": "stream-batch-cap",
+    "source": "packages/execution/src/incremental.ts",
+    "find": "const streamBatchSize = 64;",
+    "replace": "const streamBatchSize = 65;",
+    "author": "gqqql verification",
+    "intent": "Publish a synchronous patch past the 64-item boundary"
+  },
+  {
+    "id": "native-promises-only",
+    "source": "packages/execution/src/resolver-values.ts",
+    "find": "return typeof (value as PromiseLike<T>).then === 'function';",
+    "replace": "return value instanceof Promise;",
+    "author": "gqqql verification",
+    "intent": "Skip subscription to non-native thenable resolver results"
   }
 ]

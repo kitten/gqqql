@@ -348,9 +348,21 @@ membership such as the running subscription set to the model checker.
   release. Also test cancellation during final formatting.
 - [Resolver checks](../verification/bounds/resolver.mjs) observe
   [live registry reads](0009-execution.guide.md#executor) separately from returned data.
-- [Overlapping subscription reads](../verification/bounds/subscription.mjs)
-  vary the order of event completion. Check [serialized pulls](0009-execution.guide.md#subscription-source-failures),
-  one per read, and ordered delivery to the corresponding reader.
+- [Execution](../verification/bounds/execution.mjs) changes resolver bindings
+  between cold and warm requests. Check [dispatch](0009-execution.guide.md#executor)
+  across live parents, aliased paths, per-row and shared signals, and mixed
+  synchronous, promised and thenable results. Check all five built-in scalars
+  through public result plans and list completion. Distinguish caller abort from
+  [expiry during input preparation](0018-runner-security.guide.md#execution-and-delivery).
+- [Incremental execution](../verification/bounds/execution-stream.mjs) checks
+  [publication](0010-incremental-delivery.guide.md#execution-and-validation-decisions)
+  around the 64-item batch limit. Check item and source failures, cursor closure,
+  pruning beneath a failed defer and completion of sibling streams in the payload
+  that reports a deferred timeout.
+- [Subscription reads](../verification/bounds/subscription.mjs) vary the order of
+  event completion. Check [serialized pulls](0009-execution.guide.md#subscription-source-failures),
+  one per read, ordered delivery to the corresponding reader, cancellation of
+  every active event and terminal reads after return, failure or exhaustion.
 - [Cancellation](../verification/bounds/cancellation.mjs) suspends work during
   [registration](0015-trusted-documents.guide.md#runner-admission-policy),
   [execution](0018-runner-security.guide.md#execution-and-delivery) and
