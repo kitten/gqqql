@@ -126,21 +126,51 @@ export function runCoverage(
   examples,
   requested = process.env.GQQQL_FUZZ_SEED ?? String(defaultSeed),
   uniform = false,
+  feedback = false,
 ) {
   if (process.env.GQQQL_FUZZ_REPLAY)
     throw new Error('Unset GQQQL_FUZZ_REPLAY to cover the entire bounds suite');
   const out = reportDirectory('coverage');
   const seed = requested === 'random' ? randomInt(2 ** 31) : parseSeed(requested);
-  console.log('Bounds coverage seed ' + seed + (uniform ? ' (uniform)' : ' (guided)'));
+  const mode = uniform ? ' (uniform)' : feedback ? ' (feedback)' : ' (guided)';
+  console.log('Bounds coverage seed ' + seed + mode);
   writeFileSync(
     join(out, 'run.json'),
-    JSON.stringify({ seed, examples: Boolean(examples), uniform: Boolean(uniform) }) + '\n',
+    JSON.stringify({
+      seed,
+      examples: Boolean(examples),
+      uniform: Boolean(uniform),
+      feedback: Boolean(feedback),
+    }) + '\n',
   );
-  const bounds = measure(out, 'bounds', ['--project', 'bounds'], {
-    GQQQL_FUZZ_SEED: String(seed),
-    GQQQL_EXPLORATION: join(out, 'exploration.json'),
-    GQQQL_SAMPLING: uniform ? 'uniform' : 'guided',
-  });
+  const guide = join(out, 'exploration.json');
+  let bounds;
+  if (feedback) {
+    vitest(['run', '--project', 'bounds'], {
+      GQQQL_FUZZ_SEED: String(seed),
+      GQQQL_FUZZ_REPLAY: '',
+      GQQQL_EXPLORATION: guide,
+      GQQQL_REPLAY_GUIDE: '',
+      GQQQL_SAMPLING: 'guided',
+      GQQQL_V8_FEEDBACK: '1',
+    });
+    bounds = measure(out, 'bounds', ['--project', 'bounds'], {
+      GQQQL_FUZZ_SEED: String(seed),
+      GQQQL_FUZZ_REPLAY: '',
+      GQQQL_EXPLORATION: '',
+      GQQQL_REPLAY_GUIDE: guide,
+      GQQQL_V8_FEEDBACK: '',
+    });
+  } else {
+    bounds = measure(out, 'bounds', ['--project', 'bounds'], {
+      GQQQL_FUZZ_SEED: String(seed),
+      GQQQL_FUZZ_REPLAY: '',
+      GQQQL_EXPLORATION: guide,
+      GQQQL_REPLAY_GUIDE: '',
+      GQQQL_SAMPLING: uniform ? 'uniform' : 'guided',
+      GQQQL_V8_FEEDBACK: '',
+    });
+  }
   console.log(reportPackages(out, bounds));
   const other = measure(
     out,

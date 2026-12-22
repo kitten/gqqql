@@ -1,6 +1,7 @@
 // @ref LLP 0004#generated-bounds
+import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { afterAll, test } from 'vitest';
 import { parseSeed, readReplay } from '../harness/replay.mjs';
@@ -17,7 +18,21 @@ const seed = replay?.seed ?? (requested === 'random' ? randomInt(2 ** 31) : pars
 if (!replay && requested === 'random')
   process.stdout.write('Repeat with pnpm bounds --seed ' + seed + '\n');
 
+const guideFile = process.env.GQQQL_REPLAY_GUIDE;
 const file = process.env.GQQQL_EXPLORATION;
+assert.ok(!(guideFile && file), 'Cannot combine GQQQL_REPLAY_GUIDE and GQQQL_EXPLORATION');
+
+let replayGuide;
+if (guideFile) {
+  const plan = JSON.parse(readFileSync(guideFile, 'utf8'));
+  assert.equal(plan.seed, seed, 'Replay guide seed mismatch');
+  replayGuide = new Map();
+  for (const row of plan.properties) {
+    assert.ok(!replayGuide.has(row.name), 'Duplicate replay guide property ' + row.name);
+    replayGuide.set(row.name, row);
+  }
+}
+
 const exploration = file && {
   seed,
   guided: process.env.GQQQL_SAMPLING !== 'uniform',
@@ -39,6 +54,7 @@ test('generated TLA+ action parameters agree with TypeScript domains', checkMode
 boundsTests(checks, {
   seed,
   replay,
+  replayGuide,
   exploration,
   feedback,
   report: process.env.GQQQL_MODEL_REPORT,

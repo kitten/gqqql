@@ -60,16 +60,40 @@ export function fuzz(
     'Repeat with pnpm bounds fuzz --seed=' +
       seed +
       (uniform ? ' --uniform' : '') +
-      (feedback ? ' --feedback' : ''),
+      (feedback ? ' --feedback' : '') +
+      (coverage ? ' --coverage' : ''),
   );
-  vitest(['run', '--project', 'bounds', ...pattern, ...args], {
-    GQQQL_FUZZ_SEED: String(seed),
-    GQQQL_FUZZ_REPLAY: '',
-    GQQQL_MODEL_REPORT: report ?? '',
-    GQQQL_EXPLORATION: guide,
-    GQQQL_SAMPLING: uniform ? 'uniform' : 'guided',
-    GQQQL_V8_FEEDBACK: feedback ? '1' : '',
-  });
+  if (feedback && coverage) {
+    // NOTE(@kitten): Separate V8 feedback from Vitest coverage to avoid conflicting inspector sessions.
+    vitest(['run', '--project', 'bounds', ...pattern], {
+      GQQQL_FUZZ_SEED: String(seed),
+      GQQQL_FUZZ_REPLAY: '',
+      GQQQL_MODEL_REPORT: report ?? '',
+      GQQQL_EXPLORATION: guide,
+      GQQQL_REPLAY_GUIDE: '',
+      GQQQL_SAMPLING: 'guided',
+      GQQQL_V8_FEEDBACK: '1',
+    });
+    vitest(['run', '--project', 'bounds', ...pattern, ...args], {
+      GQQQL_FUZZ_SEED: String(seed),
+      GQQQL_FUZZ_REPLAY: '',
+      GQQQL_MODEL_REPORT: '',
+      GQQQL_EXPLORATION: '',
+      GQQQL_REPLAY_GUIDE: guide,
+      GQQQL_SAMPLING: '',
+      GQQQL_V8_FEEDBACK: '',
+    });
+  } else {
+    vitest(['run', '--project', 'bounds', ...pattern, ...args], {
+      GQQQL_FUZZ_SEED: String(seed),
+      GQQQL_FUZZ_REPLAY: '',
+      GQQQL_MODEL_REPORT: report ?? '',
+      GQQQL_EXPLORATION: guide,
+      GQQQL_REPLAY_GUIDE: '',
+      GQQQL_SAMPLING: uniform ? 'uniform' : 'guided',
+      GQQQL_V8_FEEDBACK: feedback ? '1' : '',
+    });
+  }
   const { properties } = JSON.parse(readFileSync(guide, 'utf8'));
   if (!pattern.length && !properties.length) throw new Error('Missing exploration results');
   const totals = key => properties.reduce((n, row) => n + (row[key] ?? 0), 0);
@@ -100,10 +124,16 @@ export function fuzz(
 export async function runModels(seed = defaultSeed, { all = false } = {}) {
   const directory = reportDirectory('models');
   const report = join(directory, 'coverage.json');
-  const guide = all ? fuzz(seed, {coverage:true,directory,report}) : undefined;
-  if (!all) vitest(['run','--project','bounds','-t','model '],{
-    GQQQL_FUZZ_SEED:String(seed),GQQQL_FUZZ_REPLAY:'',GQQQL_MODEL_REPORT:report
-  });
+  const guide = all ? fuzz(seed, { feedback: true, coverage: true, directory, report }) : undefined;
+  if (!all)
+    vitest(['run', '--project', 'bounds', '-t', 'model '], {
+      GQQQL_FUZZ_SEED: String(seed),
+      GQQQL_FUZZ_REPLAY: '',
+      GQQQL_MODEL_REPORT: report,
+      GQQQL_EXPLORATION: '',
+      GQQQL_REPLAY_GUIDE: '',
+      GQQQL_V8_FEEDBACK: '',
+    });
   const results = JSON.parse(readFileSync(report, 'utf8'));
   const lines = ['### Model paths exercised by passing API tests', ''];
   for (const name of Object.keys(models)) {

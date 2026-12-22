@@ -1,11 +1,13 @@
 // @ref LLP 0021#generate-the-domain
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import fc from 'fast-check';
 import { test } from 'vitest';
-import { candidates, explore, plannedIndices } from '../harness/explore.mjs';
+import { candidates, explore, plannedIndices, replayGuided } from '../harness/explore.mjs';
+import { exploreGreybox, replayGreybox } from '../harness/greybox.mjs';
 import { oracleCases } from '../harness/oracles.mjs';
 import { checkProperty, factors, histories } from '../harness/property.mjs';
-import { createV8Feedback } from '../harness/v8-feedback.mjs';
 
 test('guided exploration covers more combinations, pairs, triples and rare outcomes than uniform', async () => {
   const space = factors({
@@ -212,25 +214,166 @@ test('coverage feedback records V8 range deltas and credits discovering axes', a
   assert.equal(guided.failure, undefined);
   assert.ok(guided.report.ranges >= 16);
 
-  const live = await createV8Feedback({ include: url => url.includes('guided-exploration') });
-  try {
-    function branchA() {
-      return 'yes';
+  // NOTE(@kitten): Probe live inspector feedback in a subprocess to avoid colliding with Vitest coverage.
+  const feedbackModule = fileURLToPath(new URL('../harness/v8-feedback.mjs', import.meta.url));
+  const script = `
+    import { createV8Feedback } from ${JSON.stringify(feedbackModule)};
+    function branchA() { return 'yes'; }
+    function branchB() { return 'no'; }
+    const live = await createV8Feedback({ include: url => url.includes('eval') || url === '' || url.startsWith('node:') === false });
+    try {
+      await live.reset();
+      branchA();
+      const first = await live.delta();
+      branchA();
+      const repeat = await live.delta();
+      branchB();
+      const second = await live.delta();
+      process.stdout.write(JSON.stringify({ first, repeat, second }));
+    } finally {
+      await live.close();
     }
-    function branchB() {
-      return 'no';
-    }
-    await live.reset();
-    assert.equal(branchA(), 'yes');
-    const first = await live.delta();
-    assert.equal(branchA(), 'yes');
-    const repeat = await live.delta();
-    assert.equal(branchB(), 'no');
-    const second = await live.delta();
-    assert.ok(first.added > 0);
-    assert.equal(repeat.added, 0);
-    assert.ok(second.added > 0);
-  } finally {
-    await live.close();
-  }
+  `;
+  const out = JSON.parse(
+    execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' }),
+  );
+  assert.ok(out.first.added > 0);
+  assert.equal(out.repeat.added, 0);
+  assert.ok(out.second.added > 0);
+});
+
+test('guided replay reproduces exact selected draws without re-running search', async () => {
+  const space = factors({
+    a: ['x', 'y', 'z'],
+    b: [1, 2, 3],
+    c: [false, true],
+  });
+  const visited = [];
+  const spec = {
+    name: 'guided replay',
+    states: ['hit'],
+    ...space,
+    draws: 12,
+    predicate(input, observe) {
+      visited.push(input);
+      observe('hit', input.a);
+    },
+  };
+  const first = await explore(spec, 20604, true);
+  assert.equal(first.failure, undefined);
+  const expected = visited.slice();
+  visited.length = 0;
+  const replayed = await replayGuided(spec, 20604, first.report.selected);
+  assert.equal(replayed.failure, undefined);
+  assert.deepEqual(visited, expected);
+});
+
+test('greybox evolutionary search mutates, shrinks, replays and integrates with Oracles', async () => {
+  let lastDepth = 0;
+  const seenRanges = new Set();
+  const feedback = {
+    reset() {
+      seenRanges.clear();
+    },
+    delta() {
+      const added = seenRanges.has(lastDepth) ? 0 : 2;
+      seenRanges.add(lastDepth);
+      return { added, total: seenRanges.size * 2 };
+    },
+  };
+  const base = {
+    id: 'bounds-greybox-demo',
+    name: 'greybox demo',
+    states: ['depth'],
+    examples: [{ steps: [0] }],
+    arbitrary: fc.record({ steps: fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 1, maxLength: 3 }) }),
+    draws: 24,
+    greybox: {
+      mutate(genome, rng) {
+        const steps = genome.steps.slice();
+        if (rng.chance(0.65) && steps.length < 6) steps.push(rng.int(0, 3));
+        else if (steps.length > 1) steps.splice(rng.int(0, steps.length - 1), 1);
+        else steps[0] = rng.int(0, 3);
+        return { steps };
+      },
+      shrink(genome) {
+        const out = [];
+        for (let i = 0; i < genome.steps.length; i++) {
+          if (genome.steps.length > 1) {
+            const next = genome.steps.slice();
+            next.splice(i, 1);
+            out.push({ steps: next });
+          }
+          if (genome.steps[i] > 0) {
+            const next = genome.steps.slice();
+            next[i] = genome.steps[i] - 1;
+            out.push({ steps: next });
+          }
+        }
+        return out;
+      },
+      render: g => JSON.stringify(g),
+    },
+    predicate(genome, observe) {
+      lastDepth = genome.steps.length;
+      observe('depth', lastDepth);
+    },
+  };
+
+  const runA = await exploreGreybox(base, 20604, true, undefined, feedback);
+  const runB = await exploreGreybox(base, 20604, true, undefined, feedback);
+  assert.equal(runA.failure, undefined);
+  assert.deepEqual(runA.report, runB.report);
+  assert.equal(runA.report.mode, 'greybox');
+  assert.equal(runA.report.selected.length, base.draws);
+  assert.ok(runA.report.ranges >= 6);
+
+  const replayedInputs = [];
+  const replayed = await replayGreybox(
+    {
+      ...base,
+      predicate(genome, observe) {
+        replayedInputs.push(JSON.stringify(genome));
+        observe('depth', genome.steps.length);
+      },
+    },
+    20604,
+    runA.report.selected,
+  );
+  assert.equal(replayed.failure, undefined);
+  assert.equal(replayedInputs.length, base.examples.length + base.draws);
+  assert.deepEqual(
+    replayedInputs.slice(base.examples.length),
+    runA.report.selected.map(r => r.input),
+  );
+
+  const [entry] = oracleCases([base], {
+    seeds: [60207],
+    extraSeed: 20604,
+    exploration: { seed: 20604, guided: true, properties: [runA.report] },
+  });
+  const greyboxItems = entry.histories.enumerated.filter(h => h.path.startsWith('greybox:'));
+  assert.ok(greyboxItems.length > 0);
+  const trace = [];
+  await entry.driver(greyboxItems[0], (checkpoint, value) => trace.push({ checkpoint, value }));
+  assert.equal(trace.at(-1).checkpoint, 'assertions');
+  assert.equal(trace.at(-1).value.passed, true);
+
+  const failing = {
+    ...base,
+    predicate(genome, observe) {
+      observe('depth', genome.steps.length);
+      assert.ok(!(genome.steps.length >= 3 && genome.steps.includes(2)));
+    },
+  };
+  const failed = await exploreGreybox(failing, 20604, true);
+  assert.ok(failed.failure);
+  const { witness } = failed.failure;
+  assert.match(witness.path, /^greybox:\d+$/);
+  assert.equal(witness.value.steps.length, 3);
+  assert.ok(witness.value.steps.includes(2));
+  assert.equal(witness.value.steps.filter(n => n !== 0).length, 1);
+  const replayedFail = await checkProperty(failing, witness.seed, witness);
+  assert.deepEqual(replayedFail.witness, witness);
+  assert.equal(await checkProperty(base, witness.seed, witness), undefined);
 });

@@ -32,7 +32,7 @@ test('bounds help and invalid arguments never start Vitest', () => {
     ['coverage', '--seed=NaN'],
     ['fuzz', '--guide', 'missing.json'],
     ['fuzz', '--feedback', '--uniform'],
-    ['fuzz', '--feedback', '--coverage'],
+    ['coverage', '--feedback', '--uniform'],
     ['oracles', '--guide', 'missing.json'],
   ]) {
     const result = cli(...args);
@@ -52,7 +52,17 @@ test('accept signed seeds and fail closed on invalid replay data', () => {
     const witness = { name: 'property', input: '42', path: '1:0', seed: 0 };
     writeFileSync(file, JSON.stringify(witness));
     assert.deepEqual(readReplay(file), witness);
-    for (const bad of [null, false, {}, { ...witness, path: '1:' }, { ...witness, seed: null }]) {
+    const greyboxWitness = { name: 'property', input: '{"a":1}', path: 'greybox:3', seed: 0, value: { a: 1 } };
+    writeFileSync(file, JSON.stringify(greyboxWitness));
+    assert.deepEqual(readReplay(file), greyboxWitness);
+    for (const bad of [
+      null,
+      false,
+      {},
+      { ...witness, path: '1:' },
+      { ...witness, path: 'greybox:3' },
+      { ...witness, seed: null },
+    ]) {
       writeFileSync(file, JSON.stringify(bad));
       assert.throws(() => readReplay(file), /Invalid bounds replay/);
     }

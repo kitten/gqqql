@@ -15,7 +15,8 @@ const help = `Usage: pnpm bounds [command]
   list                              List property names
   oracles [--seed N | --guide FILE] [-t pattern]  Check fixed and selected histories
   trace PROPERTY INDEX [--seed N]   Show one input and its checkpoints
-  coverage [--examples] [--seed N] [--uniform]  Compare bounds with other Vitest suites
+  coverage [--examples] [--seed N]  Compare bounds with other Vitest suites
+           [--uniform | --feedback] Use ordinary draws or V8-guided replay
   gaps --list                       List sources for mutation analysis
   gaps --controls                   Verify the recorded calibration witnesses
   gaps [--source FILE,...]          Survey call deletions in selected sources
@@ -72,8 +73,7 @@ async function main(args) {
       });
       const pattern = testNamePattern ? ['-t', testNamePattern] : [];
       if (command === 'fuzz') {
-        if (feedback && (uniform || coverage))
-          throw new Error('Use --feedback without --uniform or --coverage');
+        if (feedback && uniform) throw new Error('Use --feedback without --uniform');
         const { fuzz } = await import('./discover.mjs');
         return fuzz(value === undefined ? undefined : Number(value), {
           pattern,
@@ -118,9 +118,16 @@ async function main(args) {
         examples,
         seed: value,
         uniform,
-      } = options(args, { examples: { type: 'boolean' }, uniform: { type: 'boolean' }, seed });
+        feedback,
+      } = options(args, {
+        examples: { type: 'boolean' },
+        uniform: { type: 'boolean' },
+        feedback: { type: 'boolean' },
+        seed,
+      });
+      if (feedback && uniform) throw new Error('Use --feedback without --uniform');
       const { runCoverage } = await import('./coverage.mjs');
-      return runCoverage(examples, value, uniform);
+      return runCoverage(examples, value, uniform, feedback);
     }
     case 'gaps': {
       const { runGaps } = await import('../gaps/run.mjs');

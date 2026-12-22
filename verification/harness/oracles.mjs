@@ -1,9 +1,10 @@
 // @ref LLP 0004#mutation-gaps
 import assert from 'node:assert/strict';
-import { candidates, plannedIndices } from './explore.mjs';
-import { inspect } from 'node:util';
+import { inspect, isDeepStrictEqual } from 'node:util';
 import { pass, violation } from '@tanstack/oracles';
-import { checkHistory, histories } from './property.mjs';
+import { candidates, plannedIndices } from './explore.mjs';
+import { checkHistory, formatInput, histories } from './property.mjs';
+import { isGreyboxPath } from './replay.mjs';
 
 function label({ seed, path }) {
   return 'seed ' + seed + ' input ' + path;
@@ -11,7 +12,10 @@ function label({ seed, path }) {
 
 function enumerate(spec, seeds, selected, groupSize, guide) {
   if (selected) {
-    const inputs = histories({ ...spec, draws: spec.axes ? spec.draws * candidates : spec.draws }, Number(selected.seed ?? seeds[0]));
+    const inputs = histories(
+      { ...spec, draws: spec.axes ? spec.draws * candidates : spec.draws },
+      Number(selected.seed ?? seeds[0]),
+    );
     const history = inputs[selected.index];
     if (!history)
       throw new Error(spec.name + ' expects an input index from 0 to ' + (inputs.length - 1));
@@ -20,9 +24,31 @@ function enumerate(spec, seeds, selected, groupSize, guide) {
   const seen = new Map();
   const rows = seeds.flatMap(seed => histories(spec, seed, seen));
   if (guide) {
-    const indices = plannedIndices(spec, guide.selected);
-    const guided = histories(spec, guide.seed, seen, indices);
-    rows.push(...guided);
+    if (spec.greybox || guide.mode === 'greybox') {
+      assert.ok(spec.greybox, 'Unexpected greybox plan for ' + spec.name);
+      assert.equal(guide.selected.length, spec.draws, 'Incomplete greybox plan for ' + spec.name);
+      for (const entry of guide.selected) {
+        assert.ok(
+          isGreyboxPath(entry.path) && 'value' in entry,
+          'Invalid greybox entry for ' + spec.name,
+        );
+        assert.equal(formatInput(spec, entry.value), entry.input, 'Exploration input changed');
+        const matches = seen.get(entry.input) ?? [];
+        if (matches.some(previous => isDeepStrictEqual(previous, entry.value))) continue;
+        matches.push(entry.value);
+        seen.set(entry.input, matches);
+        rows.push({
+          seed: guide.seed,
+          path: entry.path,
+          input: entry.input,
+          value: entry.value,
+        });
+      }
+    } else {
+      const indices = plannedIndices(spec, guide.selected);
+      const guided = histories(spec, guide.seed, seen, indices);
+      rows.push(...guided);
+    }
   }
   if (groupSize === 1) return rows;
   const groups = [];
@@ -45,10 +71,14 @@ export function oracleCases(
   const all = extraSeed === undefined ? seeds : [...new Set([...seeds, extraSeed])];
   const guides = new Map();
   if (exploration) {
-    assert.equal(exploration.seed,extraSeed,'Exploration seed mismatch');
-    for(const data of exploration.properties) {
-      assert.ok(!guides.has(data.name) && checks.some(spec=>spec.name===data.name && spec.axes),'Unknown or duplicate exploration property');
-      guides.set(data.name,{...data,seed:extraSeed});
+    assert.equal(exploration.seed, extraSeed, 'Exploration seed mismatch');
+    for (const data of exploration.properties) {
+      assert.ok(
+        !guides.has(data.name) &&
+          checks.some(spec => spec.name === data.name && (spec.axes || spec.greybox)),
+        'Unknown or duplicate exploration property',
+      );
+      guides.set(data.name, { ...data, seed: extraSeed });
     }
   }
   return specs.map(spec => ({

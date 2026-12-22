@@ -212,3 +212,22 @@ export function plannedIndices(spec, selected) {
     return { index, input };
   });
 }
+
+export async function replayGuided(spec, seed, selected, onPass) {
+  const planned = plannedIndices(spec, selected);
+  const mandatory = [];
+  for (let slot = 0; slot < spec.examples.length; slot++) {
+    const input = fc.stringify(spec.examples[slot]);
+    const failure = await checkDraw(spec, seed, slot, input, undefined, value => {
+      mandatory.push(value);
+      onPass?.(value);
+    });
+    if (failure) return { failure };
+  }
+  for (const { index, input } of planned) {
+    const failure = await checkDraw(spec, seed, index, input, undefined, onPass);
+    if (failure) return { failure };
+  }
+  spec.verifyInputs?.(mandatory);
+  return {};
+}

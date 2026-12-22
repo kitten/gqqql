@@ -2,6 +2,11 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import fc from 'fast-check';
+import { isGreyboxPath } from './replay.mjs';
+
+export function formatInput(spec, value) {
+  return spec.greybox?.render ? spec.greybox.render(value) : fc.stringify(value);
+}
 
 export function matrix(domains) {
   let examples = [{}];
@@ -100,6 +105,9 @@ export function histories({ arbitrary, examples, draws, verifyInputs }, seed, se
 }
 
 export async function checkProperty(spec, seed, replay, onPass) {
+  if (replay && isGreyboxPath(replay.path)) {
+    return checkValue(spec, seed, replay.path, replay.value, replay.input, undefined, onPass);
+  }
   if (replay || !spec.inputs) return run(spec, { seed, selection: replay, onPass });
   const passed = [];
   const failure = await run(spec, {
@@ -117,7 +125,30 @@ export function checkDraw(spec, seed, index, input, observe, onPass) {
   return run(spec, { seed, draw: { index, input }, observe, onPass });
 }
 
+export async function checkValue(spec, seed, path, value, input, observe, onPass) {
+  assert.equal(formatInput(spec, value), input, 'Replay input changed');
+  const record = (name, detail) => observe?.(name, detail);
+  try {
+    const result = await spec.predicate(value, record);
+    if (result === false) {
+      return {
+        witness: { name: spec.name, seed, path, input, value },
+        error: new assert.AssertionError({ message: 'Property returned false' }),
+      };
+    }
+    onPass?.(value);
+  } catch (error) {
+    return {
+      witness: { name: spec.name, seed, path, input, value },
+      error,
+    };
+  }
+}
+
 export function checkHistory(spec, history, observe) {
+  if (isGreyboxPath(history.path)) {
+    return checkValue(spec, history.seed, history.path, history.value, history.input, observe);
+  }
   return run(spec, { seed: history.seed, selection: history, observe });
 }
 
