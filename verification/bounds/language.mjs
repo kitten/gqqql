@@ -118,7 +118,7 @@ export function languageProperties({ api, property }) {
   const nesting = matrix({ mode: modes, depth: [255, 256, 257] });
   property({
     name: 'language nesting',
-    states: ['accepted', 'query limit', 'schema limit', 'next parse'],
+    states: ['parse depth', 'accepted', 'query limit', 'schema limit', 'next parse'],
     examples: nesting.examples,
     arbitrary: fc.record({
       mode: fc.constantFrom(...modes),
@@ -131,6 +131,7 @@ export function languageProperties({ api, property }) {
       const open = query ? '{ f ' : '[';
       const source =
         prefix + open.repeat(depth) + (query ? '}'.repeat(depth) : '1' + ']'.repeat(depth) + ')');
+      observe('parse depth', { mode, depth });
       if (depth <= 256) {
         const root = parse(source);
         observe('accepted', depth);
