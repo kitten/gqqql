@@ -11,14 +11,15 @@ const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage'])
 const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs']);
 const TEXT_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.tla', '.cfg', '.json', '.jsonc', '.yaml', '.yml', '.sh', '.md', '.txt']);
 const REFERENCE_CHECKERS = new Set(['scripts/check-llp-refs.mjs', 'scripts/check-documentation.mjs']);
+const NUMBERED_LLP = /^llp\/\d{4}-[^/]+\.md$/;
 const MARKDOWN_METADATA = new Set(['AGENTS.md', 'LICENSE.md']);
 
 const MEASUREMENT = /\d\s*(?:(?:[km]?ops?|req(?:uests?)?)\s*\/\s*s(?:ec(?:ond)?s?)?|(?:[µμunm]?s|bytes?)\s*\/\s*(?:op(?:eration)?|req(?:uest)?)|(?:[x×%]|percent)\s+(?:faster|slower|speedup|regression|improvement))\b/i;
 const REF_RE = /@ref\s+LLP\s+(\d{4})(?:#([A-Za-z0-9._-]+))?/g;
-const HEADING_RE = /^(#{1,6})\s+(.*?)\s*$/;
+const HEADING_RE = /^ {0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/;
 const INLINE_CODE_RE = /`([^`]*)`/g;
 const HTML_TAG_RE = /<[^>]+>/g;
-const MARKDOWN_LINK_RE = /\[[^\]]+\]\(([^)]+)\)/g;
+const MARKDOWN_LINK_RE = /\[([^\]]+)\]\(\s*(?:<([^>\n]*)>|([^\s)]+))(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^)\\]|\\.)*\)))?\s*\)/g;
 const EXTERNAL_URL_RE = /\b(?:https?|file):\/\//i;
 const MACHINE_LOCAL_RE = /(?:^|\s)(?:~\/git\/|\/Users\/|\/home\/)/;
 const OBSOLETE_LLP_PATH_RE = /(?:^|[^\w-])llp[s][/\\]/i;
@@ -27,23 +28,72 @@ const ARCHIVE_HEADING_RE = /^(?:(?:rejected|abandoned|superseded)(?:-|$)|alterna
 
 const toPosix = (p) => p.split(sep).join('/');
 
-function slugify(heading) {
-  const text = heading.replace(INLINE_CODE_RE, '$1').replace(HTML_TAG_RE, '').trim().toLowerCase();
-  let out = '';
-  let previousDash = false;
-  for (const char of text) {
-    if (/[\p{L}\p{N}]/u.test(char)) {
-      out += char;
-      previousDash = false;
-    } else if ((char === ' ' || char === '-') && !previousDash) {
-      out += '-';
-      previousDash = true;
-    }
-  }
-  return out.replace(/^-+|-+$/g, '');
+function linkDestination([, , enclosed, bare]) {
+  return enclosed ?? bare;
 }
 
-function loadLlpDocs(errors) {
+function slugify(heading) {
+  return heading.replace(MARKDOWN_LINK_RE, '$1').replace(HTML_TAG_RE, '')
+    .replace(INLINE_CODE_RE, '$1').trim().toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '').replaceAll(' ', '-');
+}
+
+function indexMarkdown(source) {
+  const anchors = new Set();
+  const headings = [];
+  let fence;
+  const lines = source.split(/\r?\n/).map(line => {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (marker) {
+      const [, run, suffix] = marker;
+      if (!fence) fence = run;
+      else if (run.startsWith(fence) && !suffix.trim()) fence = undefined;
+      return '';
+    }
+    if (fence) return '';
+    const heading = HEADING_RE.exec(line)?.[1];
+    if (heading) {
+      const base = slugify(heading);
+      let id = base;
+      for (let n = 1; anchors.has(id); n++) id = base + '-' + n;
+      anchors.add(id);
+      headings.push({ base, heading });
+    }
+    return line.replace(INLINE_CODE_RE, 'code');
+  });
+  return { anchors, headings, text: lines.join('\n') };
+}
+
+function validateLinks(path, text, documents, errors) {
+  const rel = toPosix(relative(ROOT, path));
+  for (const match of text.matchAll(MARKDOWN_LINK_RE)) {
+    const raw = linkDestination(match);
+    function report(message) {
+      const line = text.slice(0, match.index).split('\n').length;
+      errors.push(`${rel}:${line}: ${message}`);
+    }
+    if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(raw)) {
+      if (NUMBERED_LLP.test(rel) && !EXTERNAL_URL_RE.test(raw)) report('LLP references an external URL');
+      continue;
+    }
+    const [file, fragment = ''] = raw.split(/#(.*)/);
+    let target, anchor;
+    try {
+      target = file ? resolve(dirname(path), decodeURIComponent(file)) : path;
+      anchor = decodeURIComponent(fragment);
+    } catch {
+      report('invalid link encoding ' + raw);
+      continue;
+    }
+    if (!target.startsWith(ROOT + sep) || !existsSync(target)) {
+      report('link target is not an existing in-repository artifact: ' + raw);
+    } else if (anchor && extname(target) === '.md' && !documents.get(target)?.anchors.has(anchor)) {
+      report('missing Markdown heading #' + anchor + ' in ' + toPosix(relative(ROOT, target)));
+    }
+  }
+}
+
+function loadLlpDocs(markdownFiles, errors) {
   if (!existsSync(LLP_DIR)) throw new Error('Missing llp/ directory');
   const documents = new Map();
   for (const name of readdirSync(LLP_DIR).sort()) {
@@ -51,49 +101,20 @@ function loadLlpDocs(errors) {
     const number = name.slice(0, 4);
     if (documents.has(number)) errors.push(`Duplicate LLP number ${number}`);
     const path = join(LLP_DIR, name);
-    const anchors = new Set();
-    const seen = new Map();
-    let inFence = false;
-    const lines = readFileSync(path, 'utf8').split(/\r?\n/);
-    if (!lines.some(line => /^\*\*Status:\*\* Active(?:\\)?$/.test(line))) {
+    const source = readFileSync(path, 'utf8');
+    const doc = indexMarkdown(source);
+    markdownFiles.set(path, doc);
+    const { anchors, headings } = doc;
+    if (!/^\*\*Status:\*\* Active(?:\\)?$/m.test(source)) {
       errors.push(`llp/${name}: only active LLPs belong in the numbered directory`);
     }
-    for (const line of lines) {
-      if (/^\s*```/.test(line)) inFence = !inFence;
-      if (inFence) continue;
-      const match = HEADING_RE.exec(line);
-      if (!match) continue;
-      const base = slugify(match[2]);
-      if (!base) continue;
-      if (ARCHIVE_HEADING_RE.test(base)) errors.push(`llp/${name}: remove historical section "${match[2]}" from active LLPs`);
-      const count = seen.get(base) ?? 0;
-      seen.set(base, count + 1);
-      anchors.add(count === 0 ? base : `${base}-${count}`);
+    for (const { base, heading } of headings) {
+      if (ARCHIVE_HEADING_RE.test(base)) errors.push(`llp/${name}: remove historical section "${heading}" from active LLPs`);
     }
     documents.set(number, { path, anchors });
   }
   if (documents.size === 0) throw new Error('No numbered LLP documents found');
   return documents;
-}
-
-function validateBoundary(documents, errors) {
-  for (const { path } of documents.values()) {
-    const rel = toPosix(relative(ROOT, path));
-    readFileSync(path, 'utf8').split(/\r?\n/).forEach((line, index) => {
-      const at = `${rel}:${index + 1}`;
-      const prose = line.replace(INLINE_CODE_RE, '');
-      if (EXTERNAL_URL_RE.test(prose)) errors.push(`${at}: LLP references an external URL`);
-      if (MACHINE_LOCAL_RE.test(line)) errors.push(`${at}: LLP references a machine-local document`);
-      for (const [, rawTarget] of line.matchAll(MARKDOWN_LINK_RE)) {
-        const target = rawTarget.split('#', 1)[0];
-        if (!target) continue;
-        const resolved = resolve(dirname(path), target);
-        if (!resolved.startsWith(ROOT + sep) || !existsSync(resolved)) {
-          errors.push(`${at}: LLP link target is not an existing in-repository artifact`);
-        }
-      }
-    });
-  }
 }
 
 function* scanFiles(dir, errors) {
@@ -112,23 +133,30 @@ function* scanFiles(dir, errors) {
 
 function main() {
   const errors = [];
-  const documents = loadLlpDocs(errors);
-  validateBoundary(documents, errors);
+  const markdownFiles = new Map();
+  const documents = loadLlpDocs(markdownFiles, errors);
   for (const path of scanFiles(ROOT, errors)) {
     const rel = toPosix(relative(ROOT, path));
     const source = readFileSync(path, 'utf8');
     const lines = source.split(/\r?\n/);
+    const numbered = NUMBERED_LLP.test(rel);
     for (const [index, line] of lines.entries()) {
+      if (numbered) {
+        const at = `${rel}:${index + 1}`;
+        if (EXTERNAL_URL_RE.test(line.replace(INLINE_CODE_RE, ''))) errors.push(`${at}: LLP references an external URL`);
+        if (MACHINE_LOCAL_RE.test(line)) errors.push(`${at}: LLP references a machine-local document`);
+      }
       if (extname(path) === '.md' && MEASUREMENT.test(line)) {
         errors.push(`${rel}:${index + 1}: keep benchmark results outside documentation`);
       }
-      if (OBSOLETE_LLP_PATH_RE.test(line) || [...line.matchAll(MARKDOWN_LINK_RE)].some(([, target]) =>
-        OBSOLETE_LLP_LINK_RE.test(target.split('#', 1)[0]))) {
+      if (OBSOLETE_LLP_PATH_RE.test(line) || [...line.matchAll(MARKDOWN_LINK_RE)].some(match =>
+        OBSOLETE_LLP_LINK_RE.test(linkDestination(match).split('#', 1)[0]))) {
         errors.push(`${rel}:${index + 1}: use the llp directory name`);
       }
     }
-    if (/^llp\/\d{4}-[^/]+\.md$/.test(rel)) continue;
+    if (numbered) continue;
     if (extname(path) === '.md') {
+      if (!rel.startsWith('.scratch/')) markdownFiles.set(path, indexMarkdown(source));
       if (!MARKDOWN_METADATA.has(rel)) for (const line of markdownIssues(source, rel === 'llp/references.md')) {
         errors.push(`${rel}:${line}: record rules, justifications and exceptions in an LLP or TLA+ model`);
       }
@@ -156,6 +184,7 @@ function main() {
       }
     });
   }
+  for (const [path, doc] of markdownFiles) validateLinks(path, doc.text, markdownFiles, errors);
   if (errors.length) {
     console.error('LLP reference check failed.');
     for (const error of errors) console.error(`- ${error}`);

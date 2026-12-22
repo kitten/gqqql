@@ -436,17 +436,49 @@ test('the LLP gate checks directory spelling, references and explicit rejected-t
       if (result.error) throw result.error;
       return result;
     }
+    const guide = join(scratch, 'AGENTS.md');
+    writeFileSync(guide, [
+      '## Entry point',
+      '[Cross-file](llp/0001-fixture.guide.md#check-this-1)',
+      '[Details](llp/0001-fixture.guide.md#check-this "Overview")',
+      "[Local title](#entry-point 'Overview')",
+      '[File title](llp/0001-fixture.guide.md (Overview))',
+      '## [Linked heading](#entry-point "Overview (part 1)")',
+      '[Check heading](#linked-heading)',
+      '[Local](#entry-point)',
+      '[Wrapped', 'label](llp/0001-fixture.guide.md#check-this)',
+      '[External](https://example.invalid/#unchecked)',
+      '`[Ignored](#missing)`',
+      '~~~md', '## Hidden', '[Ignored](missing.md)', '~~~',
+    ].join('\n'));
+    writeFileSync(active, readFileSync(active, 'utf8') + [
+      '## Check `this`', '## Check this', '[Entry](../AGENTS.md#entry-point)',
+      '[Local](#check-this)', '[Encoded](#check%2Dthis-1)',
+      '[Entry](<../AGENTS.md#entry-point> "Title with #fragment")',
+    ].join('\n'));
     expect(verify().status).toBe(0);
+    writeFileSync(guide, [
+      '[Bad heading](llp/0001-fixture.guide.md#missing "Overview")',
+      "[Bad file](llp/missing.md 'Overview')",
+      '[Bad encoding](#bad%zz)',
+      '[Bad local](#hidden)', '```md', '## Hidden', '```',
+    ].join('\n'));
 
     const plural = 'llp' + 's';
     mkdirSync(join(scratch, plural));
     writeFileSync(join(scratch, 'README.md'), `[Old](./${plural}/rejected/)\n[Old](../${plural})\n${plural.toUpperCase()}/rejected/\n`);
     writeFileSync(join(scratch, 'results.md'), '12,345 ops/s\n4 ns/op\n7% slower\n');
-    writeFileSync(active, content + '1.3× faster\n## Rejected experiments\n## Alternatives considered\n## Superseded designs\n## Rejected: resolver plans\n');
+    writeFileSync(active, content + '[Missing](#absent)\n1.3× faster\n## Rejected experiments\n## Alternatives considered\n## Superseded designs\n## Rejected: resolver plans\n');
     writeFileSync(join(docs, '0002-fixture.guide.md'), '# LLP 0002: Fixture\n\n**Status:** Rejected\n');
     writeFileSync(join(scratch, 'fixture.ts'), '/* oxlint-disable */\n');
     const result = verify();
     expect(result.status).toBe(1);
+    expect(result.stderr).toContain('AGENTS.md:1: missing Markdown heading #missing in llp/0001-fixture.guide.md');
+    expect(result.stderr).toContain('AGENTS.md:2: link target is not an existing in-repository artifact');
+    expect(result.stderr).not.toContain('Overview');
+    expect(result.stderr).toContain('AGENTS.md:3: invalid link encoding');
+    expect(result.stderr).toContain('AGENTS.md:4: missing Markdown heading #hidden');
+    expect(result.stderr).toContain('llp/0001-fixture.guide.md:4: missing Markdown heading #absent');
     expect(result.stderr.match(/keep benchmark results outside documentation/g)).toHaveLength(4);
     expect(result.stderr).toContain(plural + ': use the llp directory name');
     expect(result.stderr).toContain('README.md:1: use the llp directory name');

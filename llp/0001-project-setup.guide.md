@@ -43,12 +43,20 @@ break the parser.
 
 Keep formatter and lint suppressions out of source. Run `pnpm run fix`,
 review wrapping and paragraph breaks, then run `pnpm run check`. For a
-focused check run `pnpm exec node scripts/check-llp-refs.mjs`. The checker
-indexes active numbered files directly under `llp/`. It checks source
-references, documentation and comment boundaries, singular directory
-naming and common rule or exception markers outside governing text.
-Skip temporary `.oracle-gaps-<pid>/` directories at the root because the
-mutation runner writes third-party code there.
+focused check run `pnpm exec node scripts/check-llp-refs.mjs`. The
+[checker](../scripts/check-llp-refs.mjs) indexes active numbered files
+directly under `llp/`. It checks unique numbers, source `@ref` targets and
+headings, singular directory naming and documentation and comment boundaries.
+It skips temporary `.oracle-gaps-<pid>/` directories containing third-party
+runner code.
+
+Use inline Markdown links and `#` headings. The checker resolves local
+files and Markdown heading fragments across LLPs, contributor instructions
+and READMEs. It skips code examples and excludes `.scratch/` from link
+checks. Review external targets and the meaning of renamed sections.
+Trace [claims to evidence](0002-using-llp.guide.md#connect-claims-to-evidence)
+and back. For models, [review the configuration and witness](0022-gqqql-verification.guide.md#reviewing-model-evidence)
+that support the claim.
 
 Keep measurements in handoffs or temporary reports. Document workloads,
 settings, budgets and reproduction steps. The checker flags explicit rates
