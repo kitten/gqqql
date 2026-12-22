@@ -1,4 +1,4 @@
-// @ref LLP 0004#generated-bounds
+// @ref LLP 0018#construction-and-scope
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { matrix } from '../harness/property.mjs';
@@ -135,6 +135,7 @@ export function admissionProperties({ api, schema, settings, modes, property }) 
       return { key, limit, query, expected: index === 2 ? phase : 'execution' };
     });
   });
+  // @ref LLP 0018#reuse-proof
   property({
     name: 'cold and warm admission',
     states: ['cold', 'warm', 'admitted', 'limited'],
@@ -162,6 +163,7 @@ export function admissionProperties({ api, schema, settings, modes, property }) 
     },
   });
 
+  // @ref LLP 0018#before-execution
   const roots = matrix({ kind: ['query', 'mutation'], delta: [-1, 0, 1], repeat: [false, true] });
   for (const observation of ['writes', 'admission']) {
     property({

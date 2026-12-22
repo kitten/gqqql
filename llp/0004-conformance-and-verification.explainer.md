@@ -249,7 +249,9 @@ labels match and their values compare deeply equal. Keep the first seed
 and original input index. A trace can still select any occurrence.
 Oracles samples histories for determinism and counts how many reach each
 checkpoint. Missing required checkpoints and undeclared checkpoints fail
-the suite.
+the suite. Reach is aggregated per property. To check that an effect
+followed its trigger in the same history, assert that relation inside
+the predicate and inspect the trace for that input.
 
 ```sh
 pnpm bounds oracles --seed 12345 -t bounds-context-caller-settled
@@ -268,8 +270,14 @@ with the matching seed and property to shrink the first failing input.
 
 Register each property once in the [shared suite](../verification/bounds/cases.mjs)
 with a unique `name`, required `states`, fast-check `arbitrary`, mandatory
-`examples`, `predicate` and optional `draws` (default 64). Use
-`observe(checkpoint, value)` for public effects. Reserve `assertions` for the
+`examples`, `predicate` and optional `draws` (default 64). Connect the
+[observable rule](0021-property-based-fuzzing.guide.md#choose-a-property)
+to its property through a source `@ref` to the governing behaviour.
+Use a file reference for a shared contract and a reference by the
+property or driver when the contract changes. Link the suite from the
+corresponding entry below or from [model-derived schedules](#model-derived-schedules).
+
+Use `observe(checkpoint, value)` for public effects. Reserve `assertions` for the
 [adapter](../verification/gaps/bounds.test.mjs). Assert values, counts and
 order in the predicate. Propagate unexpected exceptions. The [runner](../verification/harness/property.mjs)
 only accepts shrinks that fail at the same last observed checkpoint and
@@ -289,21 +297,24 @@ membership such as the running subscription set to the model checker.
   Check malformed containers and unknown keys for each options group.
   Never infer acceptance from `number` or the constructor. Vary [limits](../verification/helpers/runner-limits.ts)
   and ignored characters on cold and warm runners.
-- [Batching](../verification/bounds/batch.mjs) enumerates the HTTP batch model's
-  initial choices. Vary completion order, envelope size, holes and throwing
-  accessors. Check admission before writes, worker limits and result order.
+- [Batching](../verification/bounds/batch.mjs) enumerates the initial choices
+  of the [HTTP batch model](0016-runner.guide.md#http-batching). Vary
+  completion order, envelope size, holes and throwing accessors.
+  Check admission before writes, worker limits and result order.
   On formatter failure inspect sibling signals and queued writes before
   release. Also test cancellation during final formatting.
-- [Resolver checks](../verification/bounds/resolver.mjs) observe registry
-  lookups separately from returned data.
+- [Resolver checks](../verification/bounds/resolver.mjs) observe
+  [live registry reads](0009-execution.guide.md#executor) separately from returned data.
 - [Overlapping subscription reads](../verification/bounds/subscription.mjs)
   vary the order of event completion. Check [serialized pulls](0009-execution.guide.md#subscription-source-failures),
   one per read, and ordered delivery to the corresponding reader.
-- [Cancellation](../verification/bounds/cancellation.mjs) suspends work at each
-  API boundary. Record each reviewed listener action as it runs on the caller,
-  request or context signal. Check settlement before release. Test field
-  cancellation, writes and iterator closure separately so each failure shrinks
-  independently.
+- [Cancellation](../verification/bounds/cancellation.mjs) suspends work during
+  [registration](0015-trusted-documents.guide.md#runner-admission-policy),
+  [execution](0018-runner-security.guide.md#execution-and-delivery) and
+  [delivery](0010-incremental-delivery.guide.md#scope). Record each reviewed
+  listener action as it runs on the caller, request or context signal.
+  Check settlement before release. Test field cancellation, writes and
+  iterator closure separately so each failure shrinks independently.
 
 ### TypeScript inputs
 
@@ -390,7 +401,7 @@ during suspension and after success or rejection. Keep allocation evidence
 separate from functional timeout and cancellation checks.
 Cross [WebSocket](0016-runner.guide.md#websocket-adapter) failure phases
 with synchronous and promised sends. Check terminal delivery and ID reuse
-even when extensions cannot be encoded. Exercise the Fetch framing branch
+even when extensions cannot be encoded. Exercise [Fetch framing](0018-runner-security.guide.md#adapter)
 in an isolated Vitest module load with a simulated Bun global. Vary
 framing evidence, throwing host accessors and actual byte lengths.
 This checks the adapter's decisions under Node. It does not exercise a
@@ -401,10 +412,12 @@ native Bun server.
 The [projection generator](../verification/bounds/projections.mjs) builds
 a schema, selection and expected result together. Vary the scalar or enum,
 list wrapping, fragment form, row count, resolver timing and values.
-Replay each scenario through native execution, the decoded runner and
-the GraphQL.js shim. Check argument coercion, resolver calls and returned
-data against the generated expectations. Run cold, skipped, invalid and
-warm requests in sequence to expose incorrect reuse across inputs.
+Replay each scenario through [native execution](0009-execution.guide.md#operation-recipes),
+the [decoded runner](0016-runner.guide.md#decoded-operations) and
+the [shim](0011-graphql-js-shim.guide.md#variable-and-argument-adaptation).
+Check argument coercion, resolver calls and returned data against the
+generated expectations. Run cold, skipped, invalid and warm requests in
+sequence to expose incorrect reuse across inputs.
 Keep expected data independent of all three execution paths.
 
 ### Branch coverage
@@ -454,6 +467,11 @@ operator filter, so recheck the [internal instrumenter and sampler](../verificat
 on upgrades. The [report checks](../verification/gaps/report.mjs) reject
 provisional or failing baselines, skipped, excluded or unstable tests,
 type diagnostics and empty or incomplete selections.
+
+The [adapter](../verification/harness/oracles.mjs) reports predicate
+assertions under one law named `assertions`. Calibration requires that law
+to detect each control. Inspect the witness and checkpoint to confirm
+which assertion failed before crediting a specific rule.
 
 In `.scratch/bounds/gaps-*/`, `groups.md` groups missed calls by name and ranks
 them by affected files, then sites. Check whether calls with the same name

@@ -18,6 +18,7 @@ const causes = {
 };
 
 export function compatibilityProperties({ api, property }) {
+  // @ref LLP 0011#shapes-at-the-boundary-decided
   property({
     name: 'error extension precedence',
     states: ['constructed', 'serialized'],
@@ -76,6 +77,7 @@ export function compatibilityProperties({ api, property }) {
     },
   });
 
+  // @ref LLP 0017#profile-boundaries
   const enabled = createGraphQL({ features: { incrementalDelivery: true } });
   const directives = {
     defer: [
@@ -109,6 +111,7 @@ export function compatibilityProperties({ api, property }) {
     },
   });
 
+  // @ref LLP 0010#scope
   const spread = matrix({ root: [false, true], nested: [false, true], guarded: [false, true] });
   property({
     name: 'shared incremental validation',

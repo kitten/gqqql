@@ -25,6 +25,7 @@ async function beforeNextTurn(work, message) {
   return result;
 }
 
+// @ref LLP 0009#subscription-source-failures
 export async function readEvents({ api, schema }, { order, expected }, delays, observe) {
   const gates = [deferredPromise(), deferredPromise()];
   let pulls = 0;
@@ -95,6 +96,7 @@ export async function readEvents({ api, schema }, { order, expected }, delays, o
   );
 }
 
+// @ref LLP 0016#http-batching
 async function runBatch({ api, schema }, plan, delays, observe) {
   const gates = Array.from({ length: plan.size }, () => deferredPromise());
   const controller = new AbortController();
@@ -166,6 +168,7 @@ async function runBatch({ api, schema }, plan, delays, observe) {
   }
 }
 
+// @ref LLP 0010#execution-and-validation-decisions
 async function streamBatch(
   _,
   { required, nulls, emittedPrefix, terminalErrorAt },

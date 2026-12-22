@@ -1,4 +1,4 @@
-// @ref LLP 0004#generated-bounds
+// @ref LLP 0016#http-batching
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { setImmediate as turn } from 'node:timers/promises';

@@ -7,6 +7,7 @@ import { matrix } from '../harness/property.mjs';
 import { deferredPromise } from '../helpers/deferred';
 
 export async function resourceProperties({ api, schema, property }) {
+  // @ref LLP 0018#execution-and-delivery
   property({
     name: 'suspended deadline resources',
     states: ['suspended', 'released'],
@@ -50,6 +51,7 @@ export async function resourceProperties({ api, schema, property }) {
     },
   });
 
+  // @ref LLP 0016#websocket-adapter
   property({
     name: 'WebSocket terminal ownership',
     states: ['error', 'unencodable', 'reused'],
@@ -126,6 +128,7 @@ export async function resourceProperties({ api, schema, property }) {
     },
   });
 
+  // @ref LLP 0018#adapter
   const bun = await bunBinding();
   property({
     name: 'Fetch host framing',

@@ -1,4 +1,4 @@
-// @ref LLP 0004#generated-bounds
+// @ref LLP 0018#execution-and-delivery
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import { createGraphQL } from '@gqqql/runtime';
@@ -49,6 +49,7 @@ export function cancellationProperties({ api, schema, methods, inputs, property 
     }
   }
 
+  // @ref LLP 0016#scope
   for (const stage of ['opening', 'reading']) {
     observe(stage, { field: true, settled: true, closed: stage === 'opening' ? 0 : 1 }, x =>
       subscription(stage, x),
@@ -201,6 +202,7 @@ export function cancellationProperties({ api, schema, methods, inputs, property 
     return { writes };
   });
 
+  // @ref LLP 0015#runner-admission-policy
   for (const batch of [false, true]) {
     observe(
       (batch ? 'batch' : 'single') + ' registration',
@@ -238,6 +240,8 @@ export function cancellationProperties({ api, schema, methods, inputs, property 
     );
   }
 
+  // @ref LLP 0010#scope
+  // @ref LLP 0009#subscription-source-failures
   const incremental = createGraphQL({ features: { incrementalDelivery: true } });
   const streamSchema = incremental.schemaFromSDL('type Query { list: [Int] }');
   for (const stream of [false, true]) {

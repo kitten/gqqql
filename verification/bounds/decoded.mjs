@@ -38,7 +38,9 @@ function assertError(result) {
   assert.equal(result.data, undefined);
 }
 
+// @ref LLP 0016#decoded-operations
 export function decodedProperties({ api, schema, inputs, property }) {
+  // @ref LLP 0016#operation-observation
   property({
     name: 'decoded operation body',
     inputs: inputs.body,
@@ -90,6 +92,7 @@ export function decodedProperties({ api, schema, inputs, property }) {
     },
   });
 
+  // @ref LLP 0018#execution-and-delivery
   property({
     name: 'nested runner options',
     inputs: inputs.policy,
@@ -123,6 +126,7 @@ export function decodedProperties({ api, schema, inputs, property }) {
     },
   });
 
+  // @ref LLP 0016#http-batching
   property({
     name: 'Fetch binding options',
     inputs: inputs.http,
@@ -159,6 +163,7 @@ export function decodedProperties({ api, schema, inputs, property }) {
     },
   });
 
+  // @ref LLP 0016#scope
   property({
     name: 'Fetch request target and preflight',
     inputs: inputs.http,

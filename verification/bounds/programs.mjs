@@ -29,6 +29,7 @@ function mutant(source, before, after) {
   return source.replace(before, after);
 }
 
+// @ref LLP 0016#http-batching
 async function batching(source, control) {
   const spec = await compile({
     fileName: 'batching.ts',
@@ -76,6 +77,7 @@ export const acceptsOnlyPositive = () => correct;
   }
 }
 
+// @ref LLP 0016#scope
 function closeService(source, control) {
   const dir = reportDirectory('service');
   const cli = fileURLToPath(new URL('dist/cli.js', import.meta.resolve('tla-ts/package.json')));

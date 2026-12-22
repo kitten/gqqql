@@ -26,6 +26,7 @@ const fixtures = [
   ]),
 ];
 
+// @ref LLP 0003#ast-shape
 export function syntaxProperties({ api, property }) {
   const shapes = nodeShapes();
   const parse = { query: api.parse, schema: api.parseSchema, coordinate: parseSchemaCoordinate };

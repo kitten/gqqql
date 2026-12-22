@@ -65,6 +65,7 @@ function projection({ shape: { type, list, spread }, width, number, promised }) 
   return { sdl, query, root: { rows }, echo, calls, scenario };
 }
 
+// @ref LLP 0009#operation-recipes
 function prepare(api, surface, { sdl, query, root, echo }) {
   if (surface === 'shim') {
     const schema = shim.buildSchema(sdl);
@@ -83,6 +84,8 @@ function prepare(api, surface, { sdl, query, root, echo }) {
   return async variables => (await runner.run({ query, variables })).result;
 }
 
+// @ref LLP 0011#variable-and-argument-adaptation
+// @ref LLP 0016#decoded-operations
 export function projectionProperties({ api, property }) {
   for (const surface of ['native', 'decoded', 'shim']) {
     property({
