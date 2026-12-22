@@ -1,7 +1,7 @@
 // @ref LLP 0004#branch-coverage
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { compareBranches } from '../bounds/coverage.mjs';
+import { compareBranches, ownership } from '../bounds/coverage.mjs';
 
 function report(hits, line = 7) {
   return {
@@ -34,4 +34,11 @@ test('reject incomplete coverage and incompatible source maps', () => {
   assert.throws(() => compareBranches(source, {}), /file sets differ/);
   assert.throws(() => compareBranches(source, report([1, 0, 0, 0], 8)), /Branch maps differ/);
   assert.throws(() => compareBranches(source, report([1, 0, 0])));
+});
+
+test('ownership includes uninstrumented files and rejects targets missing from coverage', () => {
+  const files = ownership(['used.ts', 'other.ts'], ['used.ts']);
+  assert.equal(files.get('used.ts').owned, true);
+  assert.equal(files.get('other.ts').owned, false);
+  assert.throws(() => ownership(['used.ts'], ['gone.ts']), /Missing owned files.*gone.ts/);
 });

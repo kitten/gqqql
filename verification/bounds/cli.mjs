@@ -13,7 +13,7 @@ const help = `Usage: pnpm bounds [command]
   list                              List property names
   oracles [--seed N] [-t pattern]   Check fixed histories plus new inputs from N
   trace PROPERTY INDEX [--seed N]   Show one input and its checkpoints
-  coverage [--examples]             Compare bounds with other Vitest suites
+  coverage [--examples] [--seed N]  Compare bounds with other Vitest suites
   gaps --list                       List sources for mutation analysis
   gaps --controls                   Check the calibration faults
   gaps [--source FILE,...]          Survey call deletions in selected sources
@@ -90,9 +90,9 @@ async function main(args) {
       });
     }
     case 'coverage': {
-      const { examples } = options(args, { examples: { type: 'boolean' } });
+      const { examples, seed: value } = options(args, { examples: { type: 'boolean' }, seed });
       const { runCoverage } = await import('./coverage.mjs');
-      return runCoverage(examples);
+      return runCoverage(examples, value);
     }
     case 'gaps': {
       const { runGaps } = await import('../gaps/run.mjs');

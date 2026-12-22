@@ -29,6 +29,7 @@ test('bounds help and invalid arguments never start Vitest', () => {
     ['replay'],
     ['--seed', 'NaN'],
     ['coverage', '--sample'],
+    ['coverage', '--seed=NaN'],
   ]) {
     const result = cli(...args);
     assert.equal(result.status, 1);

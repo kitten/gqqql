@@ -1,8 +1,11 @@
 // @ref LLP 0004#branch-coverage
 import assert from 'node:assert/strict';
+import { randomInt } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { reportDirectory, root, vitest } from './workspace.mjs';
+import { sources } from '../gaps/select.mjs';
+import { parseSeed } from '../harness/replay.mjs';
+import { defaultSeed, reportDirectory, root, vitest } from './workspace.mjs';
 
 export function compareBranches(bounds, other) {
   const files = Object.keys(bounds).sort();
@@ -50,11 +53,24 @@ function measure(out, name, args, env) {
   return JSON.parse(readFileSync(join(directory, 'coverage-final.json'), 'utf8'));
 }
 
-export function runCoverage(examples) {
+export function ownership(files, targets) {
+  const owned = new Set(targets);
+  const rows = new Map();
+  for (const file of files) {
+    rows.set(file, { file, owned: owned.delete(file), neither: 0, other: 0, bounds: 0, both: 0 });
+  }
+  assert.equal(owned.size, 0, 'Missing owned files in branch inventory: ' + [...owned].join(', '));
+  return rows;
+}
+
+export function runCoverage(examples, requested = process.env.GQQQL_FUZZ_SEED ?? String(defaultSeed)) {
   if (process.env.GQQQL_FUZZ_REPLAY)
     throw new Error('Unset GQQQL_FUZZ_REPLAY to cover the entire bounds suite');
   const out = reportDirectory('coverage');
-  const bounds = measure(out, 'bounds', ['--project', 'bounds']);
+  const seed = requested === 'random' ? randomInt(2 ** 31) : parseSeed(requested);
+  console.log('Bounds coverage seed ' + seed);
+  writeFileSync(join(out, 'run.json'), JSON.stringify({ seed, examples: Boolean(examples) }) + '\n');
+  const bounds = measure(out, 'bounds', ['--project', 'bounds'], { GQQQL_FUZZ_SEED: String(seed) });
   const other = measure(
     out,
     'other',
@@ -63,11 +79,7 @@ export function runCoverage(examples) {
   );
   const rows = compareBranches(bounds, other);
   const details = ['group\tfile\tline\tcolumn\ttype\tslot'];
-  const counts = new Map();
-  for (const path of Object.keys(bounds).sort()) {
-    const file = relative(root, path);
-    counts.set(file, { file, neither: 0, other: 0, bounds: 0, both: 0 });
-  }
+  const counts = ownership(Object.keys(bounds).sort().map(path => relative(root, path)), sources);
   for (const { group, file, line, column, type, slot } of rows) {
     counts.get(file)[group]++;
     details.push([group, file, line, column, type, slot].join('\t'));

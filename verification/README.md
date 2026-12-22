@@ -157,6 +157,8 @@ For additional Vitest flags use
 ## Compare branch coverage
 
 Run `pnpm bounds coverage` and open `files.json` in the printed directory.
+Pass `--seed N` to repeat the generated inputs from a discovery run.
+The `owned` column marks targets eligible for the mutation survey.
 In `branches.tsv`, match the one-based line and column and zero-based
 outcome slot to the branch map in `bounds/coverage-final.json` or
 `other/coverage-final.json`. [LLP 0004](../llp/0004-conformance-and-verification.explainer.md#branch-coverage)

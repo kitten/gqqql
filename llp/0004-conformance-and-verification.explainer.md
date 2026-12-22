@@ -502,7 +502,9 @@ Both suites share [V8 coverage settings](../vitest.config.ts) for all package
 sources, including unimported files. Exclude tests and declarations. Keep
 coverage off during mutation runs. Reject mismatched files, branch maps or
 outcome counts. In `.scratch/bounds/coverage-*/`, start with `files.json`,
-then inspect individual outcomes in `branches.tsv`. For `neither`, look for
+where `owned` marks the files declared for mutation testing. Fail if a declared
+file is missing. Use the seed in `run.json` with `--seed N` to repeat the
+bounds inputs. Inspect outcomes in `branches.tsv`. For `neither`, look for
 missing inputs. For `other`, generalize an existing test. For `bounds` or
 `both`, check whether the assertions detect a relevant mutation.
 
