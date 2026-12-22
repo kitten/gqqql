@@ -111,7 +111,7 @@ Use a current patch of [Node 22 or 24](../.github/workflows/ci.yml) and
 the [pinned pnpm version](../package.json). At the repository root run
 `pnpm install --frozen-lockfile` for Vitest, V8 coverage and the
 [private verification tools](../verification/package.json). Run all
-bounds commands there against source.
+[bounds commands](../verification/bounds/cli.mjs) there against source.
 No build or global test tools are needed.
 
 | Command | Purpose |
@@ -223,7 +223,7 @@ counterexamples on success and failure.
    one mutation per owned file across all operators. Use the fresh seed even
    on unchanged files. The pinned tool's `--sample` uses a fixed shuffle.
 
-The command fails on property, harness
+The [command](../verification/bounds/discover.mjs) fails on property, harness
 or calibration failures. Sampled outcomes are advisory. Use the summary's
 `pnpm bounds gaps --only` commands to investigate them. Extend a shared
 property when a public effect goes unchecked, then rerun the mutation and
