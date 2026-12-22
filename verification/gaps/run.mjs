@@ -129,7 +129,7 @@ function runBatch(out, ids, files, { controls, seed, mode, data }) {
     oracleConfig,
     '--contexts',
     // NOTE(@kitten): Each concurrent copy can retain a full instrumented history.
-    String(Math.min(2, availableParallelism())),
+    String(Math.min(mode === 'individual' ? 2 : 4, availableParallelism())),
     '--test-timeout',
     '15000',
     '--seed',

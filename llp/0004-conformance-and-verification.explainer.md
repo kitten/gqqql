@@ -570,8 +570,9 @@ a second, persistent database in the system temporary directory.
 | `pnpm bounds gaps --sample 2` | Take a fixed sample of up to two mutations per file across all operators. |
 | `pnpm bounds gaps --only ID,...` | Replay full mutation IDs from a report on unchanged sources. |
 
-Discovery and `--controls` calibrate with the distinct witnesses recorded in
-the control file. A witness is a property ID, seed and original input index.
+The calibration stage in discovery and `--controls` enumerates only
+properties named in the control file and checks their distinct recorded
+inputs. A witness is a property ID, seed and original input index.
 An unrelated assertion on another input cannot satisfy the control. Each
 witness must remain in the ordinary Oracles input set. This focused run measures
 declared states. The separate full Oracles run enforces required state reach.
@@ -609,10 +610,11 @@ inside each worker. Keep schema creation, syntax tag checks, seeded draws
 and all predicates on the instrumented code path. Discard the file when the
 survey ends. Never reuse evidence across instrumented source sets.
 
-Run each batch in a fresh process with at most two concurrent contexts to
-release retained evidence. Check each baseline and selection before combining
-results. The full call survey can take many batches. Use `--source` or
-`--only` for a quick iteration.
+Run each batch in a fresh process with up to four concurrent contexts for
+grouped surveys and calibration. Limit individual audits to two contexts
+because each retains a larger test inventory. Check each baseline and
+selection before combining results. The full call survey can take many
+batches. Use `--source` or `--only` for a quick iteration.
 
 Combine `--source` with either `--sample` or `--only`. The pinned CLI lacks an
 operator filter, so recheck the [internal instrumenter and sampler](../verification/gaps/select.mjs)

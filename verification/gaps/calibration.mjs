@@ -8,6 +8,11 @@ assert.ok(
   'Missing or duplicate calibration faults',
 );
 
+export function calibrationChecks(checks) {
+  const properties = new Set(faults.map(fault => fault.witness?.split(' > ')[0]));
+  return checks.filter(check => properties.has(check.id));
+}
+
 export function calibrationCases(cases) {
   const needed = new Set(faults.map(fault => fault.witness));
   const entries = [];

@@ -1,6 +1,6 @@
 // @ref LLP 0004#mutation-gaps
 import { oracleProperty } from '@tanstack/oracles';
-import { calibrationCases } from './calibration.mjs';
+import { calibrationCases, calibrationChecks } from './calibration.mjs';
 import { checks, oracleSeeds } from '../bounds/cases.mjs';
 import { oracleCases } from '../harness/oracles.mjs';
 import { parseSeed } from '../harness/replay.mjs';
@@ -8,7 +8,8 @@ import { parseSeed } from '../harness/replay.mjs';
 const selected =
   process.env.GQQQL_BOUNDS_SELECTION && JSON.parse(process.env.GQQQL_BOUNDS_SELECTION);
 const mode = process.env.GQQQL_MUTATION_MODE;
-const cases = oracleCases(checks, {
+const selectedChecks = mode === 'calibration' ? calibrationChecks(checks) : checks;
+const cases = oracleCases(selectedChecks, {
   seeds: oracleSeeds,
   groupSize: mode === 'grouped' ? 16 : 1,
   extraSeed: process.env.GQQQL_ORACLE_SEED ? parseSeed(process.env.GQQQL_ORACLE_SEED) : undefined,

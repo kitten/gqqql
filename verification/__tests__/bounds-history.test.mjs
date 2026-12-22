@@ -12,7 +12,12 @@ import { checks, oracleSeeds } from '../bounds/cases.mjs';
 import { prepareBounds } from '../bounds/domains.mjs';
 import { bindBounds } from '../bounds/fixtures.mjs';
 import { surveyInputs, withSurveyInputs } from '../bounds/prepare.mjs';
-import { calibrationCases, checkCalibration, controls } from '../gaps/calibration.mjs';
+import {
+  calibrationCases,
+  calibrationChecks,
+  checkCalibration,
+  controls,
+} from '../gaps/calibration.mjs';
 import { oracleCases } from '../harness/oracles.mjs';
 import { checkHistory, checkProperty, histories } from '../harness/property.mjs';
 
@@ -240,7 +245,11 @@ test('mutation groups preserve history order and identify the first failing inpu
 
 test('calibration requires the recorded assertion on a current, individual input', () => {
   const all = oracleCases(checks, { seeds: oracleSeeds });
-  const cases = calibrationCases(all);
+  const cases = calibrationCases(oracleCases(calibrationChecks(checks), { seeds: oracleSeeds }));
+  assert.deepEqual(
+    cases.map(c => c.histories),
+    calibrationCases(all).map(c => c.histories),
+  );
   const routes = cases.flatMap(spec =>
     spec.histories.enumerated.map(input => spec.id + ' > ' + spec.label(input)),
   );
