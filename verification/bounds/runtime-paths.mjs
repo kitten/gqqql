@@ -273,6 +273,8 @@ export function runtimePathProperties({ api, schema, property }) {
     states: ['transport', 'formatted', 'wire', 'blocked'],
     draws: 8,
     ...matrix({ example: cases, format: [true, false], accept: [modern, sse, multipart] }),
+    axes: ({ example: [, phase], format, accept }) => ({ phase, format, accept }),
+    outcome: (_, events) => events.find(e => e.checkpoint === 'transport')?.value ?? null,
     async predicate({ example: [query, phase, code], format, accept }, observe) {
       const phases = [];
       let calls = 0;

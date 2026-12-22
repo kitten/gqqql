@@ -46,6 +46,13 @@ function literalProperties({ api, property }) {
       fc.boolean(),
       fc.constantFrom('😀', 'a', '\t', '\\'),
     ),
+    axes: ([form, n, asDefault, throws, suffix]) => ({
+      form,
+      band: n < 1020 ? 'short' : n <= 1024 ? 'edge' : 'long',
+      asDefault,
+      throws,
+      suffix,
+    }),
     draws: 24,
     predicate([i, n, asDefault, throws, suffix], observe) {
       const text = 'x'.repeat(n) + suffix;
@@ -151,6 +158,7 @@ function mergeProperties({ property }) {
     states: ['standard', 'configured', 'conflict', 'compatible'],
     examples: cases.examples.map(row => [row, 1]),
     arbitrary: fc.tuple(cases.arbitrary, fc.integer({ min: -1000, max: 1000 })),
+    axes: ([{ conflict, reverse, depth, forward }]) => ({ conflict, reverse, depth, forward }),
     draws: 24,
     predicate([{ conflict, reverse, depth, forward }, n], observe) {
       const numbers = [n, n + 1];
@@ -213,6 +221,12 @@ function policyProperties({ api, property }) {
       fc.nat(8),
       fc.constantFrom('A', 'B', 'C', 'D'),
     ),
+    axes: ([first, show, last, type]) => ({
+      first: first === undefined ? 'omitted' : first === null ? 'null' : first === 0 ? '0' : 'pos',
+      show,
+      last: last === 0 ? '0' : last <= 3 ? 'small' : 'wide',
+      type,
+    }),
     draws: 20,
     async predicate([first, show, last, type], observe) {
       const query = `query Read($first:Int,$last:Int,$show:Boolean!){
@@ -293,6 +307,11 @@ function policyProperties({ api, property }) {
       ids: fc.nat(6),
       n: fc.option(fc.integer({ min: -2, max: 6 })),
       cost: fc.boolean(),
+    }),
+    axes: ({ ids, n, cost }) => ({
+      ids: ids === 0 ? '0' : ids <= 3 ? 'ok' : 'over',
+      n: n == null ? 'null' : n < 0 ? 'neg' : n <= 4 ? 'ok' : 'cap',
+      cost,
     }),
     draws: 16,
     async predicate({ ids, n, cost }, observe) {
@@ -415,6 +434,7 @@ function shapeProperties({ api, property }) {
     states: ['shape', 'alias', 'valid'],
     examples: shapes.examples.map(row => [row, 0]),
     arbitrary: fc.tuple(shapes.arbitrary, fc.nat(3)),
+    axes: ([{ left, right, field, nested }, depth]) => ({ left, right, field, nested, depth }),
     draws: 20,
     predicate([{ left, right, field, nested }, depth], observe) {
       const child = name => 'link { '.repeat(depth) + 'same: ' + name + ' }'.repeat(depth);

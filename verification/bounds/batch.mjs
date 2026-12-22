@@ -23,6 +23,12 @@ export function batchProperties({ api, schema, property, batch }) {
         batches.arbitrary,
         fc.shuffledSubarray(members, { minLength: members.length }),
       ),
+      axes: ([{ bad, limit, mayDisconnect }, order]) => ({
+        bad,
+        limit,
+        mayDisconnect,
+        firstDone: order[0],
+      }),
       examples: batches.examples.map(x => [x, members]),
       predicate: async ([{ bad, limit, mayDisconnect }, order], observe) => {
         const parent = new AbortController();
@@ -93,6 +99,7 @@ export function batchProperties({ api, schema, property, batch }) {
     name: 'batch envelope before writes',
     states: ['rejected'],
     arbitrary: fc.tuple(envelopes.arbitrary, fc.nat(6)),
+    axes: ([{ fault, slot }, extra]) => ({ fault, slot, extra: extra === 0 ? '0' : 'extra' }),
     examples: envelopes.examples.map(input => [input, 0]),
     predicate: async ([{ fault, slot }, extra], observe) => {
       let writes = 0;
@@ -133,6 +140,7 @@ export function batchProperties({ api, schema, property, batch }) {
     name: 'batch formatter cancels siblings',
     states: ['format', 'rejected'],
     arbitrary: fc.tuple(formatting.arbitrary, fc.integer({ min: 1, max: members.length })),
+    axes: ([{ fault, pending, prefix }, queued]) => ({ fault, pending, prefix, queued }),
     examples: formatting.examples.map(input => [input, 1]),
     predicate: async ([{ fault, pending, prefix }, queued], observe) => {
       const active = [];

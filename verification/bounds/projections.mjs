@@ -103,6 +103,13 @@ export function projectionProperties({ api, property }) {
         number: fc.integer({ min: -1000, max: 1000 }),
         promised: fc.boolean(),
       }),
+      axes: ({ shape: { type, list, spread }, width, promised }) => ({
+        type,
+        list,
+        spread,
+        width: width <= 1 ? 'one' : width <= 4 ? 'small' : 'wide',
+        promised,
+      }),
       async predicate(input, observe) {
         const fixture = projection(input);
         const run = prepare(api, surface, fixture);

@@ -94,6 +94,12 @@ export function deliveryProperties({ property }) {
     states: ['initial', 'items', 'deferred', 'completed', 'assembled'],
     examples: routes.examples.map(row => [row, 3]),
     arbitrary: fc.tuple(routes.arbitrary, fc.integer({ min: 1, max: 8 })),
+    axes: ([{ maxPending, first, async }, count]) => ({
+      maxPending: Number.isFinite(maxPending) ? maxPending : 'inf',
+      first,
+      async,
+      relation: count <= first ? 'initial' : count <= 4 ? 'short' : 'long',
+    }),
     draws: 16,
     async predicate([{ maxPending, first, async }, count], observe) {
       const expected = Array.from({ length: count }, (_, i) => ({ id: i, b: i + 10, c: i + 20 }));
@@ -357,6 +363,11 @@ export function deliveryProperties({ property }) {
       [route, 66],
     ]),
     arbitrary: fc.tuple(tails.arbitrary, fc.integer({ min: 2, max: 76 })),
+    axes: ([{ fault, earlyReturn }, count]) => ({
+      fault,
+      earlyReturn,
+      band: count < 64 ? 'under' : count <= 66 ? String(count) : 'over',
+    }),
     draws: 6,
     async predicate([{ fault, earlyReturn }, count], observe) {
       let pulls = 0,

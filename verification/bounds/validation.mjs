@@ -17,6 +17,12 @@ export function validationProperties({ api, schema, property }) {
     states: ['cold', 'warm', 'inline', 'named', 'missing', 'limited', 'resolved'],
     examples: roots.examples.map(row => [row, 3]),
     arbitrary: fc.tuple(roots.arbitrary, fc.integer({ min: 3, max: 10 })),
+    axes: ([{ kind, spread, delta }, limit]) => ({
+      kind,
+      spread,
+      delta,
+      band: limit <= 4 ? 'small' : 'wide',
+    }),
     async predicate([{ kind, spread, delta }, limit], observe) {
       const type = kind === 'query' ? 'Query' : 'Mutation';
       const key = 'max' + type + 'RootKeys';
@@ -85,6 +91,7 @@ export function validationProperties({ api, schema, property }) {
     states: ['cold', 'warm', 'pass', 'reject', 'cutoff', 'throw', 'visits', 'dispatch'],
     examples: rules.examples.map(row => [row, 1]),
     arbitrary: fc.tuple(rules.arbitrary, fc.nat(100)),
+    axes: ([{ cache, outcome }]) => ({ cache, outcome }),
     async predicate([{ cache, outcome }, suffix], observe) {
       const visits = [];
       const stopped = new Error('interrupted walk');
@@ -225,6 +232,11 @@ export function validationProperties({ api, schema, property }) {
     states: ['oneOf', 'stream', 'disabled grammar', 'imported root', 'cold', 'warm'],
     examples: profiles.examples.map(row => [row, 7]),
     arbitrary: fc.tuple(profiles.arbitrary, fc.integer({ min: 2, max: 100 })),
+    axes: ([{ fragmentArguments, incrementalDelivery, oneOf }]) => ({
+      fragmentArguments,
+      incrementalDelivery,
+      oneOf,
+    }),
     async predicate([features, n], observe) {
       const runtime = createGraphQL({ features });
       const sdl = 'type Query { f(n: Int): Int xs: [Int] }';
@@ -396,6 +408,21 @@ function inputProperties(api, property) {
     arbitrary: fc.record({
       size: fc.integer({ min: -5, max: 12 }),
       ceiling: fc.integer({ min: 1, max: 6 }),
+    }),
+    axes: ({ size, ceiling }) => ({
+      band:
+        size == null
+          ? String(size)
+          : size < 0
+            ? 'neg'
+            : size === 0
+              ? 'zero'
+              : size <= 2
+                ? 'default'
+                : size <= 5
+                  ? 'mid'
+                  : 'cap',
+      ceiling,
     }),
     async predicate({ size, ceiling }, observe) {
       const calls = [];

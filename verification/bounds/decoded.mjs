@@ -44,6 +44,12 @@ export function decodedProperties({ api, schema, inputs, property }) {
   property({
     name: 'decoded operation body',
     inputs: inputs.body,
+    axes: ({ args: [body] }) => ({
+      kind: typeof body.documentId === 'string' ? 'trusted' : body.query.split(' ', 1)[0],
+      hasQuery: Object.hasOwn(body, 'query'),
+      op: body.operationName ?? 'none',
+      skip: typeof body.variables?.skip,
+    }),
     states: [
       'query',
       'mutation',
@@ -133,6 +139,12 @@ export function decodedProperties({ api, schema, inputs, property }) {
     states: ['single', 'batch', 'oversized', 'disabled', 'events'],
     examples: [false, true],
     arbitrary: fc.boolean(),
+    axes: ({ args: [settings], sample: batch }) => ({
+      batch,
+      bodyLimit: settings?.http?.maxBodyBytes ?? 'default',
+      batching: Boolean(settings?.batching),
+      hasHttp: Boolean(settings?.http),
+    }),
     async predicate(batch, observe, invoke, [settings]) {
       const query = { query: '{one}' };
       const body = JSON.stringify(batch ? [query, query] : query);
@@ -169,6 +181,12 @@ export function decodedProperties({ api, schema, inputs, property }) {
     inputs: inputs.http,
     states: ['target', 'preflight', 'accepted', 'events'],
     ...matrix({ method: ['GET', 'HEAD'], header: [null, defaultHeader, 'X-Preflight'] }),
+    axes: ({ args: [settings], sample: { method, header } }) => ({
+      method,
+      header: header ?? 'none',
+      target: settings?.http?.maxRequestTargetBytes ?? 'default',
+      preflight: settings?.http?.preflightHeader ?? 'default',
+    }),
     async predicate({ method, header }, observe, invoke, [settings]) {
       const request = new Request(endpoint + target, {
         method,

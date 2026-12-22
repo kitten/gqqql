@@ -136,6 +136,11 @@ export function executionStreamProperties({ property }) {
       fc.integer({ min: 0, max: 70 }),
       fc.integer({ min: 0, max: 4 }),
     ),
+    axes: ([stop, length, prefix]) => ({
+      stop,
+      band: length === 0 ? '0' : length < 63 ? 'under' : length <= 64 ? String(length) : 'over',
+      prefix: prefix === 0 ? '0' : prefix === 1 ? '1' : 'multi',
+    }),
     examples: stops.flatMap(stop => [
       [stop, 0, 0],
       [stop, 63, 1],

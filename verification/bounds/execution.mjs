@@ -20,6 +20,12 @@ export function executionProperties({ api, property }) {
       fc.constantFrom(...bindings),
       fc.boolean(),
     ),
+    axes: ([live, first, promised]) => ({
+      first,
+      promised,
+      width: live.length <= 2 ? 'pair' : live.length <= 6 ? 'mid' : 'wide',
+      alive: live.every(Boolean) ? 'all' : live.some(Boolean) ? 'mixed' : 'none',
+    }),
     examples: bindings.flatMap(binding => [
       [[false, false], binding, false],
       [[false, true, false, true], binding, true],
@@ -126,6 +132,13 @@ export function executionProperties({ api, property }) {
       fc.boolean(),
       fc.boolean(),
     ),
+    axes: ([binding, width, required, rejectThenable, thenableFirst]) => ({
+      binding,
+      band: width < 8 ? 'small' : width < 63 ? 'mid' : width <= 64 ? String(width) : '65+',
+      required,
+      rejectThenable,
+      thenableFirst,
+    }),
     examples: bindings.flatMap(binding => [
       [binding, 2, false, false, false],
       [binding, 6, true, false, true],
@@ -260,6 +273,12 @@ export function executionProperties({ api, property }) {
       fc.integer({ min: 0, max: 4 }),
       fc.boolean(),
     ),
+    axes: ([type, sample, offset, promised]) => ({
+      type,
+      sample,
+      pos: offset === 0 ? 'start' : offset >= 3 ? 'end' : 'mid',
+      promised,
+    }),
     examples: types.flatMap(type => [
       [type, 0, 0, false],
       [type, 1, 1, true],
@@ -325,6 +344,12 @@ export function executionProperties({ api, property }) {
     name: 'execution batch signals',
     states: ['batch', 'row signals', 'shared signal', 'settled', 'narrowed', 'paths', 'rows'],
     arbitrary: fc.array(fc.boolean(), { minLength: 1, maxLength: 65 }),
+    axes: live => ({
+      width: live.length === 1 ? '1' : live.length <= 8 ? 'small' : live.length <= 32 ? 'mid' : 'wide',
+      alive: live.every(Boolean) ? 'all' : live.some(Boolean) ? 'mixed' : 'none',
+      first: live[0],
+      last: live.at(-1),
+    }),
     examples: [
       [false],
       [true],
