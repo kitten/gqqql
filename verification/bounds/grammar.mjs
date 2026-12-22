@@ -215,6 +215,10 @@ export function grammarProperties({ api, property }) {
       for (const block of [true, false]) {
         const node = { kind: Kind.String, value, block };
         const rendered = print(node);
+        const view = shim.parseConstValue('[' + rendered + ']').values[0];
+        assert.equal(view.kind, shim.Kind.STRING);
+        assert.equal(view.value, value);
+        assert.equal(view.block, rendered.startsWith('"""'));
         observe(block ? 'block' : 'quoted', rendered);
         for (const read of [parseValue, parseDefault, parseConstValue])
           assert.equal(read(rendered).value, value);
@@ -297,12 +301,21 @@ export function grammarProperties({ api, property }) {
         const src = '# comment\n'.repeat(count) + text;
         const unbounded = read(text);
         observe('unbounded', unbounded.kind);
-        const parsed = read(src, options);
-        assert.equal(shim.print(parsed), shim.print(unbounded));
-        if (read === shim.parse) assert.equal(parsed.tokenCount, 3);
-        observe('accepted', count);
-        assert.throws(() => read(src + ' # excess', options), /too many comments/);
-        observe('rejected', count + 1);
+        for (const custom of [false, true]) {
+          const limited = input =>
+            read(
+              input,
+              custom ? { ...options, lexer: new shim.Lexer(new shim.Source(input)) } : options,
+            );
+          const parsed = limited(src);
+          assert.equal(shim.print(parsed), shim.print(unbounded));
+          if (read === shim.parse) assert.equal(parsed.tokenCount, 3);
+          observe('accepted', [custom, count]);
+          for (const excess of ['# extra\n' + src, src + ' # extra']) {
+            assert.throws(() => limited(excess), /too many comments/);
+          }
+          observe('rejected', [custom, count + 1]);
+        }
       }
     },
   });

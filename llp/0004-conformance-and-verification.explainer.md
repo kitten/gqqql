@@ -445,6 +445,8 @@ For [queries](0006-query-parser.guide.md#design-notes) and
 [SDL](0007-schema.guide.md#sdl-parsing), check syntax offsets, scalar columns,
 the first excess opener and recovery on a subsequent parse. [Grammar checks](../verification/bounds/grammar.mjs)
 also vary keyword ceilings, definition order, block strings and extensions.
+Inspect nested string values through the shim AST before printing. Exercise
+comment ceilings with the default parser and a caller-supplied lexer.
 
 Review the [public entry points](../verification/bounds/README.md) when adding
 mutation ownership. Keep erased contracts in type tests and exercise runtime
