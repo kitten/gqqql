@@ -10,6 +10,7 @@ import { compatibilityProperties } from './compatibility.mjs';
 import { decodedProperties } from './decoded.mjs';
 import { runnerDomains } from './domains.mjs';
 import { resolverProperties } from './resolver.mjs';
+import { resourceProperties } from './resources.mjs';
 import { subscriptionProperties } from './subscription.mjs';
 import { syntaxProperties } from './syntax.mjs';
 
@@ -28,4 +29,5 @@ subscriptionProperties(suite);
 cancellationProperties(suite);
 decodedProperties(suite);
 compatibilityProperties(suite);
+await resourceProperties(suite);
 checkInputUsage(suite.inputs, checks);

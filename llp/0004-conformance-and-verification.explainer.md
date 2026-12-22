@@ -375,7 +375,7 @@ before and after the error cap.
 
 ### Host resources
 
-The resource properties use fake
+The [resource properties](../verification/bounds/resources.mjs) use fake
 timers and controller counts to check the [numeric deadline](0018-runner-security.guide.md#execution-and-delivery)
 during suspension and after success or rejection. Keep allocation evidence
 separate from functional timeout and cancellation checks.
