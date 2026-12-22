@@ -269,7 +269,7 @@ names for effects that must shrink separately.
 Parity tests check input
 identity, order and duplicates.
 
-Derive domains from selected runner and
+[Derive domains](../verification/bounds/domains.mjs) from selected runner and
 Fetch types. Reject unclassified numeric settings, introspection modes,
 resolver registries and zero-argument abort event methods. Check generated
 TLA+ action parameters against TypeScript literal domains. Leave dynamic
@@ -330,8 +330,8 @@ that skip invocation. The driver still owns which API to call and the
 assertions about observable effects. Keep [harness regressions](../verification/__tests__/typescript-inputs.test.mjs)
 independent of the product.
 
-The runner projections and
-fixture definitions select four domains.
+The [runner projections](../verification/bounds/inputs.ts) and
+[fixture definitions](../verification/bounds/domains.mjs) select four domains.
 
 - Cross each deadline listener
   with the optional host argument, signal and metadata in both context

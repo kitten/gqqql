@@ -80,8 +80,8 @@ for the full command list, seed selection and property definitions.
 
 ## Generate inputs from TypeScript
 
-Start with the type projections and the
-runner domains. Pass a type or parameter symbol from
+Start with the [type projections](bounds/inputs.ts) and the
+[runner domains](bounds/domains.mjs). Pass a type or parameter symbol from
 the checked program to `typeInputs`. Supply representative values for
 unbounded fields and factories for live objects. Register the result in
 the suite's `inputs` map. In a property, set `inputs`
