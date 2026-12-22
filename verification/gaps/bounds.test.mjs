@@ -43,6 +43,8 @@ for (const spec of cases) {
       'packages/runtime/src/batching.ts',
       'packages/runtime/src/fetch.ts',
       'packages/runtime/src/format.ts',
+      'packages/runtime/src/masking.ts',
+      'packages/runtime/src/operation.ts',
       'packages/runtime/src/parameters.ts',
       'packages/runtime/src/request.ts',
       'packages/runtime/src/runner.ts',

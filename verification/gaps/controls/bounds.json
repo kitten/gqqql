@@ -142,5 +142,61 @@
     "replace": "source.charCodeAt(index) > 0xffff",
     "author": "gqqql verification",
     "intent": "Count UTF-16 units in the native syntax column"
+  },
+  {
+    "id": "runtime-byte-limit",
+    "source": "packages/runtime/src/request.ts",
+    "find": "(bytes += step.value.byteLength) > maxBytes",
+    "replace": "(bytes += step.value.byteLength) >= maxBytes",
+    "author": "gqqql verification",
+    "intent": "Reject the last permitted byte in a counted Fetch upload"
+  },
+  {
+    "id": "runtime-late-envelope",
+    "source": "packages/runtime/src/parameters.ts",
+    "find": "extensions != null && !isObject(extensions)",
+    "replace": "false",
+    "author": "gqqql verification",
+    "intent": "Admit a malformed extensions value after a batch mutation"
+  },
+  {
+    "id": "runtime-operation-key",
+    "source": "packages/runtime/src/operation.ts",
+    "find": "            documentId,\n            batchIndex,",
+    "replace": "            documentId: undefined,\n            batchIndex,",
+    "author": "gqqql verification",
+    "intent": "Lose the selected document key in operation notifications"
+  },
+  {
+    "id": "runtime-error-marker",
+    "source": "packages/runtime/src/masking.ts",
+    "find": "fresh ? undefined : safeError(cause)",
+    "replace": "safeError(cause)",
+    "author": "gqqql verification",
+    "intent": "Inherit a safe marker from the original cause across error replacement"
+  },
+  {
+    "id": "runtime-stream-abort",
+    "source": "packages/runtime/src/stream.ts",
+    "find": "    abort?.();\n    return source.return?.();",
+    "replace": "    return source.return?.();",
+    "author": "gqqql verification",
+    "intent": "Close the source before aborting the subscription signal"
+  },
+  {
+    "id": "runtime-stream-extensions",
+    "source": "packages/runtime/src/format.ts",
+    "find": "return { ...placement, errors: formatted.errors, extensions: formatted.extensions };",
+    "replace": "return { ...placement, errors: formatted.errors };",
+    "author": "gqqql verification",
+    "intent": "Drop formatter extensions from streamed item errors"
+  },
+  {
+    "id": "runtime-websocket-complete",
+    "source": "packages/runtime/src/websocket.ts",
+    "find": "if (sent) void sent.then(() => terminal('complete'));",
+    "replace": "if (sent) terminal('complete');",
+    "author": "gqqql verification",
+    "intent": "Complete a WebSocket operation before its pending next send settles"
   }
 ]

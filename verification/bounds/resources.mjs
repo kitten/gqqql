@@ -135,13 +135,16 @@ export async function resourceProperties({ api, schema, property }) {
     states: ['fixed', 'counted', 'oversized', 'accepted'],
     ...matrix({
       host: ['wire', 'missing', 'synthetic', 'throwing', 'getter'],
-      framing: ['fixed', 'chunked', 'absent'],
+      framing: ['fixed', 'padded', 'long', 'signed', 'chunked', 'absent'],
       oversized: [false, true],
     }),
     async predicate({ host, framing, oversized }, observe) {
       const body = JSON.stringify({ query: '{one}' });
       const headers = { 'Content-Type': 'application/json' };
       if (framing !== 'absent') headers['Content-Length'] = String(body.length);
+      if (framing === 'padded') headers['Content-Length'] = String(body.length).padStart(16, '0');
+      if (framing === 'long') headers['Content-Length'] = String(body.length).padStart(17, '0');
+      if (framing === 'signed') headers['Content-Length'] = '+' + body.length;
       if (framing === 'chunked') headers['Transfer-Encoding'] = 'chunked';
       const bytes = new TextEncoder().encode(body + (oversized ? ' ' : ''));
       const request = new Request('https://example.invalid/graphql', {
@@ -166,7 +169,7 @@ export async function resourceProperties({ api, schema, property }) {
       const handler = bun(body.length);
       try {
         const response = await handler(request, metadata);
-        const fixed = host === 'wire' && framing === 'fixed';
+        const fixed = host === 'wire' && (framing === 'fixed' || framing === 'padded');
         observe(fixed ? 'fixed' : 'counted', buffer.mock.calls.length);
         assert.equal(buffer.mock.calls.length, fixed ? 1 : 0);
         observe(oversized ? 'oversized' : 'accepted', response.status);

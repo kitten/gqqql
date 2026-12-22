@@ -434,9 +434,32 @@ Cross [WebSocket](0016-runner.guide.md#websocket-adapter) failure phases
 with synchronous and promised sends. Check terminal delivery and ID reuse
 even when extensions cannot be encoded. Exercise [Fetch framing](0018-runner-security.guide.md#adapter)
 in an isolated Vitest module load with a simulated Bun global. Vary
-framing evidence, throwing host accessors and actual byte lengths.
+framing evidence, including signed lengths and zero padding to 16 and
+17 digits, throwing host accessors and actual byte lengths.
 This checks the adapter's decisions under Node. It does not exercise a
 native Bun server.
+
+### Runtime transport boundaries
+
+- [Fetch requests](../verification/bounds/runtime-fetch.mjs) count pulls
+  and cancellations on split UTF-8 uploads with absent, short, exact and
+  oversized declarations. Check [byte limits](0018-runner-security.guide.md#adapter)
+  before decoding, including discarded uploads. Require correct response
+  headers and [batch admission](0016-runner.guide.md#http-batching) before
+  parsing or writing any member.
+- [Operation observations](../verification/bounds/runtime.mjs) follow
+  [selection](0016-runner.guide.md#operation-observation) through context and
+  mutation writes with fresh metadata on repeated documents. Disconnect
+  while context is blocked, check settlement before release and reject late
+  writes. Check [WebSocket publication](0016-runner.guide.md#websocket-adapter)
+  across input, observer and field failures, cancellation and pending sends.
+  Reuse the same operation ID to detect stray frames.
+- [Delivery](../verification/bounds/runtime-delivery.mjs) checks private cause
+  identity and [masking](0018-runner-security.guide.md#execution-and-delivery)
+  for original, shared and cloned errors. Match streamed items to pending
+  IDs, indices, formatter extensions and completions. Cancel a blocked
+  subscription from the reader or request. Check the subscription signal
+  at iterator cleanup, including rejected cleanup, and suppress late events.
 
 ### Generated projections
 
