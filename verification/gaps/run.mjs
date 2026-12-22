@@ -63,7 +63,7 @@ const controlsDirectory = join(import.meta.dirname, 'controls');
 export function mutationBatches(ids) {
   if (!ids.length)
     throw new Error('No matching mutations. Try --sample 6 to include other operators.');
-  // NOTE(@kitten): oracle-gaps retains history evidence for the lifetime of its process.
+  // NOTE(@kitten): Bound the instrumented histories and mutation reports held by each process.
   const batches = [];
   const size = 28;
   for (let i = 0; i < ids.length; i += size) batches.push(ids.slice(i, i + size));
@@ -104,6 +104,7 @@ export async function survey({ list, controls, files = sources, sample, ids, see
 
 function runBatch(out, ids, files, controls, seed) {
   const args = [
+    '--no-store',
     '--package',
     root,
     '--config',

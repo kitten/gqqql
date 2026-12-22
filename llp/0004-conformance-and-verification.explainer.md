@@ -553,7 +553,10 @@ missing inputs. For `other`, generalize an existing test. For `bounds` or
 
 `pnpm bounds gaps --list` lists the production files declared in the
 [adapter's](../verification/gaps/bounds.test.mjs) `owns` array. Mutations
-run on temporary copies. Run `--list` and `--controls` separately.
+run on temporary copies. Run `--list` and `--controls` separately. Use
+`oracle-gaps --no-store` for these independent runs. Recompute evidence
+from the selected histories and keep the per-run reports without accumulating
+a second, persistent database in the system temporary directory.
 
 | Command | Selection |
 | --- | --- |
