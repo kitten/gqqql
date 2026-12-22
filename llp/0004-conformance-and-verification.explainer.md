@@ -278,7 +278,7 @@ membership such as the running subscription set to the model checker.
 - Admission takes minima and infinity
   rules from [security](0018-runner-security.guide.md) and [batching](0016-runner.guide.md#http-batching).
   Check malformed containers and unknown keys for each options group.
-  Never infer acceptance from `number` or the constructor. Vary limits
+  Never infer acceptance from `number` or the constructor. Vary [limits](../verification/helpers/runner-limits.ts)
   and ignored characters on cold and warm runners.
 - Batching enumerates the HTTP batch model's
   initial choices. Vary completion order, envelope size, holes and throwing
