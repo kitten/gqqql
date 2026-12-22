@@ -76,7 +76,7 @@ limited in scope:
 - Verify [packages](0001-project-setup.guide.md#package-template),
   [oracle coverage](0004-conformance-and-verification.explainer.md#reuse-what-graphql-tla-covers),
   [parity](0013-benchmark-harness.guide.md#shim-performance-parity-gate)
-  and [documentation](0002-using-llp.guide.md#documentation-authority).
+  and [documentation](0001-project-setup.guide.md#documentation-checks).
 
 ## Sources of correctness
 
@@ -85,7 +85,7 @@ conformance oracle: it verifies what gqqql implements. Gaps or disagreements
 gqqql finds stay local in the governing LLP and its supporting evidence
 (LLP 0004). Do not send findings upstream to graphql-tla. Change local
 models alongside the code they cover. Reuse the installed oracle where it covers the behavior
-(LLP 0004, LLP 0012).
+(LLP 0004, [local model runner](0022-gqqql-verification.guide.md#model-runner)).
 
 Do not copy or consult graphql-js source, design, algorithms or tests for
 native implementation or expected results. Read its source only to define the
@@ -130,4 +130,5 @@ HTTP with gqqql's packages directly. Use it for native integration.
 LLPs in `llp/` are the specification of gqqql. `packages/README.md` is the LLP
 map; `AGENTS.md` is the enforcement layer for whoever implements the plans.
 Material that does not belong in an LLP (external references, research,
-and specification readings) lives in the reference appendix (LLP 0002).
+and specification readings) lives in the [reference appendix](references.md)
+under the [documentation workflow](0001-project-setup.guide.md#documentation-workflow).

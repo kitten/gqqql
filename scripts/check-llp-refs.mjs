@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// @ref LLP 0002#documentation-authority
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+// @ref LLP 0001#documentation-checks
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, resolve, dirname, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commentIssues, markdownIssues } from './check-documentation.mjs';
@@ -21,6 +21,7 @@ const INLINE_CODE_RE = /`([^`]*)`/g;
 const HTML_TAG_RE = /<[^>]+>/g;
 const MARKDOWN_LINK_RE = /\[([^\]]+)\]\(\s*(?:<([^>\n]*)>|([^\s)]+))(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^)\\]|\\.)*\)))?\s*\)/g;
 const EXTERNAL_URL_RE = /\b(?:https?|file):\/\//i;
+const MAIN_BLOB_PREFIX = 'https://github.com/kitten/gqqql/blob/main/';
 const MACHINE_LOCAL_RE = /(?:^|\s)(?:~\/git\/|\/Users\/|\/home\/)/;
 const OBSOLETE_LLP_PATH_RE = /(?:^|[^\w-])llp[s][/\\]/i;
 const OBSOLETE_LLP_LINK_RE = /(?:^|[/\\])llp[s](?:[/\\]|$)/i;
@@ -72,20 +73,23 @@ function validateLinks(path, text, documents, errors) {
       const line = text.slice(0, match.index).split('\n').length;
       errors.push(`${rel}:${line}: ${message}`);
     }
-    if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(raw)) {
+    const published = raw.startsWith(MAIN_BLOB_PREFIX);
+    if (!published && /^(?:[a-z][\w+.-]*:|\/\/)/i.test(raw)) {
       if (NUMBERED_LLP.test(rel) && !EXTERNAL_URL_RE.test(raw)) report('LLP references an external URL');
       continue;
     }
-    const [file, fragment = ''] = raw.split(/#(.*)/);
+    const destination = published ? raw.slice(MAIN_BLOB_PREFIX.length) : raw;
+    const [file, fragment = ''] = destination.split(/#(.*)/);
     let target, anchor;
     try {
-      target = file ? resolve(dirname(path), decodeURIComponent(file)) : path;
+      const base = published ? ROOT : dirname(path);
+      target = published || file ? resolve(base, decodeURIComponent(file)) : path;
       anchor = decodeURIComponent(fragment);
     } catch {
       report('invalid link encoding ' + raw);
       continue;
     }
-    if (!target.startsWith(ROOT + sep) || !existsSync(target)) {
+    if (!target.startsWith(ROOT + sep) || !existsSync(target) || (published && !statSync(target).isFile())) {
       report('link target is not an existing in-repository artifact: ' + raw);
     } else if (anchor && extname(target) === '.md' && !documents.get(target)?.anchors.has(anchor)) {
       report('missing Markdown heading #' + anchor + ' in ' + toPosix(relative(ROOT, target)));
@@ -167,11 +171,10 @@ function main() {
         errors.push(`${rel}:${line}: use an LLP reference or a NOTE(@kitten) about non-obvious local intent`);
       }
     }
-    if (REFERENCE_CHECKERS.has(rel)) continue;
     lines.forEach((line, index) => {
       if (!line.includes('@ref')) return;
       const matches = [...line.matchAll(REF_RE)];
-      if (matches.length === 0) {
+      if (matches.length === 0 && !REFERENCE_CHECKERS.has(rel)) {
         errors.push(`${rel}:${index + 1}: unsupported @ref syntax`);
         return;
       }

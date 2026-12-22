@@ -17,6 +17,9 @@ governing LLP first and update durable intent with the change. Reserve new
 numbers for independently useful cross-package decisions. Use the
 [architecture map](../packages/README.md) to find the owner and
 [contributor entry point](../AGENTS.md) for the required reading.
+Follow the [file and heading conventions](0002-using-llp.guide.md#set-up-a-repository),
+including the four metadata fields and their line breaks. Leave retired
+numbers unused. Keep historical experiment logs out of the public tree.
 
 Comparison and status requests authorize findings only. Edit, commit and
 push when requested. Before handoff, apply accepted patches and remove
@@ -24,8 +27,12 @@ obsolete support material, temporary tools and scratch checkouts. Give
 delegated investigation groups independent worktrees, coordinate shared
 dependencies and serialize final measurements (LLP 0013).
 
-Keep external URLs in the reference index and machine-local paths out of
-repository documentation. Resolve `Spec §N.N` through the
+In numbered LLPs link only to repository artifacts. Put external sources
+in the [reference index](references.md), attribute summaries, date snapshots
+and mark unverified claims. Before relying on a newer revision, check the
+original source again and refresh the citation and any affected readings.
+Keep machine-local paths out of repository documentation.
+Resolve `Spec §N.N` through the
 [section index](references.md#graphql-section-index) and `HTTP §N.N` through
 the [HTTP index](references.md#http-section-index). Generate published
 examples locally under LLP 0004.
@@ -46,17 +53,36 @@ review wrapping and paragraph breaks, then run `pnpm run check`. For a
 focused check run `pnpm exec node scripts/check-llp-refs.mjs`. The
 [checker](../scripts/check-llp-refs.mjs) indexes active numbered files
 directly under `llp/`. It checks unique numbers, source `@ref` targets and
-headings, singular directory naming and documentation and comment boundaries.
-It skips temporary `.oracle-gaps-<pid>/` directories containing third-party
-runner code.
+headings and singular directory naming. It skips temporary
+`.oracle-gaps-<pid>/` directories containing third-party runner code.
+
+The [comment and prose checks](../scripts/check-documentation.mjs) flag
+common rule headings and instructions in support Markdown and rationale
+or exception markers in source notes. They cover scripts and tests as
+well as library code. TypeScript model inputs directly under a package's
+`tla/` directory are exempt from the comment check. Their references
+still resolve. The [source lint rule](../scripts/lint/gqqql.mjs) shares
+the comment policy. Review intent even when the
+[boundary fixtures](../verification/__tests__/documentation-boundary.test.mjs)
+pass.
 
 Use inline Markdown links and `#` headings. The checker resolves local
 files and Markdown heading fragments across LLPs, contributor instructions
-and READMEs. It skips code examples and excludes `.scratch/` from link
-checks. Review external targets and the meaning of renamed sections.
+and READMEs. It also resolves this repository's `blob/main/` file links
+in [published READMEs](#packed-package-boundary) against the checkout.
+It skips code examples and excludes `.scratch/` from link checks. Review
+other external targets, source freshness and the meaning of renamed sections.
 Trace [claims to evidence](0002-using-llp.guide.md#connect-claims-to-evidence)
 and back. For models, [review the configuration and witness](0022-gqqql-verification.guide.md#reviewing-model-evidence)
 that support the claim.
+
+Run `pnpm exec vitest run --project verification lint-policy documentation-boundary portable-guides`
+for focused fixtures. The [link fixtures](../verification/__tests__/lint-policy.test.mjs)
+use the example LLP from the method and break its heading to test incoming
+links. The [portable guide checks](../verification/__tests__/portable-guides.test.mjs)
+exercise the two-caller model and property and run a separate queue consumer
+of the shared harness. They cover bounded safety and selected observations.
+Review fairness and progress separately.
 
 Keep measurements in handoffs or temporary reports. Document workloads,
 settings, budgets and reproduction steps. The checker flags explicit rates

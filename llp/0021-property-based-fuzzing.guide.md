@@ -67,7 +67,7 @@ assertion on the critical effect.
 
 ## Exercise the real boundary
 
-This Vitest helper expects a factory that takes a cleanup callback and
+This fast-check helper expects a factory that takes a cleanup callback and
 returns a resource with an asynchronous `close()` method. The example
 contract requires cleanup to start by the next host turn. All callers
 must wait for release and succeed by the following turn. Supply a factory
@@ -77,40 +77,44 @@ that calls the implementation under test.
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import fc from 'fast-check';
-import { test } from 'vitest';
 
 export function checkClose(open, seed) {
-  test('concurrent close shares cleanup', async () => {
-    await fc.assert(fc.asyncProperty(fc.integer({ min: 1, max: 8 }), async count => {
-      const gate = Promise.withResolvers();
-      let starts = 0;
-      let finished = 0;
-      const resource = open(() => {
-        starts++;
-        return gate.promise;
-      });
+  const callers = fc.integer({ min: 1, max: 8 });
+  return fc.assert(fc.asyncProperty(callers, async count => {
+    const gate = Promise.withResolvers();
+    let starts = 0;
+    let settled = 0;
+    const resource = open(() => {
+      starts++;
+      return gate.promise;
+    });
+    const calls = Array.from({ length: count }, async () => {
       try {
-        const calls = Array.from({ length: count }, () =>
-          Promise.resolve(resource.close()).then(() => { finished++; }),
-        );
-        const results = Promise.allSettled(calls);
-        await turn();
-        assert.equal(starts, 1);
-        assert.equal(finished, 0);
-        gate.resolve();
-        await turn();
-        assert.equal(finished, count);
-        assert.ok((await results).every(r => r.status === 'fulfilled'));
-        assert.equal(starts, 1);
+        await resource.close();
       } finally {
-        gate.resolve();
+        settled++;
       }
-    }), { seed, examples: [[1], [2]], numRuns: 66 });
-  });
+    });
+    const results = Promise.allSettled(calls);
+    try {
+      await turn();
+      assert.equal(starts, 1, 'cleanup starts before release');
+      assert.equal(settled, 0, 'pending until release');
+      gate.resolve();
+      await turn();
+      assert.equal(settled, count);
+      assert.ok((await results).every(r => r.status === 'fulfilled'));
+      assert.equal(starts, 1);
+    } finally {
+      gate.resolve();
+    }
+  }), { seed, examples: [[1], [2]], numRuns: 66 });
 }
 ```
 
-This example uses a Node host with `Promise.withResolvers`. The two-caller
+Use Node with `Promise.withResolvers` and fast-check. In Vitest register
+`test('concurrent close shares cleanup', () => checkClose(open, 20604))`.
+Return the promise so Vitest waits for every case. The two-caller
 example exercises overlap even if every random draw selects one caller.
 A control that starts cleanup on every call should fail the first count
 before release. The check covers successful cleanup under these host turns.

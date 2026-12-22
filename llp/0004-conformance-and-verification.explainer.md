@@ -33,7 +33,8 @@ Pin oracle upgrades deliberately and include report diffs in the same change.
 
 Rule: write TLA+ alongside the code, except for what graphql-tla already
 covers. Where graphql-tla has a model, gqqql builds on it (extends or refines
-its modules and reuses its fixtures) and never writes a second one (LLP 0012).
+its modules and reuses its fixtures) and never writes a second one. See the
+[local model runner](0022-gqqql-verification.guide.md#model-runner).
 
 gqqql's own TLA+ specs are edited in parallel with the code they model, as in
 graphql-tla. They cover only what graphql-tla does not model or what is
@@ -139,6 +140,20 @@ No build or global test tools are needed.
 `check` and `fuzz` print a replay command and save the name, signed 32-bit seed,
 shrink path and minimized input in `.scratch/bounds/`. Replay fails
 if the path produces a different input.
+
+The [standalone consumer](../verification/__tests__/portable-guides.test.mjs)
+copies [property registration and shrinking](../verification/harness/property.mjs)
+and [replay](../verification/harness/replay.mjs) into a temporary directory
+with only Node and fast-check. It checks a bounded queue, shrinks a faulty
+eviction to the first overflow and replays the saved witness against both
+implementations. The [guide example](0021-property-based-fuzzing.guide.md#exercise-the-real-boundary)
+runs separately without the harness.
+
+The [verification manifest](../verification/package.json) pins the optional
+integrations. Type-derived inputs need TypeScript. Graphs and schedules need
+`tla-ts`, which the Vitest adapter also imports through its graph reporter.
+The Oracles adapter needs `@tanstack/oracles`. Each consumer supplies its own
+contracts, fixtures, seed selection, commands and failure storage.
 
 ### Model-derived schedules
 
@@ -556,7 +571,8 @@ The table maps the maintained gates to the spec sections they exercise. SHOULD-l
 LLP records why not. One such record exists: errors outside the parser have
 no `locations` for ordinary execution errors (LLP 0000), which affects graphql-tla's execution checks
 `errorLocationsPresent` and `errorLocationsAccurate` (both SHOULDs). The gate
-keeps `--strict` and waives only `errorLocationsPresent` (LLP 0022).
+keeps `--strict` and waives only `errorLocationsPresent` under the
+[report acceptance rules](0022-gqqql-verification.guide.md#conformance-runner).
 It accepts an untested accuracy check while there are no applicable
 locations. A reported accuracy failure fails the gate. Spec
 examples are compared without `locations` on non-parser errors.

@@ -1,3 +1,4 @@
+// @ref LLP 0001#documentation-checks
 import ts from 'typescript';
 
 const ruleHeading = /^\s{0,3}#{1,6}\s+(?:\p{L}+[ -]+){0,4}(?:rules|policy|exceptions?|requirements|rationale|decisions?)(?:\s|$)/iu;

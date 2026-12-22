@@ -393,9 +393,9 @@ these vectors separately from the kit's graded verdicts.
 
 ## Verification and completion
 
-Kit `schema` (with `schema-extensions`), `introspect` and `coordinate` with zero
-failures; a gqqql spec for SDL-to-schema building (LLP 0012); spec examples of
-§3 and §4 pass.
+Require zero failures in kit `schema` (with `schema-extensions`), `introspect`
+and `coordinate`. Run the [SDL build scenario](0022-gqqql-verification.guide.md#choosing-scenarios)
+and require the spec examples of §3 and §4 to pass.
 
 Find current vector coverage in [the verification reports](../verification/reports/).
 The SDL build model and its comparison with the pinned TypeSystem reference

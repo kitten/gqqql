@@ -56,6 +56,14 @@ fixtures and release policy. Record the local application separately and
 link from it to the method. A reader copying the method should be able
 to identify every input they need to supply.
 
+Before importing a method into an existing collection, list the local
+rules it would replace and the readers and tools that use them. Preserve
+stronger requirements in their local owner. Check references from source,
+generated indexes and published examples as well as Markdown links.
+Keep local anchor aliases and source attribution checks in the adopting
+repository. Compare the evidence a reader can retrieve before and after
+the move, including from any installed package.
+
 ## Connect claims to evidence
 
 Give a rule a stable heading or identifier. Name the test, model property

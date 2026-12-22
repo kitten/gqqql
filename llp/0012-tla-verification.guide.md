@@ -54,12 +54,48 @@ every variable in its successor state. Split operations at points where
 another actor can intervene. Distinguish a permitted terminal state from
 an accidental deadlock. Check type invariants before relying on other claims.
 
-For example, model two callers closing one resource. Let each caller
-request close, wait or finish. Track resource state as open, closing or
-closed. A separate counter records cleanup starts and saturates at two.
-Allow a second request while cleanup is suspended. Check that the counter
-never exceeds one and that a completed caller observed a closed resource.
-Check that the overlapping state is reachable.
+For example, two callers can each request close once. The first request
+claims cleanup. Either caller can arrive while cleanup is suspended.
+The resource never reopens. Both callers finishing is a legal terminal state.
+
+```tla
+---- MODULE Close ----
+EXTENDS Naturals
+VARIABLES requested, finished, closed, starts
+Callers == {1, 2}
+Init == /\ requested = {} /\ finished = {}
+        /\ closed = FALSE /\ starts = 0
+Request(i) ==
+    /\ i \notin requested
+    /\ requested' = requested \cup {i}
+    /\ starts' = IF requested = {} THEN starts + 1 ELSE starts
+    /\ UNCHANGED <<finished, closed>>
+Release ==
+    /\ requested # {} /\ ~closed
+    /\ closed' = TRUE
+    /\ UNCHANGED <<requested, finished, starts>>
+Finish(i) ==
+    /\ closed /\ i \in requested \ finished
+    /\ finished' = finished \cup {i}
+    /\ UNCHANGED <<requested, closed, starts>>
+Next == \/ \E i \in Callers : Request(i) \/ Finish(i)
+        \/ Release
+        \/ /\ finished = Callers
+           /\ UNCHANGED <<requested, finished, closed, starts>>
+OneStart == starts <= 1
+AfterCleanup == finished # {} => closed
+====
+```
+
+Use `Init` and `Next` and check both invariants, `OneStart` and
+`AfterCleanup`. Then add `NoOverlap == requested = Callers => closed` as
+a temporary invariant. Two requests before release should contradict it
+with `starts = 1`. Remove the probe. To model a caller checking only for
+completed cleanup, change the condition in `Request` to `IF ~closed`.
+The same overlap now violates `OneStart` with two starts. Check that
+`AfterCleanup` still holds on its own. In a fresh copy remove the
+`closed` guard from `Finish`. A caller can now finish immediately after
+requesting close. This violates `AfterCleanup` and preserves `OneStart`.
 
 A safety property can reject a bad prefix. An eventual completion claim
 also needs a temporal check and stated progress assumptions. In this

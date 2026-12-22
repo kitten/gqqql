@@ -34,9 +34,14 @@ build. The runner accepts only the optional `--trusted` flag. Reject extra
 arguments before loading the adapter or writing reports. Stage all reports
 and replace the committed copies only when every stage passes.
 
-The kit exits nonzero for any SHOULD failure under `--strict`. Inspect each
-report to apply the one waiver for ordinary execution errors that omit
-locations (LLP 0000). Accept only `errorLocationsPresent` and its verified
+The pinned kit exits nonzero for any SHOULD failure under `--strict` and
+has no per-check waiver. Dropping strict mode would also excuse unrelated
+SHOULD failures. The [report gate](../verification/report-gate.mjs) checks
+the exit status against the report and applies the one
+[approved omission](0000-boundaries.explainer.md#avoid-unnecessary-work)
+for ordinary execution errors. The [waiver tests](../verification/__tests__/report-gate.test.mjs)
+require exit 1 for a failing SHOULD and reject an unrelated failure.
+Accept only `errorLocationsPresent` and its verified
 remapping under `fragmentArguments`. When no locations are supplied,
 `errorLocationsAccurate` may be untested. An accuracy failure blocks the gate.
 

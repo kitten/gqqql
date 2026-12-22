@@ -417,6 +417,7 @@ test.each(cases)('lint policy $rule accepts its boundary and rejects the recurri
   expect(lint(forbidden).map(issue => issue.code)).toEqual(Array(count).fill(id.replace('/', '(') + ')'));
 });
 
+// @ref LLP 0001#documentation-checks
 test('the LLP gate checks directory spelling, references and explicit rejected-trial sections', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'gqqql-llp-fixture-'));
   try {
@@ -430,13 +431,27 @@ test('the LLP gate checks directory spelling, references and explicit rejected-t
     symlinkSync(join(root, 'node_modules/typescript'), join(modules, 'typescript'), 'dir');
     const active = join(docs, '0001-fixture.guide.md');
     const content = '# LLP 0001: Fixture\n\n**Status:** Active\n';
-    writeFileSync(active, content + 'Use 150 ms windows, a 95% interval and an 8 MiB cap. Report ops/s.\n');
+    writeFileSync(active, content + '## Documentation checks\n'
+      + 'Use 150 ms windows, a 95% interval and an 8 MiB cap. Report ops/s.\n');
     function verify() {
       const result = spawnSync(process.execPath, [join(scripts, 'check-llp-refs.mjs')], { encoding: 'utf8' });
       if (result.error) throw result.error;
       return result;
     }
     const guide = join(scratch, 'AGENTS.md');
+    const published = 'https://github.com/kitten/gqqql/blob/main/';
+    const method = readFileSync(join(root, 'llp/0002-using-llp.guide.md'), 'utf8');
+    const example = /```md\n([\s\S]*?)```/.exec(method)[1];
+    const closing = join(docs, '0042-closing.guide.md');
+    writeFileSync(closing, example);
+    writeFileSync(join(scratch, 'close.ts'), '// @' + 'ref LLP 0042#closing\n');
+    const consumer = join(scratch, 'packages/example/README.md');
+    mkdirSync(join(scratch, 'packages/example'), { recursive: true });
+    writeFileSync(consumer, [
+      `[Closing](${published}llp/0042-closing.guide.md#closing)`,
+      `[Source](${published}close.ts)`,
+      '[Other revision](https://github.com/kitten/gqqql/blob/archive/old.md)',
+    ].join('\n'));
     writeFileSync(guide, [
       '## Entry point',
       '[Cross-file](llp/0001-fixture.guide.md#check-this-1)',
@@ -457,6 +472,9 @@ test('the LLP gate checks directory spelling, references and explicit rejected-t
       '[Entry](<../AGENTS.md#entry-point> "Title with #fragment")',
     ].join('\n'));
     expect(verify().status).toBe(0);
+    writeFileSync(closing, example.replace('## Closing', '## Shutdown') + `[Source](${published}close.ts)\n`);
+    writeFileSync(consumer, readFileSync(consumer, 'utf8').replace('close.ts', 'removed.ts')
+      + `\n[Directory](${published}llp/)\n`);
     writeFileSync(guide, [
       '[Bad heading](llp/0001-fixture.guide.md#missing "Overview")',
       "[Bad file](llp/missing.md 'Overview')",
@@ -473,6 +491,12 @@ test('the LLP gate checks directory spelling, references and explicit rejected-t
     writeFileSync(join(scratch, 'fixture.ts'), '/* oxlint-disable */\n');
     const result = verify();
     expect(result.status).toBe(1);
+    expect(result.stderr).toContain('close.ts:1: anchor #closing not found in LLP 0042');
+    expect(result.stderr).toContain('packages/example/README.md:1: missing Markdown heading #closing in llp/0042-closing.guide.md');
+    expect(result.stderr).toContain('packages/example/README.md:2: link target is not an existing in-repository artifact');
+    expect(result.stderr).toContain('packages/example/README.md:4: link target is not an existing in-repository artifact');
+    expect(result.stderr).toMatch(/llp\/0042-closing\.guide\.md:\d+: LLP references an external URL/);
+    expect(result.stderr).toContain('scripts/check-llp-refs.mjs:2: anchor #documentation-checks not found in LLP 0001');
     expect(result.stderr).toContain('AGENTS.md:1: missing Markdown heading #missing in llp/0001-fixture.guide.md');
     expect(result.stderr).toContain('AGENTS.md:2: link target is not an existing in-repository artifact');
     expect(result.stderr).not.toContain('Overview');

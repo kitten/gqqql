@@ -43,9 +43,12 @@ it.each(['crashed', 'malformed'])('rejects an unspecified validation answer reco
   expect(acceptsKitReport('validate', 0, report)).toBe(false);
 });
 
+// @ref LLP 0022#conformance-runner
 it('waives omitted execution locations and rejects inaccurate ones', () => {
   const report = readReport('execution');
   expect(acceptsKitReport('execution', 1, report)).toBe(true);
+  expect(acceptsKitReport('execution', 0, report)).toBe(false);
+  expect(acceptsKitReport('execution', 0, { ...report, ok: true })).toBe(false);
   expect(acceptsKitReport('execution', 2, report)).toBe(false);
   const waived = report.checks.find(check => check.id === 'errorLocationsPresent');
   waived.level = 'MUST';
