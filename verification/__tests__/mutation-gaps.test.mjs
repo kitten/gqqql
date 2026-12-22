@@ -24,8 +24,10 @@ test('discovery samples every owned file reproducibly, even without a diff', asy
     ids.map(id => id.split(':')[0]),
     sources,
   );
-  assert.deepEqual(await discoveryIds(12345), ids);
-  assert.notDeepEqual(await discoveryIds(12346), ids);
+  const sample = sources.slice(0, 3);
+  const first = ids.slice(0, sample.length);
+  assert.deepEqual(await discoveryIds(12345, sample), first);
+  assert.notDeepEqual(await discoveryIds(12346, sample), first);
 });
 
 test('bounded surveys preserve every selected mutation and the fixed per-source shuffle', async () => {

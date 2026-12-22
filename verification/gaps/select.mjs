@@ -42,9 +42,9 @@ export async function sampleIds(files, sample) {
   return keyAndSelect(mutants, { sources: files, sample }).map(m => m.id);
 }
 
-export function discoveryIds(seed) {
+export function discoveryIds(seed, files = sources) {
   // NOTE(@kitten): oracle-gaps --sample uses its own fixed shuffle, independent of --seed.
-  return select(sources, (mutants, index) =>
+  return select(files, (mutants, index) =>
     fc.sample(fc.constantFrom(...mutants), { seed: (seed + index) | 0, numRuns: 1 }).map(m => m.id),
   );
 }
