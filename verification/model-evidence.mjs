@@ -1,5 +1,5 @@
 // @ref LLP 0022#model-runner
-const actionProperties = new Set([
+export const actionProperties = new Set([
   'Incremental.tla:PreservesPublishedData',
   'Mutation.tla:effectsInDocumentOrder',
   'Mutation.tla:nothingBeginsAfterDataNulled',

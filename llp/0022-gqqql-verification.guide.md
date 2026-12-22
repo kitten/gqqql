@@ -141,10 +141,49 @@ and the installed Mutation module's `effectsInDocumentOrder` and
 list if their definitions change. An alternate checker must provide the
 same evidence.
 
-The isolated mutant run requires a nonzero exit and a violation diagnostic.
-The runner accepts an unnamed temporal violation when checking a single
-property and recognizes an imported `GraphQLResponse` action for `Refines`.
-It uses the original configuration to select properties for both runs.
+### Isolating a mutant
+
+Keep the original module filename, property kind, property name and scenario
+together. Use the original settings and property inventory for isolation,
+replay and the complement. A hand-written mutation can edit one operator body
+in a local module. Preserve declarations, imports, assumptions, `Init`, the
+state tuple, `Spec` and the configured predicates. Never target a configuration
+or scenario file.
+
+The [trace check](../verification/mutant-trace.mjs) requires exit 12 for an
+invariant or 13 for an action or temporal violation, the expected diagnostic,
+a trace and final statistics. An unnamed temporal violation is attributable
+only in the single-property run. For `BreadthConformance.tla` and `Refines`
+match the action's exact source range in the installed `GraphQLResponse.Spec`.
+The [compatibility tests](../verification/__tests__/mutant-trace.test.mjs)
+pin the three action-only definitions above. Review changes to them before
+updating the exceptions or their expected text.
+
+Replay every reported variable from the initial state through the violating
+step, stutter or back edge. In the scratch module, intersect `Init` and `Next`
+with those observations and check the same property again. Preserve weak
+fairness on the original `Next`. Applying fairness only to the recorded
+steps could admit a false stall. Require the same failing step and cycle,
+an empty replay queue and completed temporal checking when applicable.
+The original failure may stop exploration early, including during an
+intermediate temporal check. Restore the mutant before checking the complement.
+
+Use the kit's pinned checker or a compatible TLC build with full state
+output. The [isolated checker](../verification/mutant-checker.mjs) gives
+each failing run and replay five minutes. A timeout is inconclusive and
+fails the gate. Replay supports the local `Init` and `Next` specifications
+with optional weak fairness and state values printable as TLA+ expressions.
+Review other specifications, output formats and checker versions before
+using them. Java TLC can check the breadth bridge. Keep the kit checker
+for the installed TypeSystem syntax.
+
+The [artifact comparison](../verification/__tests__/artifact-compatibility.test.mjs)
+checks a clean budget model and its control on both checkers before changing
+the translation. With 0.0.24, adapting termination to `process.exit()` produces
+`Program` and `ProgramCode`, a different configuration and JavaScript identity
+comparison for arrays. A separately allocated equal sequence fails the new
+translation. Keep the artifact alias until the translated properties and
+controls agree across the inventory.
 
 ### Reviewing model evidence
 
@@ -162,11 +201,9 @@ runner's verdict.
   backlink may still need to become a configured property.
 - Compare the scenario inventory, bounds and assumptions with the claim.
   Verify that the intended model and properties were loaded.
-- For hand-written models check that mutations preserve the declared
-  property names and kinds. For every mutant inspect the counterexample
-  for the intended failure, especially when the diagnostic omits the
-  property name. The runner matches diagnostic text without validating
-  the trace.
+- Review whether the mutation represents the intended product fault.
+  Replay establishes a violating model behaviour. For a conjunction inspect
+  which clause failed and how the observed state maps to the rule.
 - For a claim spanning models, identify the refinement or joint check.
   Keep effects observed only by the adapter or an API test within the
   scope of that observation.

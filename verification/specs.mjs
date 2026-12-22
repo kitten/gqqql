@@ -3,6 +3,9 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, sym
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { propertyId } from './model-inventory.mjs';
+import { runMutantChecker } from './mutant-checker.mjs';
+import { assertHandwrittenMutation, verifyCounterexample } from './mutant-trace.mjs';
 import { assertMutantConfig, assertPass } from './model-evidence.mjs';
 
 const args = process.argv.slice(2);
@@ -14,7 +17,6 @@ const { runChecker } = await import('@0no-co/graphql-tla/checker');
 const packages = fileURLToPath(new URL('../packages/', import.meta.url));
 const { compileSource, generatedHeader, checkGenerated } = await import('./model-artifacts.mjs');
 const oracle = new URL('specs/', import.meta.resolve('@0no-co/graphql-tla/package.json'));
-const violation = /Error: (?:Invariant (\w+) is violated|Action property (line [^:\n]*of module GraphQLResponse|\w+)[^\n]* is violated|Temporal propert(?:y (\w+) was|ies were) violated)/;
 const propertySection = /^(INVARIANTS?|PROPERT(?:Y|IES))$/;
 const configSection = /^(?:INIT|NEXT|SPECIFICATION|CONSTANTS?|STATE_CONSTRAINTS?|CONSTRAINTS?|ACTION_CONSTRAINTS?|SYMMETRY|VIEW|CHECK_DEADLOCK|ALIAS|POSTCONDITION|PERIODIC|REWARD)$/;
 const filter = args[0]?.toLowerCase();
@@ -120,9 +122,9 @@ async function checkModel(directory, model, options = {}, mutants) {
     for (const name of options.imports ?? []) {
       symlinkSync(fileURLToPath(new URL(`${name}.tla`, oracle)), join(scratch, `${name}.tla`));
     }
-    async function run(scenario, enabled, label) {
+    async function run(scenario, enabled, label, { checker = runChecker, replay = false } = {}) {
       writeFileSync(join(scratch, cfg), [
-        ...rest,
+        ...rest.map(line => replay ? line.replace(/^SPECIFICATION Spec$/, 'SPECIFICATION ReplaySpec') : line),
         scenario,
         ...enabled.map(name => `${properties.get(name)} ${name}`),
         '',
@@ -130,7 +132,7 @@ async function checkModel(directory, model, options = {}, mutants) {
       const trace = process.env.TLA_PROGRESS === '1';
       if (trace) console.log('Checking ' + label);
       const start = performance.now();
-      const result = await runChecker(['-workers', '1', '-config', cfg, model.module], { cwd: scratch, stack: options.stack });
+      const result = await checker(['-workers', '1', '-config', cfg, model.module], { cwd: scratch, stack: options.stack });
       if (trace) console.log(label + ': checker exit ' + result.status + ' in ' + Math.round(performance.now() - start) + ' ms');
       return result;
     }
@@ -155,20 +157,32 @@ async function checkModel(directory, model, options = {}, mutants) {
       if ((options.imports ?? []).some(name => mutant.target === `${name}.tla`)) {
         throw new Error(`${mutant.name}: mutation target is an installed oracle module`);
       }
+      if (!mutant.sourceModel && !/^\w+\.tla$/.test(mutant.target)) {
+        throw new Error(`${mutant.name}: expected a model source as mutation target`);
+      }
       const original = readFileSync(target, 'utf8');
       if (!original.includes(mutant.find)) throw new Error(`${mutant.name}: mutation target text is missing`);
       const changed = original.replace(mutant.find, mutant.replace);
       const generated = target.endsWith('.ts') ? compileSource(target, changed) : undefined;
       if (generated) assertMutantConfig(mutant.sourceModel, generated, mutant.name);
+      else assertHandwrittenMutation(original, changed, names, mutant.name);
       const changedFile = generated ? join(scratch, generated.module) : target;
       const originalModel = readFileSync(changedFile, 'utf8');
       writeFileSync(changedFile, generated?.tla ?? changed);
-      const result = await run(scenario[1], [mutant.property], `${mutant.name} (${scenario[0]})`);
-      const match = result.output.match(violation);
-      const violated = match?.slice(1).find(Boolean);
-      const importedAction = mutant.property === 'Refines' && violated?.endsWith('of module GraphQLResponse');
-      if (!result.status || !match || (violated && violated !== mutant.property && !importedAction)) {
-        throw new Error(`${mutant.name}: ${mutant.property} did not catch the mutant\n${result.output}`);
+      const identity = {
+        module: model.module,
+        kind: properties.get(mutant.property),
+        property: mutant.property,
+        scenario: scenario[0],
+      };
+      const id = propertyId(identity.module, identity.kind, identity.property);
+      const label = `${id} (${identity.scenario}): ${mutant.name}`;
+      try {
+        await verifyCounterexample(scratch, identity, replay =>
+          run(scenario[1], [mutant.property], replay ? label + ' replay' : label, { checker: runMutantChecker, replay }),
+        );
+      } catch (error) {
+        throw new Error(`${label}: ${error.message}`, { cause: error });
       }
       await check(scenario[1], names.filter(name => name !== mutant.property), `${mutant.name} without ${mutant.property}`);
       writeFileSync(changedFile, originalModel);
