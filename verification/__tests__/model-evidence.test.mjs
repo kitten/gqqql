@@ -70,3 +70,26 @@ test('a filtered model run reports its scope and rejects a checker that skips ex
   expect(result.stdout).toContain('Partial model check (filter: StreamBatch)');
   expect(result.stderr).toContain('StreamBatch.tla (nonNull): missing a nonempty completed state search');
 });
+
+test('a breadth checker override is scoped to the bridge and identifies a stalled fixture', () => {
+  const runner = fileURLToPath(new URL('../specs.mjs', import.meta.url));
+  const checker = label => `"${process.execPath}" -e "console.log('${label}')" --`;
+  for (const [filter, fixture, expected] of [
+    ['BreadthConformance', 'abstract', 'bridge checker'],
+    ['StreamBatch', 'nonNull', 'regular checker'],
+  ]) {
+    const result = spawnSync(process.execPath, [runner, filter], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        TLA_CHECKER: checker('regular checker'),
+        TLA_BREADTH_CHECKER: checker('bridge checker'),
+        TLA_PROGRESS: '1',
+      },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(`Checking ${filter}.tla (${fixture})`);
+    expect(result.stdout).toMatch(/checker exit 0 in \d+ ms/);
+    expect(result.stderr).toContain(expected);
+  }
+});

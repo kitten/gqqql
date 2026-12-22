@@ -96,7 +96,21 @@ runs as partial and rejects an empty selection.
 
 Check breadth refinement against the pinned fixture configurations.
 Use the checker’s `huge` Node worker stack for the breadth bridge or select a
-compatible checker through `TLA_CHECKER`.
+compatible checker through `TLA_CHECKER`. Set `TLA_PROGRESS=1` to print the
+scenario or mutant before each package check and its elapsed time on exit.
+An interrupted run is inconclusive.
+
+The first breadth fixture can spend minutes in the pinned JavaScript checker.
+To use Java TLC for that bridge alone, set `TLA_BREADTH_CHECKER` to a checker
+command, with an absolute jar path. This overrides `TLA_CHECKER` for all
+breadth fixtures, isolated mutants and complements. Keep the kit checker for
+the other modules, including the schema bridge. The following command was
+verified with Java 17 and TLA+ Tools revision `40a7882`.
+
+```sh
+TLA_PROGRESS=1 TLA_BREADTH_CHECKER='java -XX:+UseParallelGC -Xmx3g -cp "/absolute/path/to/tla2tools.jar" tlc2.TLC' \
+  pnpm --filter ./verification run models
+```
 
 Model bounds and coverage belong to the [execution](../packages/execution/tla/README.md),
 [SDL build](../packages/schema/tla/README.md) and

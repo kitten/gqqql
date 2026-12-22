@@ -112,23 +112,31 @@ async function checkModel(directory, model, options = {}, mutants) {
   if (!scenarios.length) throw new Error(`${model.module}: no scenarios`);
   const scratch = mkdtempSync(join(tmpdir(), 'gqqql-spec-'));
   const cfg = 'Check.cfg';
+  const previous = process.env.TLA_CHECKER;
+  const breadth = model.module === 'BreadthConformance.tla' && process.env.TLA_BREADTH_CHECKER;
+  if (breadth) process.env.TLA_CHECKER = breadth;
   try {
     cpSync(directory, scratch, { recursive: true });
     for (const name of options.imports ?? []) {
       symlinkSync(fileURLToPath(new URL(`${name}.tla`, oracle)), join(scratch, `${name}.tla`));
     }
-    async function run(scenario, enabled) {
+    async function run(scenario, enabled, label) {
       writeFileSync(join(scratch, cfg), [
         ...rest,
         scenario,
         ...enabled.map(name => `${properties.get(name)} ${name}`),
         '',
       ].join('\n'));
-      return runChecker(['-workers', '1', '-config', cfg, model.module], { cwd: scratch, stack: options.stack });
+      const trace = process.env.TLA_PROGRESS === '1';
+      if (trace) console.log('Checking ' + label);
+      const start = performance.now();
+      const result = await runChecker(['-workers', '1', '-config', cfg, model.module], { cwd: scratch, stack: options.stack });
+      if (trace) console.log(label + ': checker exit ' + result.status + ' in ' + Math.round(performance.now() - start) + ' ms');
+      return result;
     }
 
     async function check(scenario, enabled, label) {
-      assertPass(await run(scenario, enabled), label, model.module, propertyNames(properties, enabled));
+      assertPass(await run(scenario, enabled, label), label, model.module, propertyNames(properties, enabled));
     }
 
     const names = [...properties.keys()];
@@ -155,7 +163,7 @@ async function checkModel(directory, model, options = {}, mutants) {
       const changedFile = generated ? join(scratch, generated.module) : target;
       const originalModel = readFileSync(changedFile, 'utf8');
       writeFileSync(changedFile, generated?.tla ?? changed);
-      const result = await run(scenario[1], [mutant.property]);
+      const result = await run(scenario[1], [mutant.property], `${mutant.name} (${scenario[0]})`);
       const match = result.output.match(violation);
       const violated = match?.slice(1).find(Boolean);
       const importedAction = mutant.property === 'Refines' && violated?.endsWith('of module GraphQLResponse');
@@ -170,6 +178,10 @@ async function checkModel(directory, model, options = {}, mutants) {
     if (missing.length) throw new Error(`${model.module}: no mutant for ${missing.join(', ')}`);
     console.log(`${model.module}: ${scenarios.length} configurations passed, ${mutants.length} mutants isolated across ${caught.size} properties.`);
   } finally {
+    if (breadth) {
+      if (previous === undefined) delete process.env.TLA_CHECKER;
+      else process.env.TLA_CHECKER = previous;
+    }
     rmSync(scratch, { recursive: true, force: true });
   }
 }
