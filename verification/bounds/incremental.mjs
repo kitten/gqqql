@@ -452,13 +452,17 @@ export function deliveryProperties({ property }) {
     },
   });
 
-  const eventLists = matrix({ failure: ['read', 'item'], count: [0, 2] });
+  const eventLists = matrix({
+    failure: ['read', 'item'],
+    count: [0, 2],
+    stream: ['none', 'false', 'variable'],
+  });
   property({
     name: 'incremental subscription list isolation',
     states: ['event', 'next', 'cleanup'],
     ...eventLists,
     draws: 0,
-    async predicate({ failure, count }, observe) {
+    async predicate({ failure, count, stream }, observe) {
       let closed = 0;
       const more = {
         [Symbol.iterator]() {
@@ -483,9 +487,18 @@ export function deliveryProperties({ property }) {
         yield { event: { more } };
         yield { event: { more: [1, 2] } };
       }
+      const query =
+        stream === 'none'
+          ? 'subscription { event { more } }'
+          : stream === 'false'
+            ? 'subscription { event { more @stream(if: false) } }'
+            : 'subscription ($on: Boolean! = false) { event { more @stream(if: $on) } }';
+      const document = api.parse(query);
+      assert.deepEqual(api.validate(schema, document), []);
       const output = await api.subscribe({
         schema,
-        document: api.parse('subscription { event { more } }'),
+        document,
+        variables: stream === 'variable' ? { on: false } : undefined,
         subscribeResolvers: { 'Subscription.event': source },
       });
       try {

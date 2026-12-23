@@ -7,6 +7,7 @@ import {
   bindFragmentArguments,
   collectFields,
   literal,
+  type CollectionStop,
   type IncrementalSelection,
   type FragmentBindings,
   type FieldPlan,
@@ -141,7 +142,16 @@ export function cachedFields(
   scope: SelectionScope,
   type: ObjectType,
   inspection?: SelectionIndex,
+  stopped?: (pollClock?: boolean) => CollectionStop,
 ): readonly FieldPlan[] {
+  let halted = false;
+  const trackStop = stopped
+    ? (pollClock?: boolean): CollectionStop => {
+        const reason = stopped(pollClock);
+        if (reason !== undefined) halted = true;
+        return reason;
+      }
+    : undefined;
   if (scope instanceof RequestScope) {
     const types = (cache.indexedTypes ??= []);
     const stored = (cache.indexedFields ??= []);
@@ -157,17 +167,36 @@ export function cachedFields(
         undefined,
         false,
         inspection,
+        false,
+        false,
+        undefined,
+        trackStop,
       );
-      types[index] = type;
-      stored[index] = fields;
+      if (!halted) {
+        types[index] = type;
+        stored[index] = fields;
+      }
       return fields;
     }
   }
   const groups = (cache.fields ??= new Map());
   const concrete = groups.get(scope);
   if (!concrete) {
-    const fields = collectFields(plan, scope, type, variables, false, undefined, false, inspection);
-    groups.set(scope, { type, fields, others: undefined });
+    const fields = collectFields(
+      plan,
+      scope,
+      type,
+      variables,
+      false,
+      undefined,
+      false,
+      inspection,
+      false,
+      false,
+      undefined,
+      trackStop,
+    );
+    if (!halted) groups.set(scope, { type, fields, others: undefined });
     return fields;
   }
   if (concrete.type === type) return concrete.fields;
@@ -175,10 +204,21 @@ export function cachedFields(
   const others = (concrete.others ??= new Map());
   let fields = others.get(type);
   if (!fields) {
-    others.set(
+    fields = collectFields(
+      plan,
+      scope,
       type,
-      (fields = collectFields(plan, scope, type, variables, false, undefined, false, inspection)),
+      variables,
+      false,
+      undefined,
+      false,
+      inspection,
+      false,
+      false,
+      undefined,
+      trackStop,
     );
+    if (!halted) others.set(type, fields);
   }
   return fields;
 }
@@ -194,7 +234,9 @@ export class SelectionIndex {
     const { plan, variables } = source;
     this.fields = plan.bindings
       ? new RequestFields(bindFragmentArguments(plan, variables, plan.bindings.inputs), variables)
-      : source;
+      : plan.delivery && !source.partition
+        ? new RequestFields(plan, variables)
+        : source;
   }
 
   view(field: FieldPlan, scopes?: FragmentBindings['scopes']): View {

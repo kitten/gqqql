@@ -660,3 +660,81 @@ test('takes the receiving profile on structural imports and keeps owned profiles
   );
   expect(() => ordinary.plan(copy, document)).toThrow();
 });
+
+test('validates @stream(if: false) on explicit runtime subscribe while SSE and WebSocket runners reject unknown @stream per LLP 0016', async () => {
+  const incremental = createGraphQL({ features: { incrementalDelivery: true } });
+  const subSchema = incremental.schemaFromSDL(`
+    type Query { ok: Int }
+    type Subscription { event: Event }
+    type Event { more: [Int!]! }
+  `);
+  const query = 'subscription { event { more @stream(if: false) } }';
+  const subscribeResolvers = {
+    'Subscription.event': async function* () {
+      yield { event: { more: [1, 2] } };
+    },
+  };
+
+  const direct = await incremental.subscribe({
+    schema: subSchema,
+    document: incremental.parse(query),
+    validate: true,
+    subscribeResolvers,
+  });
+  expect('next' in direct).toBe(true);
+  if ('next' in direct) {
+    try {
+      expect(await direct.next()).toEqual({
+        done: false,
+        value: { data: { event: { more: [1, 2] } } },
+      });
+    } finally {
+      await direct.return?.();
+    }
+  }
+
+  const sseHandler = createFetchHandler(
+    incremental.createRunner({ schema: subSchema, subscribeResolvers }),
+  );
+  const sseResponse = await sseHandler(
+    new Request('http://localhost/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify({ query }),
+    }),
+  );
+  expect(await sseResponse.text()).toContain('Unknown directive @stream.');
+
+  const attach = incremental.createWebSocketRunner({
+    schema: subSchema,
+    subscribeResolvers,
+    connectionInitWaitTimeout: 0,
+  });
+  const wsMessages: { type: string; payload?: unknown }[] = [];
+  let done!: () => void;
+  const finished = new Promise<void>(resolve => {
+    done = resolve;
+  });
+  const socket = attach({
+    protocol: 'graphql-transport-ws',
+    send(text) {
+      const msg = JSON.parse(text);
+      wsMessages.push(msg);
+      if (msg.type === 'complete' || msg.type === 'error') done();
+    },
+    close() {
+      done();
+    },
+  });
+  try {
+    await socket.receive('{"type":"connection_init"}');
+    await socket.receive(JSON.stringify({ id: 'sub', type: 'subscribe', payload: { query } }));
+    await finished;
+    expect(wsMessages).toEqual([
+      { type: 'connection_ack' },
+      { id: 'sub', type: 'error', payload: [{ message: 'Unknown directive @stream.' }] },
+    ]);
+  } finally {
+    socket.closed();
+  }
+});

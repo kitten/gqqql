@@ -150,6 +150,22 @@ engine-controlled `OPERATION_LIMIT_EXCEEDED` field error (kept unmasked on
 default runners under LLP 0018) and close the cursor. Keep `@stream` directive
 coercion and negative `initialCount` failures as engine-controlled input errors
 so default masking preserves them alongside their field coordinate and path.
+Coerce `@defer` arguments only when incremental delivery is enabled on the plan,
+using the active schema's `@defer` definition (including `eventSchema` for
+subscriptions, live request scalar/enum coercion inputs, and authored directive defaults
+even when no arguments are supplied). Leave authored `@defer` partitions with non-builtin
+argument definitions out of static operation recipes so request hooks always run live.
+Validate explicit subscription execution requests (such as `createGraphQL().subscribe`
+with `validate: true`) against the active `eventSchema` while keeping the stripped schema
+for ordinary event execution; HTTP/SSE and WebSocket runners continue to validate
+subscriptions against the stripped schema before invoking execution with `validate: false`
+per LLP 0016.
+Evaluate `@defer` on every applicable spread, including spreads targeting an already
+visited fragment, and surface coercion failures at the enclosing execution boundary
+rather than converting root `@defer` failures into pre-execution cost-admission errors.
+Observe own `value` data-property native promises on parked stream reads as soon as
+they settle without invoking accessors or consuming the read needed for the next pull,
+while keeping deadline-abandoned late reads observed once when discarded.
 
 Detached items receive the coerced arguments captured at the original field.
 Rotate an active stream to the back of the pending queue after publishing a
@@ -169,9 +185,20 @@ only for the same field plan and binding. Keep positions, scheduled work
 and ID announcements local to each stage.
 
 A partition with no deferred groups returns the immediate result. Otherwise,
-collect the response keys of the immediate fields in a set. Check each deferred
-group against the accumulated keys in selection order and skip empty groups.
-On the first overlap, collect the full selection inline at that position.
+collect the response keys of the immediate fields in a set. Probe each deferred
+group for response keys in selection order using operation bindings on unparameterized
+named spreads, resolving built-in fragment and `@defer` guards (using lexical variable
+lookup and preserving defaults on known variable omission) without throwing errors or
+invoking custom-scalar coercion hooks before a stage starts. Skip a group only when
+it has neither response keys nor nested `@defer` or parameterized fragment work whose
+arguments fail, depend on custom hooks, or remain unresolved for live coercion inside
+its owning stage.
+On the first overlap, collect the full selection inline at that position, reusing
+already-coerced non-builtin `@defer` outcomes for the same directive and lexical scope
+so custom scalar hooks run at most once. During resolver selection inspection, treat
+non-builtin `@defer` directives as potentially active without running scalar hooks.
+When `maxPending` overflows a subset of rows in a batch, isolate inline collection
+errors to the overflowing rows without nulling rows that already own pending stages.
 Later stages reuse that partition within the delivery.
 
 An error contained within a patch travels with that patch. A failure that

@@ -29,6 +29,7 @@ import {
   streamSuppressed,
   FragmentArgumentError,
   rootFieldSchedule,
+  type CollectionStop,
   type FieldPlan,
   type OperationPlan,
   type SelectionScope,
@@ -44,6 +45,7 @@ import {
   getLazySelect,
   lazy,
   loaderConfiguration,
+  pendingPromise,
   validateLazy,
 } from './resolver-values';
 import {
@@ -924,20 +926,6 @@ class AbstractResolverView implements ResolverField {
   }
 }
 
-function quietRead(result: unknown): void {
-  try {
-    if (
-      result !== null &&
-      typeof result === 'object' &&
-      'done' in result &&
-      !result.done &&
-      'value' in result
-    ) {
-      quiet(result.value);
-    }
-  } catch {}
-}
-
 function isArrayLength(length: number): boolean {
   return typeof length === 'number' && length >>> 0 === length;
 }
@@ -1005,33 +993,105 @@ function isIntrospection(value: unknown): value is IntrospectionObject {
   );
 }
 
+export type CursorStep =
+  | { readonly done: true; readonly raw?: undefined }
+  | { readonly done: false; readonly value?: unknown; readonly raw?: IteratorResult<unknown> };
+
+const cursorDone: CursorStep = { done: true, raw: undefined };
+
+export function quietCursorStep(step: CursorStep | undefined): void {
+  if (!step || step.done) return;
+
+  if (step.raw) quietEntry(step.raw, 'value');
+  else quiet(step.value);
+}
+
+function discardCursorStep(step: CursorStep): void {
+  try {
+    if (!step.done) quiet(readCursorValue(step));
+  } catch {}
+}
+
+export function readCursorValue(step: {
+  readonly done: false;
+  readonly value?: unknown;
+  readonly raw?: IteratorResult<unknown>;
+}): unknown {
+  if (!step.raw) return step.value;
+  try {
+    return step.raw.value;
+  } catch (cause) {
+    quietCursorStep(step);
+    throw cause;
+  }
+}
+
+function quietCandidateValue(candidate: unknown): void {
+  if (candidate !== null && (typeof candidate === 'object' || typeof candidate === 'function')) {
+    quietEntry(candidate, 'value');
+  }
+}
+
 export class ListCursor {
   done = false;
+  private readonly acceptBound = (read: IteratorResult<unknown>): CursorStep => this.accept(read);
 
   constructor(
     private readonly source: Iterator<unknown> | AsyncIterator<unknown>,
     readonly scope: Position,
     readonly synchronous: boolean,
     private remaining?: number,
+    private readonly plainArray = false,
   ) {}
 
   readonly alive = () => isAlive(this.scope);
 
-  read(): PromiseOrValue<IteratorResult<unknown>> {
+  read(): PromiseOrValue<CursorStep> {
     if (this.done || this.remaining === 0) {
       this.done = true;
-      return { done: true, value: undefined };
+      return cursorDone;
+    }
+    if (this.plainArray) {
+      const result = this.source.next() as IteratorResult<unknown>;
+      if (result.done) {
+        this.done = true;
+        return cursorDone;
+      }
+      this.remaining!--;
+      return result as CursorStep;
     }
     const result = this.source.next();
-    return pending(result)
-      ? Promise.resolve(result).then(read => this.accept(read))
-      : this.accept(result);
+    if (result !== null && (typeof result === 'object' || typeof result === 'function')) {
+      let assimilated: Promise<CursorStep> | undefined;
+      try {
+        assimilated = pendingPromise(result, this.acceptBound, 1, quietCandidateValue);
+      } catch (cause) {
+        quietCandidateValue(result);
+        throw cause;
+      }
+      if (assimilated) return assimilated;
+    }
+    return this.accept(result as IteratorResult<unknown>);
   }
 
-  private accept(read: IteratorResult<unknown>): IteratorResult<unknown> {
-    if (read.done) this.done = true;
-    else if (this.remaining !== undefined) this.remaining--;
-    return read;
+  private accept(read: IteratorResult<unknown>): CursorStep {
+    if (read === null || (typeof read !== 'object' && typeof read !== 'function')) {
+      throw new TypeError('Iterator result is not an object');
+    }
+
+    let done: boolean | undefined;
+    try {
+      done = read.done;
+    } catch (cause) {
+      quietEntry(read, 'value');
+      throw cause;
+    }
+    if (done) {
+      this.done = true;
+      return cursorDone;
+    }
+    if (this.remaining !== undefined) this.remaining--;
+    return { done: false, raw: read };
   }
 
   get bounded(): boolean {
@@ -1067,12 +1127,18 @@ export class ListCursor {
       cursor = new ListCursor(asyncIterator.call(iterable), scope, false);
     } else if (typeof iterator === 'function') {
       const source = value instanceof MappedList ? value.source : value;
-      const remaining =
+      const isArray =
         Array.isArray(source) &&
-        (source === value ? iterator : source[Symbol.iterator]) === Array.prototype[Symbol.iterator]
-          ? source.length
-          : undefined;
-      cursor = new ListCursor(iterator.call(iterable), scope, true, remaining);
+        (source === value ? iterator : source[Symbol.iterator]) ===
+          Array.prototype[Symbol.iterator];
+      const remaining = isArray ? source.length : undefined;
+      cursor = new ListCursor(
+        iterator.call(iterable),
+        scope,
+        true,
+        remaining,
+        isArray && source === value && canProjectArrays(),
+      );
     } else {
       return undefined;
     }
@@ -1141,7 +1207,7 @@ export class Engine<Context> {
     private readonly baseBoundary?: ResponsePath,
     private readonly stage?: StageCollector,
   ) {
-    if (plan.bindings) {
+    if (plan.bindings || plan.delivery) {
       const resolve = this.resolveRecord;
       this.resolveRecord = work => this.resolveScopedRecord(work, resolve);
     }
@@ -1752,6 +1818,16 @@ export class Engine<Context> {
     this.enqueueRecords(scope, type, materializeBatch(batch));
   }
 
+  private collectionStopped(pollClock = true): CollectionStop {
+    if (this.rootPosition.dead || this.cancellation?.aborted || this.limitError) return 'abort';
+    if (this.deadlineMisses) return 'timeout';
+    if (pollClock && this.deadline !== undefined && deadlinePassed(this.deadline)) {
+      this.missDeadline();
+      return 'timeout';
+    }
+    return undefined;
+  }
+
   private fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
     if (this.mode !== DispatchMode.Ordinary && scope instanceof RecipeScope) {
       const fields = scope.fields(type);
@@ -1760,7 +1836,11 @@ export class Engine<Context> {
     const cache = this.delivery
       ? this.delivery.requestFields()
       : (this.views?.collection ?? this.views ?? this);
-    return cachedFields(cache, this.plan, this.variables, scope, type);
+    const stopped =
+      this.plan.delivery || this.plan.hasFragmentArguments
+        ? (pollClock?: boolean) => this.collectionStopped(pollClock)
+        : undefined;
+    return cachedFields(cache, this.plan, this.variables, scope, type, undefined, stopped);
   }
 
   private resolveScopedRecord(work: Work, resolve: (work: Work) => void): void {
@@ -1774,7 +1854,27 @@ export class Engine<Context> {
     }
   }
 
+  private hasLiveRows(work: Work): boolean {
+    if (this.rootPosition.dead || this.cancellation?.aborted) return false;
+    if (work.batch) {
+      for (let i = 0; i < work.batch.datas.length; i++) {
+        if (isBatchAlive(work.batch, i)) return true;
+      }
+      return false;
+    }
+    for (let i = 0; i < work.records.length; i++) {
+      if (isAlive(work.records[i].position)) return true;
+    }
+    return false;
+  }
+
   private resolveRecord(work: Work): void {
+    if (
+      (this.errors !== undefined || this.deadlineMisses !== undefined) &&
+      !this.hasLiveRows(work)
+    ) {
+      return;
+    }
     if (this.mode !== DispatchMode.Ordinary && work.scope instanceof RecipeScope) {
       const fields = work.scope.fields(work.type);
       if (fields) return this.resolvePreparedColumns(work, fields);
@@ -1783,7 +1883,14 @@ export class Engine<Context> {
       this.missDeadline();
     }
     if (this.delivery?.partition && !this.deadlineMisses) {
-      const { fields, deferred } = this.delivery.collect(work.scope, work.type, !this.basePath);
+      const stopped = (pollClock?: boolean) => this.collectionStopped(pollClock);
+      const { fields, deferred } = this.delivery.collect(
+        work.scope,
+        work.type,
+        !this.basePath,
+        stopped,
+      );
+      if (this.rootPosition.dead || this.cancellation?.aborted) return;
       if (deferred.length === 0 && work.batch) {
         const batch = work.batch;
         for (const field of fields) this.resolveBatchField(field, batch);
@@ -1818,15 +1925,38 @@ export class Engine<Context> {
         for (const field of fields) this.resolveField(field, records);
         if (inlined) {
           for (const { selection, records: overflow } of inlined) {
-            for (const field of collectFields(
-              this.plan,
-              selection.scope,
-              work.type,
-              this.variables,
-              false,
-              undefined,
-              true,
-            )) {
+            if (this.rootPosition.dead || this.cancellation?.aborted) return;
+            if (!overflow.some(record => isAlive(record.position))) continue;
+
+            let overflowFields: readonly FieldPlan[];
+            try {
+              overflowFields = collectFields(
+                this.plan,
+                selection.scope,
+                work.type,
+                this.variables,
+                false,
+                undefined,
+                true,
+                undefined,
+                false,
+                false,
+                undefined,
+                stopped,
+              );
+            } catch (error) {
+              if (!(error instanceof FragmentArgumentError)) throw error;
+              for (const record of overflow) {
+                this.failCollection(
+                  record.position,
+                  error,
+                  selection.scope.coordinate ?? work.scope.coordinate,
+                );
+              }
+              continue;
+            }
+            if (this.rootPosition.dead || this.cancellation?.aborted) return;
+            for (const field of overflowFields) {
               this.resolveField(field, overflow);
             }
           }
@@ -2103,23 +2233,28 @@ export class Engine<Context> {
           let pendingPositions: Position[] | undefined;
           let pendingIndices: Map<Position, number> | undefined;
           const releaseShared = (settled: Position) => {
-            if (!shared || !pendingPositions) return;
+            const scopes = this.views?.signals;
+            if (!shared || !pendingPositions || !scopes?.has(shared)) return;
+
             const idx = pendingIndices
               ? pendingIndices.get(settled)
               : pendingPositions.indexOf(settled);
             if (idx !== undefined && idx >= 0) {
+              const lastIndex = pendingPositions.length - 1;
               const last = pendingPositions.pop()!;
               pendingIndices?.delete(settled);
-              if (idx < pendingPositions.length) {
+              if (idx < lastIndex) {
                 pendingPositions[idx] = last;
                 pendingIndices?.set(last, idx);
+                if (shared.live === lastIndex) shared.live = idx;
+              } else if (shared.live === idx) {
+                shared.live = 0;
               }
             }
-            shared.live = 0;
             if (!pendingPositions.length) {
-              this.views!.signals!.delete(shared);
-            } else if (!someAlive(shared) && this.views?.signals?.has(shared)) {
-              this.views.signals.cancel(shared);
+              scopes.delete(shared);
+            } else if (!someAlive(shared)) {
+              scopes.cancel(shared);
             }
           };
           for (let i = 0; i < positions.length; i++) {
@@ -2137,23 +2272,28 @@ export class Engine<Context> {
               }
               const entry = values[i];
               if (pending(entry)) {
-                if (shared && !this.rootPosition.dead && isAlive(position)) {
-                  (pendingPositions ??= []).push(position);
-                }
+                const trackShared =
+                  shared !== undefined && !this.rootPosition.dead && isAlive(position);
                 this.settlePending(
                   entry,
                   [position],
                   resolved => {
                     if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-                    releaseShared(position);
+                    if (trackShared) releaseShared(position);
                     this.complete(field.definition.type, position, resolved, field, access.args);
                   },
                   cause => {
                     if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-                    releaseShared(position);
+                    if (trackShared) releaseShared(position);
                     this.fail(position, field, cause);
                   },
+                  1,
+                  undefined,
+                  trackShared ? () => releaseShared(position) : undefined,
                 );
+                if (trackShared && !this.rootPosition.dead && isAlive(position)) {
+                  (pendingPositions ??= []).push(position);
+                }
                 continue;
               }
               if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
@@ -3570,6 +3710,7 @@ export class Engine<Context> {
     if (
       position.parent !== this.rootPosition ||
       this.delivery ||
+      this.plan.delivery ||
       this.plan.operation.operation !== 'query' ||
       field !== rootFieldSchedule(this.plan)
     ) {
@@ -3957,7 +4098,18 @@ export class Engine<Context> {
     fieldValue: boolean,
   ): boolean {
     const delivery = this.delivery;
-    const stream = fieldValue ? delivery?.streamOptions(field) : undefined;
+    const stream = fieldValue
+      ? delivery?.streamOptions(field, () => this.collectionStopped())
+      : undefined;
+    if (!isAlive(position) || this.cancellation?.aborted) {
+      quiet(value);
+      return true;
+    }
+    if (stream && 'stopped' in stream) {
+      if (stream.stopped === 'timeout') this.expireList(position, value);
+      else quiet(value);
+      return true;
+    }
     if (stream && 'error' in stream) {
       quiet(value);
       this.failRecord(position, field, stream.error);
@@ -4037,10 +4189,10 @@ export class Engine<Context> {
       cursor.close();
     };
     let syncReads = 0;
-    const settleCursorRead = (item: PromiseLike<IteratorResult<unknown>>): void => {
+    const settleCursorRead = (item: PromiseLike<CursorStep>): void => {
       this.useQueue();
       if (this.rootPosition.dead || !isAlive(position)) {
-        void Promise.resolve(item).then(quietRead, () => {});
+        void Promise.resolve(item).then(quietCursorStep, () => {});
         cursor.close();
         return;
       }
@@ -4050,39 +4202,56 @@ export class Engine<Context> {
       Promise.resolve(item).then(
         step => {
           if (this.finished) {
-            quietRead(step);
+            if (
+              !this.cancelled &&
+              !this.limitError &&
+              (this.expiredCursors?.has(position) || this.deadlineMisses?.has(position))
+            ) {
+              discardCursorStep(step);
+            } else {
+              quietCursorStep(step);
+            }
             return;
           }
           if (this.deadline !== undefined && deadlinePassed(this.deadline)) {
             if (this.active?.delete(ticket)) {
               if (this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
-              let entry: unknown;
-              try {
-                entry = step && !step.done ? step.value : undefined;
-              } catch {}
-              this.expireList(position, entry);
+              discardCursorStep(step);
+              this.expireList(position);
               cursor.close();
             } else {
-              quietRead(step);
+              quietCursorStep(step);
               this.missDeadline();
             }
             this.requestDrain();
             return;
           }
           if (!this.active?.delete(ticket)) {
-            quietRead(step);
+            quietCursorStep(step);
             return;
           }
           if (this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
           this.resume(
             () => {
-              const entry = step.done ? undefined : step.value;
-              if (this.deadlineMisses) {
+              if (step.done) {
+                advance();
+                return;
+              }
+              if (!isAlive(position)) {
+                quietCursorStep(step);
+                cursor.close();
+                return;
+              }
+              const entry = readCursorValue(step);
+              if (
+                this.deadlineMisses ||
+                (this.deadline !== undefined && deadlinePassed(this.deadline))
+              ) {
                 this.expireList(position, entry);
                 cursor.close();
                 return;
               }
-              if (!step.done) add(entry);
+              add(entry);
               advance();
             },
             undefined,
@@ -4117,25 +4286,35 @@ export class Engine<Context> {
           syncReads = 0;
           if (this.deadlineMisses) {
             this.expireList(position);
-            void Promise.resolve(item).then(quietRead, () => {});
+            void Promise.resolve(item).then(quietCursorStep, () => {});
             cursor.close();
             return;
           }
           settleCursorRead(item);
           return;
         }
-        const entry = item.done ? undefined : item.value;
-        if (
-          this.deadlineMisses ||
-          (this.deadline !== undefined &&
-            (++syncReads & (iterableDeadlineStride - 1)) === 0 &&
-            deadlinePassed(this.deadline))
-        ) {
+        const sampled =
+          this.deadline !== undefined && (++syncReads & (iterableDeadlineStride - 1)) === 0;
+        if (this.deadlineMisses || (sampled && deadlinePassed(this.deadline))) {
+          quietCursorStep(item);
+          this.expireList(position);
+          cursor.close();
+          return;
+        }
+        if (item.done) break;
+        if (!isAlive(position)) {
+          quietCursorStep(item);
+          cursor.close();
+          return;
+        }
+
+        const entry = readCursorValue(item);
+        if (this.deadlineMisses || (sampled && deadlinePassed(this.deadline))) {
           this.expireList(position, entry);
           cursor.close();
           return;
         }
-        if (!item.done) add(entry);
+        add(entry);
       }
       if (this.deadlineMisses) {
         this.missDeadline([position]);
@@ -4189,6 +4368,7 @@ export class Engine<Context> {
     failure: (cause: unknown) => void,
     depth = 1,
     cursor?: ListCursor,
+    abandoned?: () => void,
   ): void {
     this.useQueue();
     if (this.rootPosition.dead) {
@@ -4198,18 +4378,31 @@ export class Engine<Context> {
     const ticket = cursor ? { positions, cursor } : { positions };
     (this.active ??= new Set()).add(ticket);
     if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
-    Promise.resolve(value).then(
-      value => {
-        if (!this.takeTicket(ticket)) return quiet(value, depth);
-        this.resume(success, value, failure);
-        this.requestDrain();
-      },
-      cause => {
-        if (!this.takeTicket(ticket)) return;
-        this.resume(failure, cause);
-        this.requestDrain();
-      },
-    );
+    try {
+      Promise.resolve(value).then(
+        value => {
+          if (!this.takeTicket(ticket)) {
+            quiet(value, depth);
+            abandoned?.();
+            return;
+          }
+          this.resume(success, value, failure);
+          this.requestDrain();
+        },
+        cause => {
+          if (!this.takeTicket(ticket)) {
+            abandoned?.();
+            return;
+          }
+          this.resume(failure, cause);
+          this.requestDrain();
+        },
+      );
+    } catch (cause) {
+      this.takeTicket(ticket);
+      quiet(value, depth);
+      throw cause;
+    }
   }
 
   private settleField(
@@ -4224,23 +4417,29 @@ export class Engine<Context> {
     const ticket = { positions: [position] };
     (this.active ??= new Set()).add(ticket);
     if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
-    Promise.resolve(value).then(
-      value => {
-        if (!this.takeTicket(ticket)) return quiet(value);
-        try {
-          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-          this.complete(field.definition.type, position, value, field, args);
-        } catch (cause) {
+    try {
+      Promise.resolve(value).then(
+        value => {
+          if (!this.takeTicket(ticket)) return quiet(value);
+          try {
+            if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+            this.complete(field.definition.type, position, value, field, args);
+          } catch (cause) {
+            this.resumeFieldFailure(position, field, cause);
+          }
+          this.requestDrain();
+        },
+        cause => {
+          if (!this.takeTicket(ticket)) return;
           this.resumeFieldFailure(position, field, cause);
-        }
-        this.requestDrain();
-      },
-      cause => {
-        if (!this.takeTicket(ticket)) return;
-        this.resumeFieldFailure(position, field, cause);
-        this.requestDrain();
-      },
-    );
+          this.requestDrain();
+        },
+      );
+    } catch (cause) {
+      this.takeTicket(ticket);
+      quiet(value);
+      throw cause;
+    }
   }
 
   private resumeFieldFailure(position: Position, field: FieldPlan, cause: unknown): void {

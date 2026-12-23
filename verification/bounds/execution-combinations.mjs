@@ -112,6 +112,8 @@ function incrementalMatrixProperty(property) {
       operation: ['query', 'mutation'],
       pattern: [
         'defer',
+        'deferOmitted',
+        'deferNullIf',
         'deferDisabled',
         'stream',
         'streamDisabled',
@@ -146,6 +148,7 @@ function incrementalMatrixProperty(property) {
       const streamActive = usesStream && pattern !== 'streamDisabled';
       const deferActive =
         pattern === 'defer' ||
+        pattern === 'deferOmitted' ||
         pattern === 'nestedDefer' ||
         pattern === 'deferInStream' ||
         pattern === 'streamInDefer' ||
@@ -154,6 +157,8 @@ function incrementalMatrixProperty(property) {
       let body;
       switch (pattern) {
         case 'defer':
+        case 'deferOmitted':
+        case 'deferNullIf':
           body = `id ... @defer(if: $on, label: "D1") { ${deferField} }`;
           break;
         case 'deferDisabled':
@@ -179,7 +184,10 @@ function incrementalMatrixProperty(property) {
           break;
       }
       const usesOn = pattern === 'defer' || pattern === 'stream';
-      const query = `${operation} Run${usesOn ? '($on: Boolean! = true)' : ''} { box { ${body} } }`;
+      const nullableOn = pattern === 'deferOmitted' || pattern === 'deferNullIf';
+      const varDecl = usesOn ? '($on: Boolean! = true)' : nullableOn ? '($on: Boolean)' : '';
+      const variables = pattern === 'deferNullIf' ? { on: null } : undefined;
+      const query = `${operation} Run${varDecl} { box { ${body} } }`;
       const document = api.parse(query);
       assert.deepEqual(api.validate(schema, document), []);
 
@@ -235,7 +243,7 @@ function incrementalMatrixProperty(property) {
 
       await withoutUnhandledRejections(async () => {
         if (failure === 'earlyCancel' && transport === 'direct' && (streamActive || deferActive)) {
-          const out = await api.executeIncrementally({ schema, document, root });
+          const out = await api.executeIncrementally({ schema, document, root, variables });
           if (operation === 'mutation') {
             assert.equal('next' in out, false, 'Mutations must inline nested incremental work');
             observe('initial', false);
@@ -266,11 +274,13 @@ function incrementalMatrixProperty(property) {
 
         let frames;
         if (transport === 'inline') {
-          const out = await byNextTurn(api.executeIncrementally({ schema, document, root }, { inline: true }));
+          const out = await byNextTurn(
+            api.executeIncrementally({ schema, document, root, variables }, { inline: true }),
+          );
           assert.notEqual(out, pending);
           frames = [out];
         } else if (transport === 'direct') {
-          const out = await api.executeIncrementally({ schema, document, root });
+          const out = await api.executeIncrementally({ schema, document, root, variables });
           if ('next' in out) {
             frames = [];
             try {
@@ -294,7 +304,7 @@ function incrementalMatrixProperty(property) {
             security: { maskErrors: false },
           });
           const response = await createFetchHandler(runner)(
-            post({ query }, accept, controller.signal),
+            post(variables ? { query, variables } : { query }, accept, controller.signal),
           );
           const ct = response.headers.get('content-type') ?? '';
           const text = await byNextTurn(response.text());
@@ -312,7 +322,9 @@ function incrementalMatrixProperty(property) {
         observe('initial', frames.length);
         const assembled = applyIncrementalFrames(frames);
 
+        const triggeredDeferNullIf = pattern === 'deferNullIf';
         const triggeredDeferFault =
+          !triggeredDeferNullIf &&
           (failure === 'deferredNullable' || failure === 'deferredRequired') &&
           pattern !== 'stream' &&
           pattern !== 'streamDisabled' &&
@@ -320,7 +332,11 @@ function incrementalMatrixProperty(property) {
         const triggeredStreamItemFault =
           (failure === 'streamItemNullable' || failure === 'streamItemRequired') && usesStream;
         const triggeredSourceFault = failure === 'streamSource' && usesStream && source !== 'array';
-        const hasFault = triggeredDeferFault || triggeredStreamItemFault || triggeredSourceFault;
+        const hasFault =
+          triggeredDeferNullIf ||
+          triggeredDeferFault ||
+          triggeredStreamItemFault ||
+          triggeredSourceFault;
 
         if (!hasFault) {
           observe('assembled', assembled.errors.length);
@@ -335,6 +351,12 @@ function incrementalMatrixProperty(property) {
         } else {
           observe('failure', assembled.errors.map(e => e.path));
           assert.ok(assembled.errors.length >= 1, 'Expected GraphQL error for fault ' + failure);
+          if (triggeredDeferNullIf) {
+            assert.equal(assembled.data.box, null);
+            assert.equal(assembled.errors[0].message, 'Expected a non-null input value.');
+            assert.deepEqual(assembled.errors[0].path, ['box']);
+            assert.deepEqual(assembled.errors[0].extensions, { inputPath: ['if'] });
+          }
           if (triggeredSourceFault) {
             const detachedStream =
               operation === 'query' &&

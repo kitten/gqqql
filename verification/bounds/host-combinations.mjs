@@ -184,8 +184,6 @@ function iteratorProperties(api, property) {
     }),
     draws: 32,
     async predicate({ route, failure, cleanup, prefix, delayed }, observe) {
-      // NOTE(@kitten): Throwing value getters on @stream are tracked in FINDINGS.md.
-      const effectiveFailure = route === 'stream' && failure === 'value' ? 'done' : failure;
       const cause = new Error('pull');
       const subscription = route === 'subscription';
       let pulls = 0,
@@ -203,9 +201,9 @@ function iteratorProperties(api, property) {
               : Promise.resolve(item);
           }
           if (index > prefix) return Promise.resolve({ done: true });
-          if (effectiveFailure === 'throw') throw cause;
-          if (effectiveFailure === 'reject') return Promise.reject(cause);
-          if (effectiveFailure === 'then')
+          if (failure === 'throw') throw cause;
+          if (failure === 'reject') return Promise.reject(cause);
+          if (failure === 'then')
             return {
               get then() {
                 throw cause;
@@ -213,7 +211,7 @@ function iteratorProperties(api, property) {
             };
           return Promise.resolve({
             get done() {
-              if (effectiveFailure === 'done') throw cause;
+              if (failure === 'done') throw cause;
               return false;
             },
             get value() {

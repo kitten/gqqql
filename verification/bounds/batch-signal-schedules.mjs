@@ -70,14 +70,10 @@ export async function runBatchSignals(api, { preEvents, rowOutcomes, pendingStep
     assert.equal(batchCalled, true, 'Expected batch resolver to be invoked');
     observe('calling', true);
 
-    let deadPending = false;
-    const parentDead = { 1: false, 2: false };
-    const rowPending = { 1: false, 2: false, 3: false };
     for (let i = 0; i < preEvents.length; i++) {
       if (delays[i]) await turn();
       const ev = preEvents[i];
       if (ev.action === 'CancelParent') {
-        parentDead[ev.parent] = true;
         parentGates[ev.parent].resolve(null);
       } else if (ev.action === 'Disconnect') {
         controller.abort();
@@ -93,16 +89,9 @@ export async function runBatchSignals(api, { preEvents, rowOutcomes, pendingStep
     const batchValues = [1, 2, 3].map(id => {
       const kind = rowOutcomes[id - 1];
       if (kind === 'syncOk') return 'ok-' + id;
-      if (kind === 'syncFail') {
-        parentDead[id <= 2 ? 1 : 2] = true;
-        return null;
-      }
-      rowPending[id] = true;
+      if (kind === 'syncFail') return null;
       return rowGates[id].promise;
     });
-    if ((parentDead[1] && (rowPending[1] || rowPending[2])) || (parentDead[2] && rowPending[3])) {
-      deadPending = true;
-    }
     batchGate.resolve(batchValues);
     await turn();
 
@@ -122,34 +111,14 @@ export async function runBatchSignals(api, { preEvents, rowOutcomes, pendingStep
       if (delays[preEvents.length + s]) await turn();
       const step = pendingSteps[s];
       if (step.action === 'CancelParent') {
-        parentDead[step.parent] = true;
-        if ((step.parent === 1 && (rowPending[1] || rowPending[2])) || (step.parent === 2 && rowPending[3])) {
-          deadPending = true;
-        }
         parentGates[step.parent].resolve(null);
       } else if (step.action === 'Disconnect') {
         controller.abort();
       } else if (step.action === 'SettlePendingRow') {
-        rowPending[step.row] = false;
-        if (step.failParent) {
-          const p = step.row <= 2 ? 1 : 2;
-          parentDead[p] = true;
-          if ((p === 1 && (rowPending[1] || rowPending[2])) || (p === 2 && rowPending[3])) {
-            deadPending = true;
-          }
-        }
         rowGates[step.row].resolve(step.failParent ? null : 'ok-' + step.row);
       }
       await turn();
-      // NOTE(@kitten): Dead batch rows stay in pendingPositions after ticket cancellation (FINDINGS.md).
-      const deadRowLeak =
-        step.action === 'SettlePendingRow' &&
-        !step.sharedAborted &&
-        deadPending &&
-        s === pendingSteps.length - 1;
-      if (!deadRowLeak) {
-        assert.equal(sharedSignal.aborted, step.sharedAborted, 'Step ' + s + ' sharedSignal mismatch');
-      }
+      assert.equal(sharedSignal.aborted, step.sharedAborted, 'Step ' + s + ' sharedSignal mismatch');
       for (const id of [1, 2, 3]) {
         if (step.checkRow[id - 1]) {
           assert.equal(rowSignals[id].aborted, step.rowAborted[id - 1], 'Step ' + s + ' rowSignal ' + id);

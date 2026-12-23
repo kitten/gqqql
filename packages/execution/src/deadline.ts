@@ -138,12 +138,15 @@ export class ExecutionDeadline {
     return this.composed?.reason === deadlineExceeded ? 0 : remaining;
   }
 
-  wait<T>(work: PromiseOrValue<T>, discard?: (value: T) => void): PromiseOrValue<T> {
+  wait<T>(
+    work: PromiseOrValue<T>,
+    discard?: (value: T, timedOut?: boolean) => void,
+  ): PromiseOrValue<T> {
     const remaining = this.remaining();
     if (pending(work)) return this.suspend(work, remaining, discard);
     if (remaining <= 0) {
       this.expire();
-      discard?.(work);
+      discard?.(work, true);
       throw deadlineExceeded;
     }
     return work;
@@ -164,7 +167,7 @@ export class ExecutionDeadline {
   private suspend<T>(
     work: PromiseLike<T>,
     remaining: number,
-    discard?: (value: T) => void,
+    discard?: (value: T, timedOut?: boolean) => void,
     inlineParent?: 'private' | 'caller',
   ): Promise<T> {
     const expired = remaining <= 0;
@@ -177,7 +180,13 @@ export class ExecutionDeadline {
     if (expired) this.expire();
     if (!signal.aborted && this.timer === undefined && this.end !== Infinity) this.arm(remaining);
     return new Promise<T>((resolve, reject) => {
-      const aborted = () => reject(this.signal.reason);
+      let outcome: 'timeout' | 'abort' | undefined;
+      const aborted = () => {
+        if (!outcome) {
+          outcome = this.tripped || signal.reason === deadlineExceeded ? 'timeout' : 'abort';
+        }
+        reject(this.signal.reason);
+      };
       if (signal.aborted) aborted();
       else if (guard) {
         this.guard = guard;
@@ -189,7 +198,7 @@ export class ExecutionDeadline {
         value => {
           if (this.finishWait(signal, aborted)) {
             aborted();
-            discard?.(value);
+            discard?.(value, outcome === 'timeout');
           } else resolve(value);
         },
         error => {

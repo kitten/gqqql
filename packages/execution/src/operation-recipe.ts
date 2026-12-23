@@ -6,7 +6,7 @@ import {
   coerceVariableArguments as coerceArgumentRecipe,
 } from '@gqqql/values/internal';
 // @ref LLP 0009#operation-recipes
-import { Kind, type Field, type Operation, type SelectionSet } from '@gqqql/ast';
+import { Kind, type Field, type Operation, type SelectionSet, type Value } from '@gqqql/ast';
 import {
   hasPossibleType,
   type InputType,
@@ -416,6 +416,7 @@ export function useOperationRecipe(
     fragments: program.fragments,
     scopes,
     hasFragmentArguments: program.hasFragmentArguments,
+    delivery: program.delivery,
   };
 }
 
@@ -506,9 +507,27 @@ function lookupRecipe(prepared: Iterable<RecipeScope>): OperationRecipe {
   };
 }
 
+function valueHasVariable(value: Value): boolean {
+  if (value.kind === Kind.Variable) return true;
+  if (value.kind !== Kind.List && value.kind !== Kind.Object) return false;
+
+  const stack: Value[] = [value];
+  while (stack.length) {
+    const current = stack.pop()!;
+    if (current.kind === Kind.Variable) return true;
+    if (current.kind === Kind.List) {
+      for (const item of current.items) stack.push(item);
+    } else if (current.kind === Kind.Object) {
+      for (const field of current.fields) stack.push(field.value);
+    }
+  }
+  return false;
+}
+
 function hasVariableDirective(
   node: SelectionSet['selections'][number],
   delivery: boolean,
+  dynamicDefer = false,
 ): boolean {
   return node.directives.some(
     directive =>
@@ -518,7 +537,7 @@ function hasVariableDirective(
         )) ||
       (delivery &&
         directive.name === 'defer' &&
-        directive.arguments.some(argument => argument.value.kind === Kind.Variable)),
+        (dynamicDefer || directive.arguments.some(argument => valueHasVariable(argument.value)))),
   );
 }
 
@@ -616,6 +635,10 @@ function buildOperationRecipe(
     type: ObjectType;
     siblings?: { fixedFields: boolean };
   }[] = [{ scope: operation.root, type: operation.rootType }];
+  const activeDeferSchema = operation.directiveSchema ?? operation.schema;
+  const deferDef = delivery ? activeDeferSchema.directives.get('defer') : undefined;
+  const dynamicDefer =
+    deferDef !== undefined && !builtinArguments(activeDeferSchema, deferDef.arguments);
   const visited = new Map<SelectionScope, Set<ObjectType>>();
   const setsSeen = new Set<SelectionSet>();
   const inspection: SelectionSet[] = [];
@@ -723,7 +746,7 @@ function buildOperationRecipe(
       if (remaining < 0) return;
       for (const node of set.selections) {
         if (node.kind !== Kind.Field) fieldsOnly = false;
-        if (hasVariableDirective(node, delivery)) {
+        if (hasVariableDirective(node, delivery, dynamicDefer)) {
           fixed = false;
           if (node.kind !== Kind.Field) fieldConditionsOnly = false;
         }

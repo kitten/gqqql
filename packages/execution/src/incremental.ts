@@ -1,14 +1,17 @@
 // @ref LLP 0010#scope
 import { Kind, type Directive, type TypeRef } from '@gqqql/ast';
 import { formatError, type ErrorRecord, type ResponseError } from '@gqqql/errors';
-import type { Object as ObjectType } from '@gqqql/schema/internal';
+import type { Object as ObjectType, Schema } from '@gqqql/schema/internal';
 import type { ArgumentCoercionPlan } from '@gqqql/values';
-import { compileArgumentCoercion } from '@gqqql/values/internal';
+import { builtinArguments, compileArgumentCoercion } from '@gqqql/values/internal';
 import { onAbort, StreamCancellation, type AbortSource } from './stream';
 import {
   Engine,
   fieldErrorLimitError,
   isAlive,
+  quietCursorStep,
+  readCursorValue,
+  type CursorStep,
   type ListCursor,
   type Coercion,
   type Position,
@@ -19,8 +22,10 @@ import { RequestFields, type CollectedFields } from './selection';
 import { RecipeScope } from './operation-recipe';
 import {
   collectIncrementalFields,
+  guardedInputs,
   scopedVariables,
   streamSuppressed,
+  type CollectionStop,
   type DeferredSelection,
   type FieldPlan,
   type OperationPlan,
@@ -56,7 +61,8 @@ import {
 } from './deadline';
 import { FlushSchedule } from './turn';
 
-type Read = IteratorResult<unknown>;
+type Read = CursorStep;
+function noop(): void {}
 type SourceScope = ListCursor['scope'];
 type Selection = ReturnType<typeof collectIncrementalFields>;
 
@@ -113,7 +119,7 @@ function stagePushWork(stage: StageCollector, work: Work): void {
 
 function discardRead(item: Read): void {
   try {
-    if (!item.done) quiet(item.value);
+    if (!item.done) quiet(readCursorValue(item));
   } catch {}
 }
 
@@ -224,8 +230,22 @@ class StreamWork<Context> implements Work {
   bufferedInvalidate?: ResponsePath;
   bufferedTimedOut = false;
   pruned = false;
+  timedOut = false;
   pendingRead?: PromiseLike<Read>;
   private readonly leaf;
+
+  private readonly discardWait = (item: Read, timedOut?: boolean): void => {
+    if (
+      timedOut &&
+      !this.delivery.limitError &&
+      (this.timedOut ||
+        (!this.pruned && (!this.delivery.cancellation.aborted || this.delivery.deadlineWon)))
+    ) {
+      discardRead(item);
+    } else {
+      quietCursorStep(item);
+    }
+  };
 
   constructor(
     private readonly delivery: IncrementalDelivery<Context>,
@@ -286,7 +306,8 @@ class StreamWork<Context> implements Work {
 
   private recordSourceFailure(cause: unknown): void {
     this.bufferedComplete = true;
-    if (cause === deadlineExceeded) {
+    if (cause === deadlineExceeded || this.delivery.deadline?.expired()) {
+      this.timedOut = true;
       this.bufferedTimedOut = true;
       this.bufferedTerminalErrors = [fieldTimeout([...this.path, this.index])];
       return;
@@ -326,6 +347,7 @@ class StreamWork<Context> implements Work {
     }
     this.pushItem(data.item, errors, stage);
     if (timedOut) {
+      this.timedOut = true;
       this.bufferedComplete = true;
       this.bufferedTimedOut = true;
       return true;
@@ -399,6 +421,7 @@ class StreamWork<Context> implements Work {
       this.bufferedTerminalErrors = terminalErrors;
       this.bufferedInvalidate = this.boundary;
       this.bufferedTimedOut = timedOut;
+      if (timedOut) this.timedOut = true;
       return;
     }
 
@@ -410,6 +433,7 @@ class StreamWork<Context> implements Work {
     this.index = batchStart + items.length;
 
     if (timedOut) {
+      this.timedOut = true;
       this.bufferedComplete = true;
       this.bufferedTimedOut = true;
     } else if (hasSourceError) {
@@ -434,18 +458,35 @@ class StreamWork<Context> implements Work {
   }
 
   private completeItem(item: Read): PromiseOrValue<boolean> {
+    if (this.pruned || this.delivery.cancellation.aborted) {
+      quietCursorStep(item);
+      this.bufferedComplete = true;
+      return true;
+    }
+
     if (item.done) {
       this.bufferedComplete = true;
       return true;
     }
+
+    let value: unknown;
+    try {
+      value = readCursorValue(item);
+    } catch (cause) {
+      if (!this.pruned && !this.delivery.cancellation.aborted) {
+        this.recordSourceFailure(cause);
+      } else {
+        this.bufferedComplete = true;
+      }
+      return true;
+    }
     if (this.pruned || this.delivery.cancellation.aborted || !this.reserveItem()) {
-      quiet(item.value);
+      quiet(value);
       this.bufferedComplete = true;
       return true;
     }
 
     const deadline = this.delivery.deadline;
-    let value = item.value;
     if (this.leaf && value == null && this.type.kind !== Kind.NonNullType && !deadline?.expired()) {
       this.pushItem(null);
       return false;
@@ -485,11 +526,14 @@ class StreamWork<Context> implements Work {
     return this.applySingleResult(result, stage);
   }
 
+  private parkRead(read: PromiseLike<Read>): void {
+    const parked = Promise.resolve(read);
+    void parked.then(quietCursorStep, noop);
+    this.pendingRead = parked;
+  }
+
   private clearPendingRead(): void {
-    if (this.pendingRead !== undefined) {
-      quiet(this.pendingRead);
-      this.pendingRead = undefined;
-    }
+    this.pendingRead = undefined;
   }
 
   private settleRead(read: PromiseLike<Read>): Promise<void> {
@@ -519,9 +563,19 @@ class StreamWork<Context> implements Work {
       let item: PromiseOrValue<Read>;
       try {
         item = this.cursor.read();
-        if (deadline) item = deadline.wait(item, discardRead);
+        if (this.pruned || this.delivery.cancellation.aborted) {
+          if (pending(item)) void Promise.resolve(item).then(quietCursorStep, noop);
+          else quietCursorStep(item);
+          this.bufferedComplete = true;
+          return undefined;
+        }
+        if (deadline) item = deadline.wait(item, this.discardWait);
         if (pending(item)) return this.settleRead(item);
       } catch (cause) {
+        if (this.pruned || this.delivery.cancellation.aborted) {
+          this.bufferedComplete = true;
+          return undefined;
+        }
         this.recordSourceFailure(cause);
         return undefined;
       }
@@ -538,16 +592,25 @@ class StreamWork<Context> implements Work {
         let item: PromiseOrValue<Read>;
         try {
           item = this.cursor.read();
-          if (deadline) item = deadline.wait(item, discardRead);
+          if (this.pruned || this.delivery.cancellation.aborted) {
+            if (pending(item)) void Promise.resolve(item).then(quietCursorStep, noop);
+            else quietCursorStep(item);
+            this.bufferedComplete = true;
+            return undefined;
+          }
+          if (deadline) item = deadline.wait(item, this.discardWait);
           if (pending(item)) {
             if (this.bufferedItems.length > 0) {
-              quiet(item);
-              this.pendingRead = item;
+              this.parkRead(item);
               return undefined;
             }
             return this.settleRead(item);
           }
         } catch (cause) {
+          if (this.pruned || this.delivery.cancellation.aborted) {
+            this.bufferedComplete = true;
+            return undefined;
+          }
           this.recordSourceFailure(cause);
           break;
         }
@@ -581,36 +644,65 @@ class StreamWork<Context> implements Work {
       let item: PromiseOrValue<Read>;
       try {
         item = this.cursor.read();
-        if (deadline) item = deadline.wait(item, discardRead);
+        if (this.pruned || this.delivery.cancellation.aborted) {
+          if (pending(item)) void Promise.resolve(item).then(quietCursorStep, noop);
+          else quietCursorStep(item);
+          for (const raw of rawValues) quiet(raw);
+          this.bufferedComplete = true;
+          return undefined;
+        }
+        if (deadline) item = deadline.wait(item, this.discardWait);
         if (pending(item)) {
           if (rawValues.length > 0) {
-            quiet(item);
-            this.pendingRead = item;
+            this.parkRead(item);
             break;
           }
           return this.settleRead(item);
         }
       } catch (cause) {
+        if (this.pruned || this.delivery.cancellation.aborted) {
+          for (const raw of rawValues) quiet(raw);
+          this.bufferedComplete = true;
+          return undefined;
+        }
         sourceError = cause;
         hasSourceError = true;
         exhausted = true;
         break;
       }
+      if (this.delivery.cancellation.aborted) {
+        quietCursorStep(item);
+        for (const raw of rawValues) quiet(raw);
+        return undefined;
+      }
       if (item.done) {
         exhausted = true;
         break;
       }
-      if (this.delivery.cancellation.aborted) {
-        quiet(item.value);
+      let value: unknown;
+      try {
+        value = readCursorValue(item);
+      } catch (cause) {
+        if (this.delivery.cancellation.aborted) {
+          for (const raw of rawValues) quiet(raw);
+          return undefined;
+        }
+        sourceError = cause;
+        hasSourceError = true;
         exhausted = true;
         break;
       }
+      if (this.delivery.cancellation.aborted) {
+        quiet(value);
+        for (const raw of rawValues) quiet(raw);
+        return undefined;
+      }
       if (!this.reserveItem()) {
-        quiet(item.value);
-        for (const value of rawValues) quiet(value);
+        quiet(value);
+        for (const raw of rawValues) quiet(raw);
         return;
       }
-      rawValues.push(item.value);
+      rawValues.push(value);
       if (!this.cursor.hasRemainder()) {
         exhausted = true;
         break;
@@ -679,6 +771,7 @@ class StreamWork<Context> implements Work {
   }
 
   timeout(): WorkResult {
+    this.timedOut = true;
     return { complete: true, errors: [fieldTimeout([...this.path, this.index])] };
   }
 }
@@ -783,6 +876,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   readonly maxFieldErrors: number;
   private fieldErrorCount = 0;
   limitError?: ResponseError;
+  deadlineWon = false;
   readonly expansion: ExpansionBudget | undefined;
   firstWork?: Work;
   works?: Work[];
@@ -794,6 +888,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private activeSources?: Set<ListCursor>;
   private sourcesByBoundary?: Map<SourceScope, Set<ListCursor>>;
   private directivePlans?: WeakMap<Directive, ArgumentCoercionPlan>;
+  private streamStop?: () => CollectionStop;
   private collection?: RequestFields;
   private nextId = 0;
   private queueSeq = 0;
@@ -825,6 +920,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
     deadline: DeadlineOptions[typeof operationDeadline],
     private readonly parent: AbortSource | undefined = options.signal,
     incrementalOptions?: NormalizedIncrementalOptions,
+    private readonly directiveSchema: Schema = plan.schema,
   ) {
     this.maxPending = incrementalOptions ? incrementalOptions.maxPending : defaultMaxPending;
     this.flushWindowMs = incrementalOptions ? incrementalOptions.flushWindowMs : undefined;
@@ -881,7 +977,12 @@ export class IncrementalDelivery<Context> implements StageCollector {
     return (this.collection ??= new RequestFields(this.plan, this.variables, this.partition));
   }
 
-  collect(scope: SelectionScope, type: ObjectType, initial = false): Selection {
+  collect(
+    scope: SelectionScope,
+    type: ObjectType,
+    initial = false,
+    stopped?: (pollClock?: boolean) => CollectionStop,
+  ): Selection {
     if (scope instanceof RecipeScope) {
       const prepared = scope.incremental(type);
       if (prepared) return prepared;
@@ -891,8 +992,20 @@ export class IncrementalDelivery<Context> implements StageCollector {
     const cached = this.collection?.partitionFor(scope, type);
     if (cached) return cached;
 
-    const selection = collectIncrementalFields(this.plan, scope, type, this.variables);
-    if (!initial) this.requestFields().storePartition(scope, type, selection);
+    let halted = false;
+    const checkStop = (pollClock = true): CollectionStop => {
+      const reason = stopped
+        ? stopped(pollClock)
+        : this.cancellation.aborted || this.limitError !== undefined
+          ? 'abort'
+          : this.deadlineWon || (pollClock && this.deadline?.expired())
+            ? 'timeout'
+            : undefined;
+      if (reason !== undefined) halted = true;
+      return reason;
+    };
+    const selection = collectIncrementalFields(this.plan, scope, type, this.variables, checkStop);
+    if (!initial && !halted) this.requestFields().storePartition(scope, type, selection);
     return selection;
   }
 
@@ -982,23 +1095,49 @@ export class IncrementalDelivery<Context> implements StageCollector {
 
   streamOptions(
     field: FieldPlan,
+    stopped?: () => CollectionStop,
   ):
     | { readonly initialCount: number; readonly label?: string }
     | { readonly error: ErrorRecord }
+    | { readonly stopped: Exclude<CollectionStop, undefined> }
     | undefined {
     if (!field.node.directives.length) return;
 
     const directive = field.node.directives.find(value => value.name === 'stream');
     if (!directive) return undefined;
 
+    const definition = this.directiveSchema.directives.get('stream');
+    if (!definition) return undefined;
+
+    const custom = !builtinArguments(this.directiveSchema, definition.arguments);
+    if (custom) {
+      const before = stopped?.();
+      if (before) return { stopped: before };
+    }
     const plans = (this.directivePlans ??= new WeakMap());
     let plan = plans.get(directive);
     if (!plan) {
-      const definition = this.plan.schema.directives.get('stream')!;
-      plan = compileArgumentCoercion(this.plan.schema, definition.arguments, directive.arguments);
+      const inputs = this.plan.bindings?.inputs ?? this.plan.inputs;
+      plan = compileArgumentCoercion(
+        this.directiveSchema,
+        definition.arguments,
+        directive.arguments,
+        custom ? guardedInputs(inputs, () => this.streamStop?.()) : inputs,
+      );
       plans.set(directive, plan);
     }
-    const result = plan.coerce(scopedVariables(this.plan, field, this.variables));
+    const previousStop = this.streamStop;
+    if (custom) this.streamStop = stopped;
+    let result: ReturnType<ArgumentCoercionPlan['coerce']>;
+    try {
+      result = plan.coerce(scopedVariables(this.plan, field, this.variables));
+    } finally {
+      this.streamStop = previousStop;
+    }
+    if (custom) {
+      const after = stopped?.();
+      if (after) return { stopped: after };
+    }
     if (!result.ok) return { error: result.error };
     if (result.value.if === false) return undefined;
 
@@ -1325,6 +1464,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
       return { data: null, errors: [this.limitError] };
     }
     if (hasTimeout(result)) {
+      this.deadlineWon = true;
       const errors = [...result.errors!];
       const { data } = this.foldTimedOutStage(this, result.data, [], errors);
       this.abort();
@@ -2135,6 +2275,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
     patches: IncrementalPatch[],
     initialInvalidations?: Invalidations,
   ): IncrementalPayload {
+    this.deadlineWon = true;
     this.flushTimer?.cancel();
     this.lookaheadTimer?.cancel();
     let invalidations = initialInvalidations;
@@ -2228,6 +2369,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
       if (patch) patches.push(patch);
       completed.push(errors?.length ? { id: work.id, errors } : { id: work.id });
     }
+
     return patches.length
       ? { hasNext: false, incremental: patches, completed }
       : { hasNext: false, completed };

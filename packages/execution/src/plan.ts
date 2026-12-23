@@ -1,13 +1,16 @@
 // @ref LLP 0009#field-plans
 import {
   Kind,
+  type Argument,
   type Directive,
   type Field,
   type Fragment,
   type FragmentSpread,
+  type InputValueDefinition,
   type Operation,
   type SelectionSet,
   type Value,
+  type VariableDefinition,
 } from '@gqqql/ast';
 import { requiresFragmentArguments, requiresIncrementalDelivery } from '@gqqql/ast/internal';
 import {
@@ -21,8 +24,8 @@ import {
   type Object as ObjectType,
   type Schema,
 } from '@gqqql/schema/internal';
-import { EMPTY_VALUES, type ValueMap } from '@gqqql/values';
-import { InputPlan } from '@gqqql/values/internal';
+import { EMPTY_VALUES, type ScalarHooks, type ValueMap } from '@gqqql/values';
+import { builtinArguments, compileArgumentCoercion, InputPlan } from '@gqqql/values/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
 import { fieldRecord, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
@@ -128,6 +131,8 @@ export interface OperationPlan {
   readonly scopes: ScopeIndex;
   readonly hasFragmentArguments?: boolean;
   readonly delivery?: boolean;
+  readonly directiveSchema?: Schema;
+  readonly inputs?: InputPlan;
   readonly bindings?: FragmentBindings;
 }
 
@@ -159,7 +164,15 @@ export function plan(
   document: ValidationDocument,
   operationName?: string | null,
 ): OperationPlan {
-  return planOperation(schemaForUse(schema), document, getOperation(document, operationName));
+  const active = schemaForUse(schema);
+  return planOperation(
+    active,
+    document,
+    getOperation(document, operationName),
+    false,
+    false,
+    schemaProfile(active)?.incrementalDelivery === true,
+  );
 }
 
 const emptyFragments: ReadonlyMap<string, Fragment> = new Map();
@@ -196,6 +209,7 @@ export function planOperation(
   validated = false,
   indexed = false,
   checkDelivery = false,
+  directiveSchema?: Schema,
 ): OperationPlan {
   const profile = schemaProfile(schema);
   let hasFragmentArguments =
@@ -240,6 +254,7 @@ export function planOperation(
     scopes,
     hasFragmentArguments,
     delivery,
+    ...(delivery && directiveSchema && directiveSchema !== schema ? { directiveSchema } : {}),
   };
 }
 
@@ -301,6 +316,186 @@ function allows(
   return true;
 }
 
+export type CollectionStop = 'abort' | 'timeout' | undefined;
+export const requestAborted = Symbol('GraphQL request aborted');
+
+const coercionStopped = Symbol('coercionStopped');
+
+export function guardedScalars(
+  scalars: ReadonlyMap<string, ScalarHooks> | undefined,
+  stopped: () => CollectionStop,
+  onInvoke?: () => void,
+): ReadonlyMap<string, ScalarHooks> | undefined {
+  if (!scalars?.size) return scalars;
+
+  return {
+    size: scalars.size,
+    get(name: string): ScalarHooks | undefined {
+      const hooks = scalars.get(name);
+      if (!hooks) return hooks;
+
+      const wrapped = Object.create(hooks) as Record<string, unknown>;
+      for (const key of ['coerceLiteral', 'coerceInput', 'coerceConstant'] as const) {
+        Object.defineProperty(wrapped, key, {
+          enumerable: true,
+          configurable: true,
+          get() {
+            const fn = (hooks as Record<string, unknown>)[key];
+            if (typeof fn !== 'function') return fn;
+            return (...args: unknown[]) => {
+              if (stopped()) throw coercionStopped;
+              onInvoke?.();
+              return Reflect.apply(fn, hooks, args);
+            };
+          },
+        });
+      }
+      return wrapped;
+    },
+  } as unknown as ReadonlyMap<string, ScalarHooks>;
+}
+
+export function guardedInputs(
+  inputs: InputPlan | undefined,
+  stopped: () => CollectionStop,
+): InputPlan | undefined {
+  if (!inputs || !inputs.scalars?.size) return inputs;
+
+  const guarded = Object.create(inputs) as InputPlan;
+  Object.defineProperties(guarded, {
+    scalars: { value: guardedScalars(inputs.scalars, stopped) },
+    program: { value: inputs.program.bind(inputs) },
+  });
+  return guarded;
+}
+
+type DeferOutcome = { readonly active: boolean; readonly label: string | undefined } | undefined;
+type DeferOutcomeCache = Map<Directive, Map<ValueMap, DeferOutcome>>;
+
+function hasCustomDefer(operation: OperationPlan): boolean {
+  if (!operation.delivery) return false;
+  const activeSchema = operation.directiveSchema ?? operation.schema;
+  const definition = activeSchema.directives.get('defer');
+  return definition !== undefined && !builtinArguments(activeSchema, definition.arguments);
+}
+
+function isStandardDefer(args: readonly InputValueDefinition[]): boolean {
+  if (args.length !== 2) return false;
+  let hasIf = false;
+  let hasLabel = false;
+  for (const arg of args) {
+    if (arg.name === 'if') {
+      if (
+        arg.type.kind !== Kind.NonNullType ||
+        arg.type.type.kind !== Kind.NamedType ||
+        arg.type.type.name !== 'Boolean' ||
+        arg.defaultValue?.kind !== Kind.Boolean ||
+        !arg.defaultValue.value
+      ) {
+        return false;
+      }
+      hasIf = true;
+    } else if (arg.name === 'label') {
+      if (
+        arg.type.kind !== Kind.NamedType ||
+        arg.type.name !== 'String' ||
+        arg.defaultValue !== undefined
+      ) {
+        return false;
+      }
+      hasLabel = true;
+    } else {
+      return false;
+    }
+  }
+  return hasIf && hasLabel;
+}
+
+function coerceDefer(
+  operation: OperationPlan,
+  directive: Directive,
+  variables: ValueMap,
+  inspection?: SelectionIndex,
+  deferCache?: DeferOutcomeCache,
+  stopped?: () => CollectionStop,
+): DeferOutcome {
+  if (!operation.delivery) return undefined;
+
+  const activeSchema = operation.directiveSchema ?? operation.schema;
+  const definition = activeSchema.directives.get('defer');
+  if (!definition) return undefined;
+
+  if (isStandardDefer(definition.arguments)) {
+    let active = true;
+    let label: string | undefined;
+    let matched = true;
+    for (const arg of directive.arguments) {
+      if (arg.name === 'if') {
+        if (arg.value.kind === Kind.Boolean) active = arg.value.value;
+        else if (arg.value.kind === Kind.Variable) {
+          const val = variables[arg.value.name];
+          if (val === undefined) active = true;
+          else if (typeof val === 'boolean') active = val;
+          else {
+            matched = false;
+            break;
+          }
+        } else {
+          matched = false;
+          break;
+        }
+      } else if (arg.name === 'label') {
+        if (arg.value.kind === Kind.String) label = arg.value.value;
+        else if (arg.value.kind === Kind.Null) label = undefined;
+        else if (arg.value.kind === Kind.Variable) {
+          const val = variables[arg.value.name];
+          if (val === undefined || val === null) label = undefined;
+          else if (typeof val === 'string') label = val;
+          else {
+            matched = false;
+            break;
+          }
+        } else {
+          matched = false;
+          break;
+        }
+      } else {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return { active, label };
+  }
+
+  const custom = !builtinArguments(activeSchema, definition.arguments);
+  if (inspection && custom) return { active: true, label: undefined };
+
+  let byScope = deferCache?.get(directive);
+  if (byScope?.has(variables)) return byScope.get(variables);
+
+  const inputs = operation.bindings?.inputs ?? operation.inputs;
+  const result = compileArgumentCoercion(
+    activeSchema,
+    definition.arguments,
+    directive.arguments,
+    custom && stopped ? guardedInputs(inputs, stopped) : inputs,
+  ).coerce(variables);
+  if (custom && stopped?.()) return undefined;
+  if (!result.ok) {
+    if (inspection) return { active: true, label: undefined };
+    throw new FragmentArgumentError(result.error);
+  }
+  const outcome: DeferOutcome = {
+    active: result.value.if !== false,
+    label: typeof result.value.label === 'string' ? result.value.label : undefined,
+  };
+  if (deferCache) {
+    if (!byScope) deferCache.set(directive, (byScope = new Map()));
+    byScope.set(variables, outcome);
+  }
+  return outcome;
+}
+
 export interface DeferredSelection {
   readonly scope: SelectionScope;
   readonly label: string | undefined;
@@ -342,6 +537,9 @@ export function collectFields(
   incremental = deferred !== undefined,
   inspection?: SelectionIndex,
   prepareSiblings = false,
+  ignoreDefer = false,
+  deferCache?: DeferOutcomeCache,
+  stopped?: (pollClock?: boolean) => CollectionStop,
 ): readonly FieldPlan[] {
   let immediate = inspection?.fields.partition ? scope : undefined;
   inspection?.charge(scope.sets.length);
@@ -367,6 +565,11 @@ export function collectFields(
     const scheduled = concrete?.get(type);
     if (scheduled instanceof DirectSchedule) return scheduled.fields;
   }
+  const customDefer = stopped !== undefined && hasCustomDefer(operation);
+  let stoppedReason: CollectionStop;
+  const checkStop = stopped
+    ? (pollClock = false): CollectionStop => (stoppedReason ??= stopped(pollClock))
+    : undefined;
   const entries = bindings && entriesFor(bindings, scope);
   const fields: FieldPlan[] = [];
   let indexes: Map<string, number> | undefined;
@@ -448,30 +651,100 @@ export function collectFields(
 
       const fragment =
         node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
-      if (node.kind === Kind.FragmentSpread && (!fragment || visited?.has(node.name))) continue;
+      if (node.kind === Kind.FragmentSpread && !fragment) continue;
 
       const target = node.kind === Kind.InlineFragment ? node : fragment!;
       if (!appliesTo(operation.schema, type, target.typeCondition)) continue;
 
       const defer =
-        (deferred || immediate) && node.directives.find(directive => directive.name === 'defer');
-      if (defer) inspection?.charge(defer.arguments.length);
-      const active =
-        defer &&
-        literal(defer.arguments.find(arg => arg.name === 'if')?.value, currentVariables) !== false;
+        !ignoreDefer && operation.delivery && node.directives.length
+          ? node.directives.find(directive => directive.name === 'defer')
+          : undefined;
+      let coerced: DeferOutcome;
+      if (defer) {
+        if (checkStop && checkStop(customDefer) === 'abort') {
+          if (deferred) deferred.length = 0;
+          return [];
+        }
+        if (stoppedReason !== 'timeout') {
+          inspection?.charge(defer.arguments.length);
+          coerced = coerceDefer(
+            operation,
+            defer,
+            currentVariables,
+            inspection,
+            deferCache,
+            customDefer ? () => checkStop!(true) : undefined,
+          );
+          if (customDefer) {
+            const after = checkStop!(true);
+            if (after === 'abort') {
+              if (deferred) deferred.length = 0;
+              return [];
+            }
+            if (after === 'timeout') coerced = undefined;
+          }
+        }
+      }
+      const active = coerced?.active === true;
       if (active) immediate = undefined;
-      const staged = deferred && active;
-      if (staged && visitedDefers?.has(defer)) continue;
+      if (node.kind === Kind.FragmentSpread && visited?.has(node.name)) continue;
 
-      const nextVariables =
-        bindings && node.kind === Kind.FragmentSpread
-          ? inspection
-            ? inspection.directiveVariables(bindings, node, fragment!, currentVariables)
-            : fragmentVariables(operation, node, fragment!, currentVariables)
-          : currentVariables;
-      if (staged) {
-        (visitedDefers ??= new Set()).add(defer);
-        const label = defer.arguments.find(arg => arg.name === 'label')?.value;
+      const staged = deferred && active;
+      if (staged && visitedDefers?.has(defer!)) continue;
+
+      const customFragment =
+        checkStop !== undefined &&
+        bindings !== undefined &&
+        node.kind === Kind.FragmentSpread &&
+        !inspection &&
+        fragment!.variables.length > 0 &&
+        !builtinArguments(operation.schema, fragment!.variables);
+      if (
+        checkStop !== undefined &&
+        bindings !== undefined &&
+        node.kind === Kind.FragmentSpread &&
+        !inspection &&
+        checkStop(customFragment) === 'abort'
+      ) {
+        if (deferred) deferred.length = 0;
+        return [];
+      }
+      let nextVariables: ValueMap;
+      if (bindings && node.kind === Kind.FragmentSpread) {
+        if (inspection) {
+          nextVariables = inspection.directiveVariables(
+            bindings,
+            node,
+            fragment!,
+            currentVariables,
+          );
+        } else if (stoppedReason === 'timeout') {
+          nextVariables = timeoutFragmentVariables(
+            operation,
+            node,
+            fragment!,
+            currentVariables,
+            customFragment,
+          );
+        } else {
+          nextVariables = fragmentVariables(
+            operation,
+            node,
+            fragment!,
+            currentVariables,
+            customFragment ? () => checkStop(true) : undefined,
+          );
+          if (customFragment && checkStop(true) === 'abort') {
+            if (deferred) deferred.length = 0;
+            return [];
+          }
+        }
+      } else {
+        nextVariables = currentVariables;
+      }
+      if (staged && stoppedReason !== 'timeout') {
+        (visitedDefers ??= new Set()).add(defer!);
         deferred.push({
           scope: bindings
             ? boundScope(
@@ -480,7 +753,7 @@ export function collectFields(
                 scope.coordinate,
               )
             : scopeFor(operation.scopes, [target.selectionSet]),
-          label: label?.kind === Kind.String ? label.value : undefined,
+          label: coerced!.label,
         });
       } else {
         if (node.kind === Kind.FragmentSpread) (visited ??= new Set()).add(node.name);
@@ -499,7 +772,9 @@ export function collectFields(
       fields[slot] = mergeFields(operation, group, incremental || !!immediate);
     }
   }
-  if (immediate) inspection!.fields.storePartition(immediate, type, { fields, deferred: [] });
+  if (immediate && !stoppedReason) {
+    inspection!.fields.storePartition(immediate, type, { fields, deferred: [] });
+  }
   return fields;
 }
 
@@ -592,34 +867,433 @@ export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefin
   return field;
 }
 
+const unknownVariable = Symbol();
+
+function allowsConservative(
+  directives: readonly Directive[],
+  variables: ValueMap,
+  partialLocals?: ReadonlyMap<string, unknown>,
+): boolean {
+  if (!partialLocals) return allows(directives, variables);
+  for (const directive of directives) {
+    if (directive.name !== 'skip' && directive.name !== 'include') continue;
+
+    const argument = directive.arguments.find(item => item.name === 'if');
+    if (!argument) continue;
+
+    let value: unknown;
+    if (argument.value.kind === Kind.Boolean) {
+      value = argument.value.value;
+    } else if (argument.value.kind === Kind.Variable) {
+      const name = argument.value.name;
+      value = partialLocals.has(name)
+        ? partialLocals.get(name)
+        : InputPlan.variable(variables, name);
+      if (value === unknownVariable) continue;
+    } else {
+      continue;
+    }
+    const excluded = directive.name === 'skip' ? value === true : value !== true;
+    if (excluded) return false;
+  }
+  return true;
+}
+
+function buildPartialLocals(
+  schema: Schema,
+  fragment: Fragment,
+  spread: FragmentSpread,
+  callerVariables: ValueMap,
+  callerPartial?: ReadonlyMap<string, unknown>,
+): Map<string, unknown> {
+  const locals = new Map<string, unknown>();
+  const suppliedByName = new Map(spread.arguments.map(item => [item.name, item]));
+  for (const definition of fragment.variables) {
+    if (!builtinArguments(schema, [definition])) {
+      locals.set(definition.name, unknownVariable);
+      continue;
+    }
+
+    const supplied = suppliedByName.get(definition.name);
+    const probeVars =
+      callerPartial && supplied
+        ? partialVariables(callerVariables, callerPartial, [supplied])
+        : callerVariables;
+    if (!probeVars) {
+      locals.set(definition.name, unknownVariable);
+      continue;
+    }
+
+    const coerced = compileArgumentCoercion(
+      schema,
+      [definition],
+      supplied ? [supplied] : [],
+    ).coerce(probeVars);
+    locals.set(definition.name, coerced.ok ? coerced.value[definition.name] : unknownVariable);
+  }
+  return locals;
+}
+
+function hasDefiniteArgumentFailure(
+  schema: Schema,
+  definitions: readonly (InputValueDefinition | VariableDefinition)[],
+  args: readonly Argument[],
+  base: ValueMap,
+  partial?: ReadonlyMap<string, unknown>,
+): boolean {
+  const suppliedByName = new Map(args.map(arg => [arg.name, arg]));
+  for (const definition of definitions) {
+    if (!builtinArguments(schema, [definition])) continue;
+
+    const supplied = suppliedByName.get(definition.name);
+    const probeVars = partial && supplied ? partialVariables(base, partial, [supplied]) : base;
+    if (!probeVars) continue;
+
+    const result = compileArgumentCoercion(schema, [definition], supplied ? [supplied] : []).coerce(
+      probeVars,
+    );
+    if (!result.ok) return true;
+  }
+  return false;
+}
+
+function partialVariables(
+  base: ValueMap,
+  partial: ReadonlyMap<string, unknown>,
+  args: readonly { readonly value: Value }[],
+): ValueMap | undefined {
+  const define = (target: Record<string, unknown>, key: string, value: unknown) => {
+    Object.defineProperty(target, key, { value, enumerable: true, configurable: true });
+  };
+  const merged: Record<string, unknown> = {};
+  const stack: Value[] = [];
+  for (const arg of args) stack.push(arg.value);
+  while (stack.length) {
+    const current = stack.pop()!;
+    if (current.kind === Kind.Variable) {
+      const name = current.name;
+      if (partial.has(name)) {
+        const value = partial.get(name);
+        if (value === unknownVariable) return undefined;
+        if (value !== undefined) define(merged, name, value);
+      } else {
+        const value = InputPlan.variable(base, name);
+        if (value !== undefined) define(merged, name, value);
+      }
+    } else if (current.kind === Kind.List) {
+      for (const item of current.items) stack.push(item);
+    } else if (current.kind === Kind.Object) {
+      for (const field of current.fields) stack.push(field.value);
+    }
+  }
+
+  return merged;
+}
+
+function timeoutFragmentVariables(
+  operation: OperationPlan,
+  spread: FragmentSpread,
+  fragment: Fragment,
+  caller: ValueMap,
+  customFragment: boolean,
+): ValueMap {
+  const bindings = operation.bindings!;
+  if (!fragment.variables.length) return bindings.variables;
+
+  const reused = bindings.prepared?.get(spread)?.get(caller);
+  if (reused) return reused;
+
+  if (!customFragment) {
+    const coerced = bindings.inputs
+      .arguments(operation.schema, spread, fragment.variables)
+      .coerce(caller);
+    if (coerced.ok) {
+      return bindings.inputs.fragmentScope(fragment.variables, bindings.variables, coerced.value);
+    }
+  }
+
+  const partial = buildPartialLocals(operation.schema, fragment, spread, caller);
+  const locals: Record<string, unknown> = {};
+  for (const [name, value] of partial) {
+    if (value !== unknownVariable && value !== undefined) {
+      Object.defineProperty(locals, name, { value, enumerable: true, configurable: true });
+    }
+  }
+
+  return bindings.inputs.fragmentScope(fragment.variables, bindings.variables, locals);
+}
+
+function probeDeferredGroup(
+  operation: OperationPlan,
+  scope: SelectionScope,
+  type: ObjectType,
+  variables: ValueMap,
+): { readonly keys: readonly string[]; readonly hasLiveWork: boolean } {
+  const bindings = operation.bindings;
+  const entries = bindings ? entriesFor(bindings, scope) : undefined;
+  const activeSchema = operation.directiveSchema ?? operation.schema;
+  const deferDefinition = operation.delivery ? activeSchema.directives.get('defer') : undefined;
+  const deferBuiltin =
+    deferDefinition !== undefined && builtinArguments(activeSchema, deferDefinition.arguments);
+  const keys: string[] = [];
+  const seenKeys = new Set<string>();
+  let hasLiveWork = false;
+  let visited: Set<string> | undefined;
+  let pending:
+    | {
+        set: SelectionSet;
+        variables: ValueMap;
+        partial: ReadonlyMap<string, unknown> | undefined;
+        index: number;
+      }[]
+    | undefined;
+
+  for (
+    let entryIndex = 0;
+    entryIndex < (entries ? entries.length : scope.sets.length);
+    entryIndex++
+  ) {
+    let set = entries ? entries[entryIndex].set : scope.sets[entryIndex];
+    let currentVariables = entries ? entries[entryIndex].variables : variables;
+    let currentPartial: ReadonlyMap<string, unknown> | undefined;
+    let nodes = set.selections;
+    let index = 0;
+    if (bindings) visited = undefined;
+
+    while (true) {
+      if (index === nodes.length) {
+        if (!pending || pending.length === 0) break;
+
+        const frame = pending.pop()!;
+        set = frame.set;
+        currentVariables = frame.variables;
+        currentPartial = frame.partial;
+        nodes = set.selections;
+        index = frame.index;
+        continue;
+      }
+
+      const node = nodes[index++];
+      if (
+        node.directives.length &&
+        !allowsConservative(node.directives, currentVariables, currentPartial)
+      ) {
+        continue;
+      }
+      if (node.kind === Kind.Field) {
+        if (!getField(operation.schema, type, node.name)) continue;
+
+        const key = node.alias ?? node.name;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          keys.push(key);
+        }
+        continue;
+      }
+
+      const fragment =
+        node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
+      if (node.kind === Kind.FragmentSpread && !fragment) continue;
+
+      const target = node.kind === Kind.InlineFragment ? node : fragment!;
+      if (!appliesTo(operation.schema, type, target.typeCondition)) continue;
+
+      const defer =
+        deferDefinition && node.directives.length
+          ? node.directives.find(directive => directive.name === 'defer')
+          : undefined;
+      if (defer) {
+        if (
+          hasDefiniteArgumentFailure(
+            activeSchema,
+            deferDefinition!.arguments,
+            defer.arguments,
+            currentVariables,
+            currentPartial,
+          )
+        ) {
+          hasLiveWork = true;
+          continue;
+        }
+        if (!deferBuiltin) {
+          hasLiveWork = true;
+        } else {
+          const probeVars = currentPartial
+            ? partialVariables(currentVariables, currentPartial, defer.arguments)
+            : currentVariables;
+          if (!probeVars) hasLiveWork = true;
+        }
+      }
+
+      if (node.kind === Kind.FragmentSpread && visited?.has(node.name)) continue;
+
+      let nextVariables = currentVariables;
+      let nextPartial = currentPartial;
+      if (bindings && node.kind === Kind.FragmentSpread) {
+        if (!fragment!.variables.length) {
+          nextVariables = bindings.variables;
+          nextPartial = undefined;
+        } else if (
+          hasDefiniteArgumentFailure(
+            operation.schema,
+            fragment!.variables,
+            node.arguments,
+            currentVariables,
+            currentPartial,
+          )
+        ) {
+          hasLiveWork = true;
+          continue;
+        } else if (builtinArguments(operation.schema, fragment!.variables)) {
+          const probeVars = currentPartial
+            ? partialVariables(currentVariables, currentPartial, node.arguments)
+            : currentVariables;
+          if (!probeVars) {
+            hasLiveWork = true;
+            nextVariables = bindings.variables;
+            nextPartial = buildPartialLocals(
+              operation.schema,
+              fragment!,
+              node,
+              currentVariables,
+              currentPartial,
+            );
+          } else {
+            const coerced = bindings.inputs
+              .arguments(operation.schema, node, fragment!.variables)
+              .coerce(probeVars);
+            if (coerced.ok) {
+              nextVariables = bindings.inputs.fragmentScope(
+                fragment!.variables,
+                bindings.variables,
+                coerced.value,
+              );
+              nextPartial = undefined;
+            } else {
+              hasLiveWork = true;
+              continue;
+            }
+          }
+        } else {
+          hasLiveWork = true;
+          nextVariables = bindings.variables;
+          nextPartial = buildPartialLocals(
+            operation.schema,
+            fragment!,
+            node,
+            currentVariables,
+            currentPartial,
+          );
+        }
+      }
+
+      if (node.kind === Kind.FragmentSpread) (visited ??= new Set()).add(node.name);
+      (pending ??= []).push({
+        set,
+        variables: currentVariables,
+        partial: currentPartial,
+        index,
+      });
+      set = target.selectionSet;
+      nodes = set.selections;
+      currentVariables = nextVariables;
+      currentPartial = nextPartial;
+      index = 0;
+    }
+  }
+
+  return { keys, hasLiveWork };
+}
+
 export function collectIncrementalFields(
   operation: OperationPlan,
   scope: SelectionScope,
   type: ObjectType,
   variables: Readonly<Record<string, unknown>>,
+  stopped?: (pollClock?: boolean) => CollectionStop,
 ): IncrementalSelection {
-  const deferred: DeferredSelection[] = [];
-  const fields = collectFields(operation, scope, type, variables, false, deferred);
-  if (deferred.length === 0) return { fields, deferred };
-
-  const keys = new Set(fields.map(field => field.responseKey));
-  const remaining: DeferredSelection[] = [];
-  for (const selection of deferred) {
-    const group = collectFields(operation, selection.scope, type, variables);
-    if (!group.length) continue;
-    for (const { responseKey: key } of group) {
-      if (keys.has(key)) {
-        return {
-          fields: collectFields(operation, scope, type, variables, false, undefined, true),
-          deferred: [],
-        };
-      }
-      keys.add(key);
+  const customDefer = hasCustomDefer(operation);
+  const deferCache: DeferOutcomeCache | undefined = customDefer ? new Map() : undefined;
+  const bindings = operation.bindings;
+  const temporaryPrepared = bindings !== undefined && !bindings.prepared;
+  if (temporaryPrepared) bindings.prepared = new WeakMap();
+  let stop: CollectionStop;
+  const trackStop = stopped
+    ? (pollClock = false): CollectionStop => (stop ??= stopped(pollClock))
+    : undefined;
+  try {
+    const deferred: DeferredSelection[] = [];
+    const fields = collectFields(
+      operation,
+      scope,
+      type,
+      variables,
+      false,
+      deferred,
+      true,
+      undefined,
+      false,
+      false,
+      deferCache,
+      trackStop,
+    );
+    if (stop === 'abort') return { fields: [], deferred: [] };
+    if (stop === 'timeout') {
+      return {
+        fields: deferred.length
+          ? collectFields(
+              operation,
+              scope,
+              type,
+              variables,
+              false,
+              undefined,
+              true,
+              undefined,
+              false,
+              false,
+              deferCache,
+              trackStop,
+            )
+          : fields,
+        deferred: [],
+      };
     }
-    remaining.push(selection);
-  }
+    if (deferred.length === 0) return { fields, deferred };
 
-  return { fields, deferred: remaining };
+    const keys = new Set(fields.map(field => field.responseKey));
+    const remaining: DeferredSelection[] = [];
+    for (const selection of deferred) {
+      const group = probeDeferredGroup(operation, selection.scope, type, variables);
+      if (!group.keys.length && !group.hasLiveWork) continue;
+      for (const key of group.keys) {
+        if (keys.has(key)) {
+          const merged = collectFields(
+            operation,
+            scope,
+            type,
+            variables,
+            false,
+            undefined,
+            true,
+            undefined,
+            false,
+            false,
+            deferCache,
+            trackStop,
+          );
+          if (stop === 'abort') return { fields: [], deferred: [] };
+          return { fields: merged, deferred: [] };
+        }
+        keys.add(key);
+      }
+      remaining.push(selection);
+    }
+
+    return { fields, deferred: remaining };
+  } finally {
+    if (temporaryPrepared) bindings.prepared = undefined;
+  }
 }
 
 interface ScopedSet {
@@ -741,6 +1415,7 @@ function fragmentVariables(
   spread: FragmentSpread,
   fragment: Fragment,
   caller: ValueMap,
+  stopped?: () => CollectionStop,
 ): ValueMap {
   const bindings = operation.bindings!;
   if (!fragment.variables.length) return bindings.variables;
@@ -749,9 +1424,24 @@ function fragmentVariables(
   const reused = prepared?.get(caller);
   if (reused) return reused;
 
-  const plan = bindings.inputs.arguments(operation.schema, spread, fragment.variables);
+  const plan = stopped
+    ? compileArgumentCoercion(
+        operation.schema,
+        fragment.variables,
+        spread.arguments,
+        guardedInputs(bindings.inputs, stopped),
+        bindings.inputs.program(spread),
+      )
+    : bindings.inputs.arguments(operation.schema, spread, fragment.variables);
   const result = plan.coerce(caller);
-  if (!result.ok) throw new FragmentArgumentError(result.error);
+  const stop = stopped?.();
+  if (stop === 'abort') return bindings.variables;
+  if (!result.ok) {
+    if (stop === 'timeout') {
+      return timeoutFragmentVariables(operation, spread, fragment, caller, true);
+    }
+    throw new FragmentArgumentError(result.error);
+  }
 
   const shared = bindings.shared && sharedBinding(bindings.shared, fragment, result.value);
   const values =
@@ -762,7 +1452,7 @@ function fragmentVariables(
       shared?.locals ?? result.value,
     );
   if (shared) shared.scope = values;
-  if (bindings.prepared) {
+  if (bindings.prepared && !stop) {
     if (!prepared) bindings.prepared.set(spread, (prepared = new WeakMap()));
     prepared.set(caller, values);
   }

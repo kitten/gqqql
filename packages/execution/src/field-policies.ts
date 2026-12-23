@@ -23,6 +23,7 @@ import {
 } from '@gqqql/schema/internal';
 import { type CoercionResult, type ValueMap } from '@gqqql/values';
 import {
+  builtinArguments,
   compileArgumentCoercion,
   InputPlan,
   isConstant,
@@ -46,11 +47,15 @@ import {
   appliesTo,
   collectFields,
   FragmentArgumentError,
+  guardedInputs,
   literal,
+  requestAborted,
   rootFieldSchedule,
+  type CollectionStop,
   type FieldPlan,
   type OperationPlan,
 } from './plan';
+import type { AbortSource } from './stream';
 import { fieldShape, fieldShapes } from './request-field';
 
 type FieldPolicy = NonNullable<Schema['fieldPolicies']>[string];
@@ -1403,6 +1408,7 @@ export function prepareFieldPolicies(
   deadline: DeadlineOptions[typeof operationDeadline],
   validated: boolean,
   recipe?: InputRecipe,
+  signal?: AbortSource,
 ): Coercion | ErrorRecord {
   let plan = ceiling === Infinity ? recipe?.inputs : recipe?.cost;
   while (plan && 'variable' in plan) {
@@ -1433,6 +1439,7 @@ export function prepareFieldPolicies(
     validated,
     plan ? undefined : recipe,
     plan && 'perItem' in plan ? plan : undefined,
+    signal,
   );
 }
 
@@ -1452,6 +1459,7 @@ function walkFieldPolicies(
   validated: boolean,
   recipe: InputRecipe | undefined,
   childCost: ChildCost | undefined,
+  signal?: AbortSource,
 ): Coercion | ErrorRecord {
   const schema = operation.schema;
   const policies = schema.fieldPolicies;
@@ -1482,6 +1490,17 @@ function walkFieldPolicies(
     : undefined;
   const sharedBindings = fragmentBindings ? new Map<Fragment, SharedPolicyBinding>() : undefined;
 
+  let stopReason: CollectionStop;
+  const stopped =
+    signal !== undefined || deadline !== undefined
+      ? (pollClock = true): CollectionStop =>
+          (stopReason ??= signal?.aborted
+            ? 'abort'
+            : pollClock && deadline !== undefined && deadlinePassed(deadline)
+              ? 'timeout'
+              : undefined)
+      : undefined;
+
   function resolveSpreadVariables(
     spread: FragmentSpread,
     fragment: Fragment,
@@ -1496,20 +1515,40 @@ function walkFieldPolicies(
     const memoized = byCaller?.get(caller);
     if (memoized) return memoized;
 
+    const custom = stopped !== undefined && !builtinArguments(schema, info.coerceDefs);
+    if (custom) {
+      const before = stopped();
+      if (before === 'abort') throw requestAborted;
+      if (before === 'timeout') throw inputDeadlineExceeded;
+    }
+
     let plan = spreadPlans!.get(spread);
     if (!plan) {
-      plan = info.allDefs
-        ? fragmentBindings!.inputs.arguments(schema, spread, fragment.variables)
-        : compileArgumentCoercion(
+      plan = custom
+        ? compileArgumentCoercion(
             schema,
-            info.coerceDefs,
+            info.allDefs ? fragment.variables : info.coerceDefs,
             spread.arguments,
-            fragmentBindings!.inputs,
-          );
+            guardedInputs(fragmentBindings!.inputs, stopped),
+            info.allDefs ? fragmentBindings!.inputs.program(spread) : undefined,
+          )
+        : info.allDefs
+          ? fragmentBindings!.inputs.arguments(schema, spread, fragment.variables)
+          : compileArgumentCoercion(
+              schema,
+              info.coerceDefs,
+              spread.arguments,
+              fragmentBindings!.inputs,
+            );
       spreadPlans!.set(spread, plan);
     }
 
     const result = plan.coerce(caller);
+    if (custom) {
+      const after = stopped();
+      if (after === 'abort') throw requestAborted;
+      if (after === 'timeout') throw inputDeadlineExceeded;
+    }
     if (!result.ok) throw new FragmentArgumentError(result.error);
 
     let values: ValueMap;
@@ -1996,8 +2035,23 @@ function walkFieldPolicies(
         const single = operation.operation.operation === 'query' && rootFieldSchedule(operation);
         const fields = single
           ? [single]
-          : collectFields(operation, operation.root, type, variables);
-        coercion.rootFields = fields;
+          : collectFields(
+              operation,
+              operation.root,
+              type,
+              variables,
+              false,
+              undefined,
+              false,
+              undefined,
+              false,
+              true,
+              undefined,
+              stopped,
+            );
+        if (stopReason === 'abort') throw requestAborted;
+        if (stopReason === 'timeout') throw inputDeadlineExceeded;
+        if (!operation.delivery) coercion.rootFields = fields;
 
         for (const field of fields) {
           const policy = field.coordinate && policies?.[field.coordinate];
@@ -2033,6 +2087,7 @@ function walkFieldPolicies(
             multiplier,
           );
         }
+
         continue;
       }
 

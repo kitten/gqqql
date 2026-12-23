@@ -42,11 +42,15 @@ import {
   collectIncrementalFields,
   FragmentArgumentError,
   getOperation,
+  guardedInputs,
+  guardedScalars,
   isRequestProblem,
   planOperation,
+  requestAborted,
   requestProblem,
   rootFieldSchedule,
   scopedVariables,
+  type CollectionStop,
   type FieldPlan,
   type OperationPlan,
 } from './plan';
@@ -136,8 +140,11 @@ function requestError(errors: readonly ErrorRecord[]): RequestError {
 function checkRequest<Context>(
   request: ExecutionRequest<Context>,
   inputs?: InputPlan,
+  validationSchema = request.schema,
+  deadline = (request as DeadlineOptions)[operationDeadline],
+  signal: AbortSource | undefined = request.signal,
 ): boolean | RequestError {
-  const { schema, document } = request;
+  const { document } = request;
   const { definitions } = document;
   for (const definition of definitions) {
     if (definition.kind === Kind.Operation || definition.kind === Kind.Fragment) continue;
@@ -147,11 +154,37 @@ function checkRequest<Context>(
   if (!request.validate) return false;
 
   const options = request.validate === true ? undefined : request.validate;
+  const activeScalars = inputs?.scalars?.size
+    ? inputs.scalars
+    : request.scalars?.size
+      ? request.scalars
+      : options?.scalars;
+  const guard = activeScalars?.size && (signal !== undefined || deadline !== undefined);
+  let stopReason: CollectionStop;
+  let invoked = false;
+  const stopped = guard
+    ? (): CollectionStop =>
+        (stopReason ??= signal?.aborted
+          ? 'abort'
+          : deadline !== undefined && deadlinePassed(deadline)
+            ? 'timeout'
+            : undefined)
+    : undefined;
+  const scalars = stopped
+    ? guardedScalars(activeScalars, stopped, () => {
+        invoked = true;
+      })
+    : inputs?.scalars;
   const errors = validate(
-    schema,
+    validationSchema,
     document,
-    inputs?.scalars?.size ? { ...options, scalars: inputs.scalars, [inputPlan]: inputs } : options,
+    scalars?.size ? { ...options, scalars, ...(inputs ? { [inputPlan]: inputs } : {}) } : options,
   );
+  if (stopped) {
+    const final = stopReason ?? (invoked ? stopped() : undefined);
+    if (final === 'abort') throw requestAborted;
+    if (final === 'timeout') throw inputDeadlineExceeded;
+  }
   return errors.length ? requestError(errors) : errors === standardPass;
 }
 
@@ -161,16 +194,38 @@ function prepareOperation<Context>(
   inputs?: InputPlan,
   recipe?: InputRecipe,
   deadline = (request as DeadlineOptions)[operationDeadline],
+  signal: AbortSource | undefined = request.signal,
 ) {
   const { scalars } = request;
+  let varStop: CollectionStop;
+  const varStopped =
+    template.operation.variables.length &&
+    scalars?.size &&
+    (signal !== undefined || deadline !== undefined)
+      ? (): CollectionStop =>
+          (varStop ??= signal?.aborted
+            ? 'abort'
+            : deadline !== undefined && deadlinePassed(deadline)
+              ? 'timeout'
+              : undefined)
+      : undefined;
   const coerced = template.operation.variables.length
     ? coerceVariables(
         request.schema,
         template.operation.variables,
         request.variables,
-        inputs ?? (scalars && { scalars }),
+        varStopped
+          ? inputs
+            ? guardedInputs(inputs, varStopped)
+            : { scalars: guardedScalars(scalars, varStopped) }
+          : (inputs ?? (scalars && { scalars })),
       )
     : emptyArguments;
+  if (varStopped) {
+    const final = varStop ?? (signal?.aborted ? 'abort' : undefined);
+    if (final === 'abort') throw requestAborted;
+    if (final === 'timeout') throw inputDeadlineExceeded;
+  }
   if (template.operation.variables.length && deadlinePassed(deadline)) throw inputDeadlineExceeded;
   if (!coerced.ok) return requestError([coerced.error]);
 
@@ -179,9 +234,14 @@ function prepareOperation<Context>(
     (request as ExecutionIntegrationOptions<Context>)[preparedVariables]?.(variables);
   }
   const cost = (request as ExecutionIntegrationOptions<Context>)[operationCost];
+  const deferInputs = template.delivery
+    ? (inputs ?? (scalars?.size ? new InputPlan(scalars) : undefined))
+    : undefined;
   const operation = template.hasFragmentArguments
     ? bindFragmentArguments(template, variables, (inputs ??= new InputPlan(scalars)))
-    : template;
+    : deferInputs
+      ? { ...template, inputs: deferInputs }
+      : template;
   const independentInputs = !inputs && !template.hasFragmentArguments;
   let previous: SchemaField | undefined;
   let slots: ReturnType<typeof compileFieldInputs> | undefined;
@@ -233,18 +293,21 @@ function prepareOperation<Context>(
     deadline,
     (request as ExecutionIntegrationOptions<Context>)[validatedDocument] === true,
     recipe,
+    signal,
   );
+  if (signal?.aborted) throw requestAborted;
   if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
   return 'message' in prepared
     ? requestError([prepared])
     : { operation, variables, coercion: prepared };
 }
 
-function prepareEventOperation<Context>(request: ExecutionRequest<Context>, asyncLists: boolean) {
+function prepareEventOperation<Context>(
+  request: ExecutionRequest<Context>,
+  asyncLists: boolean,
+  directiveSchema?: Schema,
+) {
   const inputs = inputsFor(request);
-  const checked = checkRequest(request, inputs);
-  if (typeof checked !== 'boolean') return checked;
-
   const { schema, document, operationName } = request;
   const options = request as ExecutionIntegrationOptions<Context>;
   const budget = options[subscriptionEventDeadline];
@@ -253,6 +316,15 @@ function prepareEventOperation<Context>(request: ExecutionRequest<Context>, asyn
     (options[operationCost] !== undefined && budget !== undefined && budget !== Infinity
       ? performance.now() + budget
       : undefined);
+  const checked = checkRequest(
+    request,
+    inputs,
+    directiveSchema ?? request.schema,
+    deadline,
+    request.signal,
+  );
+  if (typeof checked !== 'boolean') return checked;
+
   return prepareOperation(
     request,
     planOperation(
@@ -262,10 +334,12 @@ function prepareEventOperation<Context>(request: ExecutionRequest<Context>, asyn
       false,
       false,
       asyncLists,
+      directiveSchema,
     ),
     inputs,
     undefined,
     deadline,
+    request.signal,
   );
 }
 
@@ -379,7 +453,7 @@ function executeTemplate<Context>(
     const result = bindPlainRoot(request, template, cancellation, asyncLists, inputs);
     if (result !== undefined) return result;
   }
-  const prepared = prepareOperation(request, template, inputs, recipe);
+  const prepared = prepareOperation(request, template, inputs, recipe, deadline, cancellation);
   if ('errors' in prepared) return prepared;
 
   const { operation, variables, coercion } = prepared;
@@ -428,7 +502,7 @@ export function prepareTrustedOperation(schema: Schema, document: ValidationDocu
 
   const asyncLists = schemaProfile(schema)?.incrementalDelivery === true;
   const delivery = asyncLists && requiresIncrementalDelivery(document);
-  const template = planOperation(schema, document, operation, true);
+  const template = planOperation(schema, document, operation, true, false, asyncLists);
   return !!rememberOperationRecipe(
     recipeTemplate(template),
     asyncLists,
@@ -484,7 +558,15 @@ export function executeValidated<Context>(
     const inputs = inputsFor(request);
     const validated = (request as ExecutionIntegrationOptions<Context>)[validatedDocument] === true;
     const checked =
-      (validated || prior) && !request.validate ? true : checkRequest(request, inputs);
+      (validated || prior) && !request.validate
+        ? true
+        : checkRequest(
+            request,
+            inputs,
+            request.schema,
+            (request as DeadlineOptions)[operationDeadline],
+            cancellation,
+          );
     if (typeof checked !== 'boolean') return checked;
     if (
       !reuse &&
@@ -502,6 +584,8 @@ export function executeValidated<Context>(
           useOperationRecipe(schema, document, prior),
           inputs,
           prior,
+          (request as DeadlineOptions)[operationDeadline],
+          cancellation,
         );
         if ('errors' in prepared) return prepared;
         if (prior.operation.operation === 'subscription') {
@@ -558,7 +642,14 @@ export function executeValidated<Context>(
           plan = useOperationRecipe(schema, document, admitted);
         }
       }
-      const prepared = prepareOperation(request, plan, inputs, recipe);
+      const prepared = prepareOperation(
+        request,
+        plan,
+        inputs,
+        recipe,
+        (request as DeadlineOptions)[operationDeadline],
+        cancellation,
+      );
       if ('errors' in prepared) return prepared;
       if (operation.operation === 'subscription') {
         throw requestProblem('Subscriptions use subscribe().');
@@ -606,6 +697,17 @@ export function executeValidated<Context>(
       recipe ?? (useFallback ? fallbackInputs(template, cache) : undefined),
     );
   } catch (error) {
+    if (error === requestAborted) {
+      return {
+        data: null,
+        errors: [
+          formatError({
+            message: 'Execution was aborted.',
+            cause: cancellation?.aborted ? cancellation.reason : undefined,
+          }),
+        ],
+      };
+    }
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);
   }
@@ -659,7 +761,7 @@ export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | Reques
 
 function prepareSubscription<Context>(
   request: ExecutionRequest<Context>,
-  asyncLists: boolean,
+  eventSchema: Schema,
   onSourceOpen?: () => void,
 ): PromiseOrValue<
   | RequestError
@@ -672,23 +774,49 @@ function prepareSubscription<Context>(
       ) => PromiseOrValue<ExecutionResult>;
     }
 > {
+  const asyncLists = schemaProfile(eventSchema)?.incrementalDelivery === true;
   const sourceFailure = (cause: unknown): RequestError =>
     requestError([{ message: message(cause), cause }]);
   let prepared: ReturnType<typeof prepareEventOperation<Context>>;
   let fields: readonly FieldPlan[];
   try {
-    prepared = prepareEventOperation(request, asyncLists);
+    prepared = prepareEventOperation(request, asyncLists, eventSchema);
     if ('errors' in prepared) return prepared;
 
     const { operation, variables } = prepared;
     if (operation.operation.operation !== 'subscription') {
       throw requestProblem('Expected a subscription operation.');
     }
-    fields = collectFields(operation, operation.root, operation.rootType, variables, true);
+
+    const deadline = (request as DeadlineOptions)[operationDeadline];
+    let stopReason: CollectionStop;
+    const stopped = (pollClock = true): CollectionStop =>
+      (stopReason ??= request.signal?.aborted
+        ? 'abort'
+        : pollClock && deadline !== undefined && deadlinePassed(deadline)
+          ? 'timeout'
+          : undefined);
+    fields = collectFields(
+      operation,
+      operation.root,
+      operation.rootType,
+      variables,
+      true,
+      undefined,
+      false,
+      undefined,
+      false,
+      false,
+      undefined,
+      stopped,
+    );
+    if (stopReason === 'abort') return sourceFailure('Subscription was aborted.');
+    if (stopReason === 'timeout') return { errors: [deadlineError] };
     if (fields.length !== 1 || fields[0].coordinate === undefined) {
       throw requestProblem('A subscription must select exactly one non-meta root field.');
     }
   } catch (error) {
+    if (error === requestAborted) return sourceFailure('Subscription was aborted.');
     if (error === inputDeadlineExceeded) return { errors: [deadlineError] };
     if (error instanceof FragmentArgumentError) return requestError([error.error]);
     if (!isRequestProblem(error)) throw error;
@@ -757,6 +885,8 @@ function prepareSubscription<Context>(
                   true,
                   deadline,
                   cancellation,
+                  undefined,
+                  eventSchema,
                 ).runSubscriptionEvent(event, eventFields)
               : new Engine(
                   operation,
@@ -808,11 +938,7 @@ export function subscribeWithEventSchema<Context>(
   onSourceOpen?: () => void,
 ): PromiseOrValue<SubscriptionResult> {
   normalizeMaxFieldErrors(request.maxFieldErrors);
-  const result = prepareSubscription(
-    request,
-    schemaProfile(eventSchema)?.incrementalDelivery === true,
-    onSourceOpen,
-  );
+  const result = prepareSubscription(request, eventSchema, onSourceOpen);
   const finish = (outcome: Awaited<typeof result>) => {
     if ('errors' in outcome) return outcome;
     try {

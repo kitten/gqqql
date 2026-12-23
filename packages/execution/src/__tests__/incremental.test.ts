@@ -531,7 +531,7 @@ it('completes a failed deferred group and prunes announced work at its null boun
   expect(close).toHaveBeenCalledTimes(1);
 });
 
-it.each(['next', 'then', 'second then'])(
+it.each(['next', 'then', 'done', 'value'])(
   'reports a later iterator %s failure without retracting streamed data',
   async site => {
     const returned = vi.fn(() => ({ done: true, value: undefined }));
@@ -542,13 +542,17 @@ it.each(['next', 'then', 'second then'])(
           if (pulls++ === 0) return { done: false, value: 1 };
           const cause = new Error('source failed after initial item');
           if (site === 'next') throw cause;
-          let inspected = false;
           return {
-            done: false,
-            value: 2,
+            get done() {
+              if (site === 'done') throw cause;
+              return false;
+            },
+            get value() {
+              if (site === 'value') throw cause;
+              return 2;
+            },
             get then() {
-              if (site === 'then' || inspected) throw cause;
-              inspected = true;
+              if (site === 'then') throw cause;
               return undefined;
             },
           };
@@ -589,6 +593,838 @@ it.each(['next', 'then', 'second then'])(
     expect(initial.data).toEqual({ loose: [1] });
   },
 );
+
+it('inspects iterator result then and done getters only once per step', async () => {
+  let pulls = 0;
+  let thenReads = 0;
+  let doneReads = 0;
+  const source = {
+    [Symbol.iterator]: () => ({
+      next() {
+        const index = pulls++;
+        if (index >= 2) return { done: true, value: undefined };
+        return {
+          get then() {
+            thenReads++;
+            return undefined;
+          },
+          get done() {
+            doneReads++;
+            return false;
+          },
+          value: index + 1,
+        };
+      },
+    }),
+  };
+  const parts = await payloads(
+    await executeIncrementally({
+      schema,
+      document: parse('{ loose @stream(initialCount: 1) }'),
+      root: { loose: source },
+    }),
+  );
+  expect(parts).toEqual([
+    { data: { loose: [1] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+    {
+      incremental: [{ id: '0', subPath: [1], items: [2] }],
+      completed: [{ id: '0' }],
+      hasNext: false,
+    },
+  ]);
+  expect(thenReads).toBe(2);
+  expect(doneReads).toBe(2);
+
+  let thenablePulls = 0;
+  let thenableThenReads = 0;
+  let thenableDoneReads = 0;
+  let receiverMatches = 0;
+  let asyncChecks = 0;
+  const thenableSource = {
+    [Symbol.iterator]: () => ({
+      next() {
+        const index = thenablePulls++;
+        if (index >= 2) return { done: true, value: undefined };
+        let reads = 0;
+        const step = {
+          get then() {
+            thenableThenReads++;
+            if (++reads > 1) throw new Error('second then read');
+            let synchronous = true;
+            queueMicrotask(() => {
+              synchronous = false;
+            });
+            return function (this: unknown, resolve: (value: IteratorResult<number>) => void) {
+              if (this === step) receiverMatches++;
+              if (!synchronous) asyncChecks++;
+              resolve({
+                get done() {
+                  thenableDoneReads++;
+                  return false;
+                },
+                value: index + 10,
+              });
+            };
+          },
+        };
+        return step;
+      },
+    }),
+  };
+  const thenableParts = await payloads(
+    await executeIncrementally({
+      schema,
+      document: parse('{ loose @stream(initialCount: 1) }'),
+      root: { loose: thenableSource },
+    }),
+  );
+  expect(thenableParts).toEqual([
+    { data: { loose: [10] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+    {
+      incremental: [{ id: '0', subPath: [1], items: [11] }],
+      hasNext: true,
+    },
+    {
+      completed: [{ id: '0' }],
+      hasNext: false,
+    },
+  ]);
+  expect(thenableThenReads).toBe(2);
+  expect(thenableDoneReads).toBe(2);
+  expect(receiverMatches).toBe(2);
+  expect(asyncChecks).toBe(2);
+
+  let nativePulls = 0;
+  let nativeThenReads = 0;
+  const nativePromiseSource = {
+    [Symbol.iterator]: () => ({
+      next() {
+        const index = nativePulls++;
+        if (index >= 2) return { done: true, value: undefined };
+        const p = Promise.resolve({ done: false as const, value: index + 20 });
+        let reads = 0;
+        Object.defineProperty(p, 'then', {
+          get() {
+            nativeThenReads++;
+            if (++reads > 1) throw new Error('second native then read');
+            return Promise.prototype.then;
+          },
+        });
+        return p;
+      },
+    }),
+  };
+  const nativeParts = await payloads(
+    await executeIncrementally({
+      schema,
+      document: parse('{ loose @stream(initialCount: 1) }'),
+      root: { loose: nativePromiseSource },
+    }),
+  );
+  expect(nativeParts).toEqual([
+    { data: { loose: [20] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+    { incremental: [{ id: '0', subPath: [1], items: [21] }], hasNext: true },
+    { completed: [{ id: '0' }], hasNext: false },
+  ]);
+  expect(nativeThenReads).toBe(2);
+});
+
+it('accounts for a terminal synchronous pull on the deadline stride without reading value', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    let pulls = 0;
+    const readTerminalValue = vi.fn(() => 999);
+    const source = {
+      [Symbol.iterator]: () => ({
+        next() {
+          const index = pulls++;
+          if (index < 1023) return { done: false, value: index };
+          return {
+            get done() {
+              clock.mockReturnValue(20);
+              return true;
+            },
+            get value() {
+              return readTerminalValue();
+            },
+          };
+        },
+      }),
+    };
+    const result = await executeIncrementally({
+      schema,
+      document: parse('{ loose @stream(initialCount: 1024) }'),
+      root: { loose: source },
+      ...{ [operationDeadline]: 10 },
+    });
+    expect(result).toMatchObject({
+      data: { loose: null },
+      errors: [{ path: ['loose'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    });
+    expect(readTerminalValue).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('assimilates Promise subclasses with custom species or one-read then accessors cleanly', async () => {
+  class CapabilitySpeciesPromise<T> extends Promise<T> {
+    static override get [Symbol.species]() {
+      return function (
+        executor: (resolve: (v: unknown) => void, reject: (r: unknown) => void) => void,
+      ) {
+        const capability = { customCapability: true };
+        executor(
+          () => {},
+          () => {},
+        );
+        return capability;
+      } as unknown as PromiseConstructor;
+    }
+  }
+
+  let pulls = 0;
+  const speciesSource = {
+    [Symbol.iterator]: () => ({
+      next() {
+        const index = pulls++;
+        if (index >= 2) return { done: true, value: undefined };
+        return CapabilitySpeciesPromise.resolve({ done: false as const, value: index + 30 });
+      },
+    }),
+  };
+  expect(
+    await payloads(
+      await executeIncrementally({
+        schema,
+        document: parse('{ loose @stream(initialCount: 1) }'),
+        root: { loose: speciesSource },
+      }),
+    ),
+  ).toEqual([
+    { data: { loose: [30] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+    { incremental: [{ id: '0', subPath: [1], items: [31] }], hasNext: true },
+    { completed: [{ id: '0' }], hasNext: false },
+  ]);
+
+  let oneReadPulls = 0;
+  class OneReadPromise<T> extends Promise<T> {
+    reads = 0;
+  }
+  Object.defineProperty(OneReadPromise.prototype, 'then', {
+    get(this: OneReadPromise<unknown>) {
+      if (++this.reads > 1) throw new Error('second subclass then read');
+      return Promise.prototype.then;
+    },
+  });
+  const oneReadSource = {
+    [Symbol.iterator]: () => ({
+      next() {
+        const index = oneReadPulls++;
+        if (index >= 2) return { done: true, value: undefined };
+        return new OneReadPromise<IteratorResult<number>>(resolve =>
+          resolve({ done: false, value: index + 40 }),
+        );
+      },
+    }),
+  };
+  expect(
+    await payloads(
+      await executeIncrementally({
+        schema,
+        document: parse('{ loose @stream(initialCount: 1) }'),
+        root: { loose: oneReadSource },
+      }),
+    ),
+  ).toEqual([
+    { data: { loose: [40] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+    { incremental: [{ id: '0', subPath: [1], items: [41] }], hasNext: true },
+    { completed: [{ id: '0' }], hasNext: false },
+  ]);
+});
+
+it('quiets own value promises on callable iterator results when then or done throws', async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    for (const site of ['then', 'done'] as const) {
+      let pulls = 0;
+      const source = {
+        [Symbol.iterator]: () => ({
+          next() {
+            if (pulls++ === 0) return { done: false, value: 1 };
+            const callable = Object.assign(() => {}, {
+              value: Promise.reject(new Error('callable-' + site + '-reject')),
+            });
+            Object.defineProperty(callable, site, {
+              get() {
+                throw new Error('callable-' + site + '-boom');
+              },
+            });
+            return callable as unknown as IteratorResult<number>;
+          },
+        }),
+      };
+      const parts = await payloads(
+        await executeIncrementally({
+          schema,
+          document: parse('{ loose @stream(initialCount: 1) }'),
+          root: { loose: source },
+        }),
+      );
+      expect(parts).toEqual([
+        { data: { loose: [1] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+        {
+          completed: [
+            {
+              id: '0',
+              errors: [
+                {
+                  message: 'callable-' + site + '-boom',
+                  path: ['loose'],
+                  extensions: { coordinate: 'Query.loose' },
+                },
+              ],
+            },
+          ],
+          hasNext: false,
+        },
+      ]);
+    }
+    for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setTimeout(resolve, 0));
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+  expect(unhandled).toEqual([]);
+});
+
+it('handles fulfilled one-read steps, proxy thenables with throwing getPrototypeOf, and throwing then methods', async () => {
+  let stepReads = 0;
+  let pulls = 0;
+  const fulfilledOneReadSource = {
+    [Symbol.iterator]: () => ({
+      next() {
+        const index = pulls++;
+        if (index >= 2) return { done: true, value: undefined };
+        let reads = 0;
+        const step = {
+          done: false as const,
+          value: index + 50,
+          get then() {
+            stepReads++;
+            if (++reads > 1) throw new Error('second step.then read');
+            return undefined;
+          },
+        };
+        return Promise.resolve(step);
+      },
+    }),
+  };
+  expect(
+    await payloads(
+      await executeIncrementally({
+        schema,
+        document: parse('{ loose @stream(initialCount: 1) }'),
+        root: { loose: fulfilledOneReadSource },
+      }),
+    ),
+  ).toEqual([
+    { data: { loose: [50] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+    { incremental: [{ id: '0', subPath: [1], items: [51] }], hasNext: true },
+    { completed: [{ id: '0' }], hasNext: false },
+  ]);
+  expect(stepReads).toBe(2);
+
+  let proxyPulls = 0;
+  const proxyThenableSource = {
+    [Symbol.iterator]: () => ({
+      next() {
+        const index = proxyPulls++;
+        if (index >= 2) return { done: true, value: undefined };
+        return new Proxy(
+          {
+            then(resolve: (step: IteratorResult<number>) => void) {
+              resolve({ done: false, value: index + 60 });
+            },
+          },
+          {
+            getPrototypeOf() {
+              throw new Error('getPrototypeOf trap boom');
+            },
+          },
+        );
+      },
+    }),
+  };
+  expect(
+    await payloads(
+      await executeIncrementally({
+        schema,
+        document: parse('{ loose @stream(initialCount: 1) }'),
+        root: { loose: proxyThenableSource },
+      }),
+    ),
+  ).toEqual([
+    { data: { loose: [60] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+    { incremental: [{ id: '0', subPath: [1], items: [61] }], hasNext: true },
+    { completed: [{ id: '0' }], hasNext: false },
+  ]);
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    let throwPulls = 0;
+    const throwingThenMethodSource = {
+      [Symbol.iterator]: () => ({
+        next() {
+          if (throwPulls++ === 0) return { done: false, value: 1 };
+          return {
+            value: Promise.reject(new Error('throwing-then-method-value')),
+            then() {
+              throw new Error('throwing-then-method-boom');
+            },
+          } as unknown as IteratorResult<number>;
+        },
+      }),
+    };
+    expect(
+      await payloads(
+        await executeIncrementally({
+          schema,
+          document: parse('{ loose @stream(initialCount: 1) }'),
+          root: { loose: throwingThenMethodSource },
+        }),
+      ),
+    ).toEqual([
+      { data: { loose: [1] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+      {
+        completed: [
+          {
+            id: '0',
+            errors: [
+              {
+                message: 'throwing-then-method-boom',
+                path: ['loose'],
+                extensions: { coordinate: 'Query.loose' },
+              },
+            ],
+          },
+        ],
+        hasNext: false,
+      },
+    ]);
+    for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setTimeout(resolve, 0));
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+  expect(unhandled).toEqual([]);
+});
+
+it('handles nested thenable adoption cleanup, cross-realm promises, and throwing step value proxies', async () => {
+  const vm = await import('node:vm');
+  const crossRealmResolve = vm.runInNewContext('(step) => Promise.resolve(step)') as (
+    step: unknown,
+  ) => Promise<IteratorResult<number>>;
+  const crossRealmSubclassResolve = vm.runInNewContext(`
+    class SubPromise extends Promise {
+      constructor(executor) {
+        super(executor);
+        this.reads = 0;
+      }
+      static get [Symbol.species]() {
+        return function (executor) {
+          const cap = { foreignCapability: true };
+          executor(() => {}, () => {});
+          return cap;
+        };
+      }
+    }
+    Object.defineProperty(SubPromise.prototype, 'then', {
+      get() {
+        if (++this.reads > 1) throw new Error('second cross-realm subclass then read');
+        return Promise.prototype.then;
+      },
+    });
+    (step) => new SubPromise(resolve => resolve(step));
+  `) as (step: unknown) => Promise<IteratorResult<number>>;
+
+  let nestedReads = 0;
+  let nestedPulls = 0;
+  const nestedNativeSource = {
+    [Symbol.iterator]: () => ({
+      next() {
+        const index = nestedPulls++;
+        if (index >= 3) return { done: true, value: undefined };
+        let reads = 0;
+        const step = {
+          done: false as const,
+          value: index + 70,
+          get then() {
+            nestedReads++;
+            if (++reads > 1) throw new Error('second nested step.then read');
+            return undefined;
+          },
+        };
+        const wrapped =
+          index === 0
+            ? Promise.resolve(step)
+            : index === 1
+              ? crossRealmResolve(step)
+              : crossRealmSubclassResolve(step);
+        return {
+          then(resolve: (value: unknown) => void) {
+            resolve(wrapped);
+          },
+        };
+      },
+    }),
+  };
+  expect(
+    await payloads(
+      await executeIncrementally({
+        schema,
+        document: parse('{ loose @stream(initialCount: 1) }'),
+        root: { loose: nestedNativeSource },
+      }),
+    ),
+  ).toEqual([
+    { data: { loose: [70] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+    { incremental: [{ id: '0', subPath: [1], items: [71] }], hasNext: true },
+    { incremental: [{ id: '0', subPath: [2], items: [72] }], hasNext: true },
+    { completed: [{ id: '0' }], hasNext: false },
+  ]);
+  expect(nestedReads).toBe(3);
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    let nestedThrowPulls = 0;
+    const nestedThrowingThenSource = {
+      [Symbol.iterator]: () => ({
+        next() {
+          if (nestedThrowPulls++ === 0) return { done: false, value: 1 };
+          return {
+            then(resolve: (value: unknown) => void) {
+              resolve({
+                done: false,
+                value: Promise.reject(new Error('nested-inner-step-value')),
+                get then() {
+                  throw new Error('nested-inner-then-boom');
+                },
+              });
+            },
+          };
+        },
+      }),
+    };
+    expect(
+      await payloads(
+        await executeIncrementally({
+          schema,
+          document: parse('{ loose @stream(initialCount: 1) }'),
+          root: { loose: nestedThrowingThenSource },
+        }),
+      ),
+    ).toEqual([
+      { data: { loose: [1] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+      {
+        completed: [
+          {
+            id: '0',
+            errors: [
+              {
+                message: 'nested-inner-then-boom',
+                path: ['loose'],
+                extensions: { coordinate: 'Query.loose' },
+              },
+            ],
+          },
+        ],
+        hasNext: false,
+      },
+    ]);
+
+    for (const mode of ['initial', 'sync', 'async'] as const) {
+      let proxyPulls = 0;
+      const makeStepProxy = (tag: string) =>
+        new Proxy(
+          { done: false as const, value: Promise.reject(new Error('step-proxy-value-' + tag)) },
+          {
+            get(target, prop, receiver) {
+              if (prop === 'value') throw new Error('step-proxy-get-' + tag);
+              return Reflect.get(target, prop, receiver);
+            },
+          },
+        );
+      const source =
+        mode === 'async'
+          ? {
+              [Symbol.asyncIterator]: () => ({
+                async next() {
+                  if (proxyPulls++ === 0) return { done: false, value: 1 };
+                  return makeStepProxy(mode);
+                },
+              }),
+            }
+          : {
+              [Symbol.iterator]: () => ({
+                next() {
+                  if (mode === 'sync' && proxyPulls++ === 0) return { done: false, value: 1 };
+                  return makeStepProxy(mode);
+                },
+              }),
+            };
+      const result = await executeIncrementally({
+        schema,
+        document: parse('{ loose @stream(initialCount: 1) }'),
+        root: { loose: source },
+      });
+      if (mode === 'initial') {
+        expect(result).toEqual({
+          data: { loose: null },
+          errors: [
+            {
+              message: 'step-proxy-get-initial',
+              path: ['loose'],
+              extensions: { coordinate: 'Query.loose' },
+            },
+          ],
+        });
+      } else {
+        expect(await payloads(result)).toEqual([
+          { data: { loose: [1] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+          {
+            completed: [
+              {
+                id: '0',
+                errors: [
+                  {
+                    message: 'step-proxy-get-' + mode,
+                    path: ['loose'],
+                    extensions: { coordinate: 'Query.loose' },
+                  },
+                ],
+              },
+            ],
+            hasNext: false,
+          },
+        ]);
+      }
+    }
+    for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setTimeout(resolve, 0));
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+  expect(unhandled).toEqual([]);
+});
+
+it('rechecks deadline after reading value at the sampled stride, detects cycles on first then read, and avoids late getters on caller abort', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    let pulls = 0;
+    const source = {
+      [Symbol.iterator]: () => ({
+        next() {
+          const index = pulls++;
+          if (index < 1023) return { done: false, value: index };
+          if (index === 1023) {
+            return {
+              done: false,
+              get value() {
+                clock.mockReturnValue(20);
+                return 1023;
+              },
+            };
+          }
+          return { done: true, value: undefined };
+        },
+      }),
+    };
+    const result = await executeIncrementally({
+      schema,
+      document: parse('{ loose @stream(initialCount: 1024) }'),
+      root: { loose: source },
+      ...{ [operationDeadline]: 10 },
+    });
+    expect(result).toMatchObject({
+      data: { loose: null },
+      errors: [{ path: ['loose'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    });
+  } finally {
+    clock.mockRestore();
+  }
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    let cycleThenReads = 0;
+    let cyclePulls = 0;
+    const cycleSource = {
+      [Symbol.iterator]: () => ({
+        next() {
+          if (cyclePulls++ === 0) return { done: false, value: 1 };
+          let reads = 0;
+          const self: Record<string, unknown> = {
+            done: false,
+            value: Promise.reject(new Error('cycle-own-value-reject')),
+          };
+          Object.defineProperty(self, 'then', {
+            get() {
+              cycleThenReads++;
+              if (++reads === 1) {
+                return (resolve: (v: unknown) => void) => resolve(self);
+              }
+              return undefined;
+            },
+          });
+          return self as unknown as IteratorResult<number>;
+        },
+      }),
+    };
+    const cycleParts = await payloads(
+      await executeIncrementally({
+        schema,
+        document: parse('{ loose @stream(initialCount: 1) }'),
+        root: { loose: cycleSource },
+      }),
+    );
+    expect(cycleParts).toEqual([
+      { data: { loose: [1] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true },
+      {
+        completed: [
+          {
+            id: '0',
+            errors: [
+              {
+                message: 'Chaining cycle detected for promise.',
+                path: ['loose'],
+                extensions: { coordinate: 'Query.loose' },
+              },
+            ],
+          },
+        ],
+        hasNext: false,
+      },
+    ]);
+    expect(cycleThenReads).toBe(1);
+
+    const controller = new AbortController();
+    const deadline = new ExecutionDeadline(controller.signal, performance.now() + 60000);
+    let resolvePull!: (step: IteratorResult<unknown>) => void;
+    const latePull = new Promise<IteratorResult<unknown>>(resolve => {
+      resolvePull = resolve;
+    });
+    const lateGetter = vi.fn(() => 42);
+    try {
+      const output = stream(
+        await executeIncrementally({
+          schema,
+          document: parse('{ loose @stream }'),
+          root: {
+            loose: {
+              [Symbol.asyncIterator]: () => ({
+                next: () => latePull,
+                return: async () => ({ done: true, value: undefined }),
+              }),
+            },
+          },
+          signal: controller.signal,
+          ...{ [operationDeadline]: deadline },
+        }),
+      );
+      await output.next();
+      const pendingPatch = output.next();
+      controller.abort(new Error('caller-abort'));
+      await pendingPatch;
+      deadline.expire();
+      resolvePull({
+        done: false,
+        get value() {
+          return lateGetter();
+        },
+      });
+      for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setTimeout(resolve, 0));
+      expect(lateGetter).not.toHaveBeenCalled();
+    } finally {
+      deadline.stop();
+    }
+
+    const asyncClock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const nextSpy = vi.fn();
+    const coerceResult = vi.fn((value: unknown) => value);
+    const scalarSchema = withIncrementalDirectives(
+      buildTestSchema('scalar Tag type Query { tags: [Tag] }'),
+    );
+    try {
+      let asyncPulls = 0;
+      const asyncResult = await executeIncrementally({
+        schema: scalarSchema,
+        document: parse('{ tags @stream(initialCount: 2) }'),
+        scalars: new Map([['Tag', { coerceResult }]]),
+        ...{ [operationDeadline]: 10 },
+        root: {
+          tags: {
+            [Symbol.asyncIterator]: () => ({
+              async next() {
+                nextSpy();
+                if (asyncPulls++ === 0) {
+                  return {
+                    done: false,
+                    get value() {
+                      asyncClock.mockReturnValue(20);
+                      return 'a';
+                    },
+                  };
+                }
+                return { done: true, value: undefined };
+              },
+            }),
+          },
+        },
+      });
+      expect(asyncResult).toMatchObject({
+        data: { tags: null },
+        errors: [{ path: ['tags'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+      });
+      expect(nextSpy).toHaveBeenCalledTimes(1);
+      expect(coerceResult).not.toHaveBeenCalled();
+    } finally {
+      asyncClock.mockRestore();
+    }
+
+    const abortController = new AbortController();
+    const cancelledValueGetter = vi.fn(() => 7);
+    const cancelledResult = await executeIncrementally({
+      schema,
+      document: parse('{ loose @stream(initialCount: 1) }'),
+      signal: abortController.signal,
+      root: {
+        loose: {
+          [Symbol.iterator]: () => ({
+            next() {
+              abortController.abort(new Error('next-aborted'));
+              return {
+                done: false,
+                get value() {
+                  return cancelledValueGetter();
+                },
+              };
+            },
+          }),
+        },
+      },
+    });
+    expect(cancelledResult).toMatchObject({ data: null });
+    expect(cancelledValueGetter).not.toHaveBeenCalled();
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+  expect(unhandled).toEqual([]);
+});
 
 it.each(['timeout', 'return'])(
   'shares a frozen request’s numeric deadline until %s',
@@ -2508,4 +3344,284 @@ it('tracks unsettled defers separately so unrelated defers do not slow streams w
     incremental: [{ id: '0', data: { slow: 42 } }],
     completed: [{ id: '0' }],
   });
+});
+
+it('does not invoke a late stream value getter when closed before the deadline or aborted inside next()', async () => {
+  const deadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
+  const pull = deferredPromise<IteratorResult<unknown>>();
+  const lateGetter = vi.fn(() => 42);
+  try {
+    const output = stream(
+      await executeIncrementally({
+        schema,
+        document: parse('{ loose @stream }'),
+        root: {
+          loose: {
+            [Symbol.asyncIterator]: () => ({
+              next: () => pull.promise,
+              return: async () => ({ done: true, value: undefined }),
+            }),
+          },
+        },
+        ...{ [operationDeadline]: deadline },
+      }),
+    );
+    await output.next();
+    const pendingPatch = output.next();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await output.return!();
+    expect(await pendingPatch).toEqual({ done: true, value: undefined });
+    deadline.expire();
+    pull.resolve({
+      done: false,
+      get value() {
+        return lateGetter();
+      },
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(lateGetter).not.toHaveBeenCalled();
+  } finally {
+    deadline.stop();
+  }
+
+  const controller = new AbortController();
+  const syncGetter = vi.fn(() => 99);
+  const syncDeadline = new ExecutionDeadline(controller.signal, performance.now() + 60_000);
+  try {
+    const output = stream(
+      await executeIncrementally({
+        schema,
+        document: parse('{ loose @stream }'),
+        signal: controller.signal,
+        root: {
+          loose: {
+            [Symbol.asyncIterator]: () => ({
+              next() {
+                controller.abort('stop');
+                return Promise.resolve({
+                  done: false,
+                  get value() {
+                    return syncGetter();
+                  },
+                });
+              },
+              return: async () => ({ done: true, value: undefined }),
+            }),
+          },
+        },
+        ...{ [operationDeadline]: syncDeadline },
+      }),
+    );
+    await output.next();
+    expect(await output.next()).toEqual({ done: true, value: undefined });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(syncGetter).not.toHaveBeenCalled();
+  } finally {
+    syncDeadline.stop();
+  }
+
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const clockPull = deferredPromise<IteratorResult<unknown>>();
+  const clockGetter = vi.fn(() => 77);
+  const clockDeadline = new ExecutionDeadline(undefined, 10);
+  try {
+    const output = stream(
+      await executeIncrementally({
+        schema,
+        document: parse('{ loose @stream }'),
+        root: {
+          loose: {
+            [Symbol.asyncIterator]: () => ({
+              next: () => clockPull.promise,
+              return: async () => ({ done: true, value: undefined }),
+            }),
+          },
+        },
+        ...{ [operationDeadline]: clockDeadline },
+      }),
+    );
+    await output.next();
+    const pendingPatch = output.next();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    clock.mockReturnValue(20);
+    await output.return!();
+    expect(await pendingPatch).toEqual({ done: true, value: undefined });
+    clockPull.resolve({
+      done: false,
+      get value() {
+        return clockGetter();
+      },
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(clockGetter).not.toHaveBeenCalled();
+  } finally {
+    clockDeadline.stop();
+    clock.mockRestore();
+  }
+});
+
+it('observes a parked async stream pull once when deadline expires via timeout() but skips it on caller return()', async () => {
+  const makeParkedSource = (pull: ReturnType<typeof deferredPromise<IteratorResult<unknown>>>) => {
+    let calls = 0;
+    return {
+      [Symbol.iterator]: () => ({
+        next() {
+          if (calls++ === 0) return { done: false, value: 1 };
+          return pull.promise as unknown as IteratorResult<unknown>;
+        },
+        return: () => ({ done: true, value: undefined }),
+      }),
+    };
+  };
+
+  const leaked: unknown[] = [];
+  const onUnhandled = (reason: unknown) => leaked.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const deadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
+    const pull = deferredPromise<IteratorResult<unknown>>();
+    const lateGetter = vi.fn(() => Promise.reject(new Error('parked-timeout-reject')));
+    try {
+      const output = stream(
+        await executeIncrementally({
+          schema,
+          document: parse('{ loose @stream(initialCount: 0) }'),
+          root: { loose: makeParkedSource(pull) },
+          ...{ [operationDeadline]: deadline },
+        }),
+      );
+      await output.next();
+      expect((await output.next()).value).toEqual({
+        incremental: [{ id: '0', subPath: [0], items: [1] }],
+        hasNext: true,
+      });
+      deadline.expire();
+      expect((await output.next()).value).toMatchObject({
+        completed: [
+          { id: '0', errors: [{ path: ['loose', 1], extensions: { code: 'OPERATION_TIMEOUT' } }] },
+        ],
+        hasNext: false,
+      });
+      pull.resolve({
+        done: false,
+        get value() {
+          return lateGetter();
+        },
+      });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(lateGetter).toHaveBeenCalledTimes(1);
+    } finally {
+      deadline.stop();
+    }
+
+    const cancelDeadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
+    const cancelPull = deferredPromise<IteratorResult<unknown>>();
+    const cancelGetter = vi.fn(() => 99);
+    try {
+      const output = stream(
+        await executeIncrementally({
+          schema,
+          document: parse('{ loose @stream(initialCount: 0) }'),
+          root: { loose: makeParkedSource(cancelPull) },
+          ...{ [operationDeadline]: cancelDeadline },
+        }),
+      );
+      await output.next();
+      expect((await output.next()).value).toEqual({
+        incremental: [{ id: '0', subPath: [0], items: [1] }],
+        hasNext: true,
+      });
+      await output.return!();
+      cancelDeadline.expire();
+      cancelPull.resolve({
+        done: false,
+        get value() {
+          return cancelGetter();
+        },
+      });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(cancelGetter).not.toHaveBeenCalled();
+    } finally {
+      cancelDeadline.stop();
+    }
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+  expect(leaked).toEqual([]);
+});
+
+it('observes late initialCount stream pull once when deadline wins and skips getter on abort', async () => {
+  const leaked: unknown[] = [];
+  const onUnhandled = (reason: unknown) => leaked.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const deadline = new ExecutionDeadline(undefined, performance.now() + 60_000);
+    const pull = deferredPromise<IteratorResult<unknown>>();
+    const timeoutGetter = vi.fn(() => Promise.reject(new Error('initial-timeout-reject')));
+    try {
+      const pendingResult = executeIncrementally({
+        schema,
+        document: parse('{ loose @stream(initialCount: 1) }'),
+        root: {
+          loose: {
+            [Symbol.asyncIterator]: () => ({
+              next: () => pull.promise,
+              return: async () => ({ done: true, value: undefined }),
+            }),
+          },
+        },
+        ...{ [operationDeadline]: deadline },
+      });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      deadline.expire();
+      expect(await pendingResult).toMatchObject({
+        data: { loose: null },
+        errors: [{ path: ['loose'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+      });
+      pull.resolve({
+        done: false,
+        get value() {
+          return timeoutGetter();
+        },
+      });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(timeoutGetter).toHaveBeenCalledTimes(1);
+    } finally {
+      deadline.stop();
+    }
+
+    const controller = new AbortController();
+    const abortPull = deferredPromise<IteratorResult<unknown>>();
+    const abortGetter = vi.fn(() => 99);
+    const pendingAbort = executeIncrementally({
+      schema,
+      document: parse('{ loose @stream(initialCount: 1) }'),
+      signal: controller.signal,
+      root: {
+        loose: {
+          [Symbol.asyncIterator]: () => ({
+            next: () => abortPull.promise,
+            return: async () => ({ done: true, value: undefined }),
+          }),
+        },
+      },
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    controller.abort('stop');
+    expect(await pendingAbort).toEqual({
+      data: null,
+      errors: [{ message: 'Execution was aborted.' }],
+    });
+    abortPull.resolve({
+      done: false,
+      get value() {
+        return abortGetter();
+      },
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(abortGetter).not.toHaveBeenCalled();
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+  expect(leaked).toEqual([]);
 });
