@@ -1,6 +1,6 @@
 {
   "name": "@gqqql/errors",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Native GraphQL diagnostic records and response error formatting",
   "license": "MIT",
   "type": "module",
