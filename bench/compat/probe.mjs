@@ -109,6 +109,19 @@ await probe('Split subscription execution with event-local loaders', async () =>
   assert.equal(opened, 1);
 });
 
+await probe('Subscription schema admission and experimental error propagation', async () => {
+  const { buildSchema, parse, validateSubscriptionArgs, executeSubscriptionEvent } = graphql;
+  const document = parse('subscription @experimental_disableErrorPropagation { n }');
+  const sdl = 'directive @experimental_disableErrorPropagation on SUBSCRIPTION type Subscription { n: Int! }';
+  assert.throws(() => validateSubscriptionArgs({ schema: buildSchema(sdl), document }), /query/i);
+  const schema = buildSchema(sdl + ' type Query { n: Int }');
+  const args = validateSubscriptionArgs({ schema, document });
+  assert.equal(args.errorPropagation, false);
+  const result = await executeSubscriptionEvent({ ...args, rootValue: { n: null } });
+  assert.deepEqual({ ...result.data }, { n: null });
+  assert.deepEqual(result.errors[0].path, ['n']);
+});
+
 await probe('Leaf assertions and required input fields', async () => {
   const { GraphQLInt, GraphQLList, GraphQLNonNull, GraphQLEnumType, GraphQLInputObjectType } = graphql;
   const choice = new GraphQLEnumType({ name: 'Choice', values: { YES: {} } });

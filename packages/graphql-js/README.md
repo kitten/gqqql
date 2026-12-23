@@ -296,20 +296,28 @@ result. Call `return()` on the generator when the client disconnects.
 
 ### `validateSubscriptionArgs(args: ExecutionArgs): readonly GraphQLError[] | ValidatedSubscriptionArgs`
 
-After document validation, prepare a subscription once. Selection and
+After document validation, prepare a subscription once. Invalid schemas
+throw before input coercion. Selection and
 coercion failures return errors. Selecting a query or mutation throws a
 `GraphQLError`. Preparation checks for one non-meta root field.
 
 ### `createSourceEventStream(args: ValidatedSubscriptionArgs): PromiseOrValue<AsyncIterable<unknown> | ExecutionResult>`
 
 Open the raw source with the original context. Setup failures return
-errors. The caller owns iteration, ordering and closing the source.
+errors. Aborting during setup returns an error and closes a late source.
+Once the source is returned, the caller owns iteration, ordering and cleanup.
 
 ### `executeSubscriptionEvent(args: ValidatedSubscriptionArgs): PromiseOrValue<ExecutionResult>`
 
 Run one event independently. Spread the prepared arguments to pass a fresh
 context and the event as the root. Each call has its own execution limits.
 With `subscribe`, the original context serves every event.
+
+Both subscription APIs support `@experimental_disableErrorPropagation` on
+the operation. Declare the directive on `SUBSCRIPTION` in the schema before
+validation. With this opt-in, a non-null error sets only the failing field
+or list item to null and preserves its error path. Other operations retain
+standard error propagation.
 
 ```ts
 async function deliver(request: ExecutionArgs) {

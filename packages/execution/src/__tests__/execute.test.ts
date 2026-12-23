@@ -2065,6 +2065,25 @@ it('executes subscription events concurrently and delivers in source order', asy
   expect(await stream.next()).toEqual({ done: true, value: undefined });
 });
 
+it('keeps standard native propagation for a similarly named application directive', async () => {
+  const stream = await subscribe({
+    schema: buildTestSchema(`
+      directive @experimental_disableErrorPropagation on SUBSCRIPTION
+      type Query { n: Int }
+      type Subscription { n: Int! }
+    `),
+    document: parse('subscription @experimental_disableErrorPropagation { n }'),
+    subscribeResolvers: {
+      'Subscription.n': async function* () {
+        yield { n: null };
+      },
+    },
+  });
+  if (!('next' in stream)) throw new Error('Expected a subscription stream');
+  expect((await stream.next()).value).toMatchObject({ data: null, errors: [{ path: ['n'] }] });
+  await stream.return?.();
+});
+
 it('collects subscription fields separately for streams with different variables', async () => {
   const document = parse(
     'subscription ($show: Boolean!) { item { id label @include(if: $show) } }',

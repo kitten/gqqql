@@ -657,7 +657,9 @@ membership sets on return. When importing programmatic directives, index
 the first declaration per name only if there are extension nodes.
 
 Treat every document as readonly after handoff. Convert a foreign document
-per call. Retain conversions, routes, checks and
+per request. In [split execution](#subscription-boundary) the prepared
+subscription owns its conversion and routing through all source and event
+calls. Across independent requests retain conversions, routes, checks and
 [operation recipes](0009-execution.guide.md#operation-recipes) only for
 parser-owned roots. Never register a caller root as a parser view during
 conversion. Test both a fresh parse and a spread of its document.
@@ -760,8 +762,15 @@ For hosts that allocate loaders per event, expose `validateSubscriptionArgs`,
 execution entries. Keep `subscribe` on its managed stream with a single
 application context. A split host owns iteration, ordering, cancellation
 and cleanup of the raw source. Opening returns the original async iterable
-without acquiring its iterator. Executing an event requires no open source.
+without acquiring its iterator. While opening is pending, observe abort
+on a private dependent signal. Settle cancellation immediately with a
+pathless setup error. Release the listener on settlement. If a source
+arrives after cancellation, acquire its iterator once and call its optional
+`return` without pulling. Ignore late failures. Once handed to the caller,
+the source remains under caller control even on abort.
+Executing an event requires no open source.
 
+Assert schema validity before selecting an operation or coercing inputs.
 After document validation, select a subscription, coerce variables and
 collect its single root with [native preparation](0009-execution.guide.md#subscription-source-failures).
 Return selection and input errors before calling the source. Throw a
@@ -770,10 +779,22 @@ from the public enum projection. Associate preparation weakly with the
 fresh variable values object so spreading the outer arguments preserves
 it. Require the same schema, document, operation selector and operation
 node. Never key preparation by caller-owned raw variables or coerce them
-again. Keep foreign conversions local to this preparation.
+again. Keep foreign conversions and their structural routes local to
+this preparation. Rebind live resolver hooks on each call.
 
 Bind a fresh adapter for each explicit call, including abstract callbacks,
 root metadata, paths, completion hooks and the external abort signal.
+Track the whole asynchronous abstract resolution chain for
+`asyncWorkFinished`. After each suspension check the field signal before
+invoking an object predicate or expanding concrete routes. Abort can settle
+the result while completion notification still waits for pending work.
+
+For a subscription with `@experimental_disableErrorPropagation`, set
+`errorPropagation` to false and request [local field errors](0009-execution.guide.md#subscription-source-failures)
+for both managed and split events. Select the mode from the operation once.
+The directive is experimental and must be declared for document validation.
+Keep ordinary GraphQL propagation for subscriptions without this opt-in.
+
 Use the same per-event execution limits and error adaptation as managed
 subscriptions. A failed event cannot consume another event’s budget.
 The [split tests](../packages/graphql-js/src/__tests__/execution.subscription.test.ts)

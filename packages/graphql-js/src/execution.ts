@@ -1,6 +1,7 @@
 import {
   defaultMethod,
   directResolver,
+  disableErrorPropagation,
   MappedList,
   pending,
   preparedVariables,
@@ -57,6 +58,7 @@ import { hasPreparedList } from './schema/types';
 import { checkedSchema } from './schema/schema';
 import { parsedDocument, viewNativeNode } from './language/conversion';
 import {
+  assertValidSchema,
   GraphQLEnumType,
   GraphQLList,
   GraphQLNonNull,
@@ -1576,23 +1578,25 @@ class ExecutionAdapter {
         value: unknown,
         field: ResolverField,
         info: GraphQLResolveInfo | undefined,
-        name: PromiseOrValue<string | undefined>,
+        name: string | undefined,
       ): PromiseOrValue<string | undefined> {
-        if (typeof name !== 'string') {
-          return pending(name)
-            ? Promise.resolve(name).then(complete.bind(null, value, field, info))
-            : name;
-        }
+        if (typeof name !== 'string') return name;
+
         const check = checks?.[name];
         if (!check) return ready(name, field);
-        return map(
-          checkedObject(
-            name,
-            name,
-            check(value, contextValue, info ?? adapter.abstractInfo(field)),
-          ),
-          resolved => ready(resolved, field),
+
+        const checked = checkedObject(
+          name,
+          name,
+          check(value, contextValue, info ?? adapter.abstractInfo(field)),
         );
+        if (pending(checked)) {
+          const signal = field.signal;
+          return Promise.resolve(checked).then(resolved =>
+            signal.aborted ? undefined : ready(resolved, field),
+          );
+        }
+        return ready(checked, field);
       }
       abstractResolvers[type.name] = (value, _resolve, field) => {
         let name: PromiseOrValue<string | undefined> = useDefault ? typeName(value) : undefined;
@@ -1602,7 +1606,18 @@ class ExecutionAdapter {
           name = resolveType(value, contextValue, info, type);
         }
         if (!checks && typeof name === 'string') return ready(name, field);
-        return complete(value, field, info, name);
+
+        let result: PromiseOrValue<string | undefined>;
+        if (pending(name)) {
+          const signal = field.signal;
+          result = Promise.resolve(name).then(resolved =>
+            signal.aborted ? undefined : complete(value, field, info, resolved),
+          );
+        } else result = complete(value, field, info, name);
+        if (args.hooks?.asyncWorkFinished && pending(result)) {
+          adapter.getAsyncHelpers().track([result]);
+        }
+        return result;
       };
       registeredAbstract++;
     };
@@ -1626,6 +1641,15 @@ function expansionLimits({
   return { total, ordinary: nested, introspection: nested };
 }
 
+function localSubscriptionErrors(operation: NativeOperation | undefined): boolean {
+  return (
+    operation?.operation === 'subscription' &&
+    operation.directives.some(
+      directive => directive.name === 'experimental_disableErrorPropagation',
+    )
+  );
+}
+
 function adapt(
   args: ExecutionArgs,
   mode: 'execute' | 'subscribe' | 'incremental' = 'execute',
@@ -1638,19 +1662,22 @@ function adaptRequest(
   mode: 'execute' | 'subscribe' | 'incremental' | 'source',
   variableValues: ExecutionArgs['variableValues'],
   abortSignal: AbortSignal | undefined,
-  preparedDocument?: NativeDocument,
+  subscription?: SubscriptionInputs,
 ): Adapted {
   const { schema, document, contextValue, rootValue, options } = args;
   const parsed = parsedDocument(document);
-  const nativeDocument = preparedDocument ?? parsed ?? toNativeDocument(document);
+  const nativeDocument = subscription?.nativeDocument ?? parsed ?? toNativeDocument(document);
   const projected = toNativeSchema(schema);
   const plan = args[inputPlan] ?? shimInputPlan(schema);
   const scalars = plan?.scalars;
   const native = scalars?.size ? checkedSchema(schema, projected) : projected;
   const routes = routing(schema, native);
-  const existing = parsed && routes.authored.get(parsed);
+  const existing = parsed ? routes.authored.get(parsed) : subscription?.routing;
   const owner: DocumentRouting = existing ?? { operations: new Map() };
-  if (!existing && parsed) routes.authored.set(parsed, owner);
+  if (!existing) {
+    if (parsed) routes.authored.set(parsed, owner);
+    else if (subscription) subscription.routing = owner;
+  }
   const nativeSchema =
     mode === 'incremental'
       ? (owner.incremental ??= compatibilitySchema(native, nativeDocument, true))
@@ -1672,7 +1699,7 @@ function adaptRequest(
     variableValues,
   );
   const onPrepared =
-    !preparedDocument && args.hooks?.asyncWorkFinished
+    !subscription && args.hooks?.asyncWorkFinished
       ? (values: ValueMap) => {
           adapter.preparedInputs = values;
         }
@@ -1716,6 +1743,9 @@ function adaptRequest(
       [defaultMethod]: ExecutionAdapter.adaptMethod,
       [directResolver]: directResolvers,
       [returnedErrors]: true,
+      [disableErrorPropagation]:
+        subscription?.localErrors ??
+        (mode === 'subscribe' && localSubscriptionErrors(planned.operation)),
       [preparedVariables]: onPrepared,
     } as ExecutionRequest<ExecutionAdapter>,
   };
@@ -1831,6 +1861,8 @@ export function subscribe(
 
 // @ref LLP 0011#subscription-boundary
 interface SubscriptionInputs {
+  readonly localErrors: boolean;
+  routing?: DocumentRouting;
   readonly operationName: ExecutionArgs['operationName'];
   readonly schema: GraphQLSchema;
   readonly document: DocumentNode;
@@ -1846,6 +1878,7 @@ export function validateSubscriptionArgs(
   args: ExecutionArgs,
 ): readonly GraphQLError[] | ValidatedSubscriptionArgs {
   const { schema, document, operationName, variableValues } = args;
+  assertValidSchema(schema);
   const operation = getOperationAST(document, operationName);
   if (!operation) return [new GraphQLError('The operation could not be determined.')];
   if (operation.operation !== 'subscription') {
@@ -1877,7 +1910,9 @@ export function validateSubscriptionArgs(
     createValueMap(),
     prepared.variables,
   );
+  const localErrors = localSubscriptionErrors(prepared.operation);
   subscriptions.set(values, {
+    localErrors,
     schema,
     document,
     operationName,
@@ -1892,7 +1927,7 @@ export function validateSubscriptionArgs(
     contextValue: args.contextValue,
     hideSuggestions: args.hideSuggestions ?? false,
     enableEarlyExecution: args.enableEarlyExecution ?? false,
-    errorPropagation: true,
+    errorPropagation: !localErrors,
     fieldResolver: args.fieldResolver ?? defaultFieldResolver,
     subscribeFieldResolver: args.subscribeFieldResolver ?? defaultFieldResolver,
     typeResolver: args.typeResolver ?? defaultTypeResolver,
@@ -1911,13 +1946,13 @@ function subscriptionStep(args: ValidatedSubscriptionArgs, mode: 'source' | 'exe
     throw new GraphQLError('Expected arguments from validateSubscriptionArgs().');
   }
 
-  const { prepared, nativeDocument } = inputs;
+  const { prepared } = inputs;
   const { adapter, request } = adaptRequest(
     args,
     mode,
     args.rawVariableValues,
     args.externalAbortSignal,
-    nativeDocument,
+    inputs,
   );
   adapter.useSubscriptionInputs(args);
   return { adapter, request, prepared };

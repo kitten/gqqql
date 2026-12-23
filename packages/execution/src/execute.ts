@@ -960,6 +960,47 @@ function eventExecutor<Context>(
   };
 }
 
+// @ref LLP 0011#subscription-boundary
+async function discardLateSource(source: AsyncIterable<unknown>): Promise<void> {
+  try {
+    await source[Symbol.asyncIterator]().return?.();
+  } catch {
+    // NOTE(@kitten): Cancellation already settled the caller's setup result.
+  }
+}
+
+function openSplitSource<Context>(
+  request: ExecutionRequest<Context>,
+  prepared: PreparedSubscription,
+) {
+  normalizeMaxFieldErrors(request.maxFieldErrors);
+  const result = openSource(request, prepared);
+  const parent = request.signal;
+  if (!parent) return result;
+  if (!pending(result)) {
+    if (!parent.aborted) return result;
+    if ('source' in result) void discardLateSource(result.source);
+    return subscriptionAborted(parent);
+  }
+  const signal = AbortSignal.any([parent]);
+  return new Promise<Awaited<typeof result>>((resolve, reject) => {
+    const abort = () => resolve(subscriptionAborted(signal));
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    Promise.resolve(result).then(
+      outcome => {
+        signal.removeEventListener('abort', abort);
+        if (!signal.aborted) resolve(outcome);
+        else if ('source' in outcome) void discardLateSource(outcome.source);
+      },
+      error => {
+        signal.removeEventListener('abort', abort);
+        reject(error);
+      },
+    );
+  });
+}
+
 // @ref LLP 0009#subscription-source-failures
 export interface SplitSubscription<Context> {
   readonly operation: Operation;
@@ -980,10 +1021,7 @@ export function prepareSplitSubscription<Context>(
   return {
     operation: prepared.operation.operation,
     variables: prepared.variables,
-    open(source) {
-      normalizeMaxFieldErrors(source.maxFieldErrors);
-      return openSource(source, prepared);
-    },
+    open: source => openSplitSource(source, prepared),
     execute(event) {
       normalizeMaxFieldErrors(event.maxFieldErrors);
       return executeEvent(event.root, event.signal, undefined, event);

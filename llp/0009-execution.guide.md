@@ -792,6 +792,17 @@ supply a separate resolver request for each event. Never replace context
 on the shared request. Keep compatibility metadata and event factories off
 the native stream path. Native loader caches already belong to each Engine.
 
+The shim alone can opt a subscription into local non-null errors through
+the internal execution integration. Keep non-null checks and error paths.
+Null only the failing position and cancel its descendants. Required positions
+are absent from the ordinary nullable boundary indexes, so on such a failure
+scan live signals and pending work for dead positions. Preserve unrelated
+siblings, limit termination and whole-operation cancellation. Native execution
+does not interpret application directives as this option. The existing
+[oracle fixture](0023-model-pairing.guide.md#scenarios) covers
+disabled propagation. The shim tests cover directive selection and event
+results.
+
 A source-open failure is a request error without data or a response path.
 A rejected pull surfaces the original cause, even if iterator cleanup fails.
 The runner maps that failure to its transport representation (LLP 0016).

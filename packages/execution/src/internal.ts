@@ -21,6 +21,7 @@ export {
   operationCost,
   defaultMethod,
   directResolver,
+  disableErrorPropagation,
   returnedErrors,
   validatedDocument,
   type DirectColumnAccessor,

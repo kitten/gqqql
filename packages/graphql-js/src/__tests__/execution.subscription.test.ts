@@ -8,6 +8,7 @@ import {
   executeSubscriptionEvent,
   GraphQLError,
   parse,
+  subscribe,
   validateSubscriptionArgs,
   type ExecutionArgs,
   type GraphQLEnumType,
@@ -283,4 +284,144 @@ test('starts each explicit event with fresh limits after a terminal result', asy
   expect(await executeSubscriptionEvent({ ...nested, rootValue: { grid: [[1]] } })).toEqual({
     data: { grid: [[1]] },
   });
+});
+
+test('aborts blocked setup and closes only a late source, even if cleanup fails', async () => {
+  const schema = buildSchema(sdl);
+  const controller = new AbortController();
+  controller.signal.addEventListener('abort', event => event.stopImmediatePropagation());
+  const late = deferredPromise<AsyncIterable<number>>();
+  const closed = deferredPromise<void>();
+  const close = vi.fn(async () => {
+    closed.resolve();
+    throw new Error('cleanup');
+  });
+  const next = vi.fn(async () => ({ done: false as const, value: 1 }));
+  const source = { [Symbol.asyncIterator]: () => ({ next, return: close }) };
+  const args = prepare({
+    schema,
+    document,
+    abortSignal: controller.signal,
+    subscribeFieldResolver: () => late.promise,
+  });
+  const opening = createSourceEventStream(args);
+  const cause = new Error('cancel source');
+  controller.abort(cause);
+  const result = await Promise.race([
+    opening,
+    new Promise<null>(resolve => setTimeout(() => resolve(null), 0)),
+  ]);
+  expect(result).toMatchObject({ errors: [{ originalError: cause }] });
+  expect(result).not.toHaveProperty('data');
+  late.resolve(source);
+  await closed.promise;
+  expect(close).toHaveBeenCalledOnce();
+  expect(next).not.toHaveBeenCalled();
+
+  const owner = new AbortController();
+  const opened = await createSourceEventStream({ ...args, externalAbortSignal: owner.signal });
+  expect(opened).toBe(source);
+  owner.abort();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+test.each(['resolveType', 'isTypeOf'])(
+  'abort while awaiting %s stops abstract completion and waits for settlement',
+  async stage => {
+    const schema = buildSchema(`
+      type Query { n: Int }
+      type Subscription { item: Node }
+      interface Node { n: Int }
+      type Item implements Node { n: Int }
+    `);
+    const gate = deferredPromise<void>();
+    const controller = new AbortController();
+    const finished = deferredPromise<void>();
+    const notify = vi.fn(() => finished.resolve());
+    const check = vi.fn(() => (stage === 'isTypeOf' ? gate.promise.then(() => true) : true));
+    const item = schema.getType('Item') as GraphQLObjectType;
+    item.isTypeOf = check;
+    const fields = vi.spyOn(item, 'getFields');
+    const args = prepare({
+      schema,
+      document: parse('subscription { item { n } }'),
+      rootValue: { item: {} },
+      abortSignal: controller.signal,
+      hooks: { asyncWorkFinished: notify },
+      typeResolver: () => (stage === 'resolveType' ? gate.promise.then(() => 'Item') : 'Item'),
+    });
+    const event = executeSubscriptionEvent(args);
+    controller.abort();
+    expect((await event).errors).toHaveLength(1);
+    await Promise.resolve();
+    expect(notify).not.toHaveBeenCalled();
+    fields.mockClear();
+    gate.resolve();
+    await finished.promise;
+    expect(check).toHaveBeenCalledTimes(stage === 'resolveType' ? 0 : 1);
+    expect(fields).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledOnce();
+  },
+);
+
+test('reuses foreign subscription routing within a preparation while rebinding current hooks', async () => {
+  const schema = buildSchema(`
+    type Query { n: Int }
+    type Subscription { item: Child }
+    type Child { n: Int extra: Detail }
+    interface Detail { x: Int }
+    type Row implements Detail { x: Int }
+  `);
+  const document = { ...parse('subscription { item { n extra @skip(if:true) { x } } }') };
+  const args = prepare({ schema, document, rootValue: { item: { n: 1 } } });
+  const child = schema.getType('Child') as GraphQLObjectType;
+  const lookup = vi.spyOn(schema, 'getType');
+  expect(await executeSubscriptionEvent(args)).toEqual({ data: { item: { n: 1 } } });
+  expect(lookup).toHaveBeenCalledWith('Detail');
+  lookup.mockClear();
+  child.getFields().n.resolve = () => 2;
+  expect(await executeSubscriptionEvent({ ...args })).toEqual({ data: { item: { n: 2 } } });
+  expect(lookup).not.toHaveBeenCalledWith('Detail');
+});
+
+test('rejects an invalid subscription schema before input coercion or source opening', () => {
+  const schema = buildSchema('type Subscription { n: Int }');
+  expect(() => validateSubscriptionArgs({ schema, document })).toThrow(/query/i);
+});
+
+test('supports local non-null errors for opted-in subscription fields and list items', async () => {
+  const schema = buildSchema(`
+    directive @experimental_disableErrorPropagation on SUBSCRIPTION
+    type Query { n: Int }
+    type Subscription { grid: [Child!]! }
+    type Child { n: Int! m: Int }
+  `);
+  const rootValue = { grid: [null, { n: null, m: 3 }, { n: 4, m: 5 }] };
+  const args = prepare({
+    schema,
+    document: parse('subscription @experimental_disableErrorPropagation { grid { n m } }'),
+    rootValue,
+  });
+  expect(args.errorPropagation).toBe(false);
+  expect(await executeSubscriptionEvent(args)).toMatchObject({
+    data: rootValue,
+    errors: [{ path: ['grid', 0] }, { path: ['grid', 1, 'n'] }],
+  });
+  expect(await executeSubscriptionEvent({ ...args, rootValue: { grid: null } })).toMatchObject({
+    data: { grid: null },
+    errors: [{ path: ['grid'] }],
+  });
+  const stream = await subscribe({
+    schema,
+    document: args.document,
+    subscribeFieldResolver: async function* () {
+      yield rootValue;
+    },
+  });
+  if (!('next' in stream)) throw new Error('Expected a stream');
+  expect((await stream.next()).value).toMatchObject({ data: rootValue });
+  await stream.return();
+  const ordinary = prepare({ schema, document: parse('subscription { grid { n m } }'), rootValue });
+  expect(ordinary.errorPropagation).toBe(true);
+  expect((await executeSubscriptionEvent(ordinary)).data).toBeNull();
 });
