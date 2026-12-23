@@ -1,0 +1,7 @@
+# @gqqql/errors
+
+## 0.1.0
+
+### Minor Changes
+
+- Initial release, by [@kitten](https://github.com/kitten) (See [`2603446`](https://github.com/kitten/gqqql/commit/2603446f5857349ca7960052ce59349564c27421))

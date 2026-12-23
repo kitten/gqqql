@@ -1,6 +1,6 @@
 {
   "name": "@gqqql/query-parser",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Parse GraphQL executable documents, values, types and schema coordinates",
   "license": "MIT",
   "type": "module",

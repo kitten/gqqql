@@ -1,6 +1,6 @@
 {
   "name": "@gqqql/ast",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Native GraphQL AST types, numeric kind tags and node guards",
   "license": "MIT",
   "type": "module",
