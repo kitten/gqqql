@@ -122,6 +122,19 @@ live settlement. Fair execution eventually settles the batch.
 - `BatchSignals.tla INVARIANT PerRowLiveUntilSettled PerRowReleasedOnSettle SharedAbortsWhenPendingDead SharedNoPrematureAbort SharedCleanUnregister`
 - `BatchSignals.tla PROPERTY EventuallyDone`
 
+### Engine wave batch
+
+[Wave scheduling](0009-execution.guide.md#executor) drains shallow waves before
+overflow-heap depths, pops the minimum ready overflow depth and flushes pending
+`objectLoaders` at the wave boundary before deeper waves. Concrete object-array
+fallback preserves semantics on async and failing elements, deduplicates
+`objectLoaders` keys with clean or aborted shared signals, avoids writes below
+nulled parents, isolates independent sibling branches and finishes under weak
+fairness.
+
+- `EngineWaveBatch.tla INVARIANT WaveHeapOrder FlushBeforeDeeperWave BatchFallbackPreservesSemantics LoaderDedupeAndSignals NoWriteBelowNull SiblingIsolation`
+- `EngineWaveBatch.tla PROPERTY EventuallyDone`
+
 ### Loader delivery
 
 [Loaders](0009-execution.guide.md#loader-scopes-and-loadable-objects)
@@ -219,6 +232,18 @@ Under weak fairness delivery terminates.
 
 - `IncrementalLifecycle.tla INVARIANT PreInitialFieldErrorLimit PostInitialFieldErrorLimitCleanup PostInitialFieldErrorLimitCompletesAll`
 - `IncrementalLifecycle.tla PROPERTY EventuallyTerminates`
+
+### Incremental publish
+
+[Nested publication](0010-incremental-delivery.guide.md#execution-and-validation-decisions)
+keeps pending reservations within `maxPendingIncremental`, dynamically inlines
+overflow defers and bounded streams while rejecting unbounded overflow streams,
+hides staged children until their parent publishes, prunes staged and buffered
+children on parent null-bubbling, folds staged children on deadline expiry and
+closes stream cursors under fair completion.
+
+- `IncrementalPublish.tla INVARIANT PendingWithinCap ReservationBalanced OverflowInlinesOrRejects StagedHiddenUntilParentPublishes NoChildAnnouncedAfterParentInvalidation NoBufferedStreamAfterPrune DeadlineFoldsStagedChildren CursorClosedAtEnd`
+- `IncrementalPublish.tla PROPERTY EventuallyDone`
 
 ### Stream batch boundary
 

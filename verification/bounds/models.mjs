@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from './workspace.mjs';
+import { engineWaveBatchChoices, engineWaveBatchPlan } from './engine-wave-schedules.mjs';
+import {
+  incrementalPublishChoices,
+  incrementalPublishPlan,
+} from './incremental-publish-schedules.mjs';
 
 export const models = {
   StreamRequired: streamBatch(true),
@@ -72,6 +77,20 @@ export const models = {
     translate: incrementalLifecyclePlan,
     minPaths: 294,
     minEdges: 82,
+  },
+  IncrementalPublish: {
+    load: () => specification('execution', 'IncrementalPublish'),
+    choices: incrementalPublishChoices,
+    translate: incrementalPublishPlan,
+    minPaths: 69,
+    minEdges: 129,
+  },
+  EngineWaveBatch: {
+    load: () => specification('execution', 'EngineWaveBatch'),
+    choices: engineWaveBatchChoices,
+    translate: engineWaveBatchPlan,
+    minPaths: 61,
+    minEdges: 145,
   },
 };
 

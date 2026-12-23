@@ -23,10 +23,12 @@ property has to catch the fault and the other properties have to pass.
 | [Cancel](#cancellation) | Who gets an abort signal and who closes the iterator? |
 | [AsyncCursor](#async-list-cursors) | Does an async list finish without hanging after item or child non-null failure? |
 | [BatchSignals](#batch-resolver-signals) | When do per-row and shared batch resolver signals abort or unregister? |
+| [EngineWaveBatch](#engine-wave-and-batch-fallback) | Do overflow-heap waves, object-array fallback, `objectLoaders` and sibling cancellation respect depth order, deduplication and signal lifetimes? |
 | [DeliveryDeadline](#delivery-deadlines) | Where does a timeout appear if the deadline passes during a list read? |
 | [SubscriptionOverlap](#subscription-events) | Can a later event finish first? |
 | [Incremental](#incremental-delivery) | Which patches can follow a failed parent? |
 | [IncrementalLifecycle](#incremental-lifecycle-and-batch-boundaries) | How do concurrent invalidation, pruned stream reads, lookahead errors, flush windows, timeouts and `maxFieldErrors` interact? |
+| [IncrementalPublish](#incremental-lifecycle-and-batch-boundaries) | How do nested `@defer`/`@stream` coalescing, `maxPendingIncremental` dynamic inlining, parent null-bubbling pruning and delivery deadline folding interact? |
 | [StreamBatch](#incremental-lifecycle-and-batch-boundaries) | When a non-null batched stream item fails, which prefix survives and which suffix cancels? |
 | [FieldPolicyGrouping](#cost-grouping) | Does grouped field-policy cost evaluation match naive per-type traversal across derived groups, narrowed return types and the derived-group cap? |
 
@@ -224,6 +226,20 @@ post-initial limit trip cancels flush timers, cursors and in-flight
 stages, emits no further patches or child announcements, and completes all
 remaining announced pending IDs with `hasNext: false`.
 
+[IncrementalPublish](IncrementalPublish.tla) checks nested `@defer`/`@stream`
+coalescing, `maxPendingIncremental` dynamic inlining (`cap` in `{1, 2, 4}` for
+bounded and unbounded streams), parent null-bubbling pruning of staged,
+announced and buffered children across both `settled` batch orders
+(`parentFirst` and `siblingFirst`), and delivery deadline expiry during nested
+publication. It checks that reserved and announced pending counts stay within
+`maxPendingIncremental`, reservations stay balanced and return to zero on
+completion, overflow defers and bounded streams inline while unbounded overflow
+streams fail with `OPERATION_LIMIT_EXCEEDED`, staged children remain hidden
+until their parent publishes and are never announced after parent invalidation,
+pruned buffered streams never emit patches, deadline expiry folds staged
+children of settled parents instead of announcing or dropping them, stream
+cursors close on every exit path, and delivery finishes under weak fairness.
+
 [StreamBatch](StreamBatch.tla) checks bounded three-item stream batches in
 `Engine.runItems` for both non-null (`[Item!]`) and nullable (`[Item]`) item
 types. Each item can run an ordinary resolver or an `objectLoader` that
@@ -242,3 +258,17 @@ propagation, narrowed return targets and derived-group cap overflow. It checks
 that shared parent sizes propagate through derived child groups, narrowed
 return slices keep their concrete targets, cap overflow evaluates per type and
 unmerged type slices match per-type summation.
+
+## Engine wave and batch fallback
+
+[EngineWaveBatch](EngineWaveBatch.tla) checks wave and overflow-heap dispatch
+ordering (shallow depth 2 vs overflow min-heap depths 34 and 36),
+`completeObjectArray` / `completeDirectObjectBatch` fallback from column
+batches to ordinary completion on async and non-null failing elements,
+`objectLoaders` key deduplication and wave-boundary flushing, sibling non-null
+cancellation and request aborts. It checks that shallow waves and pending
+loader flushes precede deeper overflow waves, overflow depths pop in min-heap
+order, fallback preserves non-null failure bubbling, loader signals abort on
+cancellation and unregister cleanly on live settlement, queued child waves do
+not write below a nulled parent, independent siblings survive `branchA`
+cancellation, and fair execution always finishes.

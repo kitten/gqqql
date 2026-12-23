@@ -4,7 +4,9 @@ import { setImmediate as turn } from 'node:timers/promises';
 import { asyncCursor } from './cursor-schedules.mjs';
 import { batchSignals } from './batch-signal-schedules.mjs';
 import { deliveryDeadline } from './deadline-schedules.mjs';
+import { engineWaveBatch } from './engine-wave-schedules.mjs';
 import { incrementalLifecycle } from './incremental-lifecycle-schedules.mjs';
+import { incrementalPublish } from './incremental-publish-schedules.mjs';
 import { registration } from './registration-schedules.mjs';
 import { beforeNextTurn } from './schedule-helpers.mjs';
 import { streamBatch, streamStates } from './stream-schedules.mjs';
@@ -40,6 +42,8 @@ export const drivers = {
   BatchSignals: batchSignals,
   DeliveryDeadline: deliveryDeadline,
   IncrementalLifecycle: incrementalLifecycle,
+  IncrementalPublish: incrementalPublish,
+  EngineWaveBatch: engineWaveBatch,
 };
 
 // @ref LLP 0009#subscription-source-failures
