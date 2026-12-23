@@ -1,6 +1,6 @@
 {
   "name": "@gqqql/schema-parser",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Parse GraphQL schema definitions, extensions and constant values",
   "license": "MIT",
   "type": "module",

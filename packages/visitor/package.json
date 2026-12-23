@@ -1,6 +1,6 @@
 {
   "name": "@gqqql/visitor",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Traverse, compose visitors and fold native GraphQL ASTs",
   "license": "MIT",
   "type": "module",
