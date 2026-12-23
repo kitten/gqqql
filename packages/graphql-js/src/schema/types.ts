@@ -583,6 +583,7 @@ function typeString(type: GraphQLType): string {
 
 /** A list whose items have the given type. */
 export class GraphQLList<T extends GraphQLType> {
+  declare private readonly wrapper: void;
   constructor(readonly ofType: T) {}
   toString(): string {
     return typeString(this);
@@ -594,6 +595,7 @@ export class GraphQLList<T extends GraphQLType> {
 
 /** A type wrapper that excludes `null`. */
 export class GraphQLNonNull<T extends GraphQLNullableType> {
+  declare private readonly wrapper: void;
   constructor(readonly ofType: T) {
     if (isNonNullType(ofType)) throw new TypeError('A non-null type cannot wrap a non-null type.');
   }
@@ -713,8 +715,9 @@ export function getNamedType(type: Maybe<GraphQLType>): GraphQLNamedType | undef
 }
 
 /** Removes the outer non-null wrapper, if present. */
-export function getNullableType(type: GraphQLType): GraphQLNullableType;
-export function getNullableType(type: Maybe<GraphQLType>): GraphQLNullableType | undefined;
+export function getNullableType<T extends Maybe<GraphQLType>>(
+  type: T,
+): T extends GraphQLNonNull<infer U> ? U : T extends GraphQLType ? T : undefined;
 export function getNullableType(type: Maybe<GraphQLType>): GraphQLNullableType | undefined {
   return isNonNullType(type) ? type.ofType : (type ?? undefined);
 }
