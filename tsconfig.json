@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "customConditions": [
+      "gqqql-source"
+    ],
+    "skipLibCheck": false
+  },
+  "include": [
+    "packages/*/src",
+    "packages/*/tla",
+    "bench",
+    "vitest.config.ts"
+  ]
+}

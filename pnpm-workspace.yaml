@@ -1,0 +1,7 @@
+packages:
+  - 'packages/*'
+  - verification
+  - bench
+
+minimumReleaseAgeExclude:
+  - '@tanstack/oracles@0.0.8'

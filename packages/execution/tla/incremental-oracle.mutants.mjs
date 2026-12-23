@@ -1,0 +1,47 @@
+export default [
+  {
+    module: 'IncrementalDefer.tla',
+    name: 'omit the error that nulled the initial root',
+    property: 'Safety',
+    find: 'IN IF ~Boundary(u, res) /\\ err # "" THEN <<err>> ELSE <<>>',
+    replace: 'IN IF ~Boundary(u, res) /\\ err # "" /\\ res # "rootError" THEN <<err>> ELSE <<>>',
+  },
+  {
+    module: 'IncrementalDefer.tla',
+    name: 'omit the error from a failed fragment completion',
+    property: 'Safety',
+    find: 'completedErrors |-> compErrs,',
+    replace: 'completedErrors |-> <<>>,',
+  },
+  {
+    module: 'IncrementalStream.tla',
+    scenario: 'nonNull',
+    name: 'report a boundary error in both payload channels',
+    property: 'Safety',
+    find: 'IN IF ~Boundary(u, res) /\\ err # "" THEN Append(prev, err) ELSE prev',
+    replace: 'IN IF err # "" THEN Append(prev, err) ELSE prev',
+  },
+  {
+    module: 'IncrementalDefer.tla',
+    name: 'leave an announced fragment permanently queued',
+    property: 'Observations',
+    find: "active' = active \\cup queue",
+    replace: "active' = active \\cup (queue \\ {\"Stats\"})",
+  },
+  {
+    module: 'IncrementalStream.tla',
+    scenario: 'nullable',
+    name: 'publish the same item twice in an incremental payload',
+    property: 'Safety',
+    find: 'items |-> items,',
+    replace: 'items |-> items \\o items,',
+  },
+  {
+    module: 'IncrementalStream.tla',
+    scenario: 'nonNull',
+    name: 'skip return on an abandoned iterator',
+    property: 'Observations',
+    find: 'u \\in Abandoned \\ returned',
+    replace: 'u \\in {}',
+  },
+].map(mutant => ({ ...mutant, file: 'IncrementalSchedule.tla' }));

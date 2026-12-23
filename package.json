@@ -1,0 +1,49 @@
+{
+  "name": "gqqql",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.14.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "tsc && pnpm run format:check && pnpm run lint && node scripts/check-llp-refs.mjs && node scripts/check-graph.mjs && node verification/model-pairing.mjs",
+    "lint": "oxlint --type-aware packages",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "bounds": "node verification/bounds/cli.mjs",
+    "test:bounds:coverage": "node verification/bounds/cli.mjs coverage",
+    "test:bounds": "vitest run --project bounds",
+    "test:bounds:fuzz": "GQQQL_FUZZ_SEED=random pnpm run test:bounds",
+    "test:bounds:oracles": "vitest run --config verification/gaps/vitest.config.mjs",
+    "test:bounds:gaps": "node verification/bounds/cli.mjs gaps",
+    "test:types": "vitest run .test-d.ts --typecheck.only",
+    "build": "node scripts/build.mjs",
+    "verify": "pnpm --filter ./verification run spec-examples && pnpm run check && pnpm test && pnpm run test:types && pnpm run build && pnpm --filter ./verification run exports:built && pnpm --filter ./verification run loaders:built && pnpm --filter ./verification run builder:built && pnpm --filter ./verification run pack:audit && pnpm --filter ./verification run conformance:built",
+    "bench": "pnpm --filter ./bench run bench",
+    "changeset": "changeset",
+    "changeset:version": "pnpm exec changeset version && pnpm install --lockfile-only",
+    "changeset:publish": "pnpm run build --fresh && pnpm --filter ./verification run pack:audit latest && pnpm exec changeset publish",
+    "fix": "node scripts/fix.mjs",
+    "format": "oxfmt --write \"packages/*/src/**/*.ts\"",
+    "format:check": "oxfmt --check \"packages/*/src/**/*.ts\""
+  },
+  "devDependencies": {
+    "@0no-co/graphql-tla": "https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302",
+    "@changesets/cli": "3.2.0",
+    "@changesets/get-github-info": "^1.0.1",
+    "@rollup/plugin-typescript": "12.3.1",
+    "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "4.1.12",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "rollup": "4.59.0",
+    "rollup-plugin-cjs-check": "1.0.3",
+    "rollup-plugin-dts": "6.5.1",
+    "tslib": "^2.8.1",
+    "turbo": "2.11.14",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

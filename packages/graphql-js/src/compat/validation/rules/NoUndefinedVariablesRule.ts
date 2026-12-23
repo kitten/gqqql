@@ -1,0 +1,1 @@
+export { NoUndefinedVariablesRule } from '../../../validation';

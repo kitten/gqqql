@@ -1,0 +1,592 @@
+import {
+  EMPTY,
+  Kind,
+  type Directive as AppliedDirective,
+  type InputValueDefinition,
+  type TypeRef,
+} from '@gqqql/ast';
+import type { Directive, Field, Schema } from '@gqqql/schema';
+import type { IntrospectionObject } from '@gqqql/schema/internal';
+import {
+  hasIntrospectionOverride,
+  isImplicit,
+  ownerDefinition,
+  ownerExtensions,
+} from '@gqqql/schema/internal';
+import { fromNativeNode, Kind as ViewKind } from '../language/index';
+import { viewKind } from '../language/conversion';
+import {
+  foundation,
+  DEFAULT_DEPRECATION_REASON,
+  specifiedDirectives,
+  specifiedScalars,
+} from './builtins';
+import type { GraphQLSchema, GraphQLSchemaConfig } from './schema';
+import {
+  GraphQLDirective,
+  GraphQLEnumType,
+  GraphQLInputObjectType,
+  GraphQLInterfaceType,
+  GraphQLList,
+  getNamedType,
+  GraphQLNonNull,
+  GraphQLObjectType,
+  GraphQLScalarType,
+  GraphQLUnionType,
+  isEnumType,
+  isInputObjectType,
+  isInterfaceType,
+  isObjectType,
+  isScalarType,
+  isUnionType,
+  viewFields,
+  members,
+  defaultParser,
+  type DirectiveLocation,
+  type GraphQLArgument,
+  type GraphQLEnumValue,
+  type GraphQLField,
+  type GraphQLFieldMap,
+  type GraphQLInputType,
+  type GraphQLNamedType,
+  type GraphQLNullableType,
+  type GraphQLOutputType,
+  type GraphQLType,
+} from './types';
+import { readLiteral } from './values';
+
+type WithDirectives = { readonly directives: readonly AppliedDirective[] };
+function stringArgument(directive: AppliedDirective | undefined, argument: string) {
+  const value = directive?.arguments.find(item => item.name === argument)?.value;
+  return value?.kind === Kind.String ? value.value : undefined;
+}
+
+const noMetadata = {
+  enumerable: true,
+  configurable: true,
+  get() {
+    return undefined;
+  },
+};
+
+function lazyDefault(
+  argument: GraphQLArgument,
+  key: 'default' | 'defaultValue',
+  read: () => unknown,
+) {
+  let initialized = false;
+  let value: unknown;
+  Object.defineProperty(argument, key, {
+    get() {
+      if (!initialized) {
+        value = read();
+        initialized = true;
+      }
+      return value;
+    },
+    set(input) {
+      Object.defineProperty(this, key, {
+        value: input,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    },
+  });
+}
+
+function introspectionField(name: string): GraphQLField['resolve'] {
+  return (source: IntrospectionObject, args) => source.read(name, args.includeDeprecated === true);
+}
+
+type Binding = Partial<
+  Pick<GraphQLField, 'resolve' | 'subscribe'> &
+    Pick<GraphQLArgument, 'default' | 'defaultValue'> &
+    Pick<
+      GraphQLScalarType,
+      | 'coerceOutputValue'
+      | 'coerceInputValue'
+      | 'coerceInputLiteral'
+      | 'parseLiteral'
+      | 'valueToLiteral'
+    >
+> & {
+  extensions: GraphQLField['extensions'];
+  isTypeOf?: GraphQLObjectType['isTypeOf'];
+  resolveType?: GraphQLInterfaceType['resolveType'];
+  astNode?: { readonly directives?: readonly unknown[] } | null;
+  extensionASTNodes?: readonly { readonly directives?: readonly unknown[] }[];
+  value?: unknown;
+};
+
+// NOTE(@kitten): Keep only caller data and live hooks. Retaining a field or a lazy getter retains its schema.
+export function bindings(
+  types: Iterable<GraphQLNamedType>,
+  directives: Iterable<GraphQLDirective>,
+  supplied?: GraphQLSchema,
+  inherited?: Map<string, Binding>,
+) {
+  let result: Map<string, Binding> | undefined;
+  function retain(
+    key: string,
+    site: Pick<Binding, 'extensions' | 'astNode' | 'extensionASTNodes'>,
+    hooks?: Partial<Binding>,
+  ) {
+    const old = inherited?.get(key);
+    if (!supplied && !old && !hooks && !Reflect.ownKeys(site.extensions).length) return;
+    const entry: Binding = { ...old, ...hooks, extensions: site.extensions };
+    if (supplied) {
+      if (site.astNode) entry.astNode = site.astNode;
+      if (site.extensionASTNodes?.length) entry.extensionASTNodes = site.extensionASTNodes;
+    }
+    (result ??= new Map(inherited)).set(key, entry);
+  }
+  function argument(key: string, arg: GraphQLArgument) {
+    const value = supplied && arg.default;
+    retain(
+      key + '.' + arg.name,
+      arg,
+      supplied
+        ? { default: value, ...(!value?.literal && { defaultValue: arg.defaultValue }) }
+        : undefined,
+    );
+  }
+  if (supplied) retain('', supplied);
+  for (const type of types) {
+    const name = type.name;
+    if (name.startsWith('__')) continue;
+    if (isScalarType(type)) {
+      const {
+        coerceOutputValue,
+        coerceInputValue,
+        coerceInputLiteral,
+        parseLiteral,
+        valueToLiteral,
+      } = type;
+      retain(name, type, {
+        coerceOutputValue,
+        coerceInputValue,
+        coerceInputLiteral,
+        valueToLiteral,
+        parseLiteral: defaultParser in parseLiteral ? undefined : parseLiteral,
+      });
+      continue;
+    }
+    const isTypeOf = isObjectType(type) ? type.isTypeOf : undefined;
+    const resolveType = isUnionType(type) || isInterfaceType(type) ? type.resolveType : undefined;
+    retain(
+      name,
+      type,
+      isTypeOf || resolveType || inherited?.has(name) ? { isTypeOf, resolveType } : undefined,
+    );
+    if (isObjectType(type) || isInterfaceType(type)) {
+      for (const field of Object.values(type[members] ?? {})) {
+        const key = name + '.' + field.name;
+        const { resolve, subscribe } = field;
+        retain(
+          key,
+          field,
+          resolve || subscribe || inherited?.has(key) ? { resolve, subscribe } : undefined,
+        );
+        for (const arg of field.args) argument(key, arg);
+      }
+    } else if (isInputObjectType(type)) {
+      for (const field of Object.values(type[members] ?? {})) argument(name, field);
+    } else if (isEnumType(type)) {
+      for (const value of Object.values(type[members] ?? {})) {
+        retain(name + '.' + value.name, value, { value: value.value });
+      }
+    }
+  }
+
+  for (const directive of directives) {
+    const key = '@' + directive.name;
+    retain(key, directive);
+    for (const arg of directive[members] ?? EMPTY) argument(key, arg);
+  }
+
+  return result ?? inherited;
+}
+
+let sharedIntrospectionType: ((name: string) => GraphQLNamedType | undefined) | undefined;
+
+export function createViews(
+  schema: Schema,
+  previous?: Map<string, Binding>,
+  shareIntrospection = true,
+) {
+  const types = new Map<string, GraphQLNamedType>();
+  const directives = new Map<string, GraphQLDirective>();
+  let directiveList: readonly GraphQLDirective[] | undefined;
+  const shared =
+    shareIntrospection &&
+    !hasIntrospectionOverride(schema) &&
+    schema.directives.has('oneOf') &&
+    !schema.types.get('String')?.directives.length &&
+    !schema.types.get('Boolean')?.directives.length;
+
+  function metadataNode<T>(
+    node: Exclude<Parameters<typeof fromNativeNode>[0], string>,
+  ): T | undefined {
+    if (!('directives' in node) || !node.directives.length) return undefined;
+    const kind = viewKind(node);
+    if (kind === undefined) throw new TypeError('Unsupported native schema metadata kind');
+    return {
+      kind,
+      ...('name' in node && typeof node.name === 'string'
+        ? { name: { kind: ViewKind.NAME, value: node.name } }
+        : null),
+      ...(node.kind === Kind.FieldDefinition || node.kind === Kind.InputValueDefinition
+        ? { type: fromNativeNode(node.type) }
+        : null),
+      ...(node.kind === Kind.Schema && !node.extension
+        ? { operationTypes: node.operations.map(operation => fromNativeNode(operation)) }
+        : null),
+      ...(node.kind === Kind.DirectiveDefinition && !node.extension
+        ? {
+            repeatable: node.repeatable,
+            locations: node.locations.map(location => fromNativeNode(location)),
+          }
+        : null),
+      directives: node.directives.map(directive => fromNativeNode(directive)),
+    } as T;
+  }
+
+  function member<T extends object>(
+    record: T,
+    node: Parameters<typeof metadataNode>[0] & WithDirectives,
+    authored: boolean,
+    astNode: Binding['astNode'],
+  ) {
+    return Object.defineProperty(
+      record,
+      'astNode',
+      !authored || (!astNode && !node.directives.length)
+        ? noMetadata
+        : {
+            enumerable: true,
+            configurable: true,
+            get() {
+              return (astNode ??= metadataNode(node));
+            },
+          },
+    );
+  }
+
+  function config<T extends object>(base: T, name: string) {
+    const supplied = previous?.get(name);
+    let astNode = supplied?.astNode;
+    let extensions: readonly unknown[] | undefined;
+    return Object.defineProperties(base, {
+      astNode: {
+        enumerable: true,
+        get() {
+          if (astNode != null) return astNode;
+          const definition = ownerDefinition(schema, name);
+          return definition && (astNode = metadataNode(definition));
+        },
+      },
+      extensionASTNodes: {
+        enumerable: true,
+        get() {
+          if (extensions) return extensions;
+
+          const originals = supplied?.extensionASTNodes ?? EMPTY;
+          // NOTE(@kitten): A supplied annotation on an implicit scalar becomes a native extension.
+          let skip =
+            supplied?.astNode && !ownerDefinition(schema, name)
+              ? (supplied.astNode.directives?.length ?? 0)
+              : 0;
+          for (const node of originals) if (node.directives?.length) skip++;
+          let nodes: unknown[] | undefined;
+          for (const node of ownerExtensions(schema, name)) {
+            if (node.directives.length && skip-- <= 0) {
+              (nodes ??= [...originals]).push(metadataNode(node));
+            }
+          }
+
+          return (extensions = nodes ?? originals);
+        },
+      },
+    });
+  }
+
+  function ref(node: TypeRef): GraphQLType {
+    let wrappers: TypeRef['kind'][] | undefined;
+    while (node.kind !== Kind.NamedType) {
+      (wrappers ??= []).push(node.kind);
+      node = node.type;
+    }
+
+    const named = type(node.name);
+    if (!named) throw new TypeError(`Unknown schema type "${node.name}".`);
+
+    let result: GraphQLType = named;
+    while (wrappers?.length) {
+      result =
+        wrappers.pop() === Kind.ListType
+          ? new GraphQLList(result)
+          : new GraphQLNonNull(result as GraphQLNullableType);
+    }
+
+    return result;
+  }
+
+  function deprecation(node: WithDirectives): string | undefined {
+    const directive = node.directives.find(item => item.name === 'deprecated');
+    if (!directive) return undefined;
+    const fallback = schema.directives.get('deprecated')?.argumentMap.get('reason')?.defaultValue;
+    return (
+      stringArgument(directive, 'reason') ??
+      (fallback?.kind === Kind.String ? fallback.value : DEFAULT_DEPRECATION_REASON)
+    );
+  }
+
+  function makeViewArgument(
+    node: InputValueDefinition,
+    parent: string,
+    authored: boolean,
+  ): GraphQLArgument {
+    const old = previous?.get(parent + '.' + node.name);
+    const type = ref(node.type) as GraphQLInputType;
+    const literal = node.defaultValue;
+    const result: GraphQLArgument = member(
+      {
+        name: node.name,
+        type,
+        description: node.description?.value,
+        default: old?.default,
+        defaultValue: old?.defaultValue,
+        deprecationReason: deprecation(node),
+        extensions: old?.extensions ?? Object.create(null),
+      },
+      node,
+      authored,
+      old?.astNode,
+    );
+    if (literal !== null) {
+      if (!old?.default) {
+        lazyDefault(result, 'default', () => ({ literal: fromNativeNode(literal) }));
+      }
+      if (!old || !('defaultValue' in old)) {
+        lazyDefault(result, 'defaultValue', () => readLiteral(type, literal));
+      }
+    }
+    return result;
+  }
+
+  function inputs(entries: readonly InputValueDefinition[], parent: string, authored: boolean) {
+    const result: Record<string, GraphQLArgument> = Object.create(null);
+    for (const node of entries) result[node.name] = makeViewArgument(node, parent, authored);
+    return result;
+  }
+
+  function fields(entries: readonly Field[], parent: string, authored: boolean) {
+    const result: GraphQLFieldMap<any, any> = Object.create(null);
+    for (const node of entries) {
+      const key = parent + '.' + node.name;
+      const oldField = previous?.get(key);
+      result[node.name] = member(
+        {
+          name: node.name,
+          type: ref(node.type) as GraphQLOutputType,
+          description: node.description?.value,
+          deprecationReason: deprecation(node),
+          extensions: oldField?.extensions ?? Object.create(null),
+          args: node.arguments.length
+            ? node.arguments.map(arg => makeViewArgument(arg, key, authored))
+            : EMPTY,
+          resolve: oldField?.resolve ?? (authored ? undefined : introspectionField(node.name)),
+          subscribe: oldField?.subscribe,
+        },
+        node,
+        authored,
+        oldField?.astNode,
+      );
+    }
+    return result;
+  }
+
+  function interfaces(names: readonly string[]) {
+    return names.map(type).filter(isInterfaceType);
+  }
+
+  function type(name: string): GraphQLNamedType | undefined {
+    const existing = types.get(name);
+    if (existing) return existing;
+
+    const node = schema.types.get(name);
+    if (!node) return undefined;
+    if (shared && name.startsWith('__')) {
+      sharedIntrospectionType ??= createViews(foundation, undefined, false).type;
+      const builtin = sharedIntrospectionType(name);
+      if (builtin) return builtin;
+    }
+    const old = previous?.get(name);
+    const common = { name, description: node.description?.value, extensions: old?.extensions };
+    const authored = !name.startsWith('__') || !isImplicit(schema, node);
+    let view: GraphQLNamedType;
+    switch (node.kind) {
+      case Kind.ScalarType: {
+        const standard = specifiedScalars.get(name);
+        if (standard && !node.directives.length && isImplicit(schema, node)) return standard;
+        const scalar = old ?? standard;
+        view = new GraphQLScalarType(
+          config(
+            {
+              ...common,
+              specifiedByURL: stringArgument(
+                node.directives.find(item => item.name === 'specifiedBy'),
+                'url',
+              ),
+              coerceOutputValue: scalar?.coerceOutputValue,
+              coerceInputValue: scalar?.coerceInputValue,
+              coerceInputLiteral: scalar?.coerceInputLiteral,
+              parseLiteral: scalar?.parseLiteral,
+              valueToLiteral: scalar?.valueToLiteral,
+            },
+            name,
+          ),
+        );
+        break;
+      }
+      case Kind.ObjectType:
+        view = new GraphQLObjectType(
+          config(
+            {
+              ...common,
+              interfaces: () => interfaces(node.interfaces),
+              fields: viewFields(() => fields(node.fields, name, authored)),
+              isTypeOf: old?.isTypeOf,
+            },
+            name,
+          ),
+        );
+        break;
+      case Kind.InterfaceType:
+        view = new GraphQLInterfaceType(
+          config(
+            {
+              ...common,
+              interfaces: () => interfaces(node.interfaces),
+              fields: viewFields(() => fields(node.fields, name, authored)),
+              resolveType: old?.resolveType,
+            },
+            name,
+          ),
+        );
+        break;
+      case Kind.UnionType:
+        view = new GraphQLUnionType(
+          config(
+            {
+              ...common,
+              types: () => node.members.map(type).filter(isObjectType),
+              resolveType: old?.resolveType,
+            },
+            name,
+          ),
+        );
+        break;
+      case Kind.EnumType:
+        view = new GraphQLEnumType(
+          config(
+            {
+              ...common,
+              values: viewFields(() => {
+                const result: Record<string, GraphQLEnumValue> = Object.create(null);
+                for (const value of node.values) {
+                  const entry = previous?.get(name + '.' + value.name);
+                  result[value.name] = member(
+                    {
+                      name: value.name,
+                      value: entry?.value === undefined ? value.name : entry.value,
+                      description: value.description?.value,
+                      deprecationReason: deprecation(value),
+                      extensions: entry?.extensions ?? Object.create(null),
+                    },
+                    value,
+                    authored,
+                    entry?.astNode,
+                  );
+                }
+                return result;
+              }),
+            },
+            name,
+          ),
+        );
+        break;
+      case Kind.InputObjectType:
+        view = new GraphQLInputObjectType(
+          config(
+            {
+              ...common,
+              isOneOf: node.isOneOf,
+              fields: viewFields(() => inputs(node.fields, name, authored)),
+            },
+            name,
+          ),
+        );
+        break;
+    }
+    types.set(name, view);
+    return view;
+  }
+
+  function makeDirective(node: Directive): GraphQLDirective {
+    const old = previous?.get('@' + node.name);
+    const implicit = isImplicit(schema, node);
+    const standard =
+      implicit &&
+      !node.directives.length &&
+      specifiedDirectives.find(item => item.name === node.name);
+    if (
+      standard &&
+      standard.args.every(arg => {
+        const named = getNamedType(arg.type);
+        return type(named.name) === named;
+      })
+    ) {
+      return standard;
+    }
+    return new GraphQLDirective(
+      config(
+        {
+          name: node.name,
+          description: node.description?.value,
+          locations: node.locations as readonly DirectiveLocation[],
+          isRepeatable: node.repeatable,
+          deprecationReason: deprecation(node),
+          extensions: old?.extensions,
+          args: viewFields(() => inputs(node.arguments, '@' + node.name, !implicit)),
+        },
+        '@' + node.name,
+      ),
+    );
+  }
+
+  function directive(name: string) {
+    let result = directives.get(name);
+    if (!result) {
+      const node = schema.directives.get(name);
+      if (!node) return undefined;
+      result = makeDirective(node);
+      directives.set(name, result);
+    }
+    return result;
+  }
+
+  const views = config(
+    {
+      bindings: () => bindings(types.values(), directives.values(), undefined, previous),
+      type,
+      directive,
+      directives: () =>
+        (directiveList ??= [...schema.directives.keys()].map(name => directive(name)!)),
+      description: schema.description,
+    },
+    '',
+  );
+  return views as typeof views & Pick<GraphQLSchemaConfig, 'astNode' | 'extensionASTNodes'>;
+}

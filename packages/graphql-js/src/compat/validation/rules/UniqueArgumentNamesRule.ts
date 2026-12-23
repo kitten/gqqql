@@ -1,0 +1,1 @@
+export { UniqueArgumentNamesRule } from '../../../validation';

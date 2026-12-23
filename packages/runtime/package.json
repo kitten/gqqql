@@ -1,0 +1,120 @@
+{
+  "name": "@gqqql/runtime",
+  "version": "0.0.0",
+  "description": "GraphQL runtime with feature-bound execution, HTTP and WebSocket transports",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "gqqql-source": "./src/index.ts",
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./runner": {
+      "gqqql-source": "./src/runner.ts",
+      "import": {
+        "types": "./dist/runner.d.ts",
+        "default": "./dist/runner.js"
+      },
+      "require": {
+        "types": "./dist/runner.d.cts",
+        "default": "./dist/runner.cjs"
+      }
+    },
+    "./node": {
+      "gqqql-source": "./src/node.ts",
+      "import": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "require": {
+        "types": "./dist/node.d.cts",
+        "default": "./dist/node.cjs"
+      }
+    },
+    "./response": {
+      "gqqql-source": "./src/response.ts",
+      "import": {
+        "types": "./dist/response.d.ts",
+        "default": "./dist/response.js"
+      },
+      "require": {
+        "types": "./dist/response.d.cts",
+        "default": "./dist/response.cjs"
+      }
+    },
+    "./websocket": {
+      "gqqql-source": "./src/websocket.ts",
+      "import": {
+        "types": "./dist/websocket.d.ts",
+        "default": "./dist/websocket.js"
+      },
+      "require": {
+        "types": "./dist/websocket.d.cts",
+        "default": "./dist/websocket.cjs"
+      }
+    },
+    "./fetch": {
+      "gqqql-source": "./src/fetch.ts",
+      "import": {
+        "types": "./dist/fetch.d.ts",
+        "default": "./dist/fetch.js"
+      },
+      "require": {
+        "types": "./dist/fetch.d.cts",
+        "default": "./dist/fetch.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE.md"
+  ],
+  "scripts": {
+    "build": "rollup -c ../../scripts/rollup.config.mjs",
+    "test": "vitest run --root ../.. --project runtime --passWithNoTests",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
+  },
+  "dependencies": {
+    "@gqqql/ast": "workspace:*",
+    "@gqqql/errors": "workspace:*",
+    "@gqqql/execution": "workspace:*",
+    "@gqqql/query-parser": "workspace:*",
+    "@gqqql/schema": "workspace:*",
+    "@gqqql/schema-parser": "workspace:*",
+    "@gqqql/validation": "workspace:*",
+    "@gqqql/values": "workspace:*"
+  },
+  "devDependencies": {
+    "@gqqql/graphql-js": "workspace:*",
+    "@types/ws": "8.18.2",
+    "@urql/core": "6.0.3",
+    "vitest": "4.1.12",
+    "wonka": "6.3.6",
+    "ws": "8.23.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kitten/gqqql.git",
+    "directory": "packages/runtime"
+  },
+  "bugs": {
+    "url": "https://github.com/kitten/gqqql/issues"
+  },
+  "homepage": "https://github.com/kitten/gqqql/tree/main/packages/runtime#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

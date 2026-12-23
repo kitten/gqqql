@@ -1,0 +1,9 @@
+{
+  "area": "coordinate-parse",
+  "implementation": "gqqql",
+  "oracle": "@0no-co/graphql-tla@0.1.0 kit/coordinate/vectors.json",
+  "submitted": 210,
+  "passed": 210,
+  "failures": [],
+  "ok": true
+}

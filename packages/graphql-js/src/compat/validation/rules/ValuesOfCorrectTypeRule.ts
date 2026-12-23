@@ -1,0 +1,1 @@
+export { ValuesOfCorrectTypeRule } from '../../../validation';

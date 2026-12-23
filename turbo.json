@@ -1,0 +1,39 @@
+{
+  "globalDependencies": [
+    "tsconfig.base.json",
+    "scripts/rollup.config.mjs",
+    "scripts/build.mjs"
+  ],
+  "globalEnv": [
+    "GQQQL_TOOLCHAIN_ID"
+  ],
+  "remoteCache": {
+    "enabled": false
+  },
+  "tasks": {
+    "build": {
+      "dependsOn": [
+        "^build",
+        "clean"
+      ],
+      "inputs": [
+        "src/**",
+        "tsconfig.json",
+        "package.json"
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "env": [
+        "NODE_ENV",
+        "NODE_OPTIONS"
+      ]
+    },
+    "clean": {
+      "cache": false,
+      "inputs": [
+        "package.json"
+      ]
+    }
+  }
+}

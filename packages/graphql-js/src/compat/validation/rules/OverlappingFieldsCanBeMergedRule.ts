@@ -1,0 +1,1 @@
+export { OverlappingFieldsCanBeMergedRule } from '../../../validation';
