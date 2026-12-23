@@ -800,8 +800,9 @@ scan live signals and pending work for dead positions. Preserve unrelated
 siblings, limit termination and whole-operation cancellation. Native execution
 does not interpret application directives as this option. The existing
 [oracle fixture](0023-model-pairing.guide.md#scenarios) covers
-disabled propagation. The shim tests cover directive selection and event
-results.
+disabled propagation. The [shim gate](0022-gqqql-verification.guide.md#report-coverage)
+checks event results against it. Shim tests also exercise pending siblings,
+repeated failures and async list cancellation.
 
 A source-open failure is a request error without data or a response path.
 A rejected pull surfaces the original cause, even if iterator cleanup fails.

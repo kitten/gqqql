@@ -1,4 +1,7 @@
 // @ref LLP 0011#subscription-boundary
+import { resolveFeatures } from '@gqqql/ast/internal';
+import { withIncrementalDirectives, withSchemaProfile } from '@gqqql/schema/internal';
+import { toNativeSchema, wrapSchema } from '../schema/index';
 import { expect, test, vi } from 'vitest';
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import {
@@ -425,3 +428,181 @@ test('supports local non-null errors for opted-in subscription fields and list i
   expect(ordinary.errorPropagation).toBe(true);
   expect((await executeSubscriptionEvent(ordinary)).data).toBeNull();
 });
+
+function asyncEventSchema(fields: string) {
+  return wrapSchema(
+    withSchemaProfile(
+      withIncrementalDirectives(
+        toNativeSchema(
+          buildSchema(`
+    directive @experimental_disableErrorPropagation on SUBSCRIPTION
+    type Query { n: Int }
+    type Subscription { item: Item! }
+    type Item { ${fields} }
+  `),
+        ),
+      ),
+      resolveFeatures({ incrementalDelivery: true }),
+    ),
+  );
+}
+
+test('cancels only failed list descendants after repeated nullable failures', async () => {
+  const schema = asyncEventSchema('optional: Int required: [Item!]! live: Int!');
+  const work = new Map(['a', 'b', 'd', 'e', 'live'].map(key => [key, deferredPromise<number>()]));
+  const children = new Map<string, AbortSignal>();
+  const child = deferredPromise<number>();
+  let sibling: AbortSignal | undefined;
+  function list() {
+    const read = deferredPromise<IteratorResult<object>>();
+    const close = vi.fn(async () => ({ done: true, value: undefined }));
+    let first = true;
+    return {
+      read,
+      return: close,
+      [Symbol.asyncIterator]() {
+        return this;
+      },
+      async next() {
+        if (!first) return read.promise;
+        first = false;
+        return { done: false, value: {} };
+      },
+    };
+  }
+  const lists = new Map([
+    ['c', list()],
+    ['f', list()],
+  ]);
+  const args = prepare({
+    schema,
+    document: parse(`subscription @experimental_disableErrorPropagation {
+      item { a: optional b: optional c: required { live } d: optional e: optional f: required { live } live }
+    }`),
+    fieldResolver(_row, _, __, info) {
+      if (!info.path.prev) return {};
+      const key = String(info.path.key);
+      if (typeof info.path.prev.key === 'number') {
+        children.set(String(info.path.prev.prev!.key), info.getAbortSignal()!);
+        return child.promise;
+      }
+      if (key === 'live') sibling = info.getAbortSignal();
+      return lists.get(key) ?? work.get(key)!.promise;
+    },
+  });
+  const event = executeSubscriptionEvent(args);
+  const failures = ['a', 'b', 'c', 'd', 'e', 'f'];
+  // NOTE(@kitten): Two nullable failures build the pending index before each required list fails.
+  for (const key of failures) {
+    const cursor = lists.get(key);
+    if (cursor) {
+      expect(children.get(key)?.aborted).toBe(false);
+      cursor.read.reject(new Error(key));
+    } else work.get(key)!.reject(new Error(key));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (cursor) {
+      expect(children.get(key)?.aborted).toBe(true);
+      expect(cursor.return).toHaveBeenCalledOnce();
+    }
+    expect(sibling?.aborted).toBe(false);
+  }
+  work.get('live')!.resolve(7);
+  const result = await Promise.race([
+    event,
+    new Promise<null>(resolve => setTimeout(() => resolve(null), 0)),
+  ]);
+  child.resolve(8);
+  if (!result) throw new Error('Failed lists kept the event waiting for discarded children');
+  expect(result.data).toEqual({
+    item: { a: null, b: null, c: null, d: null, e: null, f: null, live: 7 },
+  });
+  expect(result.errors?.map(error => error.path)).toEqual(failures.map(key => ['item', key]));
+});
+
+test.each(['finish', 'abort'])('local errors preserve async list reads until %s', async mode => {
+  const schema = asyncEventSchema('values: [Int!]! live: Int!');
+  const controller = new AbortController();
+  const read = deferredPromise<IteratorResult<number>>();
+  const started = deferredPromise<void>();
+  const live = deferredPromise<number>();
+  let signal: AbortSignal | undefined;
+  const close = vi.fn(async () => ({ done: true as const, value: undefined }));
+  let pulls = 0;
+  const values = {
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    async next() {
+      pulls++;
+      if (pulls === 1) return { done: false, value: null };
+      if (pulls === 2) {
+        started.resolve();
+        return read.promise;
+      }
+      return { done: true, value: undefined };
+    },
+    return: close,
+  };
+  const args = prepare({
+    schema,
+    document: parse('subscription @experimental_disableErrorPropagation { item { values live } }'),
+    abortSignal: controller.signal,
+    fieldResolver(_row, _, __, info) {
+      if (info.fieldName === 'item') return {};
+      if (info.fieldName === 'values') return values;
+      signal = info.getAbortSignal();
+      return live.promise;
+    },
+  });
+  const event = executeSubscriptionEvent(args);
+  await started.promise;
+  expect(signal?.aborted).toBe(false);
+  expect(close).not.toHaveBeenCalled();
+  if (mode === 'abort') {
+    const reason = new Error('abort list');
+    controller.abort(reason);
+    expect((await event).errors).toContainEqual(expect.objectContaining({ originalError: reason }));
+    expect(signal?.aborted).toBe(true);
+    expect(close).toHaveBeenCalledOnce();
+  }
+  read.resolve({ done: false, value: 4 });
+  live.resolve(7);
+  if (mode === 'finish') {
+    expect(await event).toMatchObject({
+      data: { item: { values: [null, 4], live: 7 } },
+      errors: [{ path: ['item', 'values', 0] }],
+    });
+    expect(close).not.toHaveBeenCalled();
+    expect(pulls).toBe(3);
+  } else {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(close).toHaveBeenCalledOnce();
+    expect(pulls).toBe(2);
+  }
+});
+
+test.each([true, false])(
+  'split setup retains the first failure when abort wins %s',
+  async first => {
+    const controller = new AbortController();
+    const source = deferredPromise<AsyncIterable<number>>();
+    const cause = new Error('abort');
+    const failure = new Error('source');
+    const opening = createSourceEventStream(
+      prepare({
+        schema: buildSchema(sdl),
+        document,
+        abortSignal: controller.signal,
+        subscribeFieldResolver: () => source.promise,
+      }),
+    );
+    if (first) controller.abort(cause);
+    else source.reject(failure);
+    const result = await opening;
+    if (first) source.reject(failure);
+    else controller.abort(cause);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(result).toMatchObject({ errors: [{ originalError: first ? cause : failure }] });
+    expect(result).not.toHaveProperty('data');
+  },
+);

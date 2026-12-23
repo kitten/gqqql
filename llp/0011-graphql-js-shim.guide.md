@@ -799,7 +799,9 @@ Use the same per-event execution limits and error adaptation as managed
 subscriptions. A failed event cannot consume another event’s budget.
 The [split tests](../packages/graphql-js/src/__tests__/execution.subscription.test.ts)
 check context isolation, input reuse, overlapping callbacks and host
-ownership. [SubscriptionOverlap](../packages/execution/tla/README.md#subscription-events)
+ownership. [SubscriptionSource](../packages/execution/tla/README.md#subscription-events)
+checks the pending setup race and late disposal.
+[SubscriptionOverlap](../packages/execution/tla/README.md#subscription-events)
 continues to cover the managed scheduler. A host’s explicit calls impose
 no new scheduling transitions on that model.
 
