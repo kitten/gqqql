@@ -457,3 +457,116 @@ it('does not leave a phantom shared batch member when row subscription throws sy
 
   expect(unhandled).toEqual([]);
 });
+
+it('reads indexed object-array getters once on fallback without leaking unhandled rejections', async () => {
+  const objSchema = buildTestSchema(`
+    type Query { a: Int items: [Item] }
+    type Item { id: Int }
+  `);
+  const unhandled = await trackUnhandledRejections(async () => {
+    const reads = [0, 0];
+    const items: unknown[] = [];
+    Object.defineProperty(items, 0, {
+      enumerable: true,
+      get() {
+        reads[0]++;
+        return { id: 1 };
+      },
+    });
+    Object.defineProperty(items, 1, {
+      enumerable: true,
+      get() {
+        reads[1]++;
+        return Promise.reject(new Error('rejected-read-' + reads[1]));
+      },
+    });
+
+    const result = await execute({
+      schema: objSchema,
+      document: parse('{ a items { id } }'),
+      root: { a: 1, items },
+    });
+    expect(result.data).toEqual({ a: 1, items: [{ id: 1 }, null] });
+    expect(result.errors).toMatchObject([{ message: 'rejected-read-1', path: ['items', 1] }]);
+    expect(reads).toEqual([1, 1]);
+  });
+
+  expect(unhandled).toEqual([]);
+
+  const allObjectUnhandled = await trackUnhandledRejections(async () => {
+    const cacheSchema = buildTestSchema(`
+      type Query { a: Int items: [Item] }
+      type Item { id: Int name: String }
+    `);
+    let invalidated = false;
+    let reads = 0;
+    const items: unknown[] = [];
+    Object.defineProperty(items, 0, {
+      enumerable: true,
+      get() {
+        reads++;
+        if (invalidated) return Promise.reject(new Error('stale-cache-refresh'));
+        return { id: 1, name: 'ok' };
+      },
+    });
+    const result = await execute({
+      schema: cacheSchema,
+      document: parse('{ items { id name } a }'),
+      root: { items },
+      plainResolvers: {
+        'Query.a': () => {
+          invalidated = true;
+          return 1;
+        },
+      },
+    });
+    expect(result).toEqual({ data: { a: 1, items: [{ id: 1, name: 'ok' }] } });
+    expect(reads).toBe(1);
+  });
+
+  expect(allObjectUnhandled).toEqual([]);
+});
+
+it('preserves iterable element ordering when an async item precedes a synchronous item', async () => {
+  const iterSchema = buildTestSchema('type Query { items: [String] }');
+  const iterable = {
+    *[Symbol.iterator]() {
+      yield Promise.resolve('a');
+      yield 'b';
+    },
+  };
+  const result = await execute({
+    schema: iterSchema,
+    document: parse('{ items }'),
+    root: { items: iterable },
+  });
+  expect(result).toEqual({ data: { items: ['a', 'b'] } });
+});
+
+it('prunes dead PendingColumn prefix entries when a non-null sibling fails', async () => {
+  const colSchema = buildTestSchema(`
+    type Query { box: Box }
+    type Box { rows: [Item] fail: String! }
+    type Item { a: String b: String }
+  `);
+  const never = new Promise<string>(() => {});
+  const trigger = deferredPromise<string | null>();
+  const result = execute({
+    schema: colSchema,
+    document: parse('{ box { rows { a b } fail } }'),
+    root: {
+      box: {
+        rows: Array.from({ length: 12 }, (_, i) => ({ a: i === 0 ? never : 'ok-' + i, b: 'b' })),
+      },
+    },
+    plainResolvers: {
+      'Box.fail': () => trigger.promise,
+    },
+  });
+  await turn();
+  trigger.resolve(null);
+  expect(await result).toMatchObject({
+    data: { box: null },
+    errors: [{ path: ['box', 'fail'] }],
+  });
+});

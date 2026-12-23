@@ -3169,7 +3169,7 @@ test('a timed Int coercion error does not reread the source array', async () => 
     read.mockClear();
     const result = await execute(request);
     expect(result.errors?.map(e => e.path)).toEqual([['rows', 0, 'n']]);
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(1);
   }
 });
 

@@ -3792,6 +3792,8 @@ export class Engine<Context> {
     const timed = this.deadline !== undefined;
     if (typeof object !== 'string' && scope && standardIterator && !resolve) {
       const wide = wideResponse(scope, object);
+      const sources = new Array<unknown>(capacity);
+      let first: unknown;
       let i = 0;
       for (; i < length; i++) {
         const entry = entries[i];
@@ -3808,6 +3810,7 @@ export class Engine<Context> {
             this.expireList(position, entries);
             return;
           }
+          first = entry;
           break;
         }
         if (this.deadlineMisses) {
@@ -3815,17 +3818,18 @@ export class Engine<Context> {
           this.expireList(position, entries);
           return;
         }
-        const data = responseRecord(wide);
-        result[i] = data;
+        sources[i] = entry;
+        result[i] = responseRecord(wide);
       }
 
       if (i === length) {
         result.length = length;
         if (length && (this.errors === undefined || isAlive(position))) {
+          sources.length = length;
           this.enqueueBatch(
             scope,
             object,
-            createColumnBatch(position, undefined, required, result, entries, result as Data[]),
+            createColumnBatch(position, undefined, required, result, sources, result as Data[]),
           );
         }
         return;
@@ -3835,14 +3839,15 @@ export class Engine<Context> {
         const data = result[k] as Data;
         records[count++] = {
           position: createPosition(position, k, required, result),
-          source: entries[k],
+          source: sources[k],
           data,
         };
       }
 
       size = i;
-      for (; i < length; i++) {
-        const entry = entries[i];
+      for (let firstRead = true; i < length; i++) {
+        const entry = firstRead ? first : entries[i];
+        firstRead = false;
         if (this.deadlineMisses) {
           this.expireList(position, entry);
           quiet(entries);
