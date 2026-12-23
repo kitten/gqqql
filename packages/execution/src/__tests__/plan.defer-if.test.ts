@@ -1,4 +1,5 @@
 import { buildTestSchema } from '../../../../verification/helpers/schema';
+import { Kind } from '@gqqql/ast';
 import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast/internal';
 import { responseErrorCause } from '@gqqql/errors';
 import { parse } from '@gqqql/query-parser';
@@ -1978,4 +1979,37 @@ it('skips dead queued rows, reuses fragment coercion on built-in defer overlap, 
   } finally {
     clock4.mockRestore();
   }
+});
+
+it('rejects lone UTF-16 surrogates in standard @defer(label:) literals and variables', async () => {
+  const schema = withIncrementalDirectives(buildTestSchema('type Query { a: Int b: Int }'));
+  const doc = parse('{ a ... @defer(label: "ok") { b } }');
+  const op = doc.definitions[0];
+  if (op.kind !== Kind.Operation) throw new Error('expected operation');
+  const inline = op.selectionSet.selections[1];
+  if (inline.kind !== Kind.InlineFragment) throw new Error('expected inline fragment');
+  const labelArg = inline.directives[0].arguments[0];
+  (labelArg.value as { value: string }).value = '\ud800';
+
+  const literalResult = await executeIncrementally({
+    schema,
+    document: doc,
+    root: { a: 1, b: 2 },
+  });
+  expect('next' in literalResult).toBe(false);
+  expect(literalResult).toMatchObject({
+    errors: [{ extensions: { inputPath: ['label'] } }],
+  });
+
+  const varResult = await executeIncrementally({
+    schema,
+    document: parse('query($l: String) { a ... @defer(label: $l) { b } }'),
+    variables: { l: '\ud800' },
+    root: { a: 1, b: 2 },
+    validate: false,
+  });
+  expect('next' in varResult).toBe(false);
+  expect(varResult).toMatchObject({
+    errors: [{ extensions: { inputPath: ['l'] } }],
+  });
 });

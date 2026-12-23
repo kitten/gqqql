@@ -379,6 +379,22 @@ function hasCustomDefer(operation: OperationPlan): boolean {
   return definition !== undefined && !builtinArguments(activeSchema, definition.arguments);
 }
 
+const stringIsWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean })
+  .isWellFormed;
+
+function isValidString(value: string): boolean {
+  if (typeof stringIsWellFormed === 'function') return stringIsWellFormed.call(value);
+
+  for (let index = 0; index < value.length; index++) {
+    const first = value.charCodeAt(index);
+    if (first < 0xd800 || first > 0xdfff) continue;
+    if (first > 0xdbff || index + 1 >= value.length) return false;
+    const second = value.charCodeAt(++index);
+    if (second < 0xdc00 || second > 0xdfff) return false;
+  }
+  return true;
+}
+
 function isStandardDefer(args: readonly InputValueDefinition[]): boolean {
   if (args.length !== 2) return false;
   let hasIf = false;
@@ -399,7 +415,7 @@ function isStandardDefer(args: readonly InputValueDefinition[]): boolean {
       if (
         arg.type.kind !== Kind.NamedType ||
         arg.type.name !== 'String' ||
-        arg.defaultValue !== undefined
+        arg.defaultValue !== null
       ) {
         return false;
       }
@@ -433,7 +449,7 @@ function coerceDefer(
       if (arg.name === 'if') {
         if (arg.value.kind === Kind.Boolean) active = arg.value.value;
         else if (arg.value.kind === Kind.Variable) {
-          const val = variables[arg.value.name];
+          const val = InputPlan.variable(variables, arg.value.name);
           if (val === undefined) active = true;
           else if (typeof val === 'boolean') active = val;
           else {
@@ -445,12 +461,17 @@ function coerceDefer(
           break;
         }
       } else if (arg.name === 'label') {
-        if (arg.value.kind === Kind.String) label = arg.value.value;
-        else if (arg.value.kind === Kind.Null) label = undefined;
+        if (arg.value.kind === Kind.String) {
+          if (isValidString(arg.value.value)) label = arg.value.value;
+          else {
+            matched = false;
+            break;
+          }
+        } else if (arg.value.kind === Kind.Null) label = undefined;
         else if (arg.value.kind === Kind.Variable) {
-          const val = variables[arg.value.name];
+          const val = InputPlan.variable(variables, arg.value.name);
           if (val === undefined || val === null) label = undefined;
-          else if (typeof val === 'string') label = val;
+          else if (typeof val === 'string' && isValidString(val)) label = val;
           else {
             matched = false;
             break;
