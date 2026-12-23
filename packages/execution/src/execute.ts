@@ -302,20 +302,27 @@ function prepareOperation<Context>(
     : { operation, variables, coercion: prepared };
 }
 
+function subscriptionDeadline<Context>(
+  request: ExecutionRequest<Context>,
+): DeadlineOptions[typeof operationDeadline] {
+  const options = request as ExecutionIntegrationOptions<Context>;
+  const budget = options[subscriptionEventDeadline];
+  return (
+    options[operationDeadline] ??
+    (options[operationCost] !== undefined && budget !== undefined && budget !== Infinity
+      ? performance.now() + budget
+      : undefined)
+  );
+}
+
 function prepareEventOperation<Context>(
   request: ExecutionRequest<Context>,
   asyncLists: boolean,
   directiveSchema?: Schema,
+  deadline = subscriptionDeadline(request),
 ) {
   const inputs = inputsFor(request);
   const { schema, document, operationName } = request;
-  const options = request as ExecutionIntegrationOptions<Context>;
-  const budget = options[subscriptionEventDeadline];
-  const deadline =
-    options[operationDeadline] ??
-    (options[operationCost] !== undefined && budget !== undefined && budget !== Infinity
-      ? performance.now() + budget
-      : undefined);
   const checked = checkRequest(
     request,
     inputs,
@@ -396,7 +403,7 @@ function bindPlainRoot<Context>(
     data[responseKey] = null;
     return {
       data: field.nullable ? data : null,
-      errors: [formatError(fieldTimeout([responseKey]))],
+      errors: [fieldTimeout([responseKey])],
     };
   }
   const coercion =
@@ -432,6 +439,8 @@ function bindPlainRoot<Context>(
     prepared?.variables ?? EMPTY_VALUES,
     coercion,
     deadline,
+    cancellation,
+    asyncLists,
   ).runRootValue(field, value, resolver);
 }
 
@@ -789,10 +798,11 @@ function prepareSubscription<Context>(
       ),
     ],
   });
+  const deadline = subscriptionDeadline(request);
   let prepared: ReturnType<typeof prepareEventOperation<Context>>;
   let fields: readonly FieldPlan[];
   try {
-    prepared = prepareEventOperation(request, asyncLists, eventSchema);
+    prepared = prepareEventOperation(request, asyncLists, eventSchema, deadline);
     if ('errors' in prepared) return prepared;
 
     const { operation, variables } = prepared;
@@ -800,7 +810,6 @@ function prepareSubscription<Context>(
       throw requestProblem('Expected a subscription operation.');
     }
 
-    const deadline = (request as DeadlineOptions)[operationDeadline];
     let stopReason: CollectionStop;
     const stopped = (pollClock = true): CollectionStop =>
       (stopReason ??= request.signal?.aborted
@@ -837,7 +846,10 @@ function prepareSubscription<Context>(
   const { operation, variables, coercion } = prepared;
   const inlineEvents = asyncLists && operation.delivery === true;
   const field = fields[0];
+  if (deadline !== undefined && deadlinePassed(deadline)) return { errors: [deadlineError] };
+
   const args = coercion.arguments(field);
+  if (deadline !== undefined && deadlinePassed(deadline)) return { errors: [deadlineError] };
   if (!args.ok) return requestError([args.error]);
 
   onSourceOpen?.();
