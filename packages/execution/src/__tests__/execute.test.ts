@@ -2030,11 +2030,14 @@ it('finishes a mutation subtree before starting the next root field', async () =
 it('executes subscription events concurrently and delivers in source order', async () => {
   const first = deferredPromise<string>();
   const secondStarted = deferredPromise<void>();
+  const context = Object.freeze({});
   const stream = await subscribe({
+    context,
     schema,
     document: parse('subscription { item { label } }'),
     subscribeResolvers: {
-      'Subscription.item': async function* (_source, _args, _context, field) {
+      'Subscription.item': async function* (_source, _args, current, field) {
+        expect(current).toBe(context);
         expect(Object.keys(field)).toEqual([]);
         const readPath = field.path;
         expect(readPath()).toEqual(['item']);
@@ -2044,7 +2047,8 @@ it('executes subscription events concurrently and delivers in source order', asy
       },
     },
     resolvers: {
-      'Item.label': parent => {
+      'Item.label': (parent, _args, current) => {
+        expect(current).toBe(context);
         if ((parent as { first?: boolean }).first) return first.promise;
         secondStarted.resolve();
         return 'second';

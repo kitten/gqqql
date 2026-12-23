@@ -74,6 +74,41 @@ async function probe(name, run) {
   }
 }
 
+await probe('Split subscription execution with event-local loaders', async () => {
+  const { buildSchema, parse, validateSubscriptionArgs, createSourceEventStream, executeSubscriptionEvent } = graphql;
+  if (expected === '@gqqql/graphql-js') {
+    for (const name of ['validateSubscriptionArgs', 'createSourceEventStream', 'executeSubscriptionEvent']) {
+      assert.equal(require('graphql/execution/execute')[name], graphql[name]);
+      assert.equal((await import('graphql/execution/execute.js'))[name], graphql[name]);
+      assert.equal((await import('graphql/execution'))[name], graphql[name]);
+    }
+  }
+  const schema = buildSchema('type Query { n: Int } type Subscription { n: Int }');
+  const field = schema.getSubscriptionType().getFields().n;
+  let opened = 0;
+  field.subscribe = async function* () {
+    opened++;
+    yield { n: 1 };
+    yield { n: 2 };
+  };
+  field.resolve = (root, _, cache, info) => {
+    assert.equal(root, info.rootValue);
+    if (!cache.has('key')) cache.set('key', root.n);
+    return cache.get('key');
+  };
+  const args = validateSubscriptionArgs({ schema, document: parse('subscription { n }') });
+  assert('schema' in args);
+  const run = rootValue => executeSubscriptionEvent({ ...args, rootValue, contextValue: new Map() });
+  assert.equal((await run({ n: 3 })).data.n, 3);
+  assert.equal(opened, 0);
+  const source = await createSourceEventStream(args);
+  assert(Symbol.asyncIterator in source);
+  const events = [];
+  for await (const event of source) events.push((await run(event)).data.n);
+  assert.deepEqual(events, [1, 2]);
+  assert.equal(opened, 1);
+});
+
 await probe('Leaf assertions and required input fields', async () => {
   const { GraphQLInt, GraphQLList, GraphQLNonNull, GraphQLEnumType, GraphQLInputObjectType } = graphql;
   const choice = new GraphQLEnumType({ name: 'Choice', values: { YES: {} } });

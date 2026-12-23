@@ -755,6 +755,33 @@ pulls with the signal’s reason.
 Retain pathless native setup errors for returned errors as for thrown
 source failures. Event field failures carry their response path.
 
+For hosts that allocate loaders per event, expose `validateSubscriptionArgs`,
+`createSourceEventStream` and `executeSubscriptionEvent` at the root and
+execution entries. Keep `subscribe` on its managed stream with a single
+application context. A split host owns iteration, ordering, cancellation
+and cleanup of the raw source. Opening returns the original async iterable
+without acquiring its iterator. Executing an event requires no open source.
+
+After document validation, select a subscription, coerce variables and
+collect its single root with [native preparation](0009-execution.guide.md#subscription-source-failures).
+Return selection and input errors before calling the source. Throw a
+`GraphQLError` for a selected query or mutation. Keep native inputs separate
+from the public enum projection. Associate preparation weakly with the
+fresh variable values object so spreading the outer arguments preserves
+it. Require the same schema, document, operation selector and operation
+node. Never key preparation by caller-owned raw variables or coerce them
+again. Keep foreign conversions local to this preparation.
+
+Bind a fresh adapter for each explicit call, including abstract callbacks,
+root metadata, paths, completion hooks and the external abort signal.
+Use the same per-event execution limits and error adaptation as managed
+subscriptions. A failed event cannot consume another event’s budget.
+The [split tests](../packages/graphql-js/src/__tests__/execution.subscription.test.ts)
+check context isolation, input reuse, overlapping callbacks and host
+ownership. [SubscriptionOverlap](../packages/execution/tla/README.md#subscription-events)
+continues to cover the managed scheduler. A host’s explicit calls impose
+no new scheduling transitions on that model.
+
 ### Lexer comment limits
 
 Comments tokenized on a supplied `Lexer` before parser construction count toward

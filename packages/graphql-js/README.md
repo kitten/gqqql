@@ -72,7 +72,6 @@ limits and error masking. A resolver error can expose its message to clients.
 | Extra validation rule errors | Extra and specified rule errors are interleaved in document traversal order. | The shim reports specified rule errors first. With `maxErrors`, [different errors can reach the caller](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/__tests__/index.test.ts). |
 | Directive and alias-conflict errors below a leaf | The alias conflict comes first. | The unknown directive comes first. With [`maxErrors: 2`](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/__tests__/index.test.ts), the first two errors concern the leaf and the unknown directive. |
 | Field merge work budget | `OverlappingFieldsCanBeMergedRule` ends validation with `Validation aborted.` after a bounded amount of merge work. Errors reported earlier in its traversal are kept. | `validate` returns `Validation aborted.` alone when the native merge work budget is exhausted. Calling the rule directly throws. Reusing a large fragment can exceed the [field merge budget](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#field-merge-budget) even when [GraphQL.js accepts it](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/__tests__/validation.merge-budget.test.ts). |
-| Split subscription execution | Provides separate functions to open a subscription source and execute an event. | [`subscribe`](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#subscription-boundary) opens the source and executes each event. The shim exposes no separate entry points for those steps. |
 | Incremental delivery | GraphQL.js exposes current and legacy incremental APIs | `experimentalExecuteIncrementally` adapts the current format. The shim has no legacy incremental API. Validation checks `@defer` and `@stream` on every schema without enabling delivery. It reports a subscription root violation once. Ordinary coercion handles mistyped label and condition literals. Below the subscription root, `if: null` disables a directive with a nullable condition. GraphQL.js rejects that value. |
 | Feature profiles | GraphQL.js exposes standalone fragment argument and incremental entry points. | The standalone shim supports fragment arguments and incremental execution. A wrapped runtime schema retains its [feature settings](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md#profile-boundaries). |
 | Exports and identity | GraphQL.js ships its full public surface and internal module layout | The [export map](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/package.json) lists all supported import paths. Other paths fail to resolve. |
@@ -295,6 +294,36 @@ execution ceilings and first-error coercion behavior.
 Setup errors return a single result. Otherwise each event produces one
 result. Call `return()` on the generator when the client disconnects.
 
+### `validateSubscriptionArgs(args: ExecutionArgs): readonly GraphQLError[] | ValidatedSubscriptionArgs`
+
+After document validation, prepare a subscription once. Selection and
+coercion failures return errors. Selecting a query or mutation throws a
+`GraphQLError`. Preparation checks for one non-meta root field.
+
+### `createSourceEventStream(args: ValidatedSubscriptionArgs): PromiseOrValue<AsyncIterable<unknown> | ExecutionResult>`
+
+Open the raw source with the original context. Setup failures return
+errors. The caller owns iteration, ordering and closing the source.
+
+### `executeSubscriptionEvent(args: ValidatedSubscriptionArgs): PromiseOrValue<ExecutionResult>`
+
+Run one event independently. Spread the prepared arguments to pass a fresh
+context and the event as the root. Each call has its own execution limits.
+With `subscribe`, the original context serves every event.
+
+```ts
+async function deliver(request: ExecutionArgs) {
+  const args = validateSubscriptionArgs(request);
+  if (!('schema' in args)) return { errors: args };
+  const source = await createSourceEventStream(args);
+  if (!(Symbol.asyncIterator in source)) return source;
+  for await (const rootValue of source) {
+    const contextValue = { loaders: makeLoaders() };
+    await send(await executeSubscriptionEvent({ ...args, rootValue, contextValue }));
+  }
+}
+```
+
 ### `experimentalExecuteIncrementally(args: ExecutionArgs): PromiseOrValue<ExecutionResult | ExperimentalIncrementalExecutionResults>`
 
 For incremental delivery, read the first payload from `initialResult` and
@@ -377,6 +406,12 @@ An operation result with errors in their serialized form.
 ### `interface ValidatedExecutionArgs`
 
 Execution inputs with the selected operation, fragments and coerced variables.
+
+### `interface ValidatedSubscriptionArgs`
+
+Prepared subscription inputs. Preserve the schema, document, operation,
+operation name and `variableValues` object when spreading the arguments.
+Prepare again to change the operation or its inputs.
 
 ### `defaultTypeResolver: GraphQLTypeResolver<unknown, unknown>`
 
