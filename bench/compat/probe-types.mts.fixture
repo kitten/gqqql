@@ -1,0 +1,43 @@
+import type * as GraphQL from 'graphql';
+import type * as CommonJS from 'graphql' with { 'resolution-mode': 'require' };
+import type { Lexer } from 'graphql/language/lexer.js';
+import type { DocumentNode } from 'graphql/language/ast';
+import type { GraphQLSchema } from 'graphql/type';
+import type { validate } from 'graphql/validation/validate.js';
+
+type Assignable<Target, Source extends Target> = Source;
+
+export type SchemaFromCommonJS = Assignable<GraphQL.GraphQLSchema, CommonJS.GraphQLSchema>;
+export type SchemaFromDeepImport = Assignable<GraphQL.GraphQLSchema, GraphQLSchema>;
+export type SchemaForDeepValidator = Assignable<Parameters<typeof validate>[0], GraphQL.GraphQLSchema>;
+export type LexerFromDeepImport = Assignable<GraphQL.Lexer, Lexer>;
+export type DocumentFromDeepImport = Assignable<GraphQL.DocumentNode, DocumentNode>;
+
+type TypeHelpers = {
+  assertLeafType(type: unknown): GraphQL.GraphQLLeafType;
+  isRequiredInputField(field: GraphQL.GraphQLInputField): boolean;
+};
+export type HelperEntries = [
+  Assignable<TypeHelpers, typeof GraphQL>,
+  Assignable<TypeHelpers, typeof CommonJS>,
+  Assignable<TypeHelpers, typeof import('graphql/index')>,
+  Assignable<TypeHelpers, typeof import('graphql/index.js')>,
+  Assignable<TypeHelpers, typeof import('graphql/type')>,
+  Assignable<TypeHelpers, typeof import('graphql/type.js')>,
+  Assignable<TypeHelpers, typeof import('graphql/type/index')>,
+  Assignable<TypeHelpers, typeof import('graphql/type/index.js')>,
+  Assignable<TypeHelpers, typeof import('graphql/type/definition')>,
+  Assignable<TypeHelpers, typeof import('graphql/type/definition.js')>,
+  Assignable<TypeHelpers, typeof import('graphql/type/definition.js', { with: { 'resolution-mode': 'require' } })>,
+];
+
+interface ConsumerInfo extends GraphQL.GraphQLResolveInfo {
+  readonly getAsyncHelpers: () => {
+    readonly promiseAll: <T>(values: readonly (T | PromiseLike<T>)[]) => Promise<T[]>;
+    readonly track: (promises: readonly unknown[]) => void;
+  };
+}
+
+export const resolver: GraphQL.GraphQLFieldResolver<unknown, unknown, unknown, Promise<number[]>> =
+  (_source, _args, _context, info: ConsumerInfo) =>
+    info.getAsyncHelpers().promiseAll([1, Promise.resolve(2)]);

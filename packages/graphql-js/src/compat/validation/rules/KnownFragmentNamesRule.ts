@@ -1,0 +1,1 @@
+export { KnownFragmentNamesRule } from '../../../validation';

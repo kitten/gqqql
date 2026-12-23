@@ -1,0 +1,18 @@
+export default [
+  { name: 'publish after validation but before planning', property: 'requiresPlan',
+    find: "published || !planned ||", replace: "published || stage !== 'validated' ||" },
+  { name: 'publish after a digest mismatch', property: 'requiresMatchingDigest',
+    find: "|| !matching) return;", replace: "|| digest === 'pending') return;" },
+  { name: 'serve a registration created for the old runner schema', property: 'usesCurrentSchema',
+    find: "published && registeredSchema === schema && kind", replace: "published && kind" },
+  { name: 'admit arbitrary request text with an existing registry', property: 'acceptsOnlyKnownId',
+    find: "kind === 'registered';", replace: "kind !== 'unknown';" },
+  { name: 'prepare a recipe without caching the parsed AST', property: 'preparedRequiresCached',
+    find: 'cached = true;\n  prepared = eligible;', replace: 'prepared = eligible;' },
+  { name: 'retain a startup recipe after FIFO eviction', property: 'preparedRequiresCached',
+    find: 'cached = false;\n  prepared = false;', replace: 'cached = false;' },
+  { name: 'serve a startup-cached AST before digest publication', property: 'servedCachedRequiresServed',
+    find: 'servedCached = accepted && cached;', replace: "servedCached = kind === 'registered' && cached;" },
+  { name: 'serve a startup-prepared recipe before digest publication', property: 'servedPreparedRequiresServed',
+    find: 'servedPrepared = accepted && prepared;', replace: "servedPrepared = kind === 'registered' && prepared;" },
+];

@@ -1,0 +1,714 @@
+{
+  "format": 2,
+  "area": "introspect",
+  "implementation": "gqqql",
+  "capabilities": [
+    "absent-vs-null",
+    "coerce",
+    "coordinate",
+    "custom-directives",
+    "custom-scalar-literals",
+    "custom-scalar-results",
+    "deferred-items",
+    "execution",
+    "fragment-arguments",
+    "idle",
+    "introspect",
+    "invalid-results",
+    "mutation",
+    "nested-fields",
+    "parent-values",
+    "parse",
+    "parse-sdl",
+    "request-extensions",
+    "scalar-results",
+    "schema",
+    "schema-extensions",
+    "subscription",
+    "subscription-source",
+    "subscription-stream",
+    "uncoercible-results",
+    "unvalidated",
+    "validate"
+  ],
+  "provenance": {
+    "kit": "v0.1.0",
+    "date": "2026-12-22",
+    "strict": true,
+    "vectors": 71,
+    "graded": 71,
+    "skipped": {}
+  },
+  "profile": "September2026",
+  "checkerSelfTest": "passed (353 negative controls)",
+  "cases": {
+    "submitted": 71,
+    "distinct": 71,
+    "malformed": 0
+  },
+  "adapterProblems": 0,
+  "since": {
+    "September2025": {
+      "vectors": 19,
+      "failing": 0
+    },
+    "September2026": {
+      "vectors": 7,
+      "failing": 0
+    }
+  },
+  "checks": [
+    {
+      "id": "envelope",
+      "title": "The response is a well-formed execution result: data, errors only as a non-empty list, extensions a map, nothing else",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "7.1.1",
+          "title": "Execution Result",
+          "url": "https://spec.graphql.org/September2026/#sec-Execution-Result"
+        },
+        {
+          "number": "7.1.7",
+          "title": "Extensions",
+          "url": "https://spec.graphql.org/September2026/#sec-Extensions"
+        },
+        {
+          "number": "7.1.8",
+          "title": "Additional Entries",
+          "url": "https://spec.graphql.org/September2026/#sec-Additional-Entries"
+        }
+      ],
+      "status": "pass",
+      "cases": 71,
+      "failing": 0,
+      "basis": "§7.1: \"An execution result must be a map.\" \"If any errors are raised during operation execution, the execution result must contain an entry with key errors. The value of this entry must be a non-empty list\". \"The extensions entry in an execution result or request error result, if set, must have a map as its value.\" \"the execution result and request error result maps must not contain any entries other than those described above.\""
+    },
+    {
+      "id": "executes",
+      "title": "The query executes, and its result has exactly the fields it selects, nulls included",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2",
+          "title": "Schema Introspection",
+          "url": "https://spec.graphql.org/September2026/#sec-Schema-Introspection"
+        }
+      ],
+      "status": "pass",
+      "cases": 71,
+      "failing": 0,
+      "basis": "§4.2: \"The schema introspection system is accessible from the meta-fields __schema and __type which are accessible from the type of the root of a query operation\", with \"__schema: __Schema!\". Each field the kit selects is one §4.2 defines, so a request error, an execution error, a crash, or a result without a selected field fails to return what those definitions say each field returns."
+    },
+    {
+      "id": "roots",
+      "title": "queryType, mutationType and subscriptionType are the root operation types",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.1",
+          "title": "The \\_\\_Schema Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Schema-Type"
+        },
+        {
+          "number": "3.3.1",
+          "title": "Root Operation Types",
+          "url": "https://spec.graphql.org/September2026/#sec-Root-Operation-Types"
+        }
+      ],
+      "status": "pass",
+      "cases": 42,
+      "failing": 0,
+      "basis": "§4.2.1: \"queryType is the root type of a query operation.\" \"mutationType is the root type of a mutation operation, if supported. Otherwise null.\" The same for subscriptionType. Appendix A: \"Conformance requirements are described in this document via both descriptive assertions and key words with clearly defined meanings.\""
+    },
+    {
+      "id": "types",
+      "title": "types is the set of all named types",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.1",
+          "title": "The \\_\\_Schema Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Schema-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 42,
+      "failing": 0,
+      "basis": "§4.2.1: \"types must return the set of all named types contained within this schema. Any named type which can be found through a field of any introspection type must be included in this set.\" A type a field, argument, interface, union or root reaches, left out, or a type the schema doesn't have, fails this check. A type the document defines but nothing reaches is unreferencedTypes."
+    },
+    {
+      "id": "unreferencedTypes",
+      "title": "types includes, and __type(name:) finds, a type the document defines that nothing references",
+      "level": "SHOULD",
+      "spec": [
+        {
+          "number": "4.2.1",
+          "title": "The \\_\\_Schema Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Schema-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.1: \"types must return the set of all named types contained within this schema. Any named type which can be found through a field of any introspection type must be included in this set.\" The second sentence is about types found through fields; whether a type the document defines that no root, field, argument, interface, union or directive argument reaches is \"contained within this schema\" isn't settled by the text, which doesn't define the phrase. The plain reading is that a schema built from a document contains every type the document defines, so leaving one out is graded at the weaker level, a SHOULD."
+    },
+    {
+      "id": "builtinScalars",
+      "title": "types has the built-in scalars the schema references, and no others",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "3.5",
+          "title": "Scalars",
+          "url": "https://spec.graphql.org/September2026/#sec-Scalars"
+        },
+        {
+          "number": "4.2.1",
+          "title": "The \\_\\_Schema Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Schema-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 42,
+      "failing": 0,
+      "basis": "§3.5: \"When returning the set of types from the __Schema introspection type, all referenced built-in scalars must be included. If a built-in scalar type is not referenced anywhere in a schema (there is no field, argument, or input field of that type) then it must not be included.\""
+    },
+    {
+      "id": "typeByName",
+      "title": "__type(name:) returns the named type, and null for a name the schema doesn't have",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2",
+          "title": "Schema Introspection",
+          "url": "https://spec.graphql.org/September2026/#sec-Schema-Introspection"
+        }
+      ],
+      "status": "pass",
+      "cases": 23,
+      "failing": 0,
+      "basis": "§4.2: \"The schema introspection system is accessible from the meta-fields __schema and __type which are accessible from the type of the root of a query operation\", with \"__type(name: String!): __Type\". The spec gives no more prose for __type, so the kit takes its answer to be the named type's entry in types (§4.2.1: \"types must return the set of all named types contained within this schema\"), and null, which its nullable type allows, for a name no type has. A type the document defines that nothing references is unreferencedTypes."
+    },
+    {
+      "id": "typeKinds",
+      "title": "Each __Type has its type's kind, and its fields are null exactly where that kind requires, List and Non-Null included",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.2",
+          "title": "The \\_\\_Type Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Type-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 67,
+      "failing": 0,
+      "basis": "§4.2.2, for each kind: \"kind must return __TypeKind.OBJECT\" (and so on) and \"All other fields must return {null}.\" For List and Non-Null: \"ofType must return a type of any kind.\" isOneOf, new in September 2025, is part of \"all other fields\" since then."
+    },
+    {
+      "id": "fields",
+      "title": "An object's or interface's fields, with their types",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.2",
+          "title": "The \\_\\_Type Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Type-Type"
+        },
+        {
+          "number": "4.2.3",
+          "title": "The \\_\\_Field Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Field-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.2: \"fields must return the set of fields that can be selected for this type.\" §4.2.3: \"type must return a __Type that represents the type of value returned by this field.\""
+    },
+    {
+      "id": "arguments",
+      "title": "Field and directive arguments, with their types",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.3",
+          "title": "The \\_\\_Field Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Field-Type"
+        },
+        {
+          "number": "4.2.4",
+          "title": "The \\_\\_InputValue Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__InputValue-Type"
+        },
+        {
+          "number": "4.2.6",
+          "title": "The \\_\\_Directive Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Directive-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.3: \"args returns a List of __InputValue representing the arguments this field accepts.\" §4.2.6: \"args returns a List of __InputValue representing the arguments this directive accepts.\" §4.2.4: \"type must return a __Type that represents the type this input value expects.\" Appendix A: \"Conformance requirements are described in this document via both descriptive assertions and key words with clearly defined meanings.\""
+    },
+    {
+      "id": "defaultValue",
+      "title": "defaultValue is null for an input value without a default, and otherwise null or an encoding of the default",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.4",
+          "title": "The \\_\\_InputValue Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__InputValue-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.4: \"defaultValue may return a String encoding (using the GraphQL language) of the default value used by this input value in the condition a value is not provided at runtime. If this input value has no default value, returns null.\" A string that encodes another value, or one for an input value without a default, contradicts that. Appendix A: \"Conformance requirements are described in this document via both descriptive assertions and key words with clearly defined meanings.\""
+    },
+    {
+      "id": "defaultValueOmitted",
+      "title": "defaultValue encodes the default value of an input value that has one, rather than returning null",
+      "level": "SHOULD",
+      "spec": [
+        {
+          "number": "4.2.4",
+          "title": "The \\_\\_InputValue Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__InputValue-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.4: \"defaultValue may return a String encoding (using the GraphQL language) of the default value used by this input value in the condition a value is not provided at runtime. If this input value has no default value, returns null.\" By Appendix A, a lowercase \"may\" keeps its RFC 2119 meaning, so the encoding is optional; the intent is plainly that a default is encoded, which makes this a SHOULD. A string that isn't an encoding of the default, or one for an input value without a default, still fails defaultValue."
+    },
+    {
+      "id": "defaultValuePrinting",
+      "title": "A default value's strings are printed with control characters escaped, and supplementary characters, if escaped, as \\u{…}",
+      "level": "SHOULD",
+      "spec": [
+        {
+          "number": "2.10.4",
+          "title": "String Value",
+          "url": "https://spec.graphql.org/September2026/#sec-String-Value"
+        },
+        {
+          "number": "4.2.4",
+          "title": "The \\_\\_InputValue Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__InputValue-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "since": "September2025",
+      "basis": "§2.10.4: \"When producing a StringValue, implementations should use escape sequences to represent non-printable control characters (U+0000 to U+001F and U+007F to U+009F).\" \"If an implementation chooses to escape a supplementary character, it should only use a variable-width unicode escape sequence.\" §4.2.4: \"defaultValue may return a String encoding (using the GraphQL language) of the default value\". So a string in the encoding that has a control character unescaped, or a surrogate pair of fixed-width escapes, fails this check. A block string can't escape anything, so one that holds a control character fails it too; read literally that would rule out every multi-line block string, so the kit takes the weaker reading and lets a block string hold tabs, line feeds and carriage returns. September 2025 introduced both sentences; the value the encoding stands for is graded by defaultValue.",
+      "note": "Since September 2025: October 2021 has no rule on producing a StringValue."
+    },
+    {
+      "id": "inputFields",
+      "title": "An input object's inputFields, with their types",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.2",
+          "title": "The \\_\\_Type Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Type-Type"
+        },
+        {
+          "number": "4.2.4",
+          "title": "The \\_\\_InputValue Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__InputValue-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.2: \"inputFields must return the set of input fields as a list of __InputValue.\" §4.2.4: \"type must return a __Type that represents the type this input value expects.\""
+    },
+    {
+      "id": "enumValues",
+      "title": "An enum's enumValues",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.2",
+          "title": "The \\_\\_Type Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Type-Type"
+        },
+        {
+          "number": "4.2.5",
+          "title": "The \\_\\_EnumValue Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__EnumValue-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.2: \"enumValues must return the set of enum values as a list of __EnumValue.\""
+    },
+    {
+      "id": "interfaces",
+      "title": "interfaces, and possibleTypes for unions and interfaces",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.2",
+          "title": "The \\_\\_Type Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Type-Type"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.2: \"interfaces must return the set of interfaces that an object implements (if none, interfaces must return the empty set).\" For a union, \"possibleTypes returns the list of types that can be represented within this union\", and for an interface, \"possibleTypes returns the list of types that implement this interface\". Appendix A: \"Conformance requirements are described in this document via both descriptive assertions and key words with clearly defined meanings.\""
+    },
+    {
+      "id": "deprecation",
+      "title": "isDeprecated, deprecationReason and includeDeprecated; @deprecated is returned when the schema deprecates something",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.3",
+          "title": "The \\_\\_Field Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Field-Type"
+        },
+        {
+          "number": "4.2.4",
+          "title": "The \\_\\_InputValue Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__InputValue-Type"
+        },
+        {
+          "number": "4.2.5",
+          "title": "The \\_\\_EnumValue Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__EnumValue-Type"
+        },
+        {
+          "number": "4.2.6",
+          "title": "The \\_\\_Directive Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Directive-Type"
+        },
+        {
+          "number": "3.13",
+          "title": "Directives",
+          "url": "https://spec.graphql.org/September2026/#sec-Type-System.Directives"
+        },
+        {
+          "number": "3.13.3",
+          "title": "@deprecated",
+          "url": "https://spec.graphql.org/September2026/#sec--deprecated"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.3: \"isDeprecated returns true if this field should no longer be used, otherwise false.\" \"deprecationReason returns the reason why this field is deprecated, or null if this field is not deprecated.\" (likewise §4.2.4 to §4.2.6), and each list \"Accepts the argument includeDeprecated which defaults to false. If true, deprecated fields are also returned.\" Appendix A: \"Conformance requirements are described in this document via both descriptive assertions and key words with clearly defined meanings.\" §3.13: \"GraphQL implementations that support the type system definition language must provide the @deprecated directive if representing deprecated portions of the schema.\" The reason of an item deprecated without one is the default of the service's own @deprecated(reason:); a default that differs from §3.13.3's fails builtinDefinitions only. September 2025 has the same sentences for fields, arguments, input fields and enum values (its §4.2.6 has no isDeprecated on __Directive, which is new in September 2026). October 2021 has them for fields and enum values only, and says \"deprecationReason optionally provides a reason why this field is deprecated\", so under the October 2021 profile a null reason is deprecationReasonOmitted."
+    },
+    {
+      "id": "deprecationReasonOmitted",
+      "title": "Under the October 2021 profile, a deprecated field or enum value has its reason, rather than null",
+      "level": "SHOULD",
+      "spec": [
+        {
+          "number": "4.2.3",
+          "title": "The \\_\\_Field Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Field-Type"
+        },
+        {
+          "number": "4.2.5",
+          "title": "The \\_\\_EnumValue Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__EnumValue-Type"
+        }
+      ],
+      "status": "untested",
+      "cases": 0,
+      "failing": 0,
+      "basis": "October 2021 §4.2.3 and §4.2.5: \"deprecationReason optionally provides a reason why this field is deprecated.\" That makes the reason optional, where September 2025 and September 2026 say \"returns the reason why this field is deprecated\" (a MUST, under deprecation). The intent is plainly that the reason the schema gives is returned, which makes null a SHOULD here; another string still fails deprecation.",
+      "note": "Graded only under the October 2021 profile."
+    },
+    {
+      "id": "specifiedByURL",
+      "title": "specifiedByURL is a custom scalar's @specifiedBy URL, otherwise null",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.2",
+          "title": "The \\_\\_Type Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Type-Type"
+        },
+        {
+          "number": "3.13.4",
+          "title": "@specifiedBy",
+          "url": "https://spec.graphql.org/September2026/#sec--specifiedBy"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.2: \"specifiedByURL may return a String (in the form of a URL) for custom scalars, otherwise must be null.\" A URL other than the one @specifiedBy gives, or a URL on a built-in scalar, fails this check. Null for a scalar the document gives a URL is specifiedByURLOmitted."
+    },
+    {
+      "id": "specifiedByURLOmitted",
+      "title": "specifiedByURL returns the URL @specifiedBy gives a custom scalar, rather than null, when the service provides @specifiedBy",
+      "level": "SHOULD",
+      "spec": [
+        {
+          "number": "4.2.2",
+          "title": "The \\_\\_Type Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Type-Type"
+        },
+        {
+          "number": "3.13.4",
+          "title": "@specifiedBy",
+          "url": "https://spec.graphql.org/September2026/#sec--specifiedBy"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2.2: \"specifiedByURL may return a String (in the form of a URL) for custom scalars, otherwise must be null.\" By Appendix A, a lowercase \"may\" keeps its RFC 2119 meaning, so returning the URL is optional; the intent is plainly that the URL @specifiedBy gives is returned, which makes null a SHOULD, as for defaultValueOmitted. A service that doesn't provide @specifiedBy at all fails builtinDirectives instead."
+    },
+    {
+      "id": "isOneOf",
+      "title": "isOneOf is true exactly for OneOf input objects",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.2",
+          "title": "The \\_\\_Type Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Type-Type"
+        },
+        {
+          "number": "3.10.1",
+          "title": "OneOf Input Objects",
+          "url": "https://spec.graphql.org/September2026/#sec-OneOf-Input-Objects"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "since": "September2025",
+      "basis": "§4.2.2: \"isOneOf must return true when representing a OneOf Input Object, otherwise false.\" September 2025 introduced OneOf Input Objects (§3.10.1) and isOneOf with this sentence.",
+      "note": "Since September 2025: October 2021 has no OneOf input objects."
+    },
+    {
+      "id": "descriptions",
+      "title": "A description the document gives is returned as it is, the schema's included",
+      "level": "SHOULD",
+      "spec": [
+        {
+          "number": "3.2",
+          "title": "Type System Descriptions",
+          "url": "https://spec.graphql.org/September2026/#sec-Type-System-Descriptions"
+        },
+        {
+          "number": "4.2",
+          "title": "Schema Introspection",
+          "url": "https://spec.graphql.org/September2026/#sec-Schema-Introspection"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§3.2: documentation is \"written immediately alongside definitions in a TypeSystemDocument and made available via introspection\", which has no key word, and §4.2 says of every description field that it \"may return a String or null\". So a description the document gives that is lost or replaced fails this SHOULD, and any description is accepted for a definition the document doesn't describe (\"\" or one of the service's own included)."
+    },
+    {
+      "id": "directives",
+      "title": "directives describes the schema's own directives (name, locations, isRepeatable), and returns any built-in directive the result shows is provided (@specifiedBy for a specifiedByURL, @oneOf for a true isOneOf); any of the service's own takes input types",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2.1",
+          "title": "The \\_\\_Schema Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Schema-Type"
+        },
+        {
+          "number": "4.2.6",
+          "title": "The \\_\\_Directive Type",
+          "url": "https://spec.graphql.org/September2026/#sec-The-__Directive-Type"
+        },
+        {
+          "number": "3.13",
+          "title": "Directives",
+          "url": "https://spec.graphql.org/September2026/#sec-Type-System.Directives"
+        }
+      ],
+      "status": "pass",
+      "cases": 44,
+      "failing": 0,
+      "basis": "§4.2.1: \"directives must return the set of all directives available within this schema including all built-in directives.\" §3.13: \"When introspecting a GraphQL service all provided directives, including any built-in directive, must be included in the set of returned directives.\" §4.2.6: \"locations returns a List of __DirectiveLocation representing the valid locations this directive may be placed\", and \"isRepeatable must return a Boolean that indicates if the directive may be used repeatedly at a single location.\" A directive's argument \"must accept a type where IsInputType(argumentType) returns true\" (§3.13, Type Validation)."
+    },
+    {
+      "id": "builtinDirectives",
+      "title": "@skip and @include are provided, @specifiedBy when the schema has a custom scalar, @oneOf when it has a OneOf input object",
+      "level": "SHOULD",
+      "spec": [
+        {
+          "number": "3.13",
+          "title": "Directives",
+          "url": "https://spec.graphql.org/September2026/#sec-Type-System.Directives"
+        },
+        {
+          "number": "3.13.1",
+          "title": "@skip",
+          "url": "https://spec.graphql.org/September2026/#sec--skip"
+        },
+        {
+          "number": "3.13.2",
+          "title": "@include",
+          "url": "https://spec.graphql.org/September2026/#sec--include"
+        },
+        {
+          "number": "3.13.4",
+          "title": "@specifiedBy",
+          "url": "https://spec.graphql.org/September2026/#sec--specifiedBy"
+        },
+        {
+          "number": "3.13.5",
+          "title": "@oneOf",
+          "url": "https://spec.graphql.org/September2026/#sec--oneOf"
+        }
+      ],
+      "status": "pass",
+      "cases": 44,
+      "failing": 0,
+      "basis": "§3.13: \"GraphQL implementations should provide the @skip and @include directives.\" \"GraphQL implementations that support the type system definition language should provide the @specifiedBy directive if representing custom scalar definitions.\" \"... should provide the @oneOf directive if representing OneOf Input Objects.\" @oneOf is new in September 2025."
+    },
+    {
+      "id": "builtinDefinitions",
+      "title": "The introspection types and built-in directives are as the spec defines them, with nothing left out or changed",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2",
+          "title": "Schema Introspection",
+          "url": "https://spec.graphql.org/September2026/#sec-Schema-Introspection"
+        },
+        {
+          "number": "3.13",
+          "title": "Directives",
+          "url": "https://spec.graphql.org/September2026/#sec-Type-System.Directives"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.2 gives the introspection types with \"Below are the full set of type system definitions providing schema introspection, which are fully defined in the sections below\", and the sections below say what each field returns (\"kind must return __TypeKind.OBJECT\", \"isRepeatable must return a Boolean\", \"args returns a List of __InputValue\"). A field, argument or enum value left out, or with another type, can't return what they say. §3.13: \"A built-in directive is any directive defined within this specification\", each with its definition (§3.13.1 to §3.13.5). Appendix A: \"Conformance requirements are described in this document via both descriptive assertions and key words with clearly defined meanings.\" Where only the Non-Null wrapping differs, and the result accepts or returns everything the spec's would, the difference is builtinNullability; an addition is builtinAdditions."
+    },
+    {
+      "id": "builtinNullability",
+      "title": "The fields and arguments of the introspection types and built-in directives have the Non-Null wrapping the spec gives them",
+      "level": "SHOULD",
+      "spec": [
+        {
+          "number": "4.2",
+          "title": "Schema Introspection",
+          "url": "https://spec.graphql.org/September2026/#sec-Schema-Introspection"
+        },
+        {
+          "number": "3.13",
+          "title": "Directives",
+          "url": "https://spec.graphql.org/September2026/#sec-Type-System.Directives"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "The Non-Null wrapping of the introspection fields and arguments, and of the built-in directives' arguments, is given only by the definitions (§4.2 introduces them with \"Below are the full set of type system definitions providing schema introspection, which are fully defined in the sections below\", and §3.13.3 has \"directive @deprecated(reason: String! = \\\"No longer supported\\\")\"), which have no key word. The prose says what each field returns (\"isRepeatable must return a Boolean\") and, of each includeDeprecated, only \"Accepts the argument includeDeprecated which defaults to false\". A field whose type differs only in Non-Null can still return exactly that, and an argument that is nullable where the spec has Non-Null, with the same default, accepts every value the spec's does. So these are graded at the weaker level. An argument that is Non-Null where the spec's is nullable rejects requests the spec accepts, and stays under builtinDefinitions."
+    },
+    {
+      "id": "builtinAdditions",
+      "title": "The introspection types have no field, argument, enum value or type the spec doesn't define",
+      "level": "INFO",
+      "spec": [
+        {
+          "number": "4.2",
+          "title": "Schema Introspection",
+          "url": "https://spec.graphql.org/September2026/#sec-Schema-Introspection"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "No sentence of §4 forbids extending the introspection types. The nearest is \"Below are the full set of type system definitions providing schema introspection, which are fully defined in the sections below\", which uses no key word, and Appendix A says \"A conforming implementation of GraphQL may provide additional functionality, but must not do so where explicitly disallowed\". Leaving out or changing a definition stays a MUST, under builtinDefinitions."
+    },
+    {
+      "id": "builtinEdition",
+      "title": "Under an older release's profile, a built-in definition that differs from that release's is as a later release defines it",
+      "level": "INFO",
+      "spec": [
+        {
+          "number": "4.2",
+          "title": "Schema Introspection",
+          "url": "https://spec.graphql.org/September2026/#sec-Schema-Introspection"
+        },
+        {
+          "number": "3.13",
+          "title": "Directives",
+          "url": "https://spec.graphql.org/September2026/#sec-Type-System.Directives"
+        }
+      ],
+      "status": "untested",
+      "cases": 0,
+      "failing": 0,
+      "basis": "The kit grades September 2026, the latest release; the September 2025 and October 2021 profiles are for a service whose introspection types September 2026's query can't ask. A built-in definition (or an addition) that is exactly as a later release defines it breaks nothing that release requires, so it is reported here, labelled with that release, and not under builtinDefinitions or builtinAdditions.",
+      "note": "Graded only under an older release's profile."
+    },
+    {
+      "id": "typename",
+      "title": "__typename names the root type, and no fields list includes it",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.1",
+          "title": "Type Name Introspection",
+          "url": "https://spec.graphql.org/September2026/#sec-Type-Name-Introspection"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "§4.1: \"Type name introspection is accomplished via the meta-field __typename: String! on any Object, Interface, or Union. It returns the name of the concrete Object type at that point during operation execution.\" \"As a meta-field, __typename is implicit and does not appear in the fields list in any defined type.\""
+    },
+    {
+      "id": "order",
+      "title": "Fields, arguments, enum values, directives, members and interfaces come in source order",
+      "level": "SHOULD",
+      "spec": [
+        {
+          "number": "4.2",
+          "title": "Schema Introspection",
+          "url": "https://spec.graphql.org/September2026/#sec-Schema-Introspection"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "since": "September2025",
+      "basis": "§4 \"Stable Ordering\": \"When a schema is produced from a TypeSystemDocument, introspection should return items in the same source order for each element list: object fields, input object fields, arguments, enum values, directives, union member types, and implemented interfaces.\" September 2025 introduced this paragraph.",
+      "note": "Since September 2025: October 2021 has no Stable Ordering."
+    },
+    {
+      "id": "other",
+      "title": "Anything else Introspection!Matches requires",
+      "level": "MUST",
+      "spec": [
+        {
+          "number": "4.2",
+          "title": "Schema Introspection",
+          "url": "https://spec.graphql.org/September2026/#sec-Schema-Introspection"
+        }
+      ],
+      "status": "pass",
+      "cases": 65,
+      "failing": 0,
+      "basis": "A difference Introspection!Matches finds that IntrospectChecks can't name. Matches compares with the result §4.2 defines, so a difference there is one from what §4.2's sentences require."
+    }
+  ],
+  "findings": [],
+  "fixtures": [],
+  "ok": true
+}

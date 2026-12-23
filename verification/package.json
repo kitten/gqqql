@@ -1,0 +1,39 @@
+{
+  "name": "@gqqql/verification",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "conformance": "node ../scripts/build.mjs @gqqql/graphql-js && node kit.mjs",
+    "conformance:built": "node kit.mjs",
+    "conformance:trusted": "node ../scripts/build.mjs @gqqql/runtime @gqqql/graphql-js && node kit.mjs --trusted",
+    "models": "node specs.mjs",
+    "models:witness": "node model-witness-cli.mjs",
+    "loaders:built": "node loader-consumers.mjs",
+    "spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --root .. --project spec-examples",
+    "builder:built": "node builder-consumers.mjs && node ../bench/builder-startup.mjs --verify-only",
+    "pack:audit": "node pack-audit.mjs",
+    "exports:built": "node export-consumers.mjs"
+  },
+  "devDependencies": {
+    "@0no-co/graphql-tla": "https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302",
+    "@gqqql/ast": "workspace:*",
+    "@gqqql/builder": "workspace:*",
+    "@gqqql/errors": "workspace:*",
+    "@gqqql/execution": "workspace:*",
+    "@gqqql/graphql-js": "workspace:*",
+    "@gqqql/printer": "workspace:*",
+    "@gqqql/query-parser": "workspace:*",
+    "@gqqql/runtime": "workspace:*",
+    "@gqqql/schema": "workspace:*",
+    "@gqqql/schema-parser": "workspace:*",
+    "@gqqql/validation": "workspace:*",
+    "@gqqql/values": "workspace:*",
+    "@gqqql/visitor": "workspace:*",
+    "@tanstack/oracles": "0.0.8",
+    "fast-check": "4.11.1",
+    "tla-ts": "0.0.24",
+    "tla-ts-artifacts": "npm:tla-ts@0.0.10",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

@@ -1,0 +1,1 @@
+export { SingleFieldSubscriptionsRule } from '../../../validation';

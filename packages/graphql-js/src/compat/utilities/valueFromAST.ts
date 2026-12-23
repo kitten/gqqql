@@ -1,0 +1,1 @@
+export { valueFromAST } from '../../value';

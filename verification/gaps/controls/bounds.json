@@ -1,0 +1,551 @@
+[
+  {
+    "id": "pending-context",
+    "source": "packages/runtime/src/runner.ts",
+    "find": "waitForSignal(value, AbortSignal.any([input.signal]))",
+    "replace": "waitForSignal(value, input.signal)",
+    "author": "gqqql verification",
+    "intent": "Wait for context on the signal exposed to caller listeners",
+    "witness": "bounds-context-caller-settled > seed 20604 input 3"
+  },
+  {
+    "id": "no-parent-deadline",
+    "source": "packages/runtime/src/runner.ts",
+    "find": "return (signal ??= AbortSignal.any([deadline.signal]));",
+    "replace": "return parent ? (signal ??= AbortSignal.any([deadline.signal])) : deadline.signal;",
+    "author": "gqqql verification",
+    "intent": "Expose the deadline listener to context cancellation when the caller supplies no signal",
+    "witness": "bounds-context-deadline-settled > seed 20604 input 33"
+  },
+  {
+    "id": "pending-resolver",
+    "source": "packages/execution/src/engine.ts",
+    "find": "this.cancellation = AbortSignal.any([source]);",
+    "replace": "this.cancellation = source;",
+    "author": "gqqql verification",
+    "intent": "Install the resolver cancellation listener on an exposed signal",
+    "witness": "bounds-resolver-caller-settled > seed 20604 input 3"
+  },
+  {
+    "id": "registration",
+    "source": "packages/runtime/src/trusted-documents.ts",
+    "find": "const watcher = signal instanceof AbortSignal ? AbortSignal.any([signal]) : signal;",
+    "replace": "const watcher = signal;",
+    "author": "gqqql verification",
+    "intent": "Wait for document registration on an exposed signal",
+    "witness": "bounds-single-registration-cancelled > seed 20604 input 3"
+  },
+  {
+    "id": "subscription",
+    "source": "packages/execution/src/stream.ts",
+    "find": "const signal = parent && AbortSignal.any([parent]);",
+    "replace": "const signal = parent;",
+    "author": "gqqql verification",
+    "intent": "Allow another listener to suppress cancellation of a blocked subscription read",
+    "witness": "bounds-subscription-settled > seed 20604 input 3"
+  },
+  {
+    "id": "incremental",
+    "source": "packages/execution/src/incremental.ts",
+    "find": "this.parent = AbortSignal.any([parent]);",
+    "replace": "this.parent = parent;",
+    "author": "gqqql verification",
+    "intent": "Allow another listener to suppress cancellation of incremental delivery",
+    "witness": "bounds-incremental-settled > seed 20604 input 3"
+  },
+  {
+    "id": "fetch-sse",
+    "source": "packages/runtime/src/runner.ts",
+    "find": "const watcher = AbortSignal.any([signal]);",
+    "replace": "const watcher = signal;",
+    "author": "gqqql verification",
+    "intent": "Forward Fetch cancellation using the original request listener list",
+    "witness": "bounds-opening-field > seed 20604 input 3"
+  },
+  {
+    "id": "resolver-refetch",
+    "source": "packages/execution/src/engine.ts",
+    "find": "    this.resolveRows(\n      field,\n      materializeBatch(batch),\n      args.value,",
+    "replace": "    if (!prefetched) return this.resolvePerObject(field, materializeBatch(batch), args.value, resolve);\n    this.resolveRows(\n      field,\n      materializeBatch(batch),\n      args.value,",
+    "author": "gqqql verification",
+    "intent": "Read the resolver registry again when a column falls back to row dispatch",
+    "witness": "bounds-plainResolvers-reads > seed 20604 input 0"
+  },
+  {
+    "id": "batch-limit-control",
+    "source": "packages/runtime/src/batching.ts",
+    "find": "size > batching.maxOperations",
+    "replace": "size >= batching.maxOperations",
+    "author": "gqqql verification",
+    "intent": "Reject a batch exactly at the maximum operation count",
+    "witness": "bounds-batch-starts > seed 20604 input 0"
+  },
+  {
+    "id": "buffered-unsubscribe",
+    "source": "packages/execution/src/stream.ts",
+    "find": "queueMicrotask(publish);",
+    "replace": "if (head.outcome && 'value' in head.outcome) publish(); else queueMicrotask(publish);",
+    "author": "gqqql verification",
+    "intent": "Publish a buffered result before the first reader can unsubscribe",
+    "witness": "bounds-model-SubscriptionOverlap > seed 20604 input 3"
+  },
+  {
+    "id": "builder-arity",
+    "source": "packages/builder/src/runtime.ts",
+    "find": "output.resolve.length < 4",
+    "replace": "output.resolve.length <= 4",
+    "author": "gqqql verification",
+    "intent": "Route a four-parameter resolver through the plain registry",
+    "witness": "bounds-builder-resolver-arguments > seed 20604 input 20"
+  },
+  {
+    "id": "builder-zero-default",
+    "source": "packages/builder/src/runtime.ts",
+    "find": "const value = options.default;",
+    "replace": "const value = options.default === 0 ? undefined : options.default;",
+    "author": "gqqql verification",
+    "intent": "Discard a zero argument default",
+    "witness": "bounds-builder-resolver-arguments > seed 20604 input 6"
+  },
+  {
+    "id": "builder-copied-expression",
+    "source": "packages/builder/src/runtime.ts",
+    "find": "current[ownerTag] !== current ||",
+    "replace": "current[ownerTag] === undefined ||",
+    "author": "gqqql verification",
+    "intent": "Trust copied builder type expressions",
+    "witness": "bounds-builder-expression-ownership > seed 20604 input 0"
+  },
+  {
+    "id": "visitor-resume",
+    "source": "packages/visitor/src/index.ts",
+    "find": "previous.next.index < skipped.index",
+    "replace": "previous.next.index > skipped.index",
+    "author": "gqqql verification",
+    "intent": "Restore skipped visitors out of callback order",
+    "witness": "bounds-visitor-independent-controls > seed 20604 input 1"
+  },
+  {
+    "id": "visitor-fold-root",
+    "source": "packages/visitor/src/index.ts",
+    "find": "return replacement ?? result;",
+    "replace": "return replacement ?? root;",
+    "author": "gqqql verification",
+    "intent": "Discard descendant edits when the root folder returns undefined",
+    "witness": "bounds-visitor-fold-edits > seed 20604 input 1"
+  },
+  {
+    "id": "ast-inline-selection",
+    "source": "packages/ast/src/index.ts",
+    "find": "node.kind === Kind.InlineFragment",
+    "replace": "false",
+    "author": "gqqql verification",
+    "intent": "Omit inline fragments from the native selection guard",
+    "witness": "bounds-visitor-independent-controls > seed 20604 input 0"
+  },
+  {
+    "id": "error-cause",
+    "source": "packages/errors/src/index.ts",
+    "find": "causes.set(response, error.cause)",
+    "replace": "causes.set(error, error.cause)",
+    "author": "gqqql verification",
+    "intent": "Associate the cause with the input record instead of the response",
+    "witness": "bounds-native-error-records > seed 20604 input 0"
+  },
+  {
+    "id": "error-column",
+    "source": "packages/errors/src/index.ts",
+    "find": "source.codePointAt(index)! > 0xffff",
+    "replace": "source.charCodeAt(index) > 0xffff",
+    "author": "gqqql verification",
+    "intent": "Count UTF-16 units in the native syntax column",
+    "witness": "bounds-language-diagnostics > seed 20604 input 0"
+  },
+  {
+    "id": "runtime-byte-limit",
+    "source": "packages/runtime/src/request.ts",
+    "find": "(bytes += step.value.byteLength) > maxBytes",
+    "replace": "(bytes += step.value.byteLength) >= maxBytes",
+    "author": "gqqql verification",
+    "intent": "Reject the last permitted byte in a counted Fetch upload",
+    "witness": "bounds-runtime-Fetch-byte-cutoff > seed 20604 input 0"
+  },
+  {
+    "id": "runtime-late-envelope",
+    "source": "packages/runtime/src/parameters.ts",
+    "find": "extensions != null && !isObject(extensions)",
+    "replace": "false",
+    "author": "gqqql verification",
+    "intent": "Admit a malformed extensions value after a batch mutation",
+    "witness": "bounds-runtime-Fetch-admission-before-writes > seed 20604 input 8"
+  },
+  {
+    "id": "runtime-operation-key",
+    "source": "packages/runtime/src/operation.ts",
+    "find": "            documentId,\n            batchIndex,",
+    "replace": "            documentId: undefined,\n            batchIndex,",
+    "author": "gqqql verification",
+    "intent": "Lose the selected document key in operation notifications",
+    "witness": "bounds-decoded-operation-body > seed 20604 input 5"
+  },
+  {
+    "id": "runtime-error-marker",
+    "source": "packages/runtime/src/masking.ts",
+    "find": "fresh ? undefined : safeError(cause)",
+    "replace": "safeError(cause)",
+    "author": "gqqql verification",
+    "intent": "Inherit a safe marker from the original cause across error replacement",
+    "witness": "bounds-runtime-formatted-error-ownership > seed 20604 input 2"
+  },
+  {
+    "id": "runtime-stream-abort",
+    "source": "packages/runtime/src/stream.ts",
+    "find": "    abort?.();\n    return source.return?.();",
+    "replace": "    return source.return?.();",
+    "author": "gqqql verification",
+    "intent": "Close the source before aborting the subscription signal",
+    "witness": "bounds-reading-field > seed 20604 input 0"
+  },
+  {
+    "id": "runtime-stream-extensions",
+    "source": "packages/runtime/src/format.ts",
+    "find": "return { ...placement, errors: formatted.errors, extensions: formatted.extensions };",
+    "replace": "return { ...placement, errors: formatted.errors };",
+    "author": "gqqql verification",
+    "intent": "Drop formatter extensions from streamed item errors",
+    "witness": "bounds-runtime-streamed-error-placement > seed 20604 input 0"
+  },
+  {
+    "id": "runtime-websocket-complete",
+    "source": "packages/runtime/src/websocket.ts",
+    "find": "if (sent) void sent.then(() => terminal('complete'));",
+    "replace": "if (sent) terminal('complete');",
+    "author": "gqqql verification",
+    "intent": "Complete a WebSocket operation before its pending next send settles",
+    "witness": "bounds-runtime-WebSocket-publication > seed 20604 input 8"
+  },
+  {
+    "id": "schema-extension-interfaces",
+    "source": "packages/schema/src/build.ts",
+    "find": "appendNew(result.interfaces, node.interfaces, interfaces);",
+    "replace": "if (!fields) appendNew(result.interfaces, node.interfaces, interfaces);",
+    "author": "gqqql verification",
+    "intent": "Skip interface membership when extending an indexed object",
+    "witness": "bounds-schema-extension-implementations > seed 20604 input 0"
+  },
+  {
+    "id": "schema-profile-targets",
+    "source": "packages/schema/src/build.ts",
+    "find": "const group = facts?.groups?.get(key);",
+    "replace": "const group = facts?.groups?.get(definition.name);",
+    "author": "gqqql verification",
+    "intent": "Look for pending directive extensions in the type namespace",
+    "witness": "bounds-schema-pending-directive-extensions > seed 20604 input 0"
+  },
+  {
+    "id": "shim-required-lists",
+    "source": "packages/graphql-js/src/language/conversion.ts",
+    "find": "case 'locations':\n      return false;",
+    "replace": "case 'locations':\n      return true;",
+    "author": "gqqql verification",
+    "intent": "Omit empty required lists from converted documents",
+    "witness": "bounds-shim-required-AST-lists > seed 20604 input 0"
+  },
+  {
+    "id": "shim-schema-syntax",
+    "source": "packages/graphql-js/src/schema/index.ts",
+    "find": "rethrowSyntaxError(error, input);",
+    "replace": "throw error;",
+    "author": "gqqql verification",
+    "intent": "Let native SDL syntax failures escape schema construction",
+    "witness": "bounds-shim-schema-syntax-ownership > seed 20604 input 0"
+  },
+  {
+    "id": "shim-error-source",
+    "source": "packages/graphql-js/src/error.ts",
+    "find": "source: { value: source, configurable: true, writable: true },",
+    "replace": "source: { value: undefined, configurable: true, writable: true },",
+    "author": "gqqql verification",
+    "intent": "Drop the source of a located error",
+    "witness": "bounds-shim-schema-syntax-ownership > seed 20604 input 0"
+  },
+  {
+    "id": "shim-literal-replay",
+    "source": "packages/graphql-js/src/validation.ts",
+    "find": "native.length === 1 && native[0] === valueChecks",
+    "replace": "native.length >= 1 && native[0] === valueChecks",
+    "author": "gqqql verification",
+    "intent": "Replay scalar literals even when a second rule needs traversal",
+    "witness": "bounds-shim-scalar-rule-replacement > seed 20604 input 0"
+  },
+  {
+    "id": "shim-meta-routing",
+    "source": "packages/graphql-js/src/execution.ts",
+    "find": "if (!field) continue;",
+    "replace": "if (!field) break;",
+    "author": "gqqql verification",
+    "intent": "Stop routing sibling selections at the first meta-field",
+    "witness": "bounds-shim-abstract-resolver-routing > seed 20604 input 0"
+  },
+  {
+    "id": "syntax-column",
+    "source": "packages/errors/src/index.ts",
+    "find": "if (source.codePointAt(index)! > 0xffff) index++;",
+    "replace": "if (source.charCodeAt(index) > 0xffff) index++;",
+    "author": "gqqql verification",
+    "intent": "Count surrogate pairs twice in syntax columns",
+    "witness": "bounds-language-diagnostics > seed 20604 input 0"
+  },
+  {
+    "id": "sdl-arguments",
+    "source": "packages/schema-parser/src/index.ts",
+    "find": "arguments: readArguments()",
+    "replace": "arguments: readArguments().slice(1)",
+    "author": "gqqql verification",
+    "intent": "Drop the first argument on each SDL directive",
+    "witness": "bounds-language-directive-records > seed 20604 input 6"
+  },
+  {
+    "id": "directive-print",
+    "source": "packages/printer/src/index.ts",
+    "find": "return '@' + node.name + parens(node.arguments, indent, renderArgument);",
+    "replace": "return '@' + node.name;",
+    "author": "gqqql verification",
+    "intent": "Print directives without arguments",
+    "witness": "bounds-language-directive-records > seed 20604 input 1"
+  },
+  {
+    "id": "query-nesting",
+    "source": "packages/query-parser/src/lexer.ts",
+    "find": "(nesting += change) > nestingLimit",
+    "replace": "(nesting += change) > nestingLimit + 1",
+    "author": "gqqql verification",
+    "intent": "Admit an extra level of syntax nesting",
+    "witness": "bounds-language-nesting > seed 20604 input 2"
+  },
+  {
+    "id": "root-prefix",
+    "source": "packages/validation/src/admission.ts",
+    "find": "keys.add(item.alias ?? item.name);",
+    "replace": "keys.add(item.name);",
+    "author": "gqqql verification",
+    "intent": "Forget aliases on fields before the first inline fragment",
+    "witness": "bounds-validation-fragment-root-keys > seed 20604 input 2"
+  },
+  {
+    "id": "rule-completion",
+    "source": "packages/validation/src/validate.ts",
+    "find": "if (active) pending?.delete(active);",
+    "replace": "if (active) pending?.add(active);",
+    "author": "gqqql verification",
+    "intent": "Certify an additional rule that reported a diagnostic",
+    "witness": "bounds-validation-rule-proofs > seed 20604 input 1"
+  },
+  {
+    "id": "host-policy",
+    "source": "packages/runtime/src/document.ts",
+    "find": "document.#policy === policy.identity &&",
+    "replace": "true &&",
+    "author": "gqqql verification",
+    "intent": "Reuse a host document after the parser policy changed",
+    "witness": "bounds-validation-host-cache > seed 20604 input 1"
+  },
+  {
+    "id": "profile-import",
+    "source": "packages/ast/src/features.ts",
+    "find": "ParsedRoot.fragmentArguments(document) ?? usesFeature(document, 'fragmentArguments')",
+    "replace": "ParsedRoot.fragmentArguments(document) ?? false",
+    "author": "gqqql verification",
+    "intent": "Treat copied documents as standard grammar without checking their contents",
+    "witness": "bounds-validation-feature-profiles > seed 20604 input 0"
+  },
+  {
+    "id": "variable-default",
+    "source": "packages/values/src/input.ts",
+    "find": "raw === undefined ? definition.defaultValue : null",
+    "replace": "raw == null ? definition.defaultValue : null",
+    "author": "gqqql verification",
+    "intent": "Apply a variable default to explicit null",
+    "witness": "bounds-validation-variable-coercion > seed 20604 input 8"
+  },
+  {
+    "id": "page-clamp",
+    "source": "packages/execution/src/field-policies.ts",
+    "find": "Math.min(value, maxSize)",
+    "replace": "value",
+    "author": "gqqql verification",
+    "intent": "Ignore the configured page size ceiling",
+    "witness": "bounds-validation-dynamic-policy > seed 20604 input 35"
+  },
+  {
+    "id": "batch-signal-scope",
+    "source": "packages/execution/src/engine.ts",
+    "find": "shared.positions = pendingPositions;",
+    "replace": "shared.positions = positions;",
+    "author": "gqqql verification",
+    "intent": "Count synchronous rows as live subscribers after the batch returns pending entries",
+    "witness": "bounds-execution-batch-signals > seed 20604 input 0"
+  },
+  {
+    "id": "stream-batch-cap",
+    "source": "packages/execution/src/incremental.ts",
+    "find": "const streamBatchSize = 64;",
+    "replace": "const streamBatchSize = 65;",
+    "author": "gqqql verification",
+    "intent": "Publish a synchronous patch past the 64-item boundary",
+    "witness": "bounds-execution-stream-boundaries > seed 20604 input 2"
+  },
+  {
+    "id": "native-promises-only",
+    "source": "packages/execution/src/resolver-values.ts",
+    "find": "const then = (value as PromiseLike<T>).then;\n    if (typeof then !== 'function') return false;",
+    "replace": "if (!(value instanceof Promise)) return false;\n    const then = Promise.prototype.then;",
+    "author": "gqqql verification",
+    "intent": "Skip subscription to non-native thenable resolver results",
+    "witness": "bounds-execution-mixed-rows > seed 20604 input 0"
+  },
+  {
+    "id": "literal-prefix-last-unit",
+    "source": "packages/printer/src/internal.ts",
+    "find": "text += part.slice(0, limit - text.length);",
+    "replace": "text += part.slice(0, limit - text.length - 1);",
+    "author": "gqqql verification",
+    "intent": "Lose overflow detection when quoting the first rejected scalar literal",
+    "witness": "bounds-operation-scalar-diagnostic > seed 20604 input 1"
+  },
+  {
+    "id": "incremental-duplicate-label",
+    "source": "packages/validation/src/incremental.ts",
+    "find": "if (labels?.has(label.value)) {",
+    "replace": "if (false) {",
+    "author": "gqqql verification",
+    "intent": "Accept duplicate incremental labels on a field and a nested selection",
+    "witness": "bounds-operation-incremental-validation > seed 20604 input 0"
+  },
+  {
+    "id": "resolver-views-order",
+    "source": "packages/execution/src/selection.ts",
+    "find": "return (this.#names ??= Array.from(this.#fields().keys()));",
+    "replace": "return (this.#names ??= Array.from(this.#fields().keys()).reverse());",
+    "author": "gqqql verification",
+    "intent": "Expose resolver selection names in reverse order",
+    "witness": "bounds-operation-resolver-views > seed 20604 input 0"
+  },
+  {
+    "id": "node-target-code-units",
+    "source": "packages/runtime/src/node.ts",
+    "find": "if (target.charCodeAt(i) > 127) return Buffer.byteLength(target);",
+    "replace": "if (target.charCodeAt(i) > 127) return target.length;",
+    "author": "gqqql verification",
+    "intent": "Charge a non-ASCII Node request target in code units instead of UTF-8 bytes",
+    "witness": "bounds-node-target-and-discarded-body > seed 20604 input 20"
+  },
+  {
+    "id": "builder-writer-path",
+    "source": "packages/builder/src/dev.ts",
+    "find": "return options.write(options.path, printSDL(bundle));",
+    "replace": "return options.write('', printSDL(bundle));",
+    "author": "gqqql verification",
+    "intent": "Drop the output path supplied to saveSDL",
+    "witness": "bounds-builder-writer > seed 20604 input 0"
+  },
+  {
+    "id": "inherited-data-status",
+    "source": "packages/runtime/src/response.ts",
+    "find": "if (!Object.hasOwn(result, 'data')) return requestErrorStatus;",
+    "replace": "if (!('data' in result)) return requestErrorStatus;",
+    "author": "gqqql verification",
+    "intent": "Treat inherited data as successful execution",
+    "witness": "bounds-response-status > seed 20604 input 0"
+  },
+  {
+    "id": "shim-null-object",
+    "source": "packages/graphql-js/src/compat/isObjectLike.ts",
+    "find": "typeof value === 'object' && value !== null",
+    "replace": "typeof value === 'object'",
+    "author": "gqqql verification",
+    "intent": "Treat null as an object in the deep import",
+    "witness": "bounds-shim-definition-predicates > seed 20604 input 0"
+  },
+  {
+    "id": "shim-nested-spread",
+    "source": "packages/graphql-js/src/language/spreads.ts",
+    "find": "visitFragmentSpreads(selection.selectionSet, accept);",
+    "replace": "void selection.selectionSet;",
+    "author": "gqqql verification",
+    "intent": "Ignore nested fragment spreads on caller-constructed documents",
+    "witness": "bounds-shim-fragment-dependencies > seed 20604 input 0"
+  },
+  {
+    "id": "shim-list-order",
+    "source": "packages/graphql-js/src/language/lists.ts",
+    "find": "parent.output.push(result)",
+    "replace": "parent.output.unshift(result)",
+    "author": "gqqql verification",
+    "intent": "Reverse the resulting items in the list fold",
+    "witness": "bounds-shim-programmatic-graph > seed 20604 input 0"
+  },
+  {
+    "id": "shim-missing-default",
+    "source": "packages/graphql-js/src/value.ts",
+    "find": "if (argument.defaultValue !== undefined) args[argument.name] = argument.defaultValue;",
+    "replace": "if (argument.defaultValue !== undefined) args[argument.name] = null;",
+    "author": "gqqql verification",
+    "intent": "Treat an omitted variable as an explicit null for an argument with a default",
+    "witness": "bounds-shim-variable-projections > seed 20604 input 2"
+  },
+  {
+    "id": "shim-sort-enum",
+    "source": "packages/graphql-js/src/schema/utilities.ts",
+    "find": "const values = ordered(node.values, byName);",
+    "replace": "const values = node.values;",
+    "author": "gqqql verification",
+    "intent": "Leave enum members unsorted during lexicographic sorting",
+    "witness": "bounds-shim-programmatic-graph > seed 20604 input 0"
+  },
+  {
+    "id": "shim-missing-variable",
+    "source": "packages/graphql-js/src/schema/untyped.ts",
+    "find": "return replaced === undefined ? [] : [{ ...field, value: replaced }];",
+    "replace": "return [{ ...field, value: replaced ?? nullValue }];",
+    "author": "gqqql verification",
+    "intent": "Replace an absent variable in an object field by explicit null",
+    "witness": "bounds-shim-scalar-variables > seed 20604 input 0"
+  },
+  {
+    "id": "enum-internal-lookup",
+    "source": "packages/values/src/index.ts",
+    "find": "const output = mapping?.output ?? type.valueMap;",
+    "replace": "const output = type.valueMap;",
+    "author": "gqqql verification",
+    "intent": "Index results by external names even when two enum values swap",
+    "witness": "bounds-enum-snapshot-direction > seed 20604 input 1"
+  },
+  {
+    "id": "introspection-repeatable",
+    "source": "packages/schema/src/from-introspection.ts",
+    "find": "repeatable: node.isRepeatable ?? false,",
+    "replace": "repeatable: false,",
+    "author": "gqqql verification",
+    "intent": "Lose repeatable directive metadata when importing introspection results",
+    "witness": "bounds-schema-introspection-metadata > seed 20604 input 1"
+  },
+  {
+    "id": "unknown-input-path",
+    "source": "packages/values/src/input.ts",
+    "find": "return variables === undefined ? issue : atInput(issue, key);",
+    "replace": "return atInput(issue, key);",
+    "author": "gqqql verification",
+    "intent": "Report an unknown runtime key as a declared input field",
+    "witness": "bounds-nested-coercion-failure-paths > seed 20604 input 8"
+  },
+  {
+    "id": "scalar-disclosure",
+    "source": "packages/errors/src/internal.ts",
+    "find": "if (safe) safeErrors.set(record, safe);",
+    "replace": "void safe;",
+    "author": "gqqql verification",
+    "intent": "Discard the explicit disclosure decision when wrapping a scalar error",
+    "witness": "bounds-scalar-failure-disclosure > seed 20604 input 0"
+  }
+]
