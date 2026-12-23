@@ -93,3 +93,13 @@ export const fromUndefined: undefined = getNullableType(undefined);
 const list = new GraphQL.GraphQLList(new GraphQL.GraphQLNonNull(GraphQL.GraphQLID));
 export const unchanged: typeof list = getNullableType(list);
 export const unwrapped: typeof list = getNullableType(new GraphQL.GraphQLNonNull(list));
+
+const requiredString = new GraphQL.GraphQLNonNull(GraphQL.GraphQLString);
+export const explicitScalar: typeof GraphQL.GraphQLString =
+  getNullableType<typeof GraphQL.GraphQLString>(requiredString);
+
+export function unwrapNullable<T extends GraphQL.GraphQLNullableType>(
+  type: T | GraphQL.GraphQLNonNull<T>,
+): T {
+  return getNullableType(type);
+}

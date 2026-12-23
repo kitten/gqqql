@@ -30,9 +30,20 @@ expectTypeOf(getNullableType(maybeOutput)).toEqualTypeOf<GraphQLNullableOutputTy
 expectTypeOf(getNullableType(type)).toEqualTypeOf<GraphQLNullableType>();
 expectTypeOf(getNullableType(null)).toBeUndefined();
 expectTypeOf(getNullableType(undefined)).toBeUndefined();
-const list = new GraphQLList(GraphQLString);
+const list = new GraphQLList(new GraphQLNonNull(GraphQLString));
 expectTypeOf(getNullableType(list)).toEqualTypeOf<typeof list>();
 expectTypeOf(getNullableType(new GraphQLNonNull(list))).toEqualTypeOf<typeof list>();
+
+expectTypeOf(
+  getNullableType<typeof GraphQLString>(new GraphQLNonNull(GraphQLString)),
+).toEqualTypeOf<typeof GraphQLString>();
+
+function unwrapNullable<T extends GraphQLNullableType>(type: T | GraphQLNonNull<T>): T {
+  return getNullableType(type);
+}
+
+expectTypeOf(unwrapNullable(input)).toEqualTypeOf<GraphQLNullableInputType>();
+expectTypeOf(unwrapNullable(output)).toEqualTypeOf<GraphQLNullableOutputType>();
 
 if (isNonNullType(value)) expectTypeOf(value.ofType).toEqualTypeOf<GraphQLNullableType>();
 

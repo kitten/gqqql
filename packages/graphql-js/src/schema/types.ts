@@ -715,6 +715,8 @@ export function getNamedType(type: Maybe<GraphQLType>): GraphQLNamedType | undef
 }
 
 /** Removes the outer non-null wrapper, if present. */
+export function getNullableType<T extends GraphQLNullableType>(type: T): T;
+export function getNullableType<T extends GraphQLNullableType>(type: T | GraphQLNonNull<T>): T;
 export function getNullableType<T extends Maybe<GraphQLType>>(
   type: T,
 ): T extends GraphQLNonNull<infer U> ? U : T extends GraphQLType ? T : undefined;

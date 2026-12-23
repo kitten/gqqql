@@ -100,7 +100,9 @@ need to preserve their identities.
   wrapper first preserves the input or output type of the other. Use erased
   private members for this distinction. `getNullableType` removes only the
   outer non-null wrapper, preserves lists and maps nullish arguments to
-  `undefined`. Check the [source types](../packages/graphql-js/src/schema/__tests__/types.test-d.ts)
+  `undefined`. For a nullable type `T`, accept `T | GraphQLNonNull<T>` and
+  return `T` whether the caller supplies or infers the type argument.
+  Check the [source types](../packages/graphql-js/src/schema/__tests__/types.test-d.ts)
   and compile the [shim consumer](../bench/compat/probe-types.mts.fixture)
   against both built declaration formats in `exports:built`.
 - Schema: `GraphQLSchema` and type classes are views over the immutable
