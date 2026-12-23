@@ -449,7 +449,7 @@ function internNarrowedGroup(
   parent: PolicyGroups,
   targets: readonly ObjectType[],
   complete: boolean,
-): PolicyGroups | undefined {
+): PolicyGroups {
   if (complete) {
     if (sameObjects(targets, parent.objects)) return parent;
     const sig = targets.length + ':' + targets[0].name + ':' + targets[targets.length - 1].name;
@@ -460,7 +460,6 @@ function internNarrowedGroup(
       }
     }
   }
-  if (cache.derivedCount >= DERIVED_GROUP_CAP) return undefined;
   cache.derivedCount++;
   const derived = createPolicyGroups(targets);
   if (complete) registerSignature(cache, derived);
@@ -566,42 +565,9 @@ function boundaries(
     previousPolicy = policy;
   }
 
-  let narrowedGroup: PolicyGroups | null = null;
-  if (targets) {
-    const interned = internNarrowedGroup(cache, groups, targets, targetsComplete);
-    if (interned) {
-      narrowedGroup = interned;
-    } else {
-      // NOTE(@kitten): Derived-group cap reached; split narrowed concrete types individually.
-      changes.length = 0;
-      let prevRet: NamedType | undefined;
-      let prevF: SchemaField | undefined;
-      let prevD = 0;
-      let prevP: FieldPolicy | undefined;
-      for (let i = 0; i < objects.length; i++) {
-        const object = objects[i];
-        const field = getField(schema, object, name);
-        const ret = field ? schema.types.get(unwrapType(field.type)) : undefined;
-        const depth = field ? listDepth(field) : 0;
-        const policy = schema.fieldPolicies?.[object.name + '.' + name];
-        const input = usesArguments(policy, fields.costed);
-        if (
-          i &&
-          (Boolean(prevF) !== Boolean(field) ||
-            prevRet !== ret ||
-            prevD !== depth ||
-            !samePolicy(prevP, policy, fields.costed) ||
-            (input && (!prevF || !field || !sameArguments(prevF.arguments, field.arguments))))
-        ) {
-          changes.push(i);
-        }
-        prevF = field;
-        prevRet = ret;
-        prevD = depth;
-        prevP = policy;
-      }
-    }
-  }
+  const narrowedGroup = targets
+    ? internNarrowedGroup(cache, groups, targets, targetsComplete)
+    : null;
 
   if (changes.length) changes.push(objects.length);
   const ends = changes.length ? changes : groups.whole;

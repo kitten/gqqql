@@ -215,3 +215,69 @@ test('ignores unknown inline fragment type conditions on unvalidated queries und
   } as RequestWithPolicies);
   expect(result).toEqual({ data: { node: { id: '1' } } });
 });
+
+test('preserves exact cost parity when derived narrowed groups exceed DERIVED_GROUP_CAP', async () => {
+  const targetCount = 17;
+  const fieldCount = 264;
+  const pairs = Array.from({ length: fieldCount }, (_, i) => {
+    const a = Math.floor(i / (targetCount - 1));
+    const rawB = i % (targetCount - 1);
+    const b = rawB >= a ? rawB + 1 : rawB;
+    return [a, b] as const;
+  });
+
+  const weightOf = (idx: number) => 1 + (idx % 5);
+  const fieldPolicies: Record<string, { costWeight: number }> = {};
+  for (let i = 0; i < targetCount; i++) {
+    fieldPolicies[`N${i}.v`] = { costWeight: weightOf(i) };
+  }
+
+  const schema = profileSchemaFromSDL(
+    parseSchema(`
+      interface Sub { v: Int }
+      ${Array.from({ length: targetCount }, (_, i) => `type N${i} implements Sub { v: Int }`).join('\n')}
+      interface Wide {
+        ${pairs.map((_, i) => `f${i}: Sub`).join('\n')}
+      }
+      type WA implements Wide {
+        ${pairs.map(([a], i) => `f${i}: N${a}`).join('\n')}
+      }
+      type WB implements Wide {
+        ${pairs.map(([, b], i) => `f${i}: N${b}`).join('\n')}
+      }
+      type WC implements Wide {
+        ${pairs.map(([a], i) => `f${i}: N${a}`).join('\n')}
+      }
+      type Query { wide: Wide }
+    `),
+    resolveFeatures({}),
+    fieldPolicies,
+  );
+
+  let expectedCost = 1;
+  for (const [a, b] of pairs) {
+    expectedCost += 3 + weightOf(a) + weightOf(b) + weightOf(a);
+  }
+
+  const document = parse('{ wide { ' + pairs.map((_, i) => `f${i} { v }`).join(' ') + ' } }');
+
+  for (let pass = 0; pass < 3; pass++) {
+    const exact = await execute({
+      schema,
+      document,
+      root: { wide: null },
+      [operationCost]: expectedCost,
+      [validatedDocument]: true,
+    } as RequestWithPolicies);
+    expect(exact).toEqual({ data: { wide: null } });
+
+    const below = await execute({
+      schema,
+      document,
+      root: { wide: null },
+      [operationCost]: expectedCost - 1,
+      [validatedDocument]: true,
+    } as RequestWithPolicies);
+    expect(below.errors).toMatchObject([{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }]);
+  }
+});
