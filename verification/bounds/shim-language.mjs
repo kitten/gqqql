@@ -534,4 +534,62 @@ export function shimLanguageProperties(suite) {
       observe('overCeiling', kind);
     },
   });
+
+  // @ref LLP 0011#lexer-comment-limits
+  property({
+    name: 'shim parser comment ceiling',
+    states: ['atCeiling', 'overCeiling', 'trailing'],
+    ...matrix({
+      entry: ['parse', 'parseValue', 'parseConstValue', 'parseType'],
+      mode: ['native', 'fresh', 'peeked'],
+      limit: [0, 1, 2],
+    }),
+    draws: 0,
+    predicate({ entry, mode, limit }, observe) {
+      const body = {
+        parse: '{ a }',
+        parseValue: '[1]',
+        parseConstValue: '[1]',
+        parseType: '[Int!]',
+      }[entry];
+      const makeOptions = source => {
+        if (mode === 'native') return { maxComments: limit };
+        const lexer = new g.Lexer(source);
+        if (mode === 'peeked') lexer.lookahead();
+        return { lexer, maxComments: limit };
+      };
+      const leading = Array.from({ length: limit }, (_, i) => '# c' + i + '\n').join('');
+      const atSrc = new g.Source(leading + body);
+      assert.ok(g[entry](atSrc, makeOptions(atSrc)));
+      observe('atCeiling', [entry, mode, limit]);
+
+      const overSrc = new g.Source(leading + '# extra\n' + body);
+      const expectedOffset = leading.length;
+      assert.throws(
+        () => g[entry](overSrc, makeOptions(overSrc)),
+        error => {
+          assert.ok(error instanceof g.GraphQLError);
+          assert.equal(error.source, overSrc);
+          assert.match(error.message, /too many comments/);
+          assert.deepEqual(error.positions, [expectedOffset]);
+          return true;
+        },
+      );
+      observe('overCeiling', [entry, mode, limit]);
+
+      const trailSrc = new g.Source(leading + body + ' # tail');
+      const tailOffset = trailSrc.body.lastIndexOf('#');
+      assert.throws(
+        () => g[entry](trailSrc, makeOptions(trailSrc)),
+        error => {
+          assert.ok(error instanceof g.GraphQLError);
+          assert.equal(error.source, trailSrc);
+          assert.match(error.message, /too many comments/);
+          assert.deepEqual(error.positions, [tailOffset]);
+          return true;
+        },
+      );
+      observe('trailing', [entry, mode, limit]);
+    },
+  });
 }

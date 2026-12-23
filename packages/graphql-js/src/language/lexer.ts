@@ -89,6 +89,15 @@ export class Lexer implements LexerInterface {
   }
 
   lookahead(): Token {
+    const limit = this._maxComments ?? Infinity;
+    if (this._commentCount > 0 && this._commentCount > limit) {
+      throw languageSyntaxError(
+        this.source,
+        this.exceedingCommentOffset(limit),
+        'Document contains too many comments.',
+      );
+    }
+
     let token = this.token;
     if (token.kind === TokenKind.EOF) return token;
     do {
@@ -99,12 +108,25 @@ export class Lexer implements LexerInterface {
       }
       token = token.next;
     } while (token.kind === TokenKind.COMMENT);
+
     return token;
+  }
+
+  private exceedingCommentOffset(limit: number): number {
+    let token = this.token;
+    while (token.prev) token = token.prev;
+    let count = 0;
+    for (let cursor: Token | null = token; cursor; cursor = cursor.next) {
+      if (cursor.kind === TokenKind.COMMENT && ++count > limit) return cursor.start;
+    }
+    return this.token.start;
   }
 
   private readToken(start: number): Token {
     const { source } = this;
     const { body } = source;
+    const prevLine = this.line;
+    const prevLineStart = this.lineStart;
     for (
       let ignored = match(ignoredPattern, body, start);
       ignored;
@@ -124,11 +146,16 @@ export class Lexer implements LexerInterface {
       const text = match(commentPattern, body, start)!;
       const invalid = text.search(/[\uD800-\uDFFF]/u);
       if (invalid !== -1) {
+        this.line = prevLine;
+        this.lineStart = prevLineStart;
         throw languageSyntaxError(source, start + invalid, 'Invalid Unicode source character.');
       }
-      if (++this._commentCount > (this._maxComments ?? Infinity)) {
+      if (this._commentCount + 1 > (this._maxComments ?? Infinity)) {
+        this.line = prevLine;
+        this.lineStart = prevLineStart;
         throw languageSyntaxError(source, start, 'Document contains too many comments.');
       }
+      this._commentCount++;
       return createToken(this, TokenKind.COMMENT, start, start + text.length, text.slice(1));
     }
     if (character === '.' && body.startsWith('...', start)) {

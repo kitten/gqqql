@@ -511,6 +511,17 @@ pulls with the signal’s reason.
 Retain pathless native setup errors for returned errors as for thrown
 source failures. Event field failures carry their response path.
 
+### Lexer comment limits
+
+Comments tokenized on a supplied `Lexer` before parser construction count toward
+`maxComments`. When `lookahead()` finds that the accumulated comment count already
+exceeds the configured ceiling (with at least one comment linked), report the
+limit error at the source offset of the first excess comment. When a fresh comment
+read would exceed the ceiling (including negative ceilings on comment-bearing
+sources while accepting comment-free sources), leave the comment unlinked and
+restore the lexer's line tracking so retrying under a higher ceiling preserves
+token coordinates.
+
 ## Verification and completion
 
 Use the workspace-built consumer checks and shim scoreboard (LLP 0013) for observable
