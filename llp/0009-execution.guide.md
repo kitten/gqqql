@@ -759,15 +759,15 @@ observe rejections on same-realm native promises already supplied. Ordinary clea
 one level of an array's own indexed data properties; speculative list projection scans up
 to the GraphQL list nesting depth on bailouts or thrown list probes, deduplicating shared
 nested arrays and promises per cleanup pass (including across promise fulfillment) so repeated
-references cannot multiply work after response limits trip. Up to 1024 non-empty elements with a valid own array `length` descriptor (checking `Array.isArray`
-before any prototype probe), probe indices `0..length-1` by descriptor directly in one pass without
-allocating property-name arrays so short proxies hiding indices from `ownKeys` or ordinary dense
-arrays stay fast and observed; for empty arrays, arrays beyond 1024 elements, or when the own
-`length` descriptor is unavailable, enumerate own canonical array-index property names so sparse
-lists scale with populated entries and spoofed-zero-length proxies are still covered (falling
-back to scanning up to `min(length, 1024)` entries by descriptor if key enumeration throws
-and a valid own `length` descriptor is available, or a bounded 1024-entry prefix when no
-usable `length` descriptor exists).
+references cannot multiply work after response limits trip. Up to 1024 non-empty elements with
+a valid own array `length` descriptor (checking `Array.isArray` before any prototype probe), probe
+indices `0..length-1` by descriptor directly in one pass without allocating property-name arrays so
+short proxies hiding indices from `ownKeys` and ordinary arrays stay fast and observed; for empty
+arrays, arrays beyond 1024 elements, or when the own `length` descriptor is unavailable, enumerate
+own canonical array-index property names so sparse lists scale with populated entries and
+spoofed-zero-length proxies are still covered (falling back to scanning up to `min(length, 1024)`
+entries by descriptor if key enumeration throws and a valid own `length` descriptor is available,
+or a bounded 1024-entry prefix when no usable `length` descriptor exists).
 Proxies hiding configurable indices from `ownKeys` beyond that threshold own those hidden
 promises. Apply the same scan to an array delivered by a discarded native promise even when
 the deadline passed before the resolver returned. For a discarded or

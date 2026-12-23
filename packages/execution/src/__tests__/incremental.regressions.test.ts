@@ -1119,3 +1119,95 @@ it('preserves Promise.resolve.then microtask ordering when an iterator thenable 
     errors: [{ message: 'sibling-rejected', path: ['sibling'] }],
   });
 });
+
+it('bounds async @stream backpressure to streamBatchSize and does not re-read after completion', async () => {
+  const schema = withIncrementalDirectives(
+    buildTestSchema('type Query { items: [Int] slow: Int }'),
+  );
+  let pulls = 0;
+  const iterable = {
+    [Symbol.asyncIterator]() {
+      return {
+        async next() {
+          pulls++;
+          if (pulls > 200) return { done: true as const, value: undefined };
+          return { done: false as const, value: pulls };
+        },
+      };
+    },
+  };
+  const delivery = await executeIncrementally(
+    {
+      schema,
+      document: parse('{ items @stream(initialCount: 0) }'),
+      root: { items: iterable },
+    },
+    { flushWindowMs: 25 },
+  );
+  if (!('next' in delivery)) throw new Error('Expected incremental delivery');
+  const first = await delivery.next();
+  expect(first.done).toBe(false);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  expect(pulls).toBeLessThanOrEqual(65);
+  await delivery.return?.();
+
+  let shortPulls = 0;
+  let releaseSlow!: (value: number) => void;
+  const slow = new Promise<number>(resolve => {
+    releaseSlow = resolve;
+  });
+  const shortIterable = {
+    [Symbol.asyncIterator]() {
+      return {
+        async next() {
+          shortPulls++;
+          if (shortPulls === 1) return { done: false as const, value: 1 };
+          return { done: true as const, value: undefined };
+        },
+      };
+    },
+  };
+  const secondDelivery = await executeIncrementally(
+    {
+      schema,
+      document: parse('{ items @stream(initialCount: 0) ... @defer { slow } }'),
+      root: { items: shortIterable, slow },
+    },
+    { flushWindowMs: 20 },
+  );
+  if (!('next' in secondDelivery)) throw new Error('Expected incremental delivery');
+  await secondDelivery.next();
+  const nextFrame = secondDelivery.next();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  releaseSlow(99);
+  await nextFrame;
+  for await (const _ of secondDelivery) {
+  }
+  expect(shortPulls).toBe(2);
+});
+
+it('quiets rejected promises inside dense arrays exceeding 1024 items on bailout', async () => {
+  const schema = withIncrementalDirectives(
+    buildTestSchema('type Query { items: [Int] fail: Int! }'),
+  );
+  const leaked: unknown[] = [];
+  const onLeak = (cause: unknown) => {
+    leaked.push(cause);
+  };
+  process.on('unhandledRejection', onLeak);
+  try {
+    const dense: unknown[] = Array.from({ length: 4096 }, (_, i) =>
+      i === 4095 ? Promise.reject(new Error('dense-4095')) : i,
+    );
+    const result = await execute({
+      schema,
+      document: parse('{ items fail }'),
+      root: { items: dense, fail: null },
+    });
+    expect(result.data).toBeNull();
+    for (let i = 0; i < 3; i++) await new Promise(resolve => setTimeout(resolve, 0));
+  } finally {
+    process.off('unhandledRejection', onLeak);
+  }
+  expect(leaked).toEqual([]);
+});

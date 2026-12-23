@@ -276,9 +276,22 @@ export class MappedList {
 
 const ignore = () => {};
 
-function isArrayIndex(key: string): boolean {
-  const index = Number(key);
-  return index >>> 0 === index && index !== 0xffffffff && String(index) === key;
+function parseArrayIndex(key: string): number {
+  const len = key.length;
+  if (len === 0 || len > 10) return -1;
+
+  const first = key.charCodeAt(0);
+  if (first < 48 || first > 57) return -1;
+  if (len > 1 && first === 48) return -1;
+
+  let index = first - 48;
+  for (let i = 1; i < len; i++) {
+    const code = key.charCodeAt(i);
+    if (code < 48 || code > 57) return -1;
+    index = index * 10 + (code - 48);
+  }
+
+  return index < 0xffffffff ? index : -1;
 }
 
 const directQuietLength = 1024;
@@ -317,8 +330,8 @@ function quietValue(value: unknown, depth: number, seen?: WeakMap<object, number
         } catch {}
         if (keys) {
           for (let i = 0; i < keys.length; i++) {
-            const key = keys[i];
-            if (isArrayIndex(key)) quietEntry(value, key, depth - 1, seen);
+            const index = parseArrayIndex(keys[i]);
+            if (index >= 0) quietEntry(value, index, depth - 1, seen);
           }
         } else {
           const limit = validLength
@@ -413,6 +426,40 @@ export function pendingPromise<T, U>(
 ): Promise<U> | undefined {
   const firstThen = capturePending(value, depth);
   if (!firstThen) return undefined;
+
+  if (firstThen === Promise.prototype.then && value instanceof Promise) {
+    let nativeCtor = false;
+    try {
+      nativeCtor = (value as { constructor?: unknown }).constructor === Promise;
+    } catch (cause) {
+      try {
+        Promise.prototype.then.call(value, undefined, ignore);
+      } catch {}
+      onReject?.(value);
+      return Promise.reject(cause);
+    }
+    if (nativeCtor) {
+      return Promise.prototype.then.call(
+        value,
+        onReject
+          ? (resolved: T) => {
+              try {
+                return map(resolved);
+              } catch (cause) {
+                onReject(value);
+                throw cause;
+              }
+            }
+          : map,
+        onReject
+          ? (cause: unknown) => {
+              onReject(value);
+              throw cause;
+            }
+          : undefined,
+      ) as Promise<U>;
+    }
+  }
 
   return new Promise<U>((resolve, reject) => {
     const ancestors = new Set<unknown>();

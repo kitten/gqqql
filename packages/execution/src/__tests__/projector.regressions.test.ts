@@ -838,4 +838,24 @@ it('quiets rejected promises past index 255 in discarded proxy arrays whose ownK
   });
   expect(sparseResult.data).toBeNull();
   expect(sparseProbes).toBeLessThanOrEqual(1030);
+
+  let endpointSparseProbes = 0;
+  const endpointSparse = new Array<unknown>(65_536);
+  endpointSparse[0] = 1;
+  endpointSparse[32_768] = 2;
+  endpointSparse[65_535] = 3;
+  const endpointProxy = new Proxy(endpointSparse, {
+    getOwnPropertyDescriptor(obj, prop) {
+      if (prop !== 'length') endpointSparseProbes++;
+      return Reflect.getOwnPropertyDescriptor(obj, prop);
+    },
+  });
+  const endpointResult = await execute({
+    schema: sparseSchema,
+    document: parse('{ root { nums } }'),
+    root: { root: { nums: endpointProxy } },
+    ...{ [responseLimits]: { total: 4, ordinary: 4, introspection: Infinity } },
+  });
+  expect(endpointResult.data).toBeNull();
+  expect(endpointSparseProbes).toBeLessThanOrEqual(10);
 });
