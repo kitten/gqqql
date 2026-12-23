@@ -4,6 +4,12 @@ import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import fc from 'fast-check';
 import { createLoader, lazy } from '@gqqql/execution';
+import {
+  ExecutionDeadline,
+  inputDeadlineExceeded,
+  operationDeadline,
+  returnedErrors,
+} from '@gqqql/execution/internal';
 import * as shim from '@gqqql/graphql-js';
 import { print } from '@gqqql/printer';
 import { createGraphQL } from '@gqqql/runtime';
@@ -638,7 +644,14 @@ function greyboxExecutionAstProperty(property) {
       const openIterators = [];
       const host = genome.host;
 
+      let activeDeadline;
+
+      function tripTightDeadline() {
+        if (activeDeadline && !activeDeadline.expired()) activeDeadline.expire();
+      }
+
       function maybeDelay(index, value) {
+        if (activeDeadline) tripTightDeadline();
         if (host.delay === 'none') return value;
         if (host.delay === 'micro') return Promise.resolve(value);
         return index % 2 === 0 ? Promise.resolve(value) : turn(value);
@@ -684,6 +697,7 @@ function greyboxExecutionAstProperty(property) {
                     tracker.closed = true;
                     return { done: true, value: undefined };
                   }
+                  if (activeDeadline) tripTightDeadline();
                   if (host.fault === 'iterThrow' && i === host.faultAt) {
                     tracker.closed = true;
                     throw new Error('sync iter boom');
@@ -728,6 +742,11 @@ function greyboxExecutionAstProperty(property) {
         };
       }
 
+      const lazyFaultLoader = createLoader({
+        cache: false,
+        batch: keys => keys.map(entry => maybeDelay(entry.index, entry.value)),
+      });
+
       function applyEntryFault(index, value, view) {
         if (host.fault === 'signal' && view?.signal) {
           void view.signal.aborted;
@@ -736,7 +755,7 @@ function greyboxExecutionAstProperty(property) {
         if (host.fault === 'null') return maybeDelay(index, null);
         if (host.fault === 'throw') throw new Error('field throw ' + index);
         if (host.fault === 'reject') return Promise.reject(new Error('field reject ' + index));
-        if (host.fault === 'lazy') return lazy(() => maybeDelay(index, value));
+        if (host.fault === 'lazy') return lazy(lazyFaultLoader, { index, value });
         if (host.fault === 'errorValue') return new Error('returned error ' + index);
         return maybeDelay(index, value);
       }
@@ -748,7 +767,7 @@ function greyboxExecutionAstProperty(property) {
           })
         : undefined;
 
-      function buildRequestAndOptions() {
+      function buildRequestAndOptions({ omitDeadline = false } = {}) {
         const rootValue = {
           ping: 'ok',
           node: makeNode(0),
@@ -791,14 +810,22 @@ function greyboxExecutionAstProperty(property) {
           'Node.child': (src, _a, _c, view) => applyEntryFault(src.id, src.child, view),
           'Leaf.strict': (src, _a, _c, view) => applyEntryFault(src.id, src.strict, view),
         };
+        const deadline =
+          !omitDeadline && host.deadline === 'tight'
+            ? new ExecutionDeadline(undefined, performance.now() + 50)
+            : undefined;
+        activeDeadline = deadline;
+        if (deadline && host.style === 'default' && host.list === 'array') {
+          deadline.expire();
+        }
         const request = {
           schema,
           document,
           variables: genome.vars,
           root: rootValue,
           context: {},
-          returnedErrors: host.returnedErrors,
-          ...(host.deadline === 'tight' ? { deadline: { timeoutMs: 0 } } : {}),
+          [returnedErrors]: host.returnedErrors,
+          ...(deadline ? { [operationDeadline]: deadline } : {}),
         };
         if (host.style === 'plain') request.plainResolvers = plainResolvers;
         else if (host.style === 'rich') request.resolvers = richResolvers;
@@ -813,27 +840,44 @@ function greyboxExecutionAstProperty(property) {
           flushWindowMs: host.flush,
           ...(host.maxPending !== null ? { maxPending: host.maxPending } : {}),
         };
-        return { request, incOptions };
+        return { request, incOptions, deadline };
       }
 
       await withoutUnhandledRejections(async () => {
         const frames = [];
-        const { request, incOptions } = buildRequestAndOptions();
-        const stream = await api.executeIncrementally(request, incOptions);
-        if (Symbol.asyncIterator in stream) {
-          for await (const frame of stream) frames.push(frame);
-        } else {
-          frames.push({ ...stream, hasNext: false });
+        const { request, incOptions, deadline } = buildRequestAndOptions();
+        let inputTimedOut = false;
+        try {
+          const stream = await api.executeIncrementally(request, incOptions);
+          if (Symbol.asyncIterator in stream) {
+            for await (const frame of stream) frames.push(frame);
+          } else {
+            frames.push({ ...stream, hasNext: false });
+          }
+        } catch (error) {
+          if (error === inputDeadlineExceeded) {
+            inputTimedOut = true;
+          } else {
+            throw error;
+          }
+        } finally {
+          deadline?.stop();
+          activeDeadline = undefined;
+        }
+        if (inputTimedOut) {
+          observe('limitOrTimeout', true);
+          for (const it of openIterators) {
+            assert.equal(it.closed, true, 'Leaked open iterator after input deadline');
+          }
+          return;
         }
         const assembled = assembleIncremental(frames);
-        const hasLimitOrTimeout =
-          host.deadline === 'tight' ||
-          host.maxPending !== null ||
-          assembled.errors.some(
-            e =>
-              e.extensions?.code === 'OPERATION_TIMEOUT' ||
-              e.extensions?.code === 'INCREMENTAL_DELIVERY_LIMIT',
-          );
+        const hasLimitOrTimeout = assembled.errors.some(
+          e =>
+            e.extensions?.code === 'OPERATION_TIMEOUT' ||
+            e.extensions?.code === 'OPERATION_LIMIT_EXCEEDED' ||
+            e.extensions?.code === 'INCREMENTAL_DELIVERY_LIMIT',
+        );
         if (hasLimitOrTimeout) {
           observe('limitOrTimeout', true);
         } else {
@@ -845,15 +889,11 @@ function greyboxExecutionAstProperty(property) {
           assert.equal(it.closed, true, 'Leaked open iterator after incremental completion');
         }
 
-        if (
-          !hasLimitOrTimeout &&
-          host.fault === 'none' &&
-          host.deadline === 'none' &&
-          host.maxPending === null
-        ) {
-          const inlined = await api.executeIncrementally(buildRequestAndOptions().request, {
-            inline: true,
-          });
+        if (!hasLimitOrTimeout && assembled.errors.length === 0) {
+          const inlined = await api.executeIncrementally(
+            buildRequestAndOptions({ omitDeadline: true }).request,
+            { inline: true },
+          );
           assert.deepEqual(
             structuredClone(assembled.data),
             structuredClone(inlined.data),
@@ -864,9 +904,10 @@ function greyboxExecutionAstProperty(property) {
             inlined.errors?.length ?? 0,
             'Assembled incremental error count diverged from inline',
           );
-          const warm = await api.executeIncrementally(buildRequestAndOptions().request, {
-            inline: true,
-          });
+          const warm = await api.executeIncrementally(
+            buildRequestAndOptions({ omitDeadline: true }).request,
+            { inline: true },
+          );
           assert.deepEqual(
             structuredClone(warm.data),
             structuredClone(inlined.data),
