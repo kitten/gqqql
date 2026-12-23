@@ -1,5 +1,5 @@
 // @ref LLP 0010#scope
-import { Kind, type SelectionSet, type Directive, type Value } from '@gqqql/ast';
+import { Kind, type SelectionSet, type Directive, type TypeRef, type Value } from '@gqqql/ast';
 import { requiresIncrementalDelivery } from '@gqqql/ast/internal';
 import { replay, summarize, type Summary } from './selection-errors';
 import { checkIncrementalLabel } from './admission';
@@ -16,6 +16,25 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
 
   type Violation = { readonly directive: Directive; readonly isRoot: boolean };
   const fragments: Map<string, Summary<Violation>>[] = [];
+
+  function isBooleanType(type: TypeRef): boolean {
+    const inner = type.kind === Kind.NonNullType ? type.type : type;
+    return inner.kind === Kind.NamedType && inner.name === 'Boolean';
+  }
+
+  function conditionDisabled(directive: Directive, condition: Value | undefined): boolean {
+    const def = context.schema.directives
+      .get(directive.name)
+      ?.arguments.find(arg => arg.name === 'if');
+    const booleanIf = def === undefined || isBooleanType(def.type);
+    if (condition) {
+      return (
+        condition.kind === Kind.Variable ||
+        (booleanIf && (condition.kind !== Kind.Boolean || !condition.value))
+      );
+    }
+    return booleanIf && def?.defaultValue?.kind === Kind.Boolean && !def.defaultValue.value;
+  }
 
   function checkOperation(root: SelectionSet, subscription: boolean): void {
     const operation: Summary<Violation> = { steps: [] };
@@ -36,10 +55,7 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
           if (!isRoot && guarded) continue;
           for (const directive of selection.directives) {
             if (directive.name !== 'defer' && directive.name !== 'stream') continue;
-            if (!isRoot) {
-              const condition = argument(directive, 'if');
-              if (condition && (condition.kind !== Kind.Boolean || !condition.value)) continue;
-            }
+            if (!isRoot && conditionDisabled(directive, argument(directive, 'if'))) continue;
             error({ directive, isRoot });
           }
           if (selection.kind === Kind.FragmentSpread) {
