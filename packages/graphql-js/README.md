@@ -979,9 +979,12 @@ When both spellings are present, `coerceInputValue` takes precedence over
 
 Unwraps lists and non-null types. A null or undefined input returns `undefined`.
 
-### `getNullableType(type: GraphQLType): GraphQLNullableType` · `getNullableType(type: Maybe<GraphQLType>): GraphQLNullableType | undefined`
+### `getNullableType<T extends Maybe<GraphQLType>>(type: T): T extends GraphQLNonNull<infer U> ? U : T extends GraphQLType ? T : undefined`
 
-Removes an outer non-null wrapper if present. A null or undefined input returns `undefined`.
+Removes only the outer non-null wrapper. An input type stays an input type,
+and an output type stays an output type. For example, `[ID!]!` becomes
+`[ID!]`, while `[ID!]` stays unchanged. Passing `null` or `undefined` returns
+`undefined`.
 
 ### `isAbstractType: (type: unknown) => type is GraphQLAbstractType`
 
