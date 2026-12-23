@@ -276,23 +276,76 @@ export class MappedList {
 
 const ignore = () => {};
 
-// @ref LLP 0009#discarded-resolver-values
-export function quiet(value: unknown, depth = 1): void {
+function isArrayIndex(key: string): boolean {
+  const index = Number(key);
+  return index >>> 0 === index && index !== 0xffffffff && String(index) === key;
+}
+
+const directQuietLength = 1024;
+const maxFallbackQuietLength = 1024;
+const nativeThenSource = Function.prototype.toString.call(Promise.prototype.then);
+
+function isNativeThen(then: unknown): boolean {
+  if (then === Promise.prototype.then) return true;
+  if (typeof then !== 'function') return false;
   try {
-    if (value instanceof MappedList) value = value.source;
+    return Function.prototype.toString.call(then) === nativeThenSource;
+  } catch {
+    return false;
+  }
+}
+
+function quietValue(value: unknown, depth: number, seen?: WeakMap<object, number>): void {
+  try {
+    if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return;
     if (depth > 0 && Array.isArray(value)) {
-      const length = value.length;
-      if (typeof length === 'number' && length >>> 0 === length) {
-        for (let index = 0; index < length; index++) {
-          quietEntry(value, index, depth - 1);
+      if (seen) {
+        const previous = seen.get(value);
+        if (previous !== undefined && previous >= depth) return;
+        seen.set(value, depth);
+      }
+      const ownLength = quietEntry(value, 'length', -1);
+      const validLength = typeof ownLength === 'number' && ownLength >>> 0 === ownLength;
+      if (validLength && ownLength > 0 && ownLength <= directQuietLength) {
+        for (let index = 0; index < ownLength; index++) {
+          quietEntry(value, index, depth - 1, seen);
+        }
+      } else {
+        let keys: string[] | undefined;
+        try {
+          keys = Object.getOwnPropertyNames(value);
+        } catch {}
+        if (keys) {
+          for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            if (isArrayIndex(key)) quietEntry(value, key, depth - 1, seen);
+          }
+        } else {
+          const limit = validLength
+            ? Math.min(ownLength, maxFallbackQuietLength)
+            : directQuietLength;
+          for (let index = 0; index < limit; index++) {
+            quietEntry(value, index, depth - 1, seen);
+          }
         }
       }
-    } else if (value instanceof Promise) {
+      return;
+    }
+    if (value instanceof MappedList) {
+      quietValue(value.source, depth, seen);
+      return;
+    }
+    if (value instanceof Promise) {
+      if (seen) {
+        const previous = seen.get(value);
+        if (previous !== undefined && previous >= depth) return;
+        seen.set(value, depth);
+      }
       void Promise.prototype.then.call(
         value,
         depth > 0
           ? result => {
-              quiet(result, depth);
+              quietValue(result, depth, seen);
             }
           : undefined,
         ignore,
@@ -301,19 +354,173 @@ export function quiet(value: unknown, depth = 1): void {
   } catch {}
 }
 
-export function quietEntry(entries: readonly unknown[], index: number, depth = 1): void {
+// @ref LLP 0009#discarded-resolver-values
+export function quiet(value: unknown, depth = 1, seen?: WeakMap<object, number>): void {
+  quietValue(value, depth, seen ?? (depth > 1 ? new WeakMap() : undefined));
+}
+
+export function quietEntry(
+  entries: object,
+  index: PropertyKey,
+  depth = 1,
+  seen?: WeakMap<object, number>,
+): unknown {
   try {
     const descriptor = Object.getOwnPropertyDescriptor(entries, index);
-    if (descriptor && 'value' in descriptor) quiet(descriptor.value, depth);
+    if (descriptor && 'value' in descriptor) {
+      if (depth >= 0) quietValue(descriptor.value, depth, seen);
+      return descriptor.value;
+    }
   } catch {}
+  return undefined;
 }
+
+let captureThen = false;
+let capturedThen: ((...args: never[]) => unknown) | undefined;
 
 export function pending<T>(value: PromiseOrValue<T>, depth = 1): value is PromiseLike<T> {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
   try {
-    return typeof (value as PromiseLike<T>).then === 'function';
+    const then = (value as PromiseLike<T>).then;
+    if (typeof then !== 'function') return false;
+    if (captureThen) capturedThen = then as (...args: never[]) => unknown;
+    return true;
   } catch (cause) {
     quiet(value, depth);
     throw cause;
   }
+}
+
+function capturePending(
+  value: unknown,
+  depth: number,
+): ((...args: never[]) => unknown) | undefined {
+  const previous = captureThen;
+  captureThen = true;
+  try {
+    return pending(value, depth) ? capturedThen : undefined;
+  } finally {
+    captureThen = previous;
+    capturedThen = undefined;
+  }
+}
+
+export function pendingPromise<T, U>(
+  value: PromiseOrValue<T>,
+  map: (resolved: T) => U,
+  depth = 1,
+  onReject?: (candidate: unknown) => void,
+): Promise<U> | undefined {
+  const firstThen = capturePending(value, depth);
+  if (!firstThen) return undefined;
+
+  return new Promise<U>((resolve, reject) => {
+    const ancestors = new Set<unknown>();
+    const failAll = (cause: unknown, extra?: unknown) => {
+      if (extra !== undefined) onReject?.(extra);
+      for (const candidate of ancestors) onReject?.(candidate);
+      reject(cause);
+    };
+    const adopt = (candidate: unknown, knownThen?: (...args: never[]) => unknown): void => {
+      if (ancestors.has(candidate)) {
+        queueMicrotask(() => failAll(new TypeError('Chaining cycle detected for promise.')));
+        return;
+      }
+      let then = knownThen;
+      if (!then) {
+        try {
+          then = capturePending(candidate, depth);
+        } catch (cause) {
+          queueMicrotask(() => failAll(cause, candidate));
+          return;
+        }
+        if (!then) {
+          queueMicrotask(() => {
+            try {
+              resolve(map(candidate as T));
+            } catch (cause) {
+              failAll(cause);
+            }
+          });
+          return;
+        }
+      }
+      ancestors.add(candidate);
+
+      let settled = false;
+      const fail = (cause: unknown) => {
+        if (settled) return;
+        settled = true;
+        failAll(cause);
+      };
+      const failDeferred = (cause: unknown) => {
+        if (settled) return;
+        settled = true;
+        queueMicrotask(() => failAll(cause));
+      };
+      let isPromise = false;
+      if (knownThen !== undefined) {
+        try {
+          isPromise = candidate instanceof Promise;
+        } catch {}
+      }
+      let direct = false;
+      if (knownThen !== undefined && (isPromise || isNativeThen(then))) {
+        try {
+          direct = (candidate as { constructor?: unknown }).constructor === Promise;
+        } catch (cause) {
+          try {
+            Promise.prototype.then.call(candidate, undefined, ignore);
+          } catch {}
+          fail(cause);
+          return;
+        }
+      }
+      if (isNativeThen(then)) {
+        const subscribeNative = () => {
+          try {
+            Promise.prototype.then.call(
+              candidate,
+              resolved => {
+                if (settled) return;
+                settled = true;
+                const finish = () => {
+                  try {
+                    resolve(map(resolved as T));
+                  } catch (cause) {
+                    failAll(cause);
+                  }
+                };
+                if (direct) finish();
+                else queueMicrotask(finish);
+              },
+              direct ? fail : failDeferred,
+            );
+          } catch (cause) {
+            if (direct) fail(cause);
+            else failDeferred(cause);
+          }
+        };
+        if (direct) subscribeNative();
+        else queueMicrotask(subscribeNative);
+        return;
+      }
+      queueMicrotask(() => {
+        try {
+          Reflect.apply(then, candidate, [
+            (next: unknown) => {
+              if (settled) return;
+              settled = true;
+              adopt(next);
+            },
+            failDeferred,
+          ]);
+        } catch (cause) {
+          failDeferred(cause);
+        }
+      });
+    };
+
+    adopt(value, firstThen);
+  });
 }

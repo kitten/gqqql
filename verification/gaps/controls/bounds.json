@@ -398,8 +398,8 @@
   {
     "id": "native-promises-only",
     "source": "packages/execution/src/resolver-values.ts",
-    "find": "return typeof (value as PromiseLike<T>).then === 'function';",
-    "replace": "return value instanceof Promise;",
+    "find": "const then = (value as PromiseLike<T>).then;\n    if (typeof then !== 'function') return false;",
+    "replace": "if (!(value instanceof Promise)) return false;\n    const then = Promise.prototype.then;",
     "author": "gqqql verification",
     "intent": "Skip subscription to non-native thenable resolver results",
     "witness": "bounds-execution-mixed-rows > seed 20604 input 0"

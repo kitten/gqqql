@@ -85,55 +85,83 @@ export const enum ProjectionFlags {
   AsyncLists = 2,
 }
 
+function listDepth(output: Output): number {
+  let depth = 0;
+  for (let current: Output = output; current.kind === OutputKind.List; current = current.item) {
+    depth++;
+  }
+  return depth;
+}
+
+function quietProjection(output: Output, value: unknown): void {
+  quiet(value, output.kind === OutputKind.List ? listDepth(output) : 0);
+}
+
 export function project(
   output: Output,
   value: unknown,
   flags: number,
   budget?: ProjectionBudget,
   enums?: EnumMappings,
+  nestedList?: boolean,
 ): unknown {
   if (value == null) return output.required ? bail : null;
   const kind = output.kind;
   if (typeof value === 'object') {
-    if (
-      (kind !== OutputKind.List && kind !== OutputKind.Object) ||
-      isFieldFailure(value) ||
-      isLazy(value) ||
-      pending(value) ||
-      (flags & ProjectionFlags.ReturnedErrors && value instanceof Error)
-    ) {
-      quiet(value, 0);
-      return bail;
-    }
-    if (kind === OutputKind.List) {
+    try {
       if (
-        !Array.isArray(value) ||
-        (flags & ProjectionFlags.AsyncLists &&
-          typeof (value as Partial<AsyncIterable<unknown>>)[Symbol.asyncIterator] === 'function') ||
-        !(Symbol.iterator in value) ||
-        value[Symbol.iterator] !== arrayIterator
+        (kind !== OutputKind.List && kind !== OutputKind.Object) ||
+        isFieldFailure(value) ||
+        isLazy(value) ||
+        pending(value, 0) ||
+        (flags & ProjectionFlags.ReturnedErrors && value instanceof Error)
       ) {
+        if (!nestedList || kind !== OutputKind.List) quietProjection(output, value);
+        else if (!Array.isArray(value)) quiet(value, 0);
         return bail;
       }
+      if (kind === OutputKind.List) {
+        if (
+          !Array.isArray(value) ||
+          (flags & ProjectionFlags.AsyncLists &&
+            typeof (value as Partial<AsyncIterable<unknown>>)[Symbol.asyncIterator] ===
+              'function') ||
+          !(Symbol.iterator in value) ||
+          value[Symbol.iterator] !== arrayIterator
+        ) {
+          if (!nestedList) quietProjection(output, value);
+          return bail;
+        }
 
-      const length = value.length;
-      if (!Number.isSafeInteger(length) || length < 0) return bail;
+        const length = value.length;
+        if (!Number.isSafeInteger(length) || length < 0) {
+          if (!nestedList) quietProjection(output, value);
+          return bail;
+        }
 
-      if (
-        budget &&
-        ((budget.total -= length) < 0 || (output.chargeItems && (budget.ordinary -= length) < 0))
-      ) {
-        return bail;
+        if (
+          budget &&
+          ((budget.total -= length) < 0 || (output.chargeItems && (budget.ordinary -= length) < 0))
+        ) {
+          if (!nestedList) quietProjection(output, value);
+          return bail;
+        }
+
+        const results = new Array<unknown>(Math.min(length, 65536));
+        for (let i = 0; i < length; i++) {
+          const result = project(output.item, value[i], flags, budget, enums, true);
+          if (result === bail) {
+            if (!nestedList) quietProjection(output, value);
+            return bail;
+          }
+          results[i] = result;
+        }
+
+        return results;
       }
-
-      const results = new Array<unknown>(Math.min(length, 65536));
-      for (let i = 0; i < length; i++) {
-        const result = project(output.item, value[i], flags, budget, enums);
-        if (result === bail) return bail;
-        results[i] = result;
-      }
-
-      return results;
+    } catch (cause) {
+      if (!nestedList || kind !== OutputKind.List) quietProjection(output, value);
+      throw cause;
     }
     if (
       budget &&
@@ -150,8 +178,9 @@ export function project(
       let field = fields[index++];
       if (field.output.kind === OutputKind.String) {
         const value = source[field.name];
-        data[field.key] =
-          value == null && !field.output.required ? null : canonicalStringResult(value);
+        if (typeof value === 'string') data[field.key] = canonicalStringResult(value);
+        else if (value == null && !field.output.required) data[field.key] = null;
+        else return bailValue(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
       } else if (!store(data, field, source[field.name], flags, budget, enums)) {
@@ -161,8 +190,9 @@ export function project(
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
         const value = source[field.name];
-        data[field.key] =
-          value == null && !field.output.required ? null : canonicalStringResult(value);
+        if (typeof value === 'string') data[field.key] = canonicalStringResult(value);
+        else if (value == null && !field.output.required) data[field.key] = null;
+        else return bailValue(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
       } else if (!store(data, field, source[field.name], flags, budget, enums)) {
@@ -172,8 +202,9 @@ export function project(
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
         const value = source[field.name];
-        data[field.key] =
-          value == null && !field.output.required ? null : canonicalStringResult(value);
+        if (typeof value === 'string') data[field.key] = canonicalStringResult(value);
+        else if (value == null && !field.output.required) data[field.key] = null;
+        else return bailValue(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
       } else if (!store(data, field, source[field.name], flags, budget, enums)) {
@@ -183,8 +214,9 @@ export function project(
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
         const value = source[field.name];
-        data[field.key] =
-          value == null && !field.output.required ? null : canonicalStringResult(value);
+        if (typeof value === 'string') data[field.key] = canonicalStringResult(value);
+        else if (value == null && !field.output.required) data[field.key] = null;
+        else return bailValue(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
       } else if (!store(data, field, source[field.name], flags, budget, enums)) {
@@ -194,8 +226,9 @@ export function project(
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
         const value = source[field.name];
-        data[field.key] =
-          value == null && !field.output.required ? null : canonicalStringResult(value);
+        if (typeof value === 'string') data[field.key] = canonicalStringResult(value);
+        else if (value == null && !field.output.required) data[field.key] = null;
+        else return bailValue(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
       } else if (!store(data, field, source[field.name], flags, budget, enums)) {
@@ -205,8 +238,9 @@ export function project(
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
         const value = source[field.name];
-        data[field.key] =
-          value == null && !field.output.required ? null : canonicalStringResult(value);
+        if (typeof value === 'string') data[field.key] = canonicalStringResult(value);
+        else if (value == null && !field.output.required) data[field.key] = null;
+        else return bailValue(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
       } else if (!store(data, field, source[field.name], flags, budget, enums)) {
@@ -216,8 +250,9 @@ export function project(
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
         const value = source[field.name];
-        data[field.key] =
-          value == null && !field.output.required ? null : canonicalStringResult(value);
+        if (typeof value === 'string') data[field.key] = canonicalStringResult(value);
+        else if (value == null && !field.output.required) data[field.key] = null;
+        else return bailValue(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
       } else if (!store(data, field, source[field.name], flags, budget, enums)) {
@@ -227,8 +262,9 @@ export function project(
       field = fields[index++];
       if (field.output.kind === OutputKind.String) {
         const value = source[field.name];
-        data[field.key] =
-          value == null && !field.output.required ? null : canonicalStringResult(value);
+        if (typeof value === 'string') data[field.key] = canonicalStringResult(value);
+        else if (value == null && !field.output.required) data[field.key] = null;
+        else return bailValue(value);
       } else if (field.output.kind === OutputKind.Typename) {
         data[field.key] = field.output.value;
       } else if (!store(data, field, source[field.name], flags, budget, enums)) {
@@ -257,6 +293,11 @@ export function project(
   }
 }
 
+function bailValue(value: unknown): typeof bail {
+  quiet(value, 0);
+  return bail;
+}
+
 function store(
   data: Record<string, unknown>,
   field: Instruction,
@@ -271,14 +312,17 @@ function store(
     data[key] = null;
     return true;
   }
+  if (output.kind === OutputKind.List || output.kind === OutputKind.Object) {
+    const result = project(output, value, flags, budget, enums);
+    if (result === bail) return false;
+    data[key] = result;
+    return true;
+  }
+  if (typeof value === 'object') {
+    quiet(value, 0);
+    return false;
+  }
   switch (output.kind) {
-    case OutputKind.List:
-    case OutputKind.Object: {
-      const result = project(output, value, flags, budget, enums);
-      if (result === bail) return false;
-      data[key] = result;
-      break;
-    }
     case OutputKind.Boolean:
       data[key] = canonicalBooleanResult(value);
       break;

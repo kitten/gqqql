@@ -162,7 +162,7 @@ Keep execution caches private. Recompute variables, arguments, conditional inclu
 abstract-type resolution, deadlines, cancellation and response state.
 For incremental documents, recipes may additionally retain fixed
 incremental field partitions and deferred scopes (when neither inclusion
-nor `@defer` directives depend on variables) within the same per-document
+nor any `@defer` argument literal depends on variables) within the same per-document
 byte budget. Collect scopes that cross a parameterized spread per request,
 including omitted arguments with defaults. Keep fixed parents and bind
 locals anew. For ordinary queries without fragment bindings, a flat root
@@ -755,15 +755,38 @@ result coercion or registering pending work. On event timeout, release any
 overlapping source pull while delivering the timeout in order.
 
 When abort, deadline, failed thenable inspection or null propagation discards a resolver result,
-observe rejections on same-realm native promises already supplied. Scan
-one level of an array's own indexed data properties. Apply the same
-scan to an array delivered by a discarded native promise even when
+observe rejections on same-realm native promises already supplied. Ordinary cleanup scans
+one level of an array's own indexed data properties; speculative list projection scans up
+to the GraphQL list nesting depth on bailouts or thrown list probes, deduplicating shared
+nested arrays and promises per cleanup pass (including across promise fulfillment) so repeated
+references cannot multiply work after response limits trip. Up to 1024 non-empty elements with a valid own array `length` descriptor (checking `Array.isArray`
+before any prototype probe), probe indices `0..length-1` by descriptor directly in one pass without
+allocating property-name arrays so short proxies hiding indices from `ownKeys` or ordinary dense
+arrays stay fast and observed; for empty arrays, arrays beyond 1024 elements, or when the own
+`length` descriptor is unavailable, enumerate own canonical array-index property names so sparse
+lists scale with populated entries and spoofed-zero-length proxies are still covered (falling
+back to scanning up to `min(length, 1024)` entries by descriptor if key enumeration throws
+and a valid own `length` descriptor is available, or a bounded 1024-entry prefix when no
+usable `length` descriptor exists).
+Proxies hiding configurable indices from `ownKeys` beyond that threshold own those hidden
+promises. Apply the same scan to an array delivered by a discarded native promise even when
 the deadline passed before the resolver returned. For a discarded or
 malformed batch or loader array, apply the same rule to each result.
+For `ListCursor`, inspect a synchronous or thenable iterator result's `then` and `done`
+properties at most once per step (checking captured `then` identity before native
+classification so proxy `getPrototypeOf` traps do not reject custom thenables, accepting
+same-realm and cross-realm native promise fulfillments into a `CursorStep` before resolving
+the engine-owned promise so fulfilled steps are not re-inspected, retaining nested
+assimilation candidates for cleanup, and preserving receiver and asynchronous scheduling
+for custom thenables), keep `value` lazy until consumed (or once on deadline-abandoned late
+stream pulls per LLP 0010), account for terminal synchronous pulls in deadline checks
+without reading `value`, and observe any own data-property native promise on `value`
+(including callable iterator results and throwing `value` proxy traps) if `then`, `done`,
+`value`, or thenable assimilation fails.
 When a loader returns, read a row only if it still has a live subscriber.
 Retire abandoned slots without caching or projecting their values.
 Isolate descriptor failures per entry. Skip accessors, inherited entries,
-arbitrary thenables and deeper nesting. Resolver code owns promises
+arbitrary thenables and nesting beyond the active cleanup depth. Resolver code owns promises
 hidden behind those boundaries.
 
 On early list exit observe the item already pulled. Scan stored array
