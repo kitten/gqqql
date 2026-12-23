@@ -1,5 +1,5 @@
 // @ref LLP 0011#dispatch-for-specified-validation-rules
-import { Kind, type Directive, type SelectionSet } from '@gqqql/ast';
+import { Kind, type Directive, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
 import { configured, on, replay, summarize, type Summary } from '@gqqql/validation/internal';
 
 function guarded(directive: Directive): boolean {
@@ -16,6 +16,25 @@ export const incrementalDeliveryRule = configured(
     type Violation = { readonly directive: Directive; readonly nested: boolean };
     const fragments: Partial<Record<Scope, Map<string, Summary<Violation>>>> = {};
 
+    function isBooleanType(type: TypeRef): boolean {
+      const inner = type.kind === Kind.NonNullType ? type.type : type;
+      return inner.kind === Kind.NamedType && inner.name === 'Boolean';
+    }
+
+    function conditionDisabled(directive: Directive, condition: Value | undefined): boolean {
+      const def = context.schema.directives
+        .get(directive.name)
+        ?.arguments.find(arg => arg.name === 'if');
+      const booleanIf = def === undefined || isBooleanType(def.type);
+      if (condition) {
+        return (
+          condition.kind === Kind.Variable ||
+          (booleanIf && (condition.kind !== Kind.Boolean || !condition.value))
+        );
+      }
+      return booleanIf && def?.defaultValue?.kind === Kind.Boolean && !def.defaultValue.value;
+    }
+
     function checkSelections(set: SelectionSet, scope: Scope) {
       const operation: Summary<Violation> = { steps: [] };
       summarize({ set, scope }, operation, ({ set, scope }, _summary, inline, spread, error) => {
@@ -25,9 +44,14 @@ export const incrementalDeliveryRule = configured(
           if (!descend && scope === 'nested') continue;
           for (const directive of selection.directives) {
             if (directive.name !== 'stream' && directive.name !== 'defer') continue;
-            if (scope === 'nested') {
-              const condition = directive.arguments.find(arg => arg.name === 'if')?.value;
-              if (condition && (condition.kind !== Kind.Boolean || !condition.value)) continue;
+            if (
+              scope === 'nested' &&
+              conditionDisabled(
+                directive,
+                directive.arguments.find(arg => arg.name === 'if')?.value,
+              )
+            ) {
+              continue;
             }
             error({ directive, nested: scope === 'nested' });
           }
