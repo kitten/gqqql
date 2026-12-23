@@ -738,3 +738,73 @@ test('validates @stream(if: false) on explicit runtime subscribe while SSE and W
     socket.closed();
   }
 });
+
+test('request and subscription preparation aborts keep fixed public messages under masking and preserve abort cause', async () => {
+  const { responseErrorCause } = await import('@gqqql/errors');
+  const { markSafeError } = await import('../index');
+  const abortSchema = ordinary.schemaFromSDL(`
+    scalar Tag
+    type Query { echo(tag: Tag): String }
+    type Subscription { ping(tag: Tag): String }
+  `);
+
+  const reqController = new AbortController();
+  const safeReason = markSafeError(new Error('private-safe-abort-reason'));
+  const runner = ordinary.createRunner({
+    schema: abortSchema,
+    scalars: new Map([
+      [
+        'Tag',
+        {
+          coerceInput(value: unknown) {
+            reqController.abort(safeReason);
+            return value;
+          },
+        },
+      ],
+    ]),
+    resolvers: { 'Query.echo': (_p, args) => String(args.tag) },
+  });
+  const reqOutcome = await runner.run(
+    {
+      query: 'query($t: Tag) { echo(tag: $t) }',
+      variables: { t: 'x' },
+    },
+    { signal: reqController.signal },
+  );
+  expect(reqOutcome.result).toEqual({
+    data: null,
+    errors: [{ message: 'Execution was aborted.' }],
+  });
+  expect(responseErrorCause(reqOutcome.result.errors![0])).toBe(safeReason);
+
+  const subController = new AbortController();
+  const subReason = new Error('private-sub-abort-reason');
+  const subResult = await ordinary.subscribe({
+    schema: abortSchema,
+    document: ordinary.parse('subscription($t: Tag) { ping(tag: $t) }'),
+    variables: { t: 'x' },
+    signal: subController.signal,
+    scalars: new Map([
+      [
+        'Tag',
+        {
+          coerceInput(value: unknown) {
+            subController.abort(subReason);
+            return value;
+          },
+        },
+      ],
+    ]),
+    subscribeResolvers: {
+      'Subscription.ping': async function* () {
+        yield { ping: 'ok' };
+      },
+    },
+  });
+  expect('errors' in subResult).toBe(true);
+  if ('errors' in subResult) {
+    expect(subResult.errors).toEqual([{ message: 'Subscription was aborted.' }]);
+    expect(responseErrorCause(subResult.errors[0])).toBe(subReason);
+  }
+});

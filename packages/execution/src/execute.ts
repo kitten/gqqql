@@ -8,7 +8,7 @@ import {
   type ExecutionIntegrationOptions,
 } from './integration';
 import { Kind, type Operation } from '@gqqql/ast';
-import { formatError, type ErrorRecord } from '@gqqql/errors';
+import { formatError, markSafeError, type ErrorRecord } from '@gqqql/errors';
 import {
   schemaForUse,
   schemaProfile,
@@ -701,10 +701,12 @@ export function executeValidated<Context>(
       return {
         data: null,
         errors: [
-          formatError({
-            message: 'Execution was aborted.',
-            cause: cancellation?.aborted ? cancellation.reason : undefined,
-          }),
+          markSafeError(
+            formatError({
+              message: 'Execution was aborted.',
+              cause: cancellation?.aborted ? cancellation.reason : undefined,
+            }),
+          ),
         ],
       };
     }
@@ -777,6 +779,16 @@ function prepareSubscription<Context>(
   const asyncLists = schemaProfile(eventSchema)?.incrementalDelivery === true;
   const sourceFailure = (cause: unknown): RequestError =>
     requestError([{ message: message(cause), cause }]);
+  const subscriptionAborted = (): RequestError => ({
+    errors: [
+      markSafeError(
+        formatError({
+          message: 'Subscription was aborted.',
+          cause: request.signal?.aborted ? request.signal.reason : undefined,
+        }),
+      ),
+    ],
+  });
   let prepared: ReturnType<typeof prepareEventOperation<Context>>;
   let fields: readonly FieldPlan[];
   try {
@@ -810,13 +822,13 @@ function prepareSubscription<Context>(
       undefined,
       stopped,
     );
-    if (stopReason === 'abort') return sourceFailure('Subscription was aborted.');
+    if (stopReason === 'abort') return subscriptionAborted();
     if (stopReason === 'timeout') return { errors: [deadlineError] };
     if (fields.length !== 1 || fields[0].coordinate === undefined) {
       throw requestProblem('A subscription must select exactly one non-meta root field.');
     }
   } catch (error) {
-    if (error === requestAborted) return sourceFailure('Subscription was aborted.');
+    if (error === requestAborted) return subscriptionAborted();
     if (error === inputDeadlineExceeded) return { errors: [deadlineError] };
     if (error instanceof FragmentArgumentError) return requestError([error.error]);
     if (!isRequestProblem(error)) throw error;
@@ -912,7 +924,7 @@ function prepareSubscription<Context>(
     }
   };
   try {
-    if (signal?.aborted) return sourceFailure('Subscription was aborted.');
+    if (signal?.aborted) return subscriptionAborted();
     const resolve =
       lookup(request.subscribeResolvers, field.coordinate!) ??
       request.fallbackSubscribeResolver ??

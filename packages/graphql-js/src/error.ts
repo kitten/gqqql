@@ -6,7 +6,7 @@ import {
   type ErrorRecord,
   type ResponseError,
 } from '@gqqql/errors';
-import { wrappedErrorCause } from '@gqqql/errors/internal';
+import { safeError, wrappedErrorCause } from '@gqqql/errors/internal';
 import type { ASTNode, Source, SourceLocation } from './language/index';
 import { getLocation, sourceLine } from './language/source';
 
@@ -341,6 +341,27 @@ export function fromResponseError(
   error: ResponseError,
   cause = responseErrorCause(error),
 ): GraphQLError {
+  const safe = safeError(error);
+  if (safe) {
+    const extensions = safe.extensions
+      ? Object.assign(Object.create(null), safe.extensions)
+      : Object.create(null);
+    const originalError =
+      cause instanceof Error
+        ? cause
+        : cause !== undefined || error.path !== undefined
+          ? new Error(safe.message, { cause })
+          : undefined;
+    const result = new GraphQLError(safe.message, {
+      path: error.path,
+      extensions,
+      cause,
+      originalError,
+    });
+    if (error.locations) replaceLocations.call(result, error.locations);
+    return result;
+  }
+
   const wrapped = wrappedErrorCause(cause);
   if (wrapped instanceof GraphQLError) return scalarError(error, wrapped);
   if (cause instanceof GraphQLError && hasCoercionPath(error, cause)) {

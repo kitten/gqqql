@@ -2663,3 +2663,48 @@ test('combines parser controls with reusable validation and per-execution variab
     });
   }
 });
+
+test('aborted subscriptions do not leak private GraphQLError abort metadata through the shim', async () => {
+  const schema = buildSchema('type Query { ok: Int } type Subscription { tick: Int }');
+  const controller = new AbortController();
+  const reason = new GraphQLError('internal-abort', {
+    source: new Source('subscription { tick }'),
+    positions: [15],
+    extensions: { secret: 'do-not-expose' },
+  });
+  controller.abort(reason);
+  const result = await subscribe({
+    schema,
+    document: parse('subscription { tick }'),
+    abortSignal: controller.signal,
+    subscribeFieldResolver: async function* () {
+      yield { tick: 1 };
+    },
+  });
+  expect('errors' in result).toBe(true);
+  if ('errors' in result && result.errors) {
+    expect(JSON.parse(JSON.stringify(result))).toEqual({
+      errors: [{ message: 'Subscription was aborted.' }],
+    });
+    expect(result.errors[0].cause).toBe(reason);
+    expect(Object.keys(result.errors[0].extensions)).toEqual([]);
+    expect(result.errors[0].locations).toBeUndefined();
+  }
+
+  const strController = new AbortController();
+  strController.abort('string-abort-reason');
+  const strResult = await subscribe({
+    schema,
+    document: parse('subscription { tick }'),
+    abortSignal: strController.signal,
+    subscribeFieldResolver: async function* () {
+      yield { tick: 1 };
+    },
+  });
+  expect('errors' in strResult).toBe(true);
+  if ('errors' in strResult && strResult.errors) {
+    expect(strResult.errors[0].cause).toBe('string-abort-reason');
+    expect(strResult.errors[0].originalError).toBeInstanceOf(Error);
+    expect(strResult.errors[0].originalError?.cause).toBe('string-abort-reason');
+  }
+});
