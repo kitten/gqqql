@@ -342,3 +342,113 @@ test('keeps fallback snapshots local across overlapping concrete routes', async 
   expect(await first).toEqual({ data: { row: { n: 7 } } });
   expect(await second).toEqual({ data: { row: { n: 42 } } });
 });
+
+test('quiets pending predicate rejections when a later isTypeOf throws synchronously', async () => {
+  const schema = buildSchema(
+    'union Item = A | B type A { a: Int } type B { b: Int } type Query { item: Item }',
+  );
+  const a = schema.getType('A') as GraphQLObjectType;
+  const b = schema.getType('B') as GraphQLObjectType;
+  a.isTypeOf = () => Promise.reject(new Error('errA'));
+  b.isTypeOf = () => {
+    throw new Error('errB');
+  };
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const result = await execute({
+      schema,
+      document: parse('{ item { __typename } }'),
+      rootValue: { item: {} },
+    });
+    expect(result.data).toEqual({ item: null });
+    expect(result.errors?.[0]).toMatchObject({
+      message: 'errB',
+      path: ['item'],
+    });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test('preserves original isTypeOf throw and quiets rejections even if an earlier check throws on then lookup', async () => {
+  const schema = buildSchema(
+    'union Item = A | B | C type A { a: Int } type B { b: Int } type C { c: Int } type Query { item: Item }',
+  );
+  const a = schema.getType('A') as GraphQLObjectType;
+  const b = schema.getType('B') as GraphQLObjectType;
+  const c = schema.getType('C') as GraphQLObjectType;
+  a.isTypeOf = () =>
+    ({
+      get then() {
+        throw new Error('then-getter-boom');
+      },
+    }) as unknown as boolean;
+  b.isTypeOf = () => Promise.reject(new Error('errB'));
+  c.isTypeOf = () => {
+    throw new Error('errC');
+  };
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const result = await execute({
+      schema,
+      document: parse('{ item { __typename } }'),
+      rootValue: { item: {} },
+    });
+    expect(result.data).toEqual({ item: null });
+    expect(result.errors?.[0]).toMatchObject({
+      message: 'errC',
+      path: ['item'],
+    });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+
+  const schema2 = buildSchema(
+    'union Item = A | B type A { a: Int } type B { b: Int } type Query { item: Item }',
+  );
+  const a2 = schema2.getType('A') as GraphQLObjectType;
+  const b2 = schema2.getType('B') as GraphQLObjectType;
+  a2.isTypeOf = () =>
+    ({
+      get then() {
+        throw new Error('post-loop-then-boom');
+      },
+    }) as unknown as boolean;
+  b2.isTypeOf = () => Promise.reject(new Error('post-loop-errB'));
+
+  const unhandled2: unknown[] = [];
+  const onUnhandled2 = (reason: unknown) => {
+    unhandled2.push(reason);
+  };
+  process.on('unhandledRejection', onUnhandled2);
+  try {
+    const result = await execute({
+      schema: schema2,
+      document: parse('{ item { __typename } }'),
+      rootValue: { item: {} },
+    });
+    expect(result.data).toEqual({ item: null });
+    expect(result.errors?.[0]).toMatchObject({
+      message: 'post-loop-then-boom',
+      path: ['item'],
+    });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(unhandled2).toEqual([]);
+  } finally {
+    process.off('unhandledRejection', onUnhandled2);
+  }
+});

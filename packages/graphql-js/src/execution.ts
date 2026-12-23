@@ -241,21 +241,31 @@ function resolveByPredicate(
     const possible = types ?? info.schema.getPossibleTypes(abstract);
     let first = -1;
     let checks: PromiseOrValue<boolean>[] | undefined;
-    for (let i = 0; i < possible.length; i++) {
-      const type = possible[i];
-      const result =
-        (types
-          ? hooks?.[type.name]?.(value, context, info)
-          : type.isTypeOf?.(value, context, info)) ?? false;
-      if (result === true && first < 0) first = i;
-      if (typeof result !== 'boolean') {
-        (checks ??= new Array(possible.length).fill(false))[i] = result;
+    try {
+      for (let i = 0; i < possible.length; i++) {
+        const type = possible[i];
+        const result =
+          (types
+            ? hooks?.[type.name]?.(value, context, info)
+            : type.isTypeOf?.(value, context, info)) ?? false;
+        if (result === true && first < 0) first = i;
+        if (typeof result !== 'boolean') {
+          (checks ??= new Array(possible.length).fill(false))[i] = result;
+        }
       }
+      if (!checks?.some(pending)) return possible[first]?.name;
+      if (first >= 0) checks[first] = true;
+      return Promise.all(checks).then(success => possible[success.indexOf(true)]?.name);
+    } catch (error) {
+      if (checks) {
+        for (const check of checks) {
+          try {
+            if (pending(check)) Promise.resolve(check).catch(() => undefined);
+          } catch {}
+        }
+      }
+      throw error;
     }
-
-    if (!checks?.some(pending)) return possible[first]?.name;
-    if (first >= 0) checks[first] = true;
-    return Promise.all(checks).then(success => possible[success.indexOf(true)]?.name);
   };
 }
 
