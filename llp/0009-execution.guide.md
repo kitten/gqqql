@@ -306,6 +306,12 @@ nested and deferred steps for adapter-prepared defaults. It lets the shim
 preserve a null scalar result from a non-null default input as described
 in [LLP 0011](0011-graphql-js-shim.guide.md#variable-and-argument-adaptation).
 Native defaults, raw null checks and OneOf checks retain their usual rules.
+A variable plan may additionally reject a selected OneOf member whose
+application mapping produces null. Check this while completing the input
+object, including deferred completion and nested defaults, before returning
+request variables. Keep public enum names in the native record. Leave
+field argument projection and ordinary native compilers independent of
+the request's mapping check.
 Share schema-derived coercion programs only with their existing schema or
 plan owner. Bind custom scalar hooks to the current execution or delivery.
 Read the last supplied occurrence on unchecked documents, apply defaults

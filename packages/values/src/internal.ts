@@ -2,6 +2,7 @@ export { resolveEnumValues, type EnumMappings } from './enums';
 export {
   prepareDefault,
   completeDefault,
+  isNullOneOfVariable,
   InternalDefault,
   inputPlan,
   InputPlan,

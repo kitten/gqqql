@@ -7,10 +7,11 @@ import {
   compileVariableArguments,
   coerceVariableArguments,
   isConstant,
+  isNullOneOfVariable,
   prepareDefault,
   completeDefault,
 } from '../internal';
-import { Kind } from '@gqqql/ast';
+import { Kind, type TypeRef } from '@gqqql/ast';
 import { parse, parseType, parseValue } from '@gqqql/query-parser';
 import { rootType, schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
@@ -371,6 +372,24 @@ describe('coercion plans', () => {
         error: { message: 'Unknown input type "Query".', extensions: { inputPath: ['bad'] } },
       });
     }
+  });
+
+  it('checks mapped OneOf variable members before returning variables without changing native values', () => {
+    const op = parse('query($x: Choice = {color: RED}) { sample(choice: $x) }').definitions[0];
+    if (op.kind !== Kind.Operation) throw new Error('Expected operation');
+    const options = {
+      [isNullOneOfVariable]: (type: TypeRef, value: unknown) =>
+        type.kind === Kind.NamedType && value === 'RED',
+    };
+    for (const raw of [{}, { x: { color: 'RED' } }]) {
+      expect(coerceVariables(schema, op.variables, raw, options)).toMatchObject({
+        ok: false,
+        error: { extensions: { inputPath: ['x', 'color'] } },
+      });
+      expect(value(coerceVariables(schema, op.variables, raw))).toEqual({ x: { color: 'RED' } });
+    }
+    const valid = { x: { color: 'BLUE' } };
+    expect(value(coerceVariables(schema, op.variables, valid, options))).toEqual(valid);
   });
 
   it('checks OneOf before and after substitution', () => {

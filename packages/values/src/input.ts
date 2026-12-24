@@ -36,6 +36,7 @@ import {
 // @ref LLP 0009#operation-recipes
 export const prepareDefault = Symbol();
 export const completeDefault = Symbol();
+export const isNullOneOfVariable = Symbol();
 
 // NOTE(@kitten): A distinct empty scope identifies prepared adapter defaults through nested and deferred steps.
 const preparedDefaultScope: ValueMap = finishInput(map());
@@ -48,6 +49,7 @@ export class InternalDefault {
 }
 
 interface InputOptions {
+  readonly [isNullOneOfVariable]?: (type: TypeRef, value: unknown) => boolean;
   readonly scalars?: CoercionOptions['scalars'];
   readonly [completeDefault]?: (literal: ConstValue, value: object, prepared: ConstValue) => void;
   readonly [prepareDefault]?: (
@@ -257,9 +259,10 @@ export function coerceVariablesDirect(
         continue;
       }
     }
-    const result = (compiler ??= createInputCompiler(schema, options ?? {})).compileSlot(
-      definition,
-    )(raw);
+    compiler ??= options?.[isNullOneOfVariable]
+      ? inputCompiler(schema, options, options[isNullOneOfVariable])
+      : createInputCompiler(schema, options ?? {});
+    const result = compiler.compileSlot(definition)(raw);
     if (!result.ok) return atInput(result, name);
     if (result.value !== undefined) values[name] = result.value;
   }
@@ -688,7 +691,11 @@ export function createInputCompiler(schema: Schema, options: InputOptions) {
   return compiler;
 }
 
-function inputCompiler(schema: Schema, options: InputOptions) {
+function inputCompiler(
+  schema: Schema,
+  options: InputOptions,
+  mappedNull?: InputOptions[typeof isNullOneOfVariable],
+) {
   const objects = new Map<InputObject, Step>();
 
   type FieldSlots = {
@@ -734,7 +741,12 @@ function inputCompiler(schema: Schema, options: InputOptions) {
       values: ValueMap,
       count: number,
     ) {
-      if (selected !== undefined && (values[selected] == null || count !== 1)) {
+      if (
+        selected !== undefined &&
+        (values[selected] == null ||
+          count !== 1 ||
+          mappedNull?.(fields.get(selected)!.type, values[selected]))
+      ) {
         return state.fail(atInput(oneOfError(), selected));
       }
       return finishInput(values);
