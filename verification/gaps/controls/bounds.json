@@ -479,8 +479,8 @@
   {
     "id": "shim-list-order",
     "source": "packages/graphql-js/src/language/lists.ts",
-    "find": "parent.output.push(result)",
-    "replace": "parent.output.unshift(result)",
+    "find": "output.push(result)",
+    "replace": "output.unshift(result)",
     "author": "gqqql verification",
     "intent": "Reverse the resulting items in the list fold",
     "witness": "bounds-shim-programmatic-graph > seed 20604 input 0"

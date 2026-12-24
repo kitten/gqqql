@@ -340,6 +340,16 @@ declaration dependency graphs acyclic at those boundaries.
 
 ### Variable and argument adaptation
 
+Traverse external defaults, literal projections and standalone reads on
+an explicit stack. Object frames carry child types and assemble results
+in field order. Schedule omitted v17 defaults on the same stack. Keep
+lookups and active objects and definitions local to the traversal. Reject
+cycles on the current path while permitting shared siblings. Traverse
+opaque scalar inputs, untyped fallbacks and printer-hook literals iteratively.
+For external scalars without a printer hook, omit undefined record members,
+print missing array positions and nonfinite numbers as null and convert
+iterables to lists. Cache a successful projection on its scalar occurrence.
+
 Coerce inputs natively and give application callbacks a fresh, writable
 outer argument record. Adapt lists and input objects at the boundary.
 Bound call-stack use independently of input depth. Visit only supplied

@@ -136,6 +136,10 @@
               "GraphQLSchema.implementations": "@ref LLP 0011#resolver-routing-by-coordinate",
               "wrappers": "@ref LLP 0011#resolver-routing-by-coordinate"
             },
+            "packages/graphql-js/src/schema/untyped.ts": {
+              "readValue/active/nested-binding": "@ref LLP 0011#variable-and-argument-adaptation",
+              "untypedLiteral/active/nested-binding": "@ref LLP 0011#variable-and-argument-adaptation"
+            },
             "packages/graphql-js/src/schema/views.ts": {
               "createViews/types": "@ref LLP 0011#shapes-at-the-boundary-decided",
               "createViews/directives": "@ref LLP 0011#shapes-at-the-boundary-decided"
