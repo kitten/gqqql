@@ -149,6 +149,9 @@
             "packages/graphql-js/src/validation-incremental.ts": {
               "labels": "@ref LLP 0010#execution-and-validation-decisions"
             },
+            "packages/printer/src/projection.ts": {
+              "projections": "@ref LLP 0003#ast-shape"
+            },
             "packages/validation/src/context.ts": {
               "createContext/noFragments": "@ref LLP 0008#empty-reference-inputs-at-document-exit"
             },
