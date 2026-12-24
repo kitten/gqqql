@@ -1890,11 +1890,30 @@ export function validateSubscriptionArgs(
   const plan = args[inputPlan] ?? shimInputPlan(schema);
   const scalars = plan?.scalars;
   const native = scalars?.size ? checkedSchema(schema, projected) : projected;
+  // @ref LLP 0011#subscription-boundary
+  let variables: Record<string, unknown> | undefined;
+  let supplied: Record<string, unknown> | undefined;
+  if (variableValues && operation.variableDefinitions?.length) {
+    const raw = (supplied = createValueMap());
+    variables = createValueMap();
+    for (const definition of operation.variableDefinitions) {
+      const name = definition.variable.name.value;
+      if (!Object.hasOwn(variableValues, name)) continue;
+      Object.defineProperty(variables, name, {
+        configurable: true,
+        get() {
+          const value = variableValues[name];
+          raw[name] = value;
+          return value;
+        },
+      });
+    }
+  }
   const prepared = prepareSplitSubscription<ExecutionAdapter>({
     schema: compatibilitySchema(native, nativeDocument),
     document: nativeDocument,
     operationName,
-    variables: variableValues ?? undefined,
+    variables,
     scalars: scalars?.size ? scalars : undefined,
     [inputPlan]: plan,
     signal: args.abortSignal ?? undefined,
@@ -1905,7 +1924,7 @@ export function validateSubscriptionArgs(
   const values = variableMetadata(
     schema,
     operation.variableDefinitions ?? [],
-    variableValues,
+    supplied,
     prepared.operation.variables,
     createValueMap(),
     prepared.variables,

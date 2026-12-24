@@ -775,7 +775,10 @@ After document validation, select a subscription, coerce variables and
 collect its single root with [native preparation](0009-execution.guide.md#subscription-source-failures).
 Return selection and input errors before calling the source. Throw a
 `GraphQLError` for a selected query or mutation. Keep native inputs separate
-from the public enum projection. Associate preparation weakly with the
+from the public enum projection. During split preparation, capture supplied
+values as coercion reads them. Build source metadata from those reads,
+preserving the distinction between absent and explicitly undefined values.
+Keep the original map as `rawVariableValues`. Associate preparation weakly with the
 fresh variable values object so spreading the outer arguments preserves
 it. Require the same schema, document, operation selector and operation
 node. Never key preparation by caller-owned raw variables or coerce them

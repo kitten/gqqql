@@ -76,6 +76,7 @@ test.each([true, false])(
       contextValue: setup,
       variableValues: { key: 7 },
     });
+    expect(args.variableValues.sources.key.value).toBe(7);
     expect(args.variableValues.coerced.key).toBe('key-7');
     expect(
       executeSubscriptionEvent({ ...args, rootValue: { item: 0 }, contextValue: new Map() }),
@@ -102,6 +103,57 @@ test.each([true, false])(
     expect(parseValue).toHaveBeenCalledOnce();
   },
 );
+
+test('split preparation uses the same raw read for coercion and source metadata', async () => {
+  const schema = buildSchema('type Query { n: Int } type Subscription { n(x: Int!): Int }');
+  const document = parse('subscription ($x: Int!, $y: Int = 2, $z: Int = 3) { n(x: $x) }');
+  let reads = 0;
+  const variables = Object.create(
+    { z: 9 },
+    {
+      x: {
+        get() {
+          expect(this).toBe(variables);
+          if (++reads > 1) throw new Error('second read');
+          return 1;
+        },
+      },
+      y: { value: undefined },
+      extra: {
+        enumerable: true,
+        get() {
+          throw new Error('unused variable');
+        },
+      },
+    },
+  );
+  const args = prepare({ schema, document, variableValues: variables });
+  expect(args.rawVariableValues).toBe(variables);
+  expect(args.variableValues.sources.x.value).toBe(1);
+  expect(args.variableValues.sources.y).toHaveProperty('value', undefined);
+  expect(args.variableValues.sources.z).not.toHaveProperty('value');
+  expect(args.variableValues.coerced).toEqual({ x: 1, y: 2, z: 3 });
+  expect(await executeSubscriptionEvent({ ...args, rootValue: { n: 1 } })).toEqual({
+    data: { n: 1 },
+  });
+  expect(reads).toBe(1);
+});
+
+test('split preparation stops reading variables at the first coercion failure', () => {
+  const later = vi.fn(() => 1);
+  const result = validateSubscriptionArgs({
+    schema: buildSchema(sdl),
+    document: parse('subscription ($x: Int!, $later: Int) { n }'),
+    variableValues: {
+      x: 'invalid',
+      get later() {
+        return later();
+      },
+    },
+  });
+  expect(result).toEqual([expect.any(GraphQLError)]);
+  expect(later).not.toHaveBeenCalled();
+});
 
 test('isolates overlapping abstract callbacks, tracked work and event roots', async () => {
   const schema = buildSchema(`
