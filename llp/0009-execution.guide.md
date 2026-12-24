@@ -283,6 +283,29 @@ Use the enclosing input plan for validated argument and default constants
 (LLP 0008). Keep separate programs for differing concrete field signatures.
 Pass current variables to hook-dependent children of a mixed literal even
 when the child itself is constant. Evaluate omitted defaults lazily.
+An internal input plan may prepare an equivalent runtime literal for a
+schema input definition. Use that occurrence for ordinary and deferred
+coercion. Preserve this capability through cancellation guards. Preparation
+lets adapters distinguish repeated constants without calling user hooks
+at bind time. A plan may observe a successfully coerced schema default
+container at completion, before caching it. Pass the original literal,
+the resulting object or list and the prepared literal to the observer.
+The original can identify a programmatic occurrence while the prepared
+one can distinguish definitions that share an SDL literal. Check the
+declared input type to exclude opaque object results of scalar hooks.
+Exclude request values, variable definitions, failures and cache hits. This lets an adapter share
+a public default across readers without replacing the native value used
+by the compiler. The plan may also mark a legacy default as already internal.
+Return that value on omission without coercing its members a second time.
+An adapter that skipped schema validation can also retain a preparation
+error. Fail through the ordinary input error path only when that default
+is needed, preserving the selected field's response path.
+Keep variable definitions, explicit request input and the shared native AST
+outside this preparation step. Pass a distinct empty variable scope through
+nested and deferred steps for adapter-prepared defaults. It lets the shim
+preserve a null scalar result from a non-null default input as described
+in [LLP 0011](0011-graphql-js-shim.guide.md#variable-and-argument-adaptation).
+Native defaults, raw null checks and OneOf checks retain their usual rules.
 Share schema-derived coercion programs only with their existing schema or
 plan owner. Bind custom scalar hooks to the current execution or delivery.
 Read the last supplied occurrence on unchecked documents, apply defaults
