@@ -1096,7 +1096,9 @@ Helpers and resolvers share the coerced object or list for each programmatic
 default while its nested defaults and enum mappings remain stable. Treat
 shared inputs as read-only. A repeatable iterable used in two positions
 is consumed separately at each position. Retrying a schema projection
-reuses the items or the iteration error at that position.
+reuses the items or the iteration error at that position. An external
+Int or Float default can be a bigint if conversion is exact and the
+result is in range.
 Legacy objects and lists reach the resolver by identity. The shim does
 not fill omitted fields or convert enum members again. Invalid defaults
 in the helpers throw a `GraphQLError` identifying the argument.

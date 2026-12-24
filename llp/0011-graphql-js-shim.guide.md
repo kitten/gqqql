@@ -379,6 +379,11 @@ failures scoped to their field. GraphQL.js 17.1 silently omits a nullable reques
 in this case. Keep the post-coercion OneOf check for both defaults and
 variables (Spec §3.10.1).
 
+Accept bigint values through the shim's Int and Float input methods,
+including external defaults, when conversion to a finite number is exact.
+Apply the ordinary signed 32-bit bound for Int. Preserve native variable
+coercion rules and the ID scalar's string conversion.
+
 Print external enum names and preserve signed zero at runtime while printing
 zero. Use JavaScript string spelling for numeric IDs. Quote exponents in
 SDL because they reparse as Float, which ID rejects. This differs from

@@ -502,3 +502,26 @@ test('keeps numeric ID spelling and explicit nullable undefined across default c
   expect(executeSync({ schema, document })).toEqual({ data: { find: JSON.stringify(expected) } });
   expect(printSchema(schema)).toContain('id: ID = "1e+21", absent: Int = null');
 });
+
+test.each([GraphQLInt, GraphQLFloat])(
+  'converts exact bigint defaults for %s and rejects lossy input',
+  type => {
+    const value = type === GraphQLInt ? -2147483648n : 2n ** 60n;
+    const invalid = type === GraphQLInt ? 2147483648n : value + 1n;
+    const x = { type, default: { value } };
+    const query = queryWithFind({ type, args: { x }, resolve: (_, args) => args.x });
+    const schema = new GraphQLSchema({ query });
+    expect(type.coerceInputValue(value)).toBe(Number(value));
+    expect(getArgumentValues(query.getFields().find, field('{find}')).x).toBe(Number(value));
+    expect(getDirectiveValues(tagWithArgs({ x }), field('{find @tag}'))!.x).toBe(Number(value));
+    expect(executeSync({ schema, document: parse('{find}') })).toEqual({
+      data: { find: Number(value) },
+    });
+    expect(() =>
+      getDirectiveValues(
+        tagWithArgs({ x: { type, default: { value: invalid } } }),
+        field('{find @tag}'),
+      ),
+    ).toThrow(GraphQLError);
+  },
+);
