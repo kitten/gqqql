@@ -340,6 +340,15 @@ declaration dependency graphs acyclic at those boundaries.
 
 ### Variable and argument adaptation
 
+Share prepared literals, including single-use inputs, between standalone
+readers and execution. Allocate a slot on the owning argument or field
+only on first use of a v17 default, even if assigned after construction.
+Invalidate it on type or default replacement. Keep the owner and lazy slot
+under a non-enumerable symbol on shim arguments, with a weak fallback for
+foreign records. Share the programmatic argument accessor descriptors.
+Read configuration lazily until a write installs an own data property.
+A copied definition needs its own state.
+
 Traverse external defaults, literal projections and standalone reads on
 an explicit stack. Object frames carry child types and assemble results
 in field order. Schedule omitted v17 defaults on the same stack. Keep
