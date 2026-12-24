@@ -562,7 +562,58 @@ Check [source locations and lexical compaction](../verification/bounds/shim-lang
 on caller-supplied and parsed records. Compare [validation callbacks](../verification/bounds/shim-validation.mjs),
 [programmatic and rebuilt schemas](../verification/bounds/shim-schema.mjs),
 [typed literals](../verification/bounds/shim-values.mjs) and [coercion failures](../verification/bounds/shim-coercion.mjs)
-with independent expectations. Retain [resolver information](../verification/bounds/shim-execution.mjs)
+with independent expectations.
+
+The [default properties](../verification/bounds/shim-defaults.mjs) track
+the JavaScript behavior that the literal-based `Coercion.tla` model cannot
+observe. That model checks OneOf cardinality and nulls before and after
+coercion. Exercise both checks with falsy values and a scalar that maps a
+present value to null. Repeat with null-mapped enums at shallow and iterative
+projection depths. Assert that no resolver runs on failure. Test the
+exception for required scalar defaults at direct, nested and deferred
+positions alongside explicit request inputs.
+
+Compare standalone fields, directives and resolvers for omission, absent
+variables and explicit null. Distinguish mapped enums and scalar input,
+literal and output hooks. Alternate validation, printing, helper reads and
+execution as first consumers. For two equal Boolean occurrences, count
+validation calls separately from each position's cached runtime result.
+Vary printable shape independently of runtime input. Reparse, validate
+and read back printed IDs on both sides of the exponent boundary.
+
+Cross initially absent and present defaults with prior reads, replacement
+by literal or single-use iterator, and repeated consumption. Inspect public
+configurations through extension, sorting and reconstruction. Write a
+legacy value before and after clearing the SDL literal, including after
+execution. Clear a copied replacement to expose the original fallback.
+Include programmatic literals with separate legacy values. Compare object
+and list identity after another edit and test explicit inputs separately.
+Include schemas without custom scalars to expose missing plan selection.
+Refresh and sort wrapped schemas with explicit and inherited field policies.
+Add a second interface afterwards to distinguish an inherited policy from
+an explicit override. Warm the variable reader, edit a nested field, then
+check the first read and subsequent reads in both execution and variable
+coercion orders.
+
+Check invalid fields and OneOf combinations in both helpers. Combine
+projection and scalar failures in both orders, validate twice, then repair.
+Repeat after successful validation of an extension. Check error classes,
+coordinates and counts to detect stale or duplicated diagnostics.
+
+Construct typed objects, omitted default chains and opaque scalar literals
+above the parser limit and deep enough to catch recursion under instrumentation.
+Walk to the leaf iteratively after validation, helper reads and execution.
+Distinguish recursive types from cycles in omitted defaults, which must
+fail before exhausting the host stack. Exercise untyped conversion with
+an input-only hook. Compare printing with introspection for nested external
+records and hook-produced ASTs. Include typed lists, iterables, negative
+zero, unknown keys with undefined values, explicit undefined at nullable
+and required positions, holes and nulls at each list position, and opaque
+inputs containing nonfinite numbers or unsupported symbols. Override or
+remove an array's iterator at typed list positions as well as testing
+custom iteration in opaque scalar printing.
+
+Retain [resolver information](../verification/bounds/shim-execution.mjs)
 across requests and observe cleanup during subscription and incremental delivery.
 
 ### Host resources
