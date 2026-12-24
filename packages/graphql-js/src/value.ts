@@ -33,6 +33,7 @@ import {
   type GraphQLDirective,
   type GraphQLField,
   type GraphQLInputType,
+  type GraphQLNullableInputType,
   type GraphQLNamedInputType,
   type GraphQLNamedType,
   type GraphQLType,
@@ -449,7 +450,7 @@ export function variableMetadata(
       else if (!(type instanceof GraphQLNonNull)) type = new GraphQLNonNull(type);
     }
 
-    if (required) type = new GraphQLNonNull(type);
+    if (required) type = new GraphQLNonNull(type as GraphQLNullableInputType);
     const literal = entry.defaultValue === null ? undefined : nodes[index].defaultValue;
     const signature = { name, type, default: literal && { literal } };
     sources[name] =
