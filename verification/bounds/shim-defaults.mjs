@@ -1,6 +1,7 @@
 // @ref LLP 0011#variable-and-argument-adaptation
 import assert from 'node:assert/strict';
 import * as g from '@gqqql/graphql-js';
+import { defaultHistories } from './shim-default-histories.mjs';
 import { matrix } from '../harness/property.mjs';
 
 function fixture(x) {
@@ -796,4 +797,6 @@ export function shimDefaultProperties({ property }) {
       }
     },
   });
+
+  defaultHistories(property, fixture, readers);
 }

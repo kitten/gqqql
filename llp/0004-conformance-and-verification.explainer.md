@@ -573,6 +573,77 @@ projection depths. Assert that no resolver runs on failure. Test the
 exception for required scalar defaults at direct, nested and deferred
 positions alongside explicit request inputs.
 
+The [generated default histories](../verification/bounds/shim-default-histories.mjs)
+combine mandatory pairs, pinned higher-order cases and seeded draws. Vary
+the sequence of edits after warming a field, directive or public getter,
+then read the original and a copy after each transition. Exercise rejected
+inputs and repairs on both views and rebuilt programmatic configurations.
+Interleave overrides and clears with nested writes during iteration.
+Vary whether the target field appears before or after the iterator. Include
+a callback that installs another iterator on an earlier field. Start with
+a helper read, validation, execution, printing, extension or sorting, then
+compare both helpers and the public getter with repeated execution. Check
+that retries reuse the items already consumed at each list position.
+After projecting a cleared override, edit the nested field again on both
+the original schema and a copy. Check that the printed literal still omits
+that field and that an explicit legacy value keeps its identity. During
+validation, let a later iterator repair an earlier invalid default. Vary
+the remaining failures and check their coordinates on the first and
+second validation calls. Give direct execution, validation, printing,
+introspection, sorting and extension a fresh schema as first consumer.
+Validating first can repair an error before a throwing reader reaches it.
+Keep both traversal orders and stable errors on unrelated fields.
+Repeat the revision checks with a scalar callback
+after projection. Cross both directions of repair with repeated changes.
+Build chains through cleared SDL defaults, close the cycle, then break it
+and read the full depth. Replace a scalar hook after warming a cleared
+snapshot and require identity with no further hook calls on copies.
+Compare direct legacy AST coercion with both argument readers on nested
+objects. For assumed-valid schemas and copies, vary the order of omitted
+and explicit arguments. Count resolver calls and check the alias path
+when only the omitted argument fails. Extend an assumed-valid schema with
+a missing input field or enum member. Check both validation modes, the
+unchanged original and a copied single-use list. Extend again without a
+repair and require exactly one diagnostic per remaining failure.
+Change both scalar printing hooks on copies. Check field and directive
+defaults through SDL and introspection, then reread the original.
+Reuse the same iterable at sibling field and list positions. Count
+iterator calls and check the value at each position after a rejected
+projection, reordering and extension. Cross repeatable and single-use
+sources. Compare programmatic composite references directly across
+helper reads and resolver calls in both orders. Include nested omitted
+fields, absent variables, scalar list shortcuts and shared singleton
+literals. Check distinct occurrences and explicit inputs for isolation,
+then change an enum mapping and require a fresh result. A serialized
+comparison alone cannot establish identity. Reuse one default across
+different parents in a single execution, both with and without a custom
+scalar registered. On mutable builds, install a throwing getter on an
+exposed nested value to detect readback. Count field reads on a fully
+authored default across parents and requests. Exercise live field type
+getters and change an initially identical enum mapping between parents
+for supplied and omitted fields, including sorted and extended schemas.
+Contrast a live v17 enum name with a fixed legacy internal value. Count
+overridden field lookups during first and later standalone reads, on
+directives and during execution. Reject extra lookups for identity
+tracking while requiring ordinary lookup failures to propagate. Include
+nested lists on both sides of the iterative traversal threshold.
+Cross omitted SDL objects and lists with programmatic outer defaults,
+including scalar singleton lists. Check outer and nested references
+across execution and both helpers, then edit a nested default or enum
+mapping and require fresh results. Clear a nested SDL composite and check
+the fallback getter after a sibling edit. Install a field lookup override
+after a warm read and between parents. During a projection retry,
+exercise standard array index getters and interrupted iterator lookup,
+invocation and advancement. Check stable failure and recovery after
+replacement. Cross exact and inexact bigint defaults with both signed
+Int bounds and the precision and finite range of Float.
+Use an independent expected value, including resolver identity for sparse
+legacy composites. Cross typed and opaque lists with iterator inheritance,
+accessors and a shadowed `call`. Measure dispatch by recording each
+resolver invocation. An error on a selected field cannot prove that a
+variable rejected the whole request. Include skipped fields, aliases and
+a preceding mutation, and require a pathless error without response data.
+
 Compare standalone fields, directives and resolvers for omission, absent
 variables and explicit null. Distinguish mapped enums and scalar input,
 literal and output hooks. Alternate validation, printing, helper reads and
