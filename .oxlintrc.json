@@ -143,7 +143,24 @@
               "readValue/active/nested-binding": "@ref LLP 0011#variable-and-argument-adaptation",
               "untypedLiteral/active/nested-binding": "@ref LLP 0011#variable-and-argument-adaptation"
             },
+            "packages/graphql-js/src/schema/values.ts": {
+              "prepareLiteral/active": "@ref LLP 0011#variable-and-argument-adaptation",
+              "coerced/active": "@ref LLP 0011#variable-and-argument-adaptation",
+              "coerced/prepared/nested-binding": "@ref LLP 0011#variable-and-argument-adaptation",
+              "coerced/objects": "@ref LLP 0011#variable-and-argument-adaptation",
+              "result/active": "@ref LLP 0011#variable-and-argument-adaptation",
+              "objectInputs/byName": "@ref LLP 0011#variable-and-argument-adaptation",
+              "compositeDefaults": "@ref LLP 0011#variable-and-argument-adaptation",
+              "completedDefaults": "@ref LLP 0011#variable-and-argument-adaptation",
+              "printableDefaults": "@ref LLP 0011#variable-and-argument-adaptation",
+              "internalDefaults": "@ref LLP 0011#variable-and-argument-adaptation",
+              "occurrenceDefaults": "@ref LLP 0011#variable-and-argument-adaptation",
+              "scalarDefaults": "@ref LLP 0011#variable-and-argument-adaptation"
+            },
             "packages/graphql-js/src/schema/views.ts": {
+              "editedBindings": "@ref LLP 0011#variable-and-argument-adaptation",
+              "trackFallback/clearedInputs": "@ref LLP 0011#variable-and-argument-adaptation",
+              "pendingDefaults/changedDefaults": "@ref LLP 0011#variable-and-argument-adaptation",
               "createViews/types": "@ref LLP 0011#shapes-at-the-boundary-decided",
               "createViews/directives": "@ref LLP 0011#shapes-at-the-boundary-decided"
             },

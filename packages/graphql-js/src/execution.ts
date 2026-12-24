@@ -49,6 +49,9 @@ import {
   type FragmentDefinitionNode,
   type OperationDefinitionNode,
 } from './language/index';
+import { scalarHooks, shimInputPlan } from './schema/scalar-hooks';
+import { hasPreparedList } from './schema/types';
+import { checkedSchema } from './schema/schema';
 import { parsedDocument, viewNativeNode } from './language/conversion';
 import {
   GraphQLEnumType,
@@ -60,7 +63,6 @@ import {
   GraphQLInterfaceType,
   GraphQLUnionType,
   getNamedType,
-  scalarHooks,
   toNativeSchema,
   type GraphQLAbstractType,
   type GraphQLField,
@@ -421,15 +423,16 @@ interface DocumentRouting {
 }
 
 interface SchemaRouting {
+  readonly native: Schema;
   readonly fields: Record<string, FieldRouting | undefined>;
   readonly authored: WeakMap<NativeDocument, DocumentRouting>;
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
 
-function routing(schema: GraphQLSchema): SchemaRouting {
+function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
   let result = routingBySchema.get(schema);
-  if (!result) {
-    result = { fields: Object.create(null), authored: new WeakMap() };
+  if (result?.native !== native) {
+    result = { native, fields: Object.create(null), authored: new WeakMap() };
     routingBySchema.set(schema, result);
   }
   return result;
@@ -1270,8 +1273,9 @@ class ExecutionAdapter {
       const scalar = ordered
         ? publicArgs.map(argument => {
             const named = argumentNamedType(argument);
-            composite ||= named instanceof GraphQLInputObjectType;
-            return named instanceof GraphQLScalarType;
+            const list = named instanceof GraphQLScalarType && hasPreparedList(argument);
+            composite ||= list || named instanceof GraphQLInputObjectType;
+            return named instanceof GraphQLScalarType && !list;
           })
         : undefined;
       layout = {
@@ -1597,8 +1601,11 @@ function adapt(
   const abortSignal = args.abortSignal ?? undefined;
   const parsed = parsedDocument(document);
   const nativeDocument = parsed ?? toNativeDocument(document);
-  const native = toNativeSchema(schema);
-  const routes = routing(schema);
+  const projected = toNativeSchema(schema);
+  const plan = args[inputPlan] ?? shimInputPlan(schema);
+  const scalars = plan?.scalars;
+  const native = scalars?.size ? checkedSchema(schema, projected) : projected;
+  const routes = routing(schema, native);
   const existing = parsed && routes.authored.get(parsed);
   const owner: DocumentRouting = existing ?? { operations: new Map() };
   if (!existing && parsed) routes.authored.set(parsed, owner);
@@ -1627,8 +1634,6 @@ function adapt(
         adapter.preparedInputs = values;
       }
     : undefined;
-  const plan = args[inputPlan];
-  const scalars = plan?.scalars ?? scalarHooks(schema);
   const subscriptionType = mode === 'subscribe' ? schema.getSubscriptionType() : undefined;
   const fallback = args.fieldResolver;
   const subscribeFallback = mode === 'subscribe' ? args.subscribeFieldResolver : undefined;
@@ -1655,7 +1660,7 @@ function adapt(
       root: rootValue,
       context: adapter,
       variables: variableValues ?? undefined,
-      scalars: scalars.size ? scalars : undefined,
+      scalars: scalars?.size ? scalars : undefined,
       signal: abortSignal,
       maxFieldErrors: options?.maxFieldErrors,
       [responseLimits]: options && expansionLimits(options),

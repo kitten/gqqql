@@ -488,8 +488,8 @@
   {
     "id": "shim-missing-default",
     "source": "packages/graphql-js/src/value.ts",
-    "find": "if (argument.defaultValue !== undefined) args[argument.name] = argument.defaultValue;",
-    "replace": "if (argument.defaultValue !== undefined) args[argument.name] = null;",
+    "find": "if (fallback !== undefined) args[argument.name] = fallback;",
+    "replace": "if (fallback !== undefined) args[argument.name] = null;",
     "author": "gqqql verification",
     "intent": "Treat an omitted variable as an explicit null for an argument with a default",
     "witness": "bounds-shim-variable-projections > seed 20604 input 2"
