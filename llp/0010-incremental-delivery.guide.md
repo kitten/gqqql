@@ -184,6 +184,14 @@ Request variables and arguments belong to that delivery. Reuse coerced arguments
 only for the same field plan and binding. Keep positions, scheduled work
 and ID announcements local to each stage.
 
+At a zero pending cap, an untimed query with built-in defer arguments and
+no fragment bindings can collect the merged selection directly. Preserve
+directive coercion and merged stream suppression. On a built-in argument
+failure, return to staged collection to locate the error at its owning
+boundary. Stream admission stays active so an overflowing unbounded cursor
+is still closed. Custom hooks, fragment arguments and deadlines keep their
+normal staging and stop checks.
+
 A partition with no deferred groups returns the immediate result. Otherwise,
 index the immediate fields by response key. Probe each deferred
 group for response keys in selection order using operation bindings on unparameterized

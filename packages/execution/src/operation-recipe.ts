@@ -146,6 +146,8 @@ export interface CompiledRecipe extends InputRecipe {
 }
 
 interface Program extends CompiledRecipe {
+  readonly merged?: boolean;
+  alternative?: Program | null;
   readonly hasFragmentArguments: boolean;
   readonly asyncLists: boolean;
   readonly delivery: boolean;
@@ -268,10 +270,12 @@ export function rememberOperationRecipe(
   appliesTo: typeof acceptsTypeCondition,
   collectIncremental?: typeof collectIncrementalFields,
   host?: RecipeCache,
+  merged = false,
 ): Program | undefined {
   const cache = host ?? programs;
   const previous = cache.get(template.document);
   const existing = typeof previous === 'object' ? previous : undefined;
+  let alternateFor: Program | undefined;
   if (existing) {
     const current = findOperationRecipe(
       template.document,
@@ -280,7 +284,11 @@ export function rememberOperationRecipe(
       template.operation,
       host,
     );
-    if (current !== null) return current;
+    if (current !== null) {
+      if (!current?.delivery || !!current.merged === merged) return current;
+      if (current.alternative !== undefined) return current.alternative ?? undefined;
+      alternateFor = current;
+    }
   }
 
   const budget = existing?.budget ?? { remaining: valid ? documentBudget(template.document) : 0 };
@@ -336,6 +344,7 @@ export function rememberOperationRecipe(
       hasFragmentArguments: !!template.hasFragmentArguments,
       asyncLists,
       delivery: collectIncremental !== undefined,
+      merged,
       projection: undefined,
       operation: template.operation,
       rootType: template.rootType,
@@ -343,6 +352,12 @@ export function rememberOperationRecipe(
       cursorTarget,
     };
   }
+  if (alternateFor) {
+    if (!program) budget.remaining = Math.max(0, budget.remaining - 64);
+    alternateFor.alternative = program ?? null;
+    return program;
+  }
+
   let fallback: InputRecipe | undefined;
   if (!program) {
     budget.remaining = Math.max(0, budget.remaining - 64);

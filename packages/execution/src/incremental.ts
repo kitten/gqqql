@@ -22,6 +22,7 @@ import { RequestFields, type CollectedFields } from './selection';
 import { RecipeScope } from './operation-recipe';
 import {
   collectIncrementalFields,
+  collectMergedFields,
   guardedInputs,
   scopedVariables,
   streamSuppressed,
@@ -1315,7 +1316,9 @@ export class IncrementalDelivery<Context> implements StageCollector {
       if (reason !== undefined) halted = true;
       return reason;
     };
-    const selection = collectIncrementalFields(this.plan, scope, type, this.variables, checkStop);
+    const collect =
+      this.maxPending === 0 && !this.deadline ? collectMergedFields : collectIncrementalFields;
+    const selection = collect(this.plan, scope, type, this.variables, checkStop);
     if (!initial && !halted) this.requestFields().storePartition(scope, type, selection);
     return selection;
   }

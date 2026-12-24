@@ -6,6 +6,7 @@ import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, it, vi } from 'vitest';
 import { ExecutionDeadline, operationDeadline } from '../deadline';
 import { IncrementalDelivery } from '../incremental';
+import { findOperationRecipe } from '../operation-recipe';
 import {
   executeIncrementally,
   fieldFailure,
@@ -565,5 +566,36 @@ it('reuses an announcement only for rows with the same owner path', async () => 
       completed: root.shelves.map((_, i) => ({ id: String(i) })),
       hasNext: false,
     });
+  }
+});
+
+it('shares the document budget across prepared modes and remembers an alternate that cannot fit', async () => {
+  for (const exhaust of [false, true]) {
+    const document = parse(
+      '{ a ... @defer(label:"B") { b } ... on Query { a } ... on Query { a } }',
+    );
+    const request = { schema, document, root: { a: 1, b: 2 } };
+    for (let i = 0; i < 3; i++)
+      expect(await executeIncrementally(request, { maxPending: 0 })).toEqual({
+        data: request.root,
+      });
+    const recipe = findOperationRecipe(document, schema, null)!;
+    expect(recipe.merged).toBe(true);
+    if (exhaust) recipe.budget.remaining = 0;
+    const before = recipe.budget.remaining;
+    for (let i = 0; i < 3; i++) {
+      const iterator = stream(await executeIncrementally(request));
+      expect((await iterator.next()).value.pending).toEqual([{ id: '0', path: [], label: 'B' }]);
+      expect((await iterator.next()).value.incremental).toEqual([{ id: '0', data: { b: 2 } }]);
+      expect(await executeIncrementally(request, { maxPending: 0 })).toEqual({
+        data: request.root,
+      });
+    }
+    if (exhaust) expect(recipe.alternative).toBeNull();
+    else {
+      expect(recipe.alternative?.budget).toBe(recipe.budget);
+      expect(recipe.budget.remaining).toBeLessThan(before);
+    }
+    expect(recipe.budget.remaining).toBeGreaterThanOrEqual(0);
   }
 });

@@ -1405,6 +1405,41 @@ function partitionOverlap(
   return { fields: inline, deferred: staged };
 }
 
+// @ref LLP 0010#execution-and-validation-decisions
+export function collectMergedFields(
+  operation: OperationPlan,
+  scope: SelectionScope,
+  type: ObjectType,
+  variables: ValueMap,
+  stopped?: (pollClock?: boolean) => CollectionStop,
+): IncrementalSelection {
+  if (operation.hasFragmentArguments || hasCustomDefer(operation)) {
+    return collectIncrementalFields(operation, scope, type, variables, stopped);
+  }
+  try {
+    return {
+      fields: collectFields(
+        operation,
+        scope,
+        type,
+        variables,
+        false,
+        undefined,
+        true,
+        undefined,
+        false,
+        false,
+        undefined,
+        stopped,
+      ),
+      deferred: [],
+    };
+  } catch (error) {
+    if (!(error instanceof FragmentArgumentError)) throw error;
+    return collectIncrementalFields(operation, scope, type, variables, stopped);
+  }
+}
+
 export function collectIncrementalFields(
   operation: OperationPlan,
   scope: SelectionScope,

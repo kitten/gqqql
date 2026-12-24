@@ -40,6 +40,7 @@ import {
   bindFragmentArguments,
   collectFields,
   collectIncrementalFields,
+  collectMergedFields,
   FragmentArgumentError,
   getOperation,
   guardedInputs,
@@ -586,6 +587,11 @@ export function executeValidated<Context>(
     ) {
       prior = findOperationRecipe(document, schema, selector);
     }
+    // @ref LLP 0009#operation-recipes
+    const merged = incrementalOptions?.maxPending === 0 && !inline && !timedStaged;
+    if (prior?.delivery && !!prior.merged !== merged) {
+      prior = prior.alternative === undefined ? null : (prior.alternative ?? undefined);
+    }
     if (prior) {
       if (prior.delivery || timedStaged) {
         const prepared = prepareOperation(
@@ -643,8 +649,9 @@ export function executeValidated<Context>(
           valid,
           collectFields,
           appliesTo,
-          template.delivery ? collectIncrementalFields : undefined,
+          template.delivery ? (merged ? collectMergedFields : collectIncrementalFields) : undefined,
           cache,
+          merged,
         );
         if (admitted) {
           recipe = admitted;

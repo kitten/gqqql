@@ -169,6 +169,12 @@ these structures to the recipe budget. Compute actual paths, fragment IDs,
 remaining job counts and admission decisions separately on each delivery. Exclude these scopes from lookup by selection sets
 alone. Resolver inspection still sees all selected fields and cannot cache
 that combined view as an immediate partition (LLP 0010).
+Within one admitted incremental operation, prepare the merged form for
+untimed zero-cap delivery separately from the staged form. Bind only the
+matching form. Build the other form on first use under the same document
+budget, charge a failed attempt once and keep the first form on a miss.
+Never reuse merged fields as a staged partition. A trusted registration
+can still start with the staged form.
 
 Collect scopes that cross a parameterized spread per request,
 including omitted arguments with defaults. Keep fixed parents and bind
