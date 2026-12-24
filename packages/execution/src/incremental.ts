@@ -48,6 +48,7 @@ import type {
   IncrementalPatch,
   IncrementalPayload,
   PendingResult,
+  ResponseData,
   SubsequentIncrementalPayload,
 } from './response';
 import {
@@ -168,7 +169,21 @@ function isPrefix(prefix: ResponsePath, path: ResponsePath): boolean {
   return true;
 }
 
+interface FragmentDelivery {
+  readonly id: string;
+  remaining: number;
+  errors?: ResponseError[];
+}
+
+interface StageFragments {
+  readonly paths: Map<Directive, Map<string, FragmentDelivery>>;
+  lastDirective?: Directive;
+  lastPath?: ResponsePath;
+  lastLinks?: FragmentDelivery[];
+}
+
 interface Work {
+  readonly reservations?: number;
   readonly kind: 'defer' | 'stream';
   id: string;
   queueOrder: number;
@@ -187,6 +202,7 @@ interface Work {
 class DeferWork<Context> implements Work, StageCollector {
   readonly kind = 'defer';
   id = '';
+  patchId?: string;
   queueOrder = 0;
   inFlight = false;
   pruned = false;
@@ -241,7 +257,28 @@ class DeferWork<Context> implements Work, StageCollector {
     );
   }
 
-  timeout(id: string): WorkResult {
+  get owners() {
+    return this.selection.owners;
+  }
+
+  get reservations(): number {
+    return this.owners?.length ?? 1;
+  }
+
+  patch(data: ResponseData, errors?: readonly ResponseError[]): IncrementalPatch {
+    if (this.patchId === undefined) {
+      return errors ? { id: this.id, data, errors } : { id: this.id, data };
+    }
+
+    const id = this.patchId;
+    const depth = this.owners![0].depth;
+    if (!depth) return errors ? { id, data, errors } : { id, data };
+
+    const subPath = this.path.slice(-depth);
+    return errors ? { id, subPath, data, errors } : { id, subPath, data };
+  }
+
+  timeout(): WorkResult {
     const fields = this.delivery.collect(this.selection.scope, this.type).fields;
     const errors = fields.map(field => fieldTimeout([...this.path, field.responseKey]));
     if (fields.some(field => !field.nullable)) {
@@ -250,7 +287,7 @@ class DeferWork<Context> implements Work, StageCollector {
 
     const data: Record<string, unknown> = Object.create(null);
     for (const field of fields) data[field.responseKey] = null;
-    return { complete: true, patch: { id, data, errors } };
+    return { complete: true, patch: this.patch(data, errors) };
   }
 }
 
@@ -1156,6 +1193,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   private streamStop?: () => CollectionStop;
   private collection?: RequestFields;
   private nextId = 0;
+  private fragmentsByWork?: Map<string, FragmentDelivery[]>;
   private queueSeq = 0;
   private reservedPending = 0;
   private unsettledDefers?: Set<DeferWork<Context>>;
@@ -1229,15 +1267,15 @@ export class IncrementalDelivery<Context> implements StageCollector {
     this.fatalError = undefined;
   }
 
-  reservePending(): boolean {
+  reservePending(count = 1): boolean {
     if (!this.boundedPending) return true;
-    if (this.reservedPending >= this.maxPending) return false;
-    this.reservedPending++;
+    if (count > this.maxPending - this.reservedPending) return false;
+    this.reservedPending += count;
     return true;
   }
 
-  releasePending(): void {
-    if (this.reservedPending > 0) this.reservedPending--;
+  releasePending(count = 1): void {
+    if (!this.cancellation.aborted) this.reservedPending -= count;
   }
 
   requestFields(): RequestFields {
@@ -1487,7 +1525,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
     stage: StageCollector,
   ): void {
     if (stage.boundaryFailed) {
-      if (this.boundedPending) this.releasePending();
+      if (this.boundedPending) this.releasePending(selection.owners?.length);
       return;
     }
     const work = new DeferWork(
@@ -1526,7 +1564,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   }
 
   discardStagedWork(work: Work, markDead = true, boundaryPath?: ResponsePath): void {
-    if (this.boundedPending) this.releasePending();
+    if (this.boundedPending) this.releasePending(work.reservations);
     if (work.cursor) this.release(work.cursor, true, boundaryPath, markDead);
   }
 
@@ -1568,8 +1606,14 @@ export class IncrementalDelivery<Context> implements StageCollector {
     return index;
   }
 
-  private register(work: DeferWork<Context> | StreamWork<Context>): PendingResult {
-    const id = String(this.nextId++);
+  // @ref LLP 0010#execution-and-validation-decisions
+  private register(
+    work: DeferWork<Context> | StreamWork<Context>,
+    announced: PendingResult[],
+    fragments?: StageFragments,
+  ): StageFragments | undefined {
+    const owners = work.kind === 'defer' && work.owners;
+    const id = owners ? 'work:' + this.queueSeq : String(this.nextId++);
     work.id = id;
     work.queueOrder = this.queueSeq++;
     if (work.kind === 'defer' && !this.singleDefer && !this.workById) {
@@ -1582,8 +1626,62 @@ export class IncrementalDelivery<Context> implements StageCollector {
         addPathIndexed((this.streamIndex ??= {}), work);
       }
     }
-    const { path, label } = work;
-    return label === undefined ? { id, path } : { id, path, label };
+    if (!owners) {
+      const { label, path } = work;
+      announced.push(label === undefined ? { id, path } : { id, path, label });
+      return fragments;
+    }
+
+    return this.registerFragments(work, owners, announced, fragments);
+  }
+
+  private registerFragments(
+    work: DeferWork<Context>,
+    owners: NonNullable<DeferredSelection['owners']>,
+    announced: PendingResult[],
+    fragments?: StageFragments,
+  ): StageFragments {
+    const id = work.id;
+    fragments ??= { paths: new Map() };
+    const first = owners[0];
+    if (
+      owners.length === 1 &&
+      fragments.lastDirective === first.directive &&
+      fragments.lastPath!.length === work.path.length - first.depth &&
+      isPrefix(fragments.lastPath!, work.path)
+    ) {
+      const links = fragments.lastLinks!;
+      links[0].remaining++;
+      work.patchId = links[0].id;
+      this.fragmentsByWork!.set(id, links);
+      return fragments;
+    }
+
+    const links: FragmentDelivery[] = [];
+    for (const { directive, label, depth } of owners) {
+      let paths = fragments.paths.get(directive);
+      if (!paths) fragments.paths.set(directive, (paths = new Map()));
+      const path = depth ? work.path.slice(0, -depth) : work.path;
+      const key = JSON.stringify(path);
+      let fragment = paths.get(key);
+      if (!fragment) {
+        const id = String(this.nextId++);
+        fragment = { id, remaining: 0 };
+        paths.set(key, fragment);
+        announced.push(label === undefined ? { id, path } : { id, path, label });
+      }
+      fragment.remaining++;
+      links.push(fragment);
+      if (owners.length === 1) {
+        fragments.lastDirective = directive;
+        fragments.lastPath = path;
+        fragments.lastLinks = links;
+      }
+    }
+
+    work.patchId = links[0].id;
+    (this.fragmentsByWork ??= new Map()).set(id, links);
+    return fragments;
   }
 
   private remove(
@@ -1595,7 +1693,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
     const deleted = this.singleDefer === work || this.work.delete(id);
     if (deleted) {
       if (this.singleDefer === work) this.singleDefer = undefined;
-      if (this.boundedPending) this.releasePending();
+      if (this.boundedPending) this.releasePending(work.kind === 'defer' ? work.reservations : 1);
       if (work.kind === 'defer') this.unsettledDefers?.delete(work);
       else this.deleteStream(work);
     }
@@ -1642,10 +1740,11 @@ export class IncrementalDelivery<Context> implements StageCollector {
     }
 
     let announced = target;
+    let fragments: StageFragments | undefined;
     if (firstDead) {
       this.discardStagedWork(first);
     } else {
-      (announced ??= []).push(this.register(first));
+      fragments = this.register(first, (announced ??= []));
     }
     if (more) {
       for (let i = 0; i < more.length; i++) {
@@ -1653,7 +1752,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
         if (moreDead?.[i]) {
           this.discardStagedWork(work);
         } else {
-          (announced ??= []).push(this.register(work));
+          fragments = this.register(work, (announced ??= []), fragments);
         }
       }
     }
@@ -1830,9 +1929,52 @@ export class IncrementalDelivery<Context> implements StageCollector {
     return this.head !== undefined;
   }
 
+  // @ref LLP 0010#execution-and-validation-decisions
+  private publishFragments(
+    value: SubsequentIncrementalPayload,
+    links: Map<string, FragmentDelivery[]>,
+  ): SubsequentIncrementalPayload | undefined {
+    const { incremental, completed, ...frame } = value;
+    const finished: CompletedResult[] = [];
+    if (completed) {
+      for (const entry of completed) {
+        const owners = links.get(entry.id);
+        if (!owners) {
+          finished.push(entry);
+          continue;
+        }
+        links.delete(entry.id);
+        for (const fragment of owners) {
+          if (this.limitError) fragment.errors = [this.limitError];
+          else if (entry.errors) {
+            for (const error of entry.errors) (fragment.errors ??= []).push(error);
+          }
+          if (--fragment.remaining === 0) {
+            const { id, errors } = fragment;
+            finished.push(errors ? { id, errors } : { id });
+          }
+        }
+      }
+    }
+    if (!incremental && !finished.length && !frame.pending && frame.hasNext) return;
+    return {
+      ...frame,
+      ...(incremental && { incremental }),
+      ...(finished.length && { completed: finished }),
+    };
+  }
+
   finishRead(payload: IteratorResult<IncrementalPayload>, onAdvance: () => void): void {
     const read = this.head;
     if (!read) return;
+    if (!payload.done && this.fragmentsByWork?.size && payload.value.data === undefined) {
+      const value = this.publishFragments(payload.value, this.fragmentsByWork);
+      if (!value) {
+        queueMicrotask(onAdvance);
+        return;
+      }
+      payload = { done: false, value };
+    }
     this.head = read.next;
     read.resolve(payload);
     if (!this.head) this.tail = undefined;
@@ -2097,7 +2239,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
   }
 
   private finishDiscardedWork(work: Work, closedNow: boolean, boundaryPath?: ResponsePath): void {
-    if (this.boundedPending) this.releasePending();
+    if (this.boundedPending) this.releasePending(work.reservations);
     if (work.cursor) {
       this.untrackSource(work.cursor);
       work.cursor.finishCancel(closedNow, boundaryPath);
@@ -2499,7 +2641,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
       invalidations = invalidatePath(undefined, work.boundary);
       this.pruneInvalidated(invalidations, completed);
     } else {
-      patch = errors ? { id, data, errors } : { id, data };
+      patch = work.patch(data, errors);
       completed = [{ id }];
     }
     if (timedOut) {
@@ -2513,9 +2655,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
           completed = [mergedErrors.length ? { id, errors: mergedErrors } : { id }];
           this.pruneInvalidated(invalidations, completed);
         } else {
-          patch = mergedErrors.length
-            ? { id, data: folded.data, errors: mergedErrors }
-            : { id, data: folded.data };
+          patch = work.patch(folded.data, mergedErrors.length ? mergedErrors : undefined);
         }
       } else {
         this.discardStage(work);
@@ -2594,8 +2734,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
             (completed ??= []).push(errors?.length ? { id, errors } : { id });
             invalidations = invalidatePath(invalidations, work.boundary);
           } else {
-            const patchIndex =
-              (patches ??= []).push(errors ? { id, data, errors } : { id, data }) - 1;
+            const patchIndex = (patches ??= []).push(work.patch(data, errors)) - 1;
             const completedIndex = (completed ??= []).push({ id }) - 1;
             if (work.firstWork) {
               (stagedOwners ??= []).push({ kind: 'defer', work, patchIndex, completedIndex });
@@ -2699,7 +2838,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
                   ? { id: work.id, errors: mergedErrors }
                   : { id: work.id };
               } else if (mergedErrors.length) {
-                finalPatches[patchIndex] = { id: work.id, data: folded.data, errors: mergedErrors };
+                finalPatches[patchIndex] = work.patch(folded.data, mergedErrors);
               }
             } else {
               const { work, stages, start, items, patchIndex, completedIndex } = owner;
@@ -2898,15 +3037,11 @@ export class IncrementalDelivery<Context> implements StageCollector {
               mergedErrors.length ? { id: work.id, errors: mergedErrors } : { id: work.id },
             );
           } else {
-            patches.push(
-              mergedErrors.length
-                ? { id: work.id, data: folded.data, errors: mergedErrors }
-                : { id: work.id, data: folded.data },
-            );
+            patches.push(work.patch(folded.data, mergedErrors.length ? mergedErrors : undefined));
             completed.push({ id: work.id });
           }
         } else {
-          patches.push(errors ? { id: work.id, data, errors } : { id: work.id, data });
+          patches.push(work.patch(data, errors));
           completed.push({ id: work.id });
         }
         continue;
@@ -2961,6 +3096,7 @@ export class IncrementalDelivery<Context> implements StageCollector {
 
     this.singleDefer = undefined;
     this.workById?.clear();
+    this.fragmentsByWork?.clear();
     if (this.activeWork) {
       for (const work of this.activeWork) {
         work.inFlight = false;

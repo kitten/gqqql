@@ -72,6 +72,7 @@ export class RecipeScope implements SelectionScope {
   constructor(
     readonly sets: readonly SelectionSet[],
     readonly coordinate?: string,
+    readonly inherited?: SelectionScope['inherited'],
   ) {}
 
   get concrete(): SelectionScope['concrete'] {
@@ -490,6 +491,7 @@ export function recipeResolverViews(operation: OperationPlan): RecipeResolverVie
 function lookupRecipe(prepared: Iterable<RecipeScope>): OperationRecipe {
   const index: RecipeIndex = new WeakMap();
   for (const scope of prepared) {
+    if (scope.inherited) continue;
     const first = scope.sets[0];
     let bucket = index.get(first);
     if (!bucket) index.set(first, (bucket = []));
@@ -621,7 +623,7 @@ function buildOperationRecipe(
     if (baked) return baked;
 
     const sets = scope.sets;
-    baked = new RecipeScope(sets, scope.coordinate);
+    baked = new RecipeScope(sets, scope.coordinate, scope.inherited);
     scopes.set(scope, baked);
     return baked;
   }
@@ -640,6 +642,7 @@ function buildOperationRecipe(
   const dynamicDefer =
     deferDef !== undefined && !builtinArguments(activeDeferSchema, deferDef.arguments);
   const visited = new Map<SelectionScope, Set<ObjectType>>();
+  const ownerLists = new Set<object>();
   const setsSeen = new Set<SelectionSet>();
   const inspection: SelectionSet[] = [];
   function bakeFields(source: readonly FieldPlan[]): DispatchField[] | undefined {
@@ -728,6 +731,16 @@ function buildOperationRecipe(
     if (types.has(type)) continue;
     types.add(type);
     remaining -= 96 + scope.sets.length * 8;
+    if (scope.inherited) {
+      remaining -= 96 + scope.inherited.immediate.length * 8;
+      for (const { owners, sets } of scope.inherited.groups) {
+        remaining -= 96 + sets.length * 8;
+        if (!ownerLists.has(owners)) {
+          ownerLists.add(owners);
+          for (const owner of owners) remaining -= 64 + (owner.label?.length ?? 0) * 2;
+        }
+      }
+    }
     if (remaining < 0) return;
 
     if (type.name.startsWith('__')) expansion = 'unknown';
@@ -809,9 +822,21 @@ function buildOperationRecipe(
 
       const bakedDeferred: DeferredSelection[] = [];
       for (const selection of partitioned.deferred) {
-        remaining -= 64 + (selection.label?.length ?? 0) * 2 + selection.scope.sets.length * 8;
+        remaining -=
+          (selection.owners?.length ?? 0) * 64 +
+          (selection.insertion ? 48 : 0) +
+          (selection.positions?.length ?? 0) * 8 +
+          64 +
+          (selection.label?.length ?? 0) * 2 +
+          selection.scope.sets.length * 8;
         if (remaining < 0) return;
-        bakedDeferred.push({ scope: bake(selection.scope), label: selection.label });
+        bakedDeferred.push({
+          scope: bake(selection.scope),
+          label: selection.label,
+          owners: selection.owners,
+          positions: selection.positions,
+          insertion: selection.insertion,
+        });
         queue.push({ scope: selection.scope, type });
       }
 
