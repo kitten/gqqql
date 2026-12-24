@@ -103,3 +103,13 @@ export function unwrapNullable<T extends GraphQL.GraphQLNullableType>(
 ): T {
   return getNullableType(type);
 }
+
+type SubscriptionSteps = Pick<typeof GraphQL,
+  'validateSubscriptionArgs' | 'createSourceEventStream' | 'executeSubscriptionEvent'>;
+export type SubscriptionEntries = [
+  Assignable<SubscriptionSteps, typeof CommonJS>,
+  Assignable<SubscriptionSteps, typeof import('graphql/execution')>,
+  Assignable<SubscriptionSteps, typeof import('graphql/execution/execute.js')>,
+  Assignable<GraphQL.ValidatedSubscriptionArgs, import('graphql/execution/ExecutionArgs').ValidatedSubscriptionArgs>,
+  Assignable<GraphQL.SubscriptionOperationDefinitionNode, GraphQL.ValidatedSubscriptionArgs['operation']>,
+];

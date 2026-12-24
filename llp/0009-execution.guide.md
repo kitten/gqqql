@@ -781,6 +781,29 @@ non-throwing so each pending operation receives cancellation. Scope ordinary
 event resolver signals to their work. Only incremental deliveries extend
 resolver signal lifetimes across detached stages (LLP 0010).
 
+Separate preparation, source opening and event execution internally. Prepare
+the operation, coerced variables and single root group once. Opening binds
+the source arguments and invokes the source resolver. Event execution can
+start independently of opening. Reuse the same field collection, fragment
+binding lifetime and ordinary or inline delivery path in both modes.
+The native stream borrows its original request throughout. Only the
+[shim’s split calls](0011-graphql-js-shim.guide.md#subscription-boundary)
+supply a separate resolver request for each event. Never replace context
+on the shared request. Keep compatibility metadata and event factories off
+the native stream path. Native loader caches already belong to each Engine.
+
+The shim alone can opt a subscription into local non-null errors through
+the internal execution integration. Keep non-null checks and error paths.
+Null only the failing position and cancel its descendants. Required positions
+are absent from the ordinary nullable boundary indexes, so on such a failure
+scan live signals and pending work for dead positions. Preserve unrelated
+siblings, limit termination and whole-operation cancellation. Native execution
+does not interpret application directives as this option. The existing
+[oracle fixture](0023-model-pairing.guide.md#scenarios) covers
+disabled propagation. The [shim gate](0022-gqqql-verification.guide.md#report-coverage)
+checks event results against it. Shim tests also exercise pending siblings,
+repeated failures and async list cancellation.
+
 A source-open failure is a request error without data or a response path.
 A rejected pull surfaces the original cause, even if iterator cleanup fails.
 The runner maps that failure to its transport representation (LLP 0016).
