@@ -157,6 +157,16 @@ integrations. Type-derived inputs need TypeScript. Graphs and schedules need
 The Oracles adapter needs `@tanstack/oracles`. Each consumer supplies its own
 contracts, fixtures, seed selection, commands and failure storage.
 
+The [discarded list property](../verification/bounds/list-ownership.mjs)
+checks ownership beyond the single-cursor cancellation model. Cross abort,
+failed inspection, invalid stream setup, iterator failures, unread array
+entries, mapped lists, wrapper acquisition and late stream pulls with ordinary cursors,
+array-backed cursors and lazy factories. Vary method inheritance through
+one level beyond the cleanup bound. Count acquisitions, pulls and returns
+separately, including a late alias of an exhausted cursor from a previous
+stage. Run `pnpm bounds fuzz -t "discarded list ownership"` to explore these
+combinations independently of the executor regression examples.
+
 ### Model-derived schedules
 
 Run `pnpm bounds models` or `pnpm bounds models --seed 20604`.
