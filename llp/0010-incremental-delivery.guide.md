@@ -405,9 +405,16 @@ Read accessors only on demand. The read still subscribes through
 ordinary completion and reports the rejection as a field error on its
 patch. Other thenables are subscribed only when read. An item that
 arrives after its list position died, its deadline won or the delivery
-closed is a
-discarded value under
+closed is a discarded value under
 [LLP 0009](0009-execution.guide.md#discarded-resolver-values).
+An abandoned pull can supply an open inner list cursor. Carry the item
+type and cursor ownership through detachment so cleanup can close that
+inner cursor. A parked read still belongs to live delivery. Observe its
+rejections without closing its value. On early closure, scan stored nested
+array entries from the start for unread cursors. Share cursor ownership
+across stages so the scan skips cursors already admitted or exhausted.
+If stream options fail before acquisition, discard the supplied list
+under the same ownership rules without pulling it.
 
 Close the response encoders’ own iterators with `return()`. Caller-supplied
 async iterables may omit that method. Stream completion and cancellation

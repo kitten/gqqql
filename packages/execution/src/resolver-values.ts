@@ -308,7 +308,42 @@ function isNativeThen(then: unknown): boolean {
   }
 }
 
-function quietValue(value: unknown, depth: number, seen?: WeakMap<object, number>): void {
+export interface DiscardedLists {
+  readonly claimed: WeakSet<object>;
+  readonly nested: boolean;
+}
+
+// @ref LLP 0009#discarded-resolver-values
+function cursorMethod(value: object, key: PropertyKey): unknown {
+  // NOTE(@kitten): Native async generators inherit Symbol.asyncIterator three levels up.
+  let owner: object | null = value;
+  for (let level = 0; owner && level <= 3; level++) {
+    if (Object.hasOwn(owner, key)) return quietEntry(owner, key, -1);
+    owner = Object.getPrototypeOf(owner);
+  }
+  return undefined;
+}
+
+function closeDiscardedList(value: object, claimed: WeakSet<object>): void {
+  if (
+    claimed.has(value) ||
+    typeof cursorMethod(value, Symbol.asyncIterator) !== 'function' ||
+    typeof cursorMethod(value, 'next') !== 'function'
+  ) {
+    return;
+  }
+  const close = cursorMethod(value, 'return');
+  if (typeof close !== 'function') return;
+  claimed.add(value);
+  void Promise.resolve(Reflect.apply(close, value, [])).catch(ignore);
+}
+
+function quietValue(
+  value: unknown,
+  depth: number,
+  seen?: WeakMap<object, number>,
+  lists?: DiscardedLists,
+): void {
   try {
     if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return;
     if (depth > 0 && Array.isArray(value)) {
@@ -321,7 +356,7 @@ function quietValue(value: unknown, depth: number, seen?: WeakMap<object, number
       const validLength = typeof ownLength === 'number' && ownLength >>> 0 === ownLength;
       if (validLength && ownLength > 0 && ownLength <= directQuietLength) {
         for (let index = 0; index < ownLength; index++) {
-          quietEntry(value, index, depth - 1, seen);
+          quietEntry(value, index, depth - 1, seen, lists);
         }
       } else {
         let keys: string[] | undefined;
@@ -331,21 +366,22 @@ function quietValue(value: unknown, depth: number, seen?: WeakMap<object, number
         if (keys) {
           for (let i = 0; i < keys.length; i++) {
             const index = parseArrayIndex(keys[i]);
-            if (index >= 0) quietEntry(value, index, depth - 1, seen);
+            if (index >= 0) quietEntry(value, index, depth - 1, seen, lists);
           }
         } else {
           const limit = validLength
             ? Math.min(ownLength, maxFallbackQuietLength)
             : directQuietLength;
           for (let index = 0; index < limit; index++) {
-            quietEntry(value, index, depth - 1, seen);
+            quietEntry(value, index, depth - 1, seen, lists);
           }
         }
       }
+      if (lists && depth === 1) closeDiscardedList(value, lists.claimed);
       return;
     }
     if (value instanceof MappedList) {
-      quietValue(value.source, depth, seen);
+      quietValue(value.source, depth, seen, lists);
       return;
     }
     if (value instanceof Promise) {
@@ -356,20 +392,26 @@ function quietValue(value: unknown, depth: number, seen?: WeakMap<object, number
       }
       void Promise.prototype.then.call(
         value,
-        depth > 0
+        depth > 0 || lists?.nested
           ? result => {
-              quietValue(result, depth, seen);
+              quietValue(result, depth, seen, lists);
             }
           : undefined,
         ignore,
       );
+    } else if (
+      lists &&
+      (depth === 1 || (depth === 0 && lists.nested)) &&
+      typeof value === 'object'
+    ) {
+      closeDiscardedList(value, lists.claimed);
     }
   } catch {}
 }
 
 // @ref LLP 0009#discarded-resolver-values
-export function quiet(value: unknown, depth = 1, seen?: WeakMap<object, number>): void {
-  quietValue(value, depth, seen ?? (depth > 1 ? new WeakMap() : undefined));
+export function quiet(value: unknown, depth = 1, lists?: DiscardedLists): void {
+  quietValue(value, depth, depth > 1 || lists?.nested ? new WeakMap() : undefined, lists);
 }
 
 export function quietEntry(
@@ -377,11 +419,12 @@ export function quietEntry(
   index: PropertyKey,
   depth = 1,
   seen?: WeakMap<object, number>,
+  lists?: DiscardedLists,
 ): unknown {
   try {
     const descriptor = Object.getOwnPropertyDescriptor(entries, index);
     if (descriptor && 'value' in descriptor) {
-      if (depth >= 0) quietValue(descriptor.value, depth, seen);
+      if (depth >= 0) quietValue(descriptor.value, depth, seen, lists);
       return descriptor.value;
     }
   } catch {}
@@ -391,7 +434,11 @@ export function quietEntry(
 let captureThen = false;
 let capturedThen: ((...args: never[]) => unknown) | undefined;
 
-export function pending<T>(value: PromiseOrValue<T>, depth = 1): value is PromiseLike<T> {
+// @ref LLP 0009#discarded-resolver-values
+export function pending<T>(
+  value: PromiseOrValue<T>,
+  depth: number | false = 1,
+): value is PromiseLike<T> {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
   try {
     const then = (value as PromiseLike<T>).then;
@@ -399,7 +446,7 @@ export function pending<T>(value: PromiseOrValue<T>, depth = 1): value is Promis
     if (captureThen) capturedThen = then as (...args: never[]) => unknown;
     return true;
   } catch (cause) {
-    quiet(value, depth);
+    if (depth !== false) quiet(value, depth);
     throw cause;
   }
 }

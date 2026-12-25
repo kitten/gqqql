@@ -88,12 +88,312 @@ it('observes stored rejections if thenable inspection fails', async () => {
   ).toEqual([]);
 });
 
+function openCursor() {
+  return {
+    [Symbol.asyncIterator]: vi.fn(function (this: unknown) {
+      return this;
+    }),
+    next: vi.fn(async () => ({ done: true, value: undefined })),
+    return: vi.fn(late),
+  };
+}
+
+it.each(['field', 'batch', 'row', 'nested', 'outer', 'during abort'])(
+  'closes an open %s list arriving after abort without acquiring or pulling it',
+  async route => {
+    const cursor = openCursor();
+    const controller = new AbortController();
+    const source = deferred<typeof cursor>();
+    const nested = route === 'nested' || route === 'outer';
+    const batch = route === 'batch' || route === 'row';
+    expect(
+      await unhandledRejections(async () => {
+        const result = execute({
+          schema,
+          document: parse(nested ? '{ nested }' : '{ numbers }'),
+          signal: controller.signal,
+          batchResolvers: batch
+            ? {
+                'Query.numbers': field => {
+                  void field.signal;
+                  return route === 'batch'
+                    ? source.promise.then(value => [value])
+                    : [source.promise];
+                },
+              }
+            : undefined,
+          root: {
+            nested:
+              route === 'outer'
+                ? source.promise.then(value => [value, Promise.resolve(value)])
+                : [source.promise],
+            numbers() {
+              if (route === 'during abort') controller.abort();
+              return source.promise;
+            },
+          },
+        });
+        controller.abort();
+        expect(await result).toEqual({
+          data: null,
+          errors: [{ message: 'Execution was aborted.' }],
+        });
+        source.resolve(cursor);
+      }),
+    ).toEqual([]);
+    expect(cursor[Symbol.asyncIterator]).not.toHaveBeenCalled();
+    expect(cursor.next).not.toHaveBeenCalled();
+    expect(cursor.return).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each(['column', 'batch', 'signals'])(
+  'closes only the late list under a nulled %s row',
+  async route => {
+    const cursor = openCursor();
+    const rows = Array.from({ length: 10 }, (_, index) => ({ must: index === 9 ? null : 1 }));
+    const values = deferred<unknown[]>();
+    const result = execute({
+      schema,
+      document: parse('{ boxes { values must } }'),
+      root: { boxes: rows },
+      resolvers: {
+        'Box.values': parent =>
+          values.promise.then(all => all[rows.indexOf(parent as (typeof rows)[number])]),
+      },
+      batchResolvers:
+        route === 'column'
+          ? undefined
+          : {
+              'Box.values': field => {
+                if (route === 'signals') void field.signal;
+                return values.promise;
+              },
+            },
+    });
+    values.resolve(rows.map(row => (row.must ? [1] : Promise.resolve(cursor))));
+    expect(await result).toMatchObject({
+      data: { boxes: rows.map(row => (row.must ? { values: [1], must: 1 } : null)) },
+      errors: [{ path: ['boxes', 9, 'must'] }],
+    });
+    await macrotasks();
+    expect(cursor.next).not.toHaveBeenCalled();
+    expect(cursor.return).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('leaves late iterable factories, accessors and non-list values alone', async () => {
+  const controller = new AbortController();
+  const cursor = openCursor();
+  const acquire = vi.fn(() => cursor);
+  const source = deferred<unknown[]>();
+  const result = execute({
+    schema,
+    document: parse('{ nested slow }'),
+    signal: controller.signal,
+    root: { nested: source.promise, slow: source.promise.then(() => cursor) },
+  });
+  controller.abort();
+  await result;
+  source.resolve([
+    { [Symbol.asyncIterator]: acquire },
+    Object.defineProperty({ ...cursor }, 'return', { get: acquire }),
+    [cursor],
+  ]);
+  await macrotasks();
+  expect(acquire).not.toHaveBeenCalled();
+  expect(cursor.return).not.toHaveBeenCalled();
+});
+
+it('keeps ownership with an admitted cursor when another list position resolves to it late', async () => {
+  const controller = new AbortController();
+  const pending = deferred<unknown>();
+  const close = vi.fn(async () => ({ done: true, value: undefined }));
+  const cursor = {
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    next: vi.fn(() => new Promise<never>(() => {})),
+    return: close,
+  };
+  const result = execute({
+    schema,
+    document: parse('{ nested }'),
+    signal: controller.signal,
+    root: { nested: [cursor, pending.promise] },
+  });
+  controller.abort();
+  await result;
+  pending.resolve(cursor);
+  await macrotasks();
+  expect(cursor.next).toHaveBeenCalledTimes(1);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('closes a promised inner list skipped after an earlier non-null item fails', async () => {
+  const cursor = openCursor();
+  const pending = deferred<unknown>();
+  const result = execute({
+    schema,
+    document: parse('{ nested }'),
+    root: { nested: [null, pending.promise] },
+  });
+  expect(await result).toMatchObject({ data: { nested: null }, errors: [{ path: ['nested', 0] }] });
+  pending.resolve(cursor);
+  await macrotasks();
+  expect(cursor.next).not.toHaveBeenCalled();
+  expect(cursor.return).toHaveBeenCalledTimes(1);
+});
+
 const source = (pull: Promise<IteratorResult<unknown>>) => ({
   [Symbol.asyncIterator]: () => ({
     next: () => pull,
     return: async () => ({ done: true, value: undefined }),
   }),
 });
+
+it('closes an unread promised inner cursor when its stream closes', async () => {
+  const cursor = openCursor();
+  const item = deferred<typeof cursor>();
+  const output = stream(
+    await executeIncrementally({
+      schema,
+      document: parse('{ nested @stream }'),
+      root: { nested: [item.promise] },
+    }),
+  );
+  await output.next();
+  await output.return!();
+  item.resolve(cursor);
+  await macrotasks();
+  expect(cursor.next).not.toHaveBeenCalled();
+  expect(cursor.return).toHaveBeenCalledTimes(1);
+});
+
+it('does not close a late alias of a cursor exhausted in an earlier stream stage', async () => {
+  const inner = openCursor();
+  const late = deferred<IteratorResult<unknown>>();
+  const outer = {
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    next: vi.fn(() => late.promise).mockResolvedValueOnce({ done: false, value: inner }),
+  };
+  const output = stream(
+    await executeIncrementally({
+      schema,
+      document: parse('{ nested @stream }'),
+      root: { nested: outer },
+    }),
+  );
+  await output.next();
+  expect((await output.next()).value).toMatchObject({ incremental: [{ items: [[]] }] });
+  const demand = output.next();
+  await macrotasks();
+  expect(outer.next).toHaveBeenCalledTimes(2);
+  await output.return!();
+  await demand;
+  late.resolve({ done: false, value: inner });
+  await macrotasks();
+  expect(inner.return).not.toHaveBeenCalled();
+});
+
+it('closes a late array-backed async cursor while observing stored rejections', async () => {
+  const cursor = openCursor();
+  const controller = new AbortController();
+  const pending = deferred<unknown>();
+  expect(
+    await unhandledRejections(async () => {
+      const result = execute({
+        schema,
+        document: parse('{ numbers }'),
+        root: { numbers: pending.promise },
+        signal: controller.signal,
+      });
+      controller.abort();
+      await result;
+      pending.resolve(Object.assign([late()], cursor));
+    }),
+  ).toEqual([]);
+  expect(cursor.return).toHaveBeenCalledTimes(1);
+  expect(cursor.next).not.toHaveBeenCalled();
+});
+
+it('closes an open list cursor when thenable inspection fails', async () => {
+  const cursor = Object.defineProperty(openCursor(), 'then', {
+    get() {
+      throw new Error('broken then');
+    },
+  });
+  const result = await execute({
+    schema,
+    document: parse('{ numbers }'),
+    root: { numbers: cursor },
+  });
+  expect(result.errors).toMatchObject([{ message: 'broken then', path: ['numbers'] }]);
+  expect(cursor.return).toHaveBeenCalledTimes(1);
+  expect(cursor.next).not.toHaveBeenCalled();
+});
+
+it('releases an already started async generator without advancing a fresh generator', async () => {
+  const opened = vi.fn();
+  const closed = vi.fn();
+  async function* numbers() {
+    opened();
+    try {
+      yield 1;
+    } finally {
+      closed();
+    }
+  }
+  const started = numbers();
+  await started.next();
+  const controller = new AbortController();
+  const lists = deferred<unknown[]>();
+  const result = execute({
+    schema,
+    document: parse('{ nested }'),
+    signal: controller.signal,
+    root: { nested: lists.promise },
+  });
+  controller.abort();
+  await result;
+  lists.resolve([started, numbers()]);
+  await macrotasks();
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(closed).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])(
+  'closes a late inner cursor from a pending pull (stream = %s)',
+  async streamed => {
+    const cursor = openCursor();
+    const controller = new AbortController();
+    const pull = deferred<IteratorResult<unknown>>();
+    const request = {
+      schema,
+      document: parse(streamed ? '{ nested @stream }' : '{ nested }'),
+      signal: controller.signal,
+      root: { nested: source(pull.promise) },
+    };
+    if (streamed) {
+      const output = stream(await executeIncrementally(request));
+      await output.next();
+      const payload = output.next();
+      await macrotasks();
+      await output.return!();
+      await payload;
+    } else {
+      const result = execute(request);
+      controller.abort();
+      await result;
+    }
+    pull.resolve({ done: false, value: Promise.resolve(cursor) });
+    await macrotasks();
+    expect(cursor.next).not.toHaveBeenCalled();
+    expect(cursor.return).toHaveBeenCalledTimes(1);
+  },
+);
 
 it('quiets the entries of a list that resolves after the request was aborted', async () => {
   expect(
