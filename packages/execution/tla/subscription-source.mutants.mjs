@@ -18,6 +18,12 @@ export default [
     replace: "result = 'error';",
   },
   {
+    name: 'acquire a late iterator twice',
+    property: 'lateDisposal',
+    find: 'acquisitions += 1;',
+    replace: 'acquisitions += 2;',
+  },
+  {
     name: 'skip disposal after cancellation',
     property: 'lateDisposal',
     find: 'returns += 1;',

@@ -192,6 +192,12 @@ shrink toward shorter legal paths. Use the usual replay and trace commands, for 
   later items are blocked. Check live resolver signals, prefix data, patch
   and completion error paths, and publication or pruning of the first
   item's deferred child. Mixed loader and field schedules stay outside.
+- [SubscriptionSource](../verification/bounds/subscription-source-schedules.mjs)
+  drives native and shim `subscribe` and split `createSourceEventStream`
+  through both orders of abort and source resolution or rejection. Check
+  settlement and cause before releasing a blocked resolver. Count iterator
+  acquisitions, returns and pulls while late cleanup is blocked and after
+  release. After successful handoff only a managed stream closes on abort.
 - SubscriptionOverlap issues two reads. Gate source pulls separately from
   event resolvers. Unsubscribe during a blocked pull, with events running
   or in a reader continuation between buffered deliveries. Check the exact
@@ -419,7 +425,8 @@ membership such as the running subscription set to the model checker.
   [execution](0018-runner-security.guide.md#execution-and-delivery) and
   [delivery](0010-incremental-delivery.guide.md#scope). Record each reviewed
   listener action as it runs on the caller, request or context signal.
-  Check settlement before release. Test field cancellation, writes and
+  Check settlement before release, including when a subscription source
+  ignores cancellation during setup. Test field cancellation, writes and
   iterator closure separately so each failure shrinks independently.
 
 ### TypeScript inputs

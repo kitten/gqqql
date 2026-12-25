@@ -839,7 +839,7 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, eventS
 
 type PreparedSubscription = Exclude<ReturnType<typeof prepareSubscription>, RequestError>;
 
-function openSource<Context>(
+function resolveSource<Context>(
   request: ExecutionRequest<Context>,
   prepared: PreparedSubscription,
   onSourceOpen?: () => void,
@@ -960,7 +960,7 @@ function eventExecutor<Context>(
   };
 }
 
-// @ref LLP 0011#subscription-boundary
+// @ref LLP 0009#subscription-source-failures
 async function discardLateSource(source: AsyncIterable<unknown>): Promise<void> {
   try {
     await source[Symbol.asyncIterator]().return?.();
@@ -969,12 +969,12 @@ async function discardLateSource(source: AsyncIterable<unknown>): Promise<void> 
   }
 }
 
-function openSplitSource<Context>(
+function openSource<Context>(
   request: ExecutionRequest<Context>,
   prepared: PreparedSubscription,
+  onSourceOpen?: () => void,
 ) {
-  normalizeMaxFieldErrors(request.maxFieldErrors);
-  const result = openSource(request, prepared);
+  const result = resolveSource(request, prepared, onSourceOpen);
   const parent = request.signal;
   if (!parent) return result;
   if (!pending(result)) {
@@ -1021,7 +1021,10 @@ export function prepareSplitSubscription<Context>(
   return {
     operation: prepared.operation.operation,
     variables: prepared.variables,
-    open: source => openSplitSource(source, prepared),
+    open(source) {
+      normalizeMaxFieldErrors(source.maxFieldErrors);
+      return openSource(source, prepared);
+    },
     execute(event) {
       normalizeMaxFieldErrors(event.maxFieldErrors);
       return executeEvent(event.root, event.signal, undefined, event);

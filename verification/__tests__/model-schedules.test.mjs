@@ -45,6 +45,7 @@ test('mandatory paths and seeded walks follow the checked graph from an initial 
     'StreamNullable',
     'StreamRequired',
     'SubscriptionOverlap',
+    'SubscriptionSource',
   ]);
   for (const { model, examples, arbitrary } of models) {
     const paths = examples.map(({ plan }) => plan.path);
@@ -109,6 +110,28 @@ test('dropping the serial completion leaves its graph edges eligible and unvisit
   );
   assert.equal(report.eligible - report.edges, 9);
   assert.equal(report.missing.filter(e => e.reason === 'unvisited').length, 9);
+});
+
+test('seeded source schedules detect and replay setup that ignores abort', async () => {
+  const model = models.find(spec => spec.model.name === 'SubscriptionSource');
+  const native = createGraphQL();
+  const schema = native.schemaFromSDL('type Query { one: Int } type Subscription { one: Int }');
+  const api = {
+    parse: native.parse,
+    subscribe: request => native.subscribe({ ...request, signal: undefined }),
+  };
+  const spec = {
+    ...model,
+    examples: [],
+    predicate: ({ plan, delays }, observe) =>
+      drivers.SubscriptionSource.run({ api, schema }, plan, delays, observe),
+  };
+  const { witness, error } = await checkProperty(spec, 20604);
+  assert.match(error.message, /native setup pending after abort/);
+  assert.equal(JSON.parse(witness.input).plan.steps[0].action, 'abort');
+  const replay = await checkProperty(spec, 20604, witness);
+  assert.deepEqual(replay.witness, witness);
+  assert.equal(replay.error.message, error.message);
 });
 
 test('a stalled close yields a replayable failure even if teardown throws', async () => {

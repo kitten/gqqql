@@ -1,5 +1,5 @@
 /*
- * LLP 0011. Split source opening starts with a pending resolver.
+ * LLPs 0009 and 0011. Managed or split source opening starts with a pending resolver.
  * Publication and the start of disposal are synchronous effects.
  * Neither resolver settlement nor completion of return() is assumed.
  */
@@ -8,6 +8,7 @@ let aborted = false;
 let abortWon = false;
 let listening = true;
 let result: 'pending' | 'cancelled' | 'handed' | 'error' = 'pending';
+let acquisitions = 0;
 let returns = 0;
 let pulls = 0;
 let disposing = false;
@@ -26,6 +27,7 @@ export const resolve = () => {
   if (source !== 'pending') return;
   source = 'ready';
   if (aborted) {
+    acquisitions += 1;
     returns += 1;
     disposing = true;
   } else {
@@ -51,15 +53,16 @@ export const cleanupSettles = () => {
 /** @terminating */
 export const finished = () => aborted && source !== 'pending' && !disposing;
 
-/* @ref LLP 0023#split-source-ownership */
+/* @ref LLP 0023#subscription-source-ownership */
 export const setupOutcome = () =>
   result === (abortWon ? 'cancelled' : source === 'ready' ? 'handed' : source === 'failed' ? 'error' : 'pending');
 
-/* @ref LLP 0023#split-source-ownership */
+/* @ref LLP 0023#subscription-source-ownership */
 export const watcherLifetime = () => listening === (!aborted && source === 'pending');
 
-/* @ref LLP 0023#split-source-ownership */
-export const lateDisposal = () => returns === (abortWon && source === 'ready' ? 1 : 0);
+/* @ref LLP 0023#subscription-source-ownership */
+export const lateDisposal = () =>
+  acquisitions === (abortWon && source === 'ready' ? 1 : 0) && returns === acquisitions;
 
-/* @ref LLP 0023#split-source-ownership */
+/* @ref LLP 0023#subscription-source-ownership */
 export const noSetupPull = () => pulls === 0;

@@ -180,11 +180,13 @@ and eventual cleanup.
 - `Subscription.tla INVARIANT closesOnlyForCause sourceErrorIsRethrown nothingNewAfterUnsubscribe cancelCompletesNormally`
 - `Subscription.tla PROPERTY nothingAfterClose completesOnceSourceEnds sourceIsCleanedUp completesOnceCancelled`
 
-### Split source ownership
+### Subscription source ownership
 
-[Split setup](0011-graphql-js-shim.guide.md#subscription-boundary)
+[Managed](0009-execution.guide.md#subscription-source-failures) and
+[split](0011-graphql-js-shim.guide.md#subscription-boundary) setup
 publishes the first outcome and detaches its watcher. Only a source that
-arrives after cancellation needs disposal. Setup never pulls the iterator.
+arrives after cancellation needs disposal. Acquire and close its iterator
+once without pulling.
 
 - `SubscriptionSource.tla INVARIANT setupOutcome watcherLifetime lateDisposal noSetupPull`
 
