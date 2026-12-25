@@ -1,5 +1,12 @@
 # @gqqql/execution
 
+## 0.1.2
+
+### Patch Changes
+
+- ⚠️ Fix `subscribe()` staying pending when the request aborts while the source is opening. Preserve the abort reason and close a late source without pulling from it, by [@kitten](https://github.com/kitten) (See [#31](https://github.com/kitten/gqqql/pull/31) and [`9db7582`](https://github.com/kitten/gqqql/commit/9db758221fccf22b8f1f38e3272056363eef1f45))
+- ⚠️ Fix a resource leak when an open async list cursor arrives after cancellation or a non-null field failure. Execution closes the cursor without pulling another item or opening a lazy iterable, by [@kitten](https://github.com/kitten) (See [#33](https://github.com/kitten/gqqql/pull/33) and [`8b07e0f`](https://github.com/kitten/gqqql/commit/8b07e0f0e9960038ee6e0a4781f568286383bb99))
+
 ## 0.1.1
 
 ### Patch Changes

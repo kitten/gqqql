@@ -1,5 +1,12 @@
 # @gqqql/runtime
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies (See [#31](https://github.com/kitten/gqqql/pull/31), [`9db7582`](https://github.com/kitten/gqqql/commit/9db758221fccf22b8f1f38e3272056363eef1f45), [#33](https://github.com/kitten/gqqql/pull/33), and [`8b07e0f`](https://github.com/kitten/gqqql/commit/8b07e0f0e9960038ee6e0a4781f568286383bb99))
+  - @gqqql/execution@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes
