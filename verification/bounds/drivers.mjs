@@ -11,6 +11,7 @@ import { incrementalOverlap } from './incremental-overlap-schedules.mjs';
 import { incrementalPublish } from './incremental-publish-schedules.mjs';
 import { registration } from './registration-schedules.mjs';
 import { beforeNextTurn } from './schedule-helpers.mjs';
+import { subscriptionSource } from './subscription-source-schedules.mjs';
 import { streamBatch, streamStates } from './stream-schedules.mjs';
 import { deferredPromise } from '../helpers/deferred';
 
@@ -22,6 +23,7 @@ export const drivers = {
   StreamNullable: { run: streamBatch, states: streamStates },
   AsyncCursor: asyncCursor,
   Registration: registration,
+  SubscriptionSource: subscriptionSource,
   SubscriptionOverlap: {
     run: readEvents,
     states: [

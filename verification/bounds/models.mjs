@@ -19,6 +19,21 @@ export const models = {
     minPaths: 42,
     minEdges: 76,
   },
+  SubscriptionSource: {
+    load: () => specification('execution', 'SubscriptionSource', 'subscription-source.ts'),
+    choices: ({ out }) => out.filter(edge => edge.from !== edge.to),
+    translate: path => ({
+      steps: path.map(({ action, to: { value } }) => ({
+        action,
+        result: value.result,
+        acquisitions: value.acquisitions,
+        returns: value.returns,
+        pulls: value.pulls,
+      })),
+    }),
+    minPaths: 4,
+    minEdges: 8,
+  },
   SubscriptionOverlap: {
     load: () => specification('execution', 'SubscriptionOverlap', 'subscription-overlap.ts'),
     choices: subscriptionChoices,
