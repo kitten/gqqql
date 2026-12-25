@@ -78,10 +78,7 @@ export function cancellationProperties({ api, schema, methods, inputs, property 
             const signal = field.signal;
             if (stage === 'opening') {
               entered.resolve(signal);
-              await Promise.race([
-                blocked.promise,
-                new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })),
-              ]);
+              await blocked.promise;
               throw new Error('stopped');
             }
             return {

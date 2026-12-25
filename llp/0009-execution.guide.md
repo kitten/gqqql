@@ -783,9 +783,18 @@ resolver signal lifetimes across detached stages (LLP 0010).
 
 Separate preparation, source opening and event execution internally. Prepare
 the operation, coerced variables and single root group once. Opening binds
-the source arguments and invokes the source resolver. Event execution can
-start independently of opening. Reuse the same field collection, fragment
-binding lifetime and ordinary or inline delivery path in both modes.
+the source arguments and invokes the source resolver. For both managed and
+split setup, watch a private dependent signal while the resolver is pending.
+If cancellation wins, return a pathless request error with the signal’s
+reason as its cause without waiting for the resolver or cleanup. Detach the
+watcher on settlement. If a source arrives late, acquire its iterator once
+and call its optional `return` without pulling. Ignore late failures.
+The [opening tests](../verification/__tests__/subscription-opening.test.mjs)
+check both public subscriptions and the split path.
+
+Event execution can start independently of opening. Reuse the same field
+collection, fragment binding lifetime and ordinary or inline delivery path
+in both modes.
 The native stream borrows its original request throughout. Only the
 [shim’s split calls](0011-graphql-js-shim.guide.md#subscription-boundary)
 supply a separate resolver request for each event. Never replace context

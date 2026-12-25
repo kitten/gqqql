@@ -419,7 +419,8 @@ membership such as the running subscription set to the model checker.
   [execution](0018-runner-security.guide.md#execution-and-delivery) and
   [delivery](0010-incremental-delivery.guide.md#scope). Record each reviewed
   listener action as it runs on the caller, request or context signal.
-  Check settlement before release. Test field cancellation, writes and
+  Check settlement before release, including when a subscription source
+  ignores cancellation during setup. Test field cancellation, writes and
   iterator closure separately so each failure shrinks independently.
 
 ### TypeScript inputs

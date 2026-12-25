@@ -748,9 +748,13 @@ and [Apollo forwarding](../bench/compat/server-requests.mjs).
 Deliver subscription events in source order. Start a pull directly when
 none is pending. Queue a pull only behind a pending pull.
 Cancel pending work promptly on return, throw, disposal or external abort.
-Follow LLP 0009’s subscription source failure rules for pending reads and
-at-most-once cleanup. Propagate cleanup failures on return or disposal
-once a pull has started. Forward a thrown cause to the source’s throw method
+Apply [the shared opening rules](0009-execution.guide.md#subscription-source-failures)
+to both `subscribe` and `createSourceEventStream`. When the abort reason
+is an `Error`, preserve it as the setup error’s `originalError`.
+
+On managed streams, follow LLP 0009 for pending reads and at-most-once
+cleanup. Propagate cleanup failures on return or disposal once a pull has
+started. Forward a thrown cause to the source’s throw method
 when available. Call return once if throw is absent or yields another value.
 Preserve the caller’s cause across cleanup failures and reject aborted
 pulls with the signal’s reason.
@@ -762,12 +766,8 @@ For hosts that allocate loaders per event, expose `validateSubscriptionArgs`,
 execution entries. Keep `subscribe` on its managed stream with a single
 application context. A split host owns iteration, ordering, cancellation
 and cleanup of the raw source. Opening returns the original async iterable
-without acquiring its iterator. While opening is pending, observe abort
-on a private dependent signal. Settle cancellation immediately with a
-pathless setup error. Release the listener on settlement. If a source
-arrives after cancellation, acquire its iterator once and call its optional
-`return` without pulling. Ignore late failures. Once handed to the caller,
-the source remains under caller control even on abort.
+without acquiring its iterator. After handoff the caller retains control
+even on abort.
 Executing an event requires no open source.
 
 Assert schema validity before selecting an operation or coercing inputs.
