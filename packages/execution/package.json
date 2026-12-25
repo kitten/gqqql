@@ -1,6 +1,6 @@
 {
   "name": "@gqqql/execution",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Native GraphQL query, mutation, subscription and incremental execution",
   "license": "MIT",
   "type": "module",
