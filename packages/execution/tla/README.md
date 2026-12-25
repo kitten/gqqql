@@ -157,12 +157,13 @@ methods and concrete type resolution are outside the model.
 
 ## Subscription events
 
-[SubscriptionSource](subscription-source.ts) starts with one pending split
-source and one watcher. Abort can precede or follow success or failure.
-Publication and the start of late disposal are atomic. The invariants hold
-even while the resolver or cleanup remains pending. Cleanup resolution and
-rejection have the same effect. Counts exclude calls made by the host
-after handoff. The model assumes an iterable with a callable return method.
+[SubscriptionSource](subscription-source.ts) starts with one pending source
+and one watcher for either managed or split setup. Abort can precede or follow
+success or failure. Publication and the start of late disposal are atomic.
+The invariants hold even while the resolver or cleanup remains pending.
+Cleanup resolution and rejection have the same effect. Counts exclude
+calls made by the managed stream or split host after handoff. The model
+assumes an iterable with a callable return method.
 
 [SubscriptionOverlap](subscription-overlap.ts) permits one outstanding
 pull and two concurrent events. Either event can finish first. Each has a
