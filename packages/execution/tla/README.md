@@ -96,9 +96,17 @@ See [loader execution](../../../llp/0019-code-first-builder.guide.md).
 
 [Cancel](cancel.ts) follows one subtree, a sibling and a source iterator.
 Abandoning the subtree signals just that subtree. Aborting the request
-signals both. Stopping calls `return()` once if the source hasn't ended.
+signals both. A promised source can arrive before or after either stop.
+A late open cursor receives one `return()`. A late factory stays unopened.
+The [discarded value rules](../../../llp/0009-execution.guide.md#discarded-resolver-values)
+define how execution distinguishes them. For a live arrival, stopping calls `return()` once if the source hasn't ended.
 If a pending pull finishes after cancellation, its value is discarded
 even when `return()` is still pending.
+
+The [property driver](../../../verification/bounds/cancel-schedules.mjs)
+checks both arrival orders against public execution, including batch
+rows and nested items. [LLP 0004](../../../llp/0004-conformance-and-verification.explainer.md#model-derived-schedules)
+defines the projected schedules.
 
 The model treats the synchronous work after a live pull as one step.
 Cancellation can win before that step. The model allows one

@@ -36,7 +36,6 @@ import {
   fieldFailure,
   message,
   pending,
-  quiet,
   type Arguments,
   type PromiseOrValue,
   type ResolverOptions,
@@ -131,12 +130,6 @@ export interface StageCollector {
 function stagePushWork(stage: StageCollector, work: Work): void {
   if (!stage.firstWork) stage.firstWork = work;
   else (stage.works ??= []).push(work);
-}
-
-function discardRead(item: Read): void {
-  try {
-    if (!item.done) quiet(readCursorValue(item));
-  } catch {}
 }
 
 interface PayloadRead {
@@ -324,9 +317,9 @@ class StreamWork<Context> implements Work {
       (this.timedOut ||
         (!this.pruned && (!this.delivery.cancellation.aborted || this.delivery.deadlineWon)))
     ) {
-      discardRead(item);
+      this.cursor.discardStep(item, true);
     } else {
-      quietCursorStep(item);
+      this.cursor.discardStep(item);
     }
   };
 
@@ -604,7 +597,7 @@ class StreamWork<Context> implements Work {
 
   private completeItem(item: Read): PromiseOrValue<boolean> {
     if (this.pruned || this.delivery.cancellation.aborted) {
-      quietCursorStep(item);
+      this.cursor.discardStep(item);
       this.bufferedComplete = true;
       return true;
     }
@@ -626,7 +619,7 @@ class StreamWork<Context> implements Work {
       return true;
     }
     if (this.pruned || this.delivery.cancellation.aborted || !this.reserveItem()) {
-      quiet(value);
+      this.cursor.discardItem(value);
       this.bufferedComplete = true;
       return true;
     }
@@ -697,6 +690,9 @@ class StreamWork<Context> implements Work {
   }
 
   private clearPendingRead(): void {
+    if (this.pendingRead && isList(this.type)) {
+      void Promise.resolve(this.pendingRead).then(this.cursor.discardStep, noop);
+    }
     this.pendingRead = undefined;
   }
 
@@ -728,8 +724,8 @@ class StreamWork<Context> implements Work {
       try {
         item = this.cursor.read();
         if (this.pruned || this.delivery.cancellation.aborted) {
-          if (pending(item)) void Promise.resolve(item).then(quietCursorStep, noop);
-          else quietCursorStep(item);
+          if (pending(item)) void Promise.resolve(item).then(this.cursor.discardStep, noop);
+          else this.cursor.discardStep(item);
           this.bufferedComplete = true;
           return undefined;
         }
@@ -757,8 +753,8 @@ class StreamWork<Context> implements Work {
         try {
           item = this.cursor.read();
           if (this.pruned || this.delivery.cancellation.aborted) {
-            if (pending(item)) void Promise.resolve(item).then(quietCursorStep, noop);
-            else quietCursorStep(item);
+            if (pending(item)) void Promise.resolve(item).then(this.cursor.discardStep, noop);
+            else this.cursor.discardStep(item);
             this.bufferedComplete = true;
             return undefined;
           }
@@ -809,9 +805,9 @@ class StreamWork<Context> implements Work {
       try {
         item = this.cursor.read();
         if (this.pruned || this.delivery.cancellation.aborted) {
-          if (pending(item)) void Promise.resolve(item).then(quietCursorStep, noop);
-          else quietCursorStep(item);
-          for (const raw of rawValues) quiet(raw);
+          if (pending(item)) void Promise.resolve(item).then(this.cursor.discardStep, noop);
+          else this.cursor.discardStep(item);
+          for (const raw of rawValues) this.cursor.discardItem(raw);
           this.bufferedComplete = true;
           return undefined;
         }
@@ -825,7 +821,7 @@ class StreamWork<Context> implements Work {
         }
       } catch (cause) {
         if (this.pruned || this.delivery.cancellation.aborted) {
-          for (const raw of rawValues) quiet(raw);
+          for (const raw of rawValues) this.cursor.discardItem(raw);
           this.bufferedComplete = true;
           return undefined;
         }
@@ -835,8 +831,8 @@ class StreamWork<Context> implements Work {
         break;
       }
       if (this.delivery.cancellation.aborted) {
-        quietCursorStep(item);
-        for (const raw of rawValues) quiet(raw);
+        this.cursor.discardStep(item);
+        for (const raw of rawValues) this.cursor.discardItem(raw);
         return undefined;
       }
       if (item.done) {
@@ -848,7 +844,7 @@ class StreamWork<Context> implements Work {
         value = readCursorValue(item);
       } catch (cause) {
         if (this.delivery.cancellation.aborted) {
-          for (const raw of rawValues) quiet(raw);
+          for (const raw of rawValues) this.cursor.discardItem(raw);
           return undefined;
         }
         sourceError = cause;
@@ -857,13 +853,13 @@ class StreamWork<Context> implements Work {
         break;
       }
       if (this.delivery.cancellation.aborted) {
-        quiet(value);
-        for (const raw of rawValues) quiet(raw);
+        this.cursor.discardItem(value);
+        for (const raw of rawValues) this.cursor.discardItem(raw);
         return undefined;
       }
       if (!this.reserveItem()) {
-        quiet(value);
-        for (const raw of rawValues) quiet(raw);
+        this.cursor.discardItem(value);
+        for (const raw of rawValues) this.cursor.discardItem(raw);
         return;
       }
       rawValues.push(value);
@@ -1169,6 +1165,7 @@ function drainLookahead(): void {
 }
 
 export class IncrementalDelivery<Context> implements StageCollector {
+  claimedCursors?: WeakSet<object>;
   argumentsCache?: Map<FieldPlan, ReturnType<Coercion['arguments']>>;
   readonly cancellation = new StreamCancellation();
   readonly stageCancellation: StreamCancellation;

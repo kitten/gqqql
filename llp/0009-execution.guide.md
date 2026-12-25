@@ -846,6 +846,30 @@ Proxies hiding configurable indices from `ownKeys` beyond that threshold own tho
 promises. Apply the same scan to an array delivered by a discarded native promise even when
 the deadline passed before the resolver returned. For a discarded or
 malformed batch or loader array, apply the same rule to each result.
+
+With async lists enabled, a discarded field, batch row or list item at a
+list position can already own an open cursor. Recognize it by callable
+`Symbol.asyncIterator`, `next` and `return` data properties on the object
+or up to three prototypes above it, enough for native async generators.
+Call `return` once without pulling or waiting for cleanup. Ignore cleanup failures. Track cursor
+identity across all stages of a delivery, including cursors already acquired
+for live completion, so a late alias cannot close them again. Apply this
+rule after failed thenable inspection and to arrays that implement the
+async iterator protocol, preserving rejection observation of stored entries.
+After iterator acquisition the iterator owns cleanup. A scan of its backing
+array must leave the wrapper alone. If acquisition fails, apply the same
+one-level scan to stored items. A malformed step can also hold an open
+inner cursor in its own `value` data property. A factory-only
+iterable stays unopened. The resolver owns resources hidden behind a
+factory, accessor or deeper prototype, and loaders own their raw results.
+
+Use the same bounded scan for late native promise fulfillments. A batch
+array holds rows, and only a nested list type makes a row's stored items
+eligible for cursor cleanup. Never descend through another array to find
+a cursor. Each admitted inner list has its own completion position.
+For a mapped list, apply the scan to its backing array at the same depth.
+Never invoke the item mapper for cleanup.
+
 For `ListCursor`, inspect a synchronous or thenable iterator result's `then` and `done`
 properties at most once per step (checking captured `then` identity before native
 classification so proxy `getPrototypeOf` traps do not reject custom thenables, accepting

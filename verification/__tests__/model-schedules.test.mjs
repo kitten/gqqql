@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { test } from 'vitest';
 import { createGraphQL } from '@gqqql/runtime';
+import { runCancel } from '../bounds/cancel-schedules.mjs';
 import { runCursor } from '../bounds/cursor-schedules.mjs';
 import { checks } from '../bounds/cases.mjs';
 import { checkProjection, coverage } from '../harness/graphs.mjs';
@@ -34,6 +35,7 @@ test('mandatory paths and seeded walks follow the checked graph from an initial 
   assert.deepEqual(models.map(spec => spec.model.name).sort(), [
     'AsyncCursor',
     'BatchSignals',
+    'Cancel',
     'DeliveryDeadline',
     'EngineWaveBatch',
     'HttpBatch',
@@ -293,6 +295,39 @@ test('stream field schedules exercise live prefixes, cancelled suffixes and stag
     const matches = nullable.filter(p => p.steps.map(step => step.index).join('') === order);
     assert.equal(new Set(matches.map(p => p.errors.join())).size, 8);
     assert.ok(matches.every(p => p.emittedPrefix === 3 && p.terminalErrorAt === 0));
+  }
+});
+
+test('seeded cancellation schedules catch and replay a dropped late cursor without examples', async () => {
+  const cancel = models.find(spec => spec.model.name === 'Cancel');
+  const native = createGraphQL({ features: { incrementalDelivery: true } });
+  const faulty = {
+    ...native,
+    execute(request) {
+      const items = request.resolvers['Box.items'];
+      // NOTE(@kitten): Hide the open cursor from cleanup while preserving live iteration.
+      request.resolvers['Box.items'] = () => items().then(source => ({
+        [Symbol.asyncIterator]: () => source[Symbol.asyncIterator](),
+      }));
+      return native.execute(request);
+    },
+  };
+  for (const reason of ['abort', 'abandoned']) {
+    const spec = {
+      ...cancel,
+      examples: [],
+      arbitrary: cancel.arbitrary.filter(({ plan }) => plan.steps.at(-1).stopped === reason),
+      predicate: ({ plan, delays }, observe) => runCancel(faulty, 'field', plan, delays, observe),
+    };
+    const { error, witness } = await checkProperty(spec, 20604);
+    assert.match(error.message, /unexpected return count/);
+    const { steps } = JSON.parse(witness.input).plan;
+    assert.deepEqual(steps.map(step => step.action), [
+      `stop("${reason}")`, 'arrive("cursor")', 'returnSettles',
+    ]);
+    const repeated = await checkProperty(spec, 20604, witness);
+    assert.deepEqual(repeated.witness, witness);
+    assert.match(repeated.error.message, /unexpected return count/);
   }
 });
 

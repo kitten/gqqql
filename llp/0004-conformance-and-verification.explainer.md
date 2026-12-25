@@ -157,6 +157,16 @@ integrations. Type-derived inputs need TypeScript. Graphs and schedules need
 The Oracles adapter needs `@tanstack/oracles`. Each consumer supplies its own
 contracts, fixtures, seed selection, commands and failure storage.
 
+The [discarded list property](../verification/bounds/list-ownership.mjs)
+checks ownership beyond the single-cursor cancellation model. Cross abort,
+failed inspection, invalid stream setup, iterator failures, unread array
+entries, mapped lists, wrapper acquisition and late stream pulls with ordinary cursors,
+array-backed cursors and lazy factories. Vary method inheritance through
+one level beyond the cleanup bound. Count acquisitions, pulls and returns
+separately, including a late alias of an exhausted cursor from a previous
+stage. Run `pnpm bounds fuzz -t "discarded list ownership"` to explore these
+combinations independently of the executor regression examples.
+
 ### Model-derived schedules
 
 Run `pnpm bounds models` or `pnpm bounds models --seed 20604`.
@@ -209,6 +219,16 @@ shrink toward shorter legal paths. Use the usual replay and trace commands, for 
   before each release or disconnect. Check member starts, settlement order,
   active signals and ordered output. Separate batch properties cover
   invalid envelopes.
+- [Cancel](../verification/bounds/cancel-schedules.mjs) gates a promised
+  list source, a required sibling, one pull and the iterator return. Cross
+  abort and sibling failure with open cursors and lazy factories for fields,
+  batches, promised rows and nested items. Compare return counts with the
+  model after each release. A live arrival starts its pull immediately.
+  Allow exhaustion or cancellation before a yield, since a live yield would
+  start another pull. Check settlement before releasing discarded work and
+  count acquisitions and pulls separately. The [fault control](../verification/__tests__/model-schedules.test.mjs)
+  hides an open cursor and requires seeded draws alone to find and replay
+  the missed return for each stop reason.
 - [AsyncCursor](../verification/bounds/cursor-schedules.mjs) allows a drain
   between gated pulls and one outstanding asynchronous child. Check direct
   and child failures, pull rejection and natural exhaustion. A pruned
