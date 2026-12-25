@@ -7,7 +7,7 @@ Init ==
   /\ stopped = "none"
   /\ subtreeAborted = FALSE
   /\ siblingAborted = FALSE
-  /\ iterator = "open"
+  /\ iterator = "pending"
   /\ pulling = FALSE
   /\ calls = 0
   /\ values = 0
@@ -15,6 +15,18 @@ Init ==
   /\ returnNeeded = FALSE
   /\ settledLive = FALSE
   /\ prefixRuns = 0
+arrive(kind) ==
+  /\ ~(iterator # "pending")
+  /\ IF stopped = "none"
+     THEN /\ iterator' = "open"
+          /\ UNCHANGED <<stopped, subtreeAborted, siblingAborted, pulling, calls, values, valuesAtStop, returnNeeded, settledLive, prefixRuns>>
+     ELSE IF kind = "cursor"
+          THEN /\ iterator' = "returning"
+               /\ calls' = calls + 1
+               /\ returnNeeded' = TRUE
+               /\ UNCHANGED <<stopped, subtreeAborted, siblingAborted, pulling, values, valuesAtStop, settledLive, prefixRuns>>
+          ELSE /\ iterator' = "closed"
+               /\ UNCHANGED <<stopped, subtreeAborted, siblingAborted, pulling, calls, values, valuesAtStop, returnNeeded, settledLive, prefixRuns>>
 pull ==
   /\ (((~(stopped # "none")) /\ (~(iterator # "open"))) /\ (~pulling)) /\ (~(values # 0))
   /\ pulling' = TRUE
@@ -66,8 +78,9 @@ returnSettles ==
   /\ iterator' = "closed"
   /\ UNCHANGED <<stopped, subtreeAborted, siblingAborted, pulling, calls, values, valuesAtStop, returnNeeded, settledLive, prefixRuns>>
 finished ==
-  ((stopped # "none") /\ (~pulling)) /\ (iterator # "returning")
+  (((stopped # "none") /\ (~pulling)) /\ (iterator # "pending")) /\ (iterator # "returning")
 Next ==
+  \/ \E kind \in {"cursor", "factory"} : arrive(kind)
   \/ pull
   \/ yieldValue
   \/ exhaust

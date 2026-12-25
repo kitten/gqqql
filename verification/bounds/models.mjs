@@ -12,6 +12,32 @@ import {
 export const models = {
   StreamRequired: streamBatch(true),
   StreamNullable: streamBatch(false),
+  Cancel: {
+    load: () => specification('execution', 'Cancel', 'cancel.ts'),
+    choices({ value, out }) {
+      // NOTE(@kitten): Live arrival immediately pulls. A live yield would start a second pull.
+      if (value.iterator === 'open' && !value.pulling)
+        return out.filter(edge => edge.action === 'pull');
+      return out.filter(edge =>
+        edge.from !== edge.to && (edge.action !== 'yieldValue' || value.stopped !== 'none'),
+      );
+    },
+    translate(path) {
+      const end = path.at(-1).to.value;
+      assert.ok(end.stopped !== 'none' && !end.pulling);
+      assert.ok(end.iterator === 'closed' || end.iterator === 'exhausted');
+      return {
+        steps: path.map(({ action, to }) => ({
+          action,
+          returns: to.value.calls,
+          values: to.value.values,
+          stopped: to.value.stopped,
+        })),
+      };
+    },
+    minPaths: 16,
+    minEdges: 22,
+  },
   AsyncCursor: {
     load: () => specification('execution', 'AsyncCursor'),
     choices: cursorChoices,

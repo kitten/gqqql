@@ -99,7 +99,8 @@ order, preserve updates and stop starting work after a root failure nulls data.
 ### Iterator cancellation
 
 [Cancellation](../packages/execution/tla/README.md#cancellation) aborts only
-affected work, closes an open iterator once and discards late values.
+affected work, closes an open iterator once even on late arrival, leaves
+a late factory unopened and discards late values.
 A live synchronous prefix runs without interruption.
 
 - `Cancel.tla INVARIANT abortScope returnExactlyOnce noLateValue resumedPrefix`

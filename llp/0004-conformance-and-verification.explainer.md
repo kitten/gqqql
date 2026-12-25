@@ -203,6 +203,16 @@ shrink toward shorter legal paths. Use the usual replay and trace commands, for 
   before each release or disconnect. Check member starts, settlement order,
   active signals and ordered output. Separate batch properties cover
   invalid envelopes.
+- [Cancel](../verification/bounds/cancel-schedules.mjs) gates a promised
+  list source, a required sibling, one pull and the iterator return. Cross
+  abort and sibling failure with open cursors and lazy factories for fields,
+  batches, promised rows and nested items. Compare return counts with the
+  model after each release. A live arrival starts its pull immediately.
+  Allow exhaustion or cancellation before a yield, since a live yield would
+  start another pull. Check settlement before releasing discarded work and
+  count acquisitions and pulls separately. The [fault control](../verification/__tests__/model-schedules.test.mjs)
+  hides an open cursor and requires seeded draws alone to find and replay
+  the missed return for each stop reason.
 - [AsyncCursor](../verification/bounds/cursor-schedules.mjs) allows a drain
   between gated pulls and one outstanding asynchronous child. Check direct
   and child failures, pull rejection and natural exhaustion. A pruned

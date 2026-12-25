@@ -1,6 +1,7 @@
 // @ref LLP 0004#model-derived-schedules
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
+import { cancel } from './cancel-schedules.mjs';
 import { asyncCursor } from './cursor-schedules.mjs';
 import { batchSignals } from './batch-signal-schedules.mjs';
 import { deliveryDeadline } from './deadline-schedules.mjs';
@@ -20,6 +21,7 @@ export const drivers = {
     states: [...streamStates, 'failure'],
   },
   StreamNullable: { run: streamBatch, states: streamStates },
+  Cancel: cancel,
   AsyncCursor: asyncCursor,
   Registration: registration,
   SubscriptionOverlap: {

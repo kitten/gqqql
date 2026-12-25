@@ -7,12 +7,12 @@
  */
 
 type Stop = 'abandoned' | 'abort';
-type Iterator = 'open' | 'exhausted' | 'returning' | 'closed';
+type Iterator = 'pending' | 'open' | 'exhausted' | 'returning' | 'closed';
 
 let stopped: 'none' | Stop = 'none';
 let subtreeAborted = false;
 let siblingAborted = false;
-let iterator: Iterator = 'open';
+let iterator: Iterator = 'pending';
 let pulling = false;
 let calls = 0;
 let values = 0;
@@ -20,6 +20,19 @@ let valuesAtStop = 0;
 let returnNeeded = false;
 let settledLive = false;
 let prefixRuns = 0;
+
+export const arrive = (kind: 'cursor' | 'factory') => {
+  if (iterator !== 'pending') return;
+  if (stopped === 'none') {
+    iterator = 'open';
+  } else if (kind === 'cursor') {
+    returnNeeded = true;
+    calls += 1;
+    iterator = 'returning';
+  } else {
+    iterator = 'closed';
+  }
+};
 
 export const pull = () => {
   if (stopped !== 'none' || iterator !== 'open' || pulling || values !== 0) return;
@@ -63,7 +76,7 @@ export const returnSettles = () => {
 
 /** @terminating */
 export const finished = () =>
-  stopped !== 'none' && !pulling && iterator !== 'returning';
+  stopped !== 'none' && !pulling && iterator !== 'pending' && iterator !== 'returning';
 
 /* @ref LLP 0023#iterator-cancellation */
 export const abortScope = () =>
